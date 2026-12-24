@@ -140,7 +140,11 @@ this).
 - D reports: none-path parity byte-identical on 13 IRs and 6 models in 4.5.18 + 5.3.1; hand-built
   split Result round-trips through binreader.
 - Finding: DTrees quads are up to 0.008 off-plane; a 1e-4 planarity test repairs 140 faces. Asked C
-  to define the NOT_PLANAR tolerance and expose it as an option.
+  to define the NOT_PLANAR tolerance and expose it as an option. Answer (8c4c3ae, core.md 8.1):
+  NOT_PLANAR when dev > max(eps, planar_tol x face diameter); `Options.planar_tol` default 0.01
+  (DTrees worst face 0.27 %, so 0 repairs); tolerated faces are classified by their vertices within
+  a band w = eps + dev(A) + dev(B), so order is only guaranteed outside that band (about 0.016 units
+  on DTrees). New warning OFF_PLANE and `counts.max_off_plane`. The band rule is unverified reasoning.
 - C answered D's contract questions (5728eee on core/bsp): the core builds the fork nodes, a full
   code list, fragments reuse the source normal index and d, output grouped by subobject.
 
