@@ -179,6 +179,9 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         layout = self.layout
         if context.active_object and context.active_object.mode == 'EDIT':
             layout.label(text="You are in Edit Mode.\nMesh data maybe not up to date", icon='ERROR')
+        if export_bin.name_warning(self.filepath):
+            layout.label(text=f"File name over {export_bin.MAX_NAME_LEN} characters: DromEd"
+                              " will not load it", icon='ERROR')
         layout.prop(self, 'clear', icon='XRAY')
         layout.prop(self, 'bright', icon='LIGHT')
         layout.prop(self, 'node_texture', icon='FILE_IMAGE')
@@ -221,6 +224,10 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             'bsp_sweep_planes': self.bsp_sweep_planes}
         msg, result = export_bin.do_export(self.filepath, options)
         lines = export_bin.LAST_REPORT["lines"]
+        long_name = export_bin.name_warning(self.filepath)
+        if long_name and result == {'FINISHED'}:  # written anyway; every sort mode
+            lines.append("warning: " + long_name)
+            self.report({'WARNING'}, long_name)
         for line in lines:
             print("[dark_bin]", line)
         self.report({'INFO'}, "\n".join(lines))

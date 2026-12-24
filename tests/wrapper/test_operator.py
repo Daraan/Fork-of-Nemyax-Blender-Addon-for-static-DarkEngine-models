@@ -112,6 +112,15 @@ bpy.ops.export_scene.dark_bin(filepath=os.path.join(out_dir, "bottles_partial.bi
 text = "\n".join(report()["lines"])
 check(mode.default == "default" and "weaker" in mode.enum_items["partial"].name.lower()
       and "mode partial (weaker" in text, f"partial labelled weaker (default {mode.default}): {report()['lines'][3:]}")
+# file names: DromEd takes at most 15 characters without extension; longer is written with a warning
+by_name["cube_opaque"][0]()
+for name, warned in (("a" * 15, False), ("b" * 16, True)):
+    path = os.path.join(out_dir, name + ".bin")
+    result = bpy.ops.export_scene.dark_bin(filepath=path, **cases.options("none"))
+    text = "\n".join(report()["lines"])
+    check(result == {"FINISHED"} and os.path.exists(path) and ("DromEd accepts at most 15" in text) == warned
+          and (f"has {len(name)} characters" in text) == warned,
+          f"{len(name)}-character file name: written, warning {warned}: {report()['lines'][-1:]}")
 # child joints reach the core: arm and lever sweep into the base, the knob runs through the door
 result, _ = export("subobjects_joints", bsp_strategy="greedy")
 text = "\n".join(report()["lines"])
