@@ -148,6 +148,22 @@ this).
 - C answered D's contract questions (5728eee on core/bsp): the core builds the fork nodes, a full
   code list, fragments reuse the source normal index and d, output grouped by subobject.
 
+### D wrapper (done 2026-12-24; addon/wrapper 456ce9d, merged into the task branch as 5416a6a)
+- Follows the amended contract (forks, codes, light normals per corner, `planar_tol` 0.01).
+  DTrees through the tree path with strategy none is byte-identical to `dtrees_3b_lod.none.bin`:
+  0 faces repaired, OFF_PLANE 145, largest warp 0.007981 (D's report).
+- **Verified by me** on 456ce9d (2026-12-24): plain Python 3.15 regression 45/45, binreader 41/41,
+  json models 10/10, test_encode 0 failed; Blender 4.5.18 and 5.3.1 `tests/wrapper/test_operator.py`
+  0 failed, exit 0. After the merge: regression 45/45 and test_encode pass.
+- Not verified: zip install (D reports pass), the native core, the real stub, cuts through the
+  operator in Blender, GUI drawing, the light-normal fallback (no dedicated test).
+
+### C implementation started (2026-12-24)
+- The user wrote directly in C's session: build a BSP optimised for final file size (fewest new
+  faces from cuts first, then fewest splits, then balance), and work without the advisor. Treated
+  as approval of the design (gate 3). C rebased core/bsp onto the task branch (42d834e) and began
+  M0 (the stub). I asked C to run D's tests against its stub at M0.
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
@@ -162,5 +178,5 @@ this).
 | B2 | done | none | `docs/research/algorithms.md` |
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
 | A  | done (S0 session, idle) | cleanup/a 580a6d8 | merged into task branch |
-| C  | idle, design done (5a931d7) | core/bsp | waits for user approval of design; implementation after A is merged |
-| D  | running (session:986a2000-640b-4c23-a231-adc45f750a05), started 2026-12-24 on user request | addon/wrapper (from cleanup/a) | operator, split-node encoder, report, planar repair, build_zip; test-only fake until C M0 stub |
+| C  | implementing (started by user message 2026-12-24) | core/bsp | M0 stub first, then M1-M7 |
+| D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper 456ce9d | merged as 5416a6a; switch fake to C's stub at M0 |
