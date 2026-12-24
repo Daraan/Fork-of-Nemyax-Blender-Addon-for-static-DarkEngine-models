@@ -1,0 +1,166 @@
+"""Encode a darkbsp Result into .bin bytes. bpy-free, stdlib only.
+
+    ir --bsp_adapter.build()--> Result (plain lists) --encode(ir, result)--> bytes
+
+Input: the IR the Result was built from (docs/model_ir.md) and the Result as a dict of plain lists
+(field names of docs/design/core.md section 3.3; `bsp_adapter.build` converts). Steps:
+- apply_result: the IR with each subobject's polygons replaced by the output polygons in
+  polygon-chunk order. Cut vertices are appended to their owner subobject. Fragments keep their
+  source polygon's material, normal and plane d (bit for bit). UVs and light normals per corner
+  come from the corner derivation table (core.md 3.3); light normals are renormalised.
+- the node chunk is packed from the node table (core.md 3.3, docs/format_structs.md "Nodes");
+  the writer's own polygon offsets must equal `poly_offset`, node offsets `node_offset`.
+"""
+
+import math
+from bisect import bisect_right
+from struct import pack
+
+try:
+    from . import writer
+except ImportError:  # plain-Python tests import the module directly
+    import writer
+
+
+class EncodeError(ValueError):
+    """The Result does not fit the IR or breaks a rule the writer relies on."""
+
+
+def _check(cond, msg):
+    if not cond:
+        raise EncodeError(msg)
+
+
+def _lerp(a, b, t):
+    return [x + t * (y - x) for x, y in zip(a, b)]
+
+
+def _unit(v, fallback):
+    m = math.sqrt(sum(c * c for c in v))
+    return [c / m for c in v] if m > 1e-12 else list(fallback)
+
+
+def poly_plane_d(poly, vertices):
+    """The f32 plane constant the writer writes for an uncut polygon (bit for bit)."""
+    return writer._f32(writer.find_d(poly["normal"], [vertices[i] for i in poly["v"]]))
+
+
+def _input_tables(ir):
+    """Global input numbering (core.md 3.2): polygons, loops and vertices over the subobjects
+    in index order."""
+    polys, vert_base = [], [0]
+    for s, sub in enumerate(ir["subobjects"]):
+        polys += [(s, p) for p in sub["polygons"]]
+        vert_base.append(vert_base[-1] + len(sub["vertices"]))
+    return polys, vert_base
+
+
+def apply_result(ir, res):
+    """IR with the Result's polygons, fragments and cut vertices (see module doc)."""
+    subs_in = ir["subobjects"]
+    polys, vert_base = _input_tables(ir)
+    V = vert_base[-1]
+
+    # per-corner attributes: input loops, then derived corners in topological order
+    uv_c, ln_c = [], []
+    for s, p in polys:
+        uv_c += [list(uv) for uv in p["uv"]]
+        ln_c += [list(subs_in[s]["normals"][v]) for v in p["v"]]
+    cs, ct = res["corner_src"], res["corner_t"]
+    for k, t in enumerate(ct):
+        a, b = cs[2 * k], cs[2 * k + 1]
+        _check(a < len(uv_c) and b < len(uv_c), f"derived corner {k} refers to a later corner")
+        uv_c.append(_lerp(uv_c[a], uv_c[b], t))
+        ln_c.append(_unit(_lerp(ln_c[a], ln_c[b], t), ln_c[a]))
+
+    subs = [dict(sub, vertices=list(sub["vertices"]), normals=list(sub["normals"]), polygons=[])
+            for sub in subs_in]
+    # global vertex id -> (subobject, local index); cut vertices go to their owner's range
+    where = [None] * (V + len(res["new_vert_t"]))
+    vnorm = [None] * len(where)
+    for g in range(V):
+        s = bisect_right(vert_base, g) - 1
+        where[g] = (s, g - vert_base[s])
+        vnorm[g] = subs_in[s]["normals"][g - vert_base[s]]
+    nv, src = res["new_vertices"], res["new_vert_src"]
+    for k, (s, t) in enumerate(zip(res["new_vert_subobject"], res["new_vert_t"])):
+        a, b = src[2 * k], src[2 * k + 1]
+        _check(max(a, b) < V + k, f"new vertex {k} refers to a later vertex")
+        # light normals come per corner ("ln"); this entry only keeps "normals" parallel
+        vnorm[V + k] = _unit(_lerp(vnorm[a], vnorm[b], t), vnorm[a])
+        subs[s]["vertices"].append(nv[3 * k:3 * k + 3])
+        subs[s]["normals"].append(vnorm[V + k])
+        where[V + k] = (s, len(subs[s]["vertices"]) - 1)
+
+    pls, lv, lc = res["poly_loop_start"], res["loop_vertex"], res["loop_corner"]
+    last_s = 0
+    for q, src_id in enumerate(res["poly_source"]):
+        s, p = polys[src_id]
+        _check(s >= last_s, f"output polygon {q}: polygon chunk not grouped by subobject")
+        last_s = s
+        loops = range(pls[q], pls[q + 1])
+        vs = [where[lv[i]] for i in loops]
+        _check(all(vs_s == s for vs_s, _ in vs), f"output polygon {q} uses another subobject's vertex")
+        subs[s]["polygons"].append({
+            "v": [i for _, i in vs],
+            "mat": p["mat"],
+            "uv": [uv_c[lc[i]] for i in loops],
+            "normal": p["normal"],
+            "d": poly_plane_d(p, subs_in[s]["vertices"]),
+            "ln": [ln_c[lc[i]] for i in loops],
+        })
+    return dict(ir, subobjects=subs)
+
+
+def _node_encoder(ir, res):
+    polys, _ = _input_tables(ir)
+    t_, off_, a_, b_ = res["node_type"], res["node_offset"], res["node_a"], res["node_b"]
+    plane, pp, sph = res["node_plane"], res["node_plane_poly"], res["node_sphere"]
+    ls, lst, before = res["node_list_start"], res["node_list"], res["node_before"]
+
+    def split_plane(i, geos):
+        n, d = plane[4 * i:4 * i + 3], plane[4 * i + 3]
+        if pp[i] < 0:
+            # Assumption (asked, core.md 3.3 is silent): -1 with a zero plane is main's
+            # dummy split (normal index 0, d 0). Free planes are not produced in version 1.
+            _check(not any(plane[4 * i:4 * i + 4]), f"node {i}: free split planes not supported")
+            return 0, 0.0
+        s, p = polys[pp[i]]
+        key = pack("<3f", *p["normal"])
+        _check(key == pack("<3f", *n), f"node {i}: plane normal differs from polygon {pp[i]}")
+        return geos[s]["n_off"] + geos[s]["n_index"][key], d
+
+    def encode(records, geos):
+        offs, pos = [], 0
+        for r in (r for rs in records for r in rs):
+            offs.append(pos)
+            pos += len(r)
+        _check(offs == list(res["poly_offset"]), "polygon offsets differ from the Result")
+        out = bytearray()
+        for i, t in enumerate(t_):
+            _check(len(out) == off_[i], f"node {i}: offset {len(out)}, Result says {off_[i]}")
+            if t == 4:
+                out += pack("<BH", 4, a_[i])
+                continue
+            sphere = pack("<4f", *sph[4 * i:4 * i + 4])
+            ids = lst[ls[i]:ls[i + 1]]
+            addrs = pack(f"<{len(ids)}H", *(offs[q] for q in ids))
+            nb, na = before[i], len(ids) - before[i]
+            if t == 0:
+                out += pack("<B16sH", 0, sphere, len(ids)) + addrs
+            elif t == 1:
+                norm, d = split_plane(i, geos)
+                out += pack("<B16sHHf3H", 1, sphere, nb, norm, d, off_[a_[i]], off_[b_[i]], na) + addrs
+            elif t == 2:
+                out += pack("<B16s3H", 2, sphere, nb, off_[a_[i]], na) + addrs
+            else:
+                raise EncodeError(f"node {i}: unknown node type {t}")
+        return bytes(out), [off_[n] for n in res["subobj_node"]]
+
+    return encode
+
+
+def encode(ir, res):
+    """The .bin bytes for an IR and the darkbsp Result built from it. Raises
+    writer.BinLimitError (over a limit) or EncodeError (inconsistent Result)."""
+    return writer.build_bin(apply_result(ir, res), _node_encoder(ir, res))
