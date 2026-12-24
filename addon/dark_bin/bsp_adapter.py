@@ -33,6 +33,10 @@ MAX_PLANAR_TOL = 0.1
 # params.free_planes (core.md 5.3): also split on planes that are no polygon's plane and cut
 # nothing. Default open with the user (2026-12-24).
 DEFAULT_FREE_PLANES = False
+# params.sweep_planes: cut-free planes along 13 fixed directions (1), also along the node's face
+# normals (2, slower). 0 = off; the core has no level above MAX_SWEEP_PLANES.
+DEFAULT_SWEEP_PLANES = 0
+MAX_SWEEP_PLANES = 2
 RESULT_FIELDS = (
     "new_vertices", "new_vert_src", "new_vert_t", "new_vert_subobject",
     "poly_loop_start", "loop_vertex", "loop_corner", "poly_source", "poly_offset",
@@ -99,17 +103,21 @@ def mesh_buffers(ir, flag_translucent):
 
 
 def build(ir, mode=None, strategy="auto", time_budget_s=5.0, preset="H0",
-          planar_tol=DEFAULT_PLANAR_TOL, free_planes=DEFAULT_FREE_PLANES):
+          planar_tol=DEFAULT_PLANAR_TOL, free_planes=DEFAULT_FREE_PLANES,
+          sweep_planes=DEFAULT_SWEEP_PLANES):
     """Run darkbsp.build on the IR. Returns (result as a dict of lists, report dict).
     Raises ImportError if darkbsp is missing."""
     bsp = load()
     if bsp is None:
         raise ImportError("darkbsp is not installed (extension built without the core)")
     budget = min(max(float(time_budget_s), 0.0), MAX_BUDGET_S)
+    params = {"free_planes": 1.0} if free_planes else {}
+    if sweep_planes:  # key omitted at 0: default output unchanged
+        params["sweep_planes"] = float(sweep_planes)
     options = bsp.Options(mode=mode or bsp.DEFAULT_MODE, strategy=strategy,
                           time_budget_ms=round(budget * 1000), planar_tol=float(planar_tol),
                           traversal=bsp.Traversal(name=preset, **PRESETS[preset]),
-                          params={"free_planes": 1.0} if free_planes else {})
+                          params=params)
     mesh = bsp.Mesh(**mesh_buffers(ir, bsp.FLAG_TRANSLUCENT))
     t0 = time.perf_counter()
     res = bsp.build(mesh, options)
@@ -119,6 +127,7 @@ def build(ir, mode=None, strategy="auto", time_budget_s=5.0, preset="H0",
     report.setdefault("backend", bsp.BACKEND)
     report["wall_ms"] = wall_ms
     report["free_planes"] = bool(free_planes)
+    report["sweep_planes"] = int(sweep_planes)
     return out, report
 
 
@@ -156,7 +165,8 @@ def report_lines(report, summary=None):
     if "wall_ms" in report:
         lines.append(f"runtime: {report['wall_ms']:.0f} ms (strategy {report.get('strategy_used', '?')},"
                      f" mode {report.get('mode', '?')}, traversal {report.get('traversal', {}).get('name', '?')}"
-                     + (", free split planes" if report.get("free_planes") else "") + ")")
+                     + (", free split planes" if report.get("free_planes") else "")
+                     + (f", sweep planes {report['sweep_planes']}" if report.get("sweep_planes") else "") + ")")
     for kind in ("errors", "warnings"):
         for e in report.get(kind, []):
             polys = e.get("polys", [])

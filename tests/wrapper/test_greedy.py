@@ -12,7 +12,8 @@ normal is zero and falls back to the face normal), clones (crossing_planes as th
 two identical child subobjects: every subobject cut, equal local positions in each) and
 free_planes (bench/models/bottles_in_crate with and without `free_planes`, and as three cloned
 subobjects; plain Python converts the model JSON with testmodel.to_ir; the written file goes
-through tools/order_check if that is built).
+through tools/order_check if that is built) and sweep_planes (level 1: bottles_in_crate without
+a cut, foliage_cluster with fewer cuts than at level 0).
 
 Checked: report ok, cuts made, both budgets respected and equal to the written chunks; polygon
 and vertex counts equal `counts` / `budgets`; every fragment has its source's normal vector and
@@ -83,10 +84,11 @@ def unpack_light(v):
     return [((v >> s) & 0x3FF) - (1024 if (v >> s) & 0x200 else 0) for s in (22, 12, 2)]
 
 
-def run(name, ir, free_planes=False, cuts=None):
+def run(name, ir, free_planes=False, cuts=None, sweep_planes=0):
     """`cuts`: the exact cut count expected; None = at least one."""
     tag = f"{name}:"
-    res, rep = bsp_adapter.build(ir, strategy="greedy", free_planes=free_planes)
+    res, rep = bsp_adapter.build(ir, strategy="greedy", free_planes=free_planes,
+                                 sweep_planes=sweep_planes)
     c, b = rep["counts"], rep["budgets"]
     check(rep["ok"] and rep["strategy_used"] == "greedy" and not rep["errors"],
           f"{tag} built ok with greedy ({[e['code'] for e in rep['errors']]})")
@@ -258,6 +260,18 @@ def check_free_planes(ir):
     order_check("free_clones:", bsp_encode.encode(ir, res))
 
 
+def check_sweep_planes(bottles):
+    """Sweep planes level 1 are encoded like free planes (node_plane_poly -1, non-zero plane)."""
+    for name, ir, cuts in (("bottles_in_crate", bottles, 0), ("foliage_cluster", ir_for("foliage_cluster"), None)):
+        tag = f"sweep1_{name}"
+        base = bsp_adapter.build(ir, strategy="greedy")[1]["counts"]["cuts"]
+        res, rep, m, _ = run(tag, ir, cuts=cuts, sweep_planes=1)
+        nodes, _ = check_free_nodes(tag + ":", ir, res, m)
+        check(bool(nodes) and rep["counts"]["cuts"] < base,
+              f"{tag}: {len(nodes)} plane nodes, cuts {rep['counts']['cuts']} < {base} at level 0")
+        order_check(tag + ":", bsp_encode.encode(ir, res))
+
+
 def main():
     if darkbsp.BACKEND != "native":
         print("FAIL native darkbsp missing: build it with `bash core/build_wheel.sh`")
@@ -294,8 +308,9 @@ def main():
     except bsp_encode.EncodeError as e:
         check(False, f"clones: encode refused the Result: {e}")
 
-    check_free_planes(ir_for("bottles_in_crate",
-                             path=os.path.join(REPO, "bench", "models", "bottles_in_crate.json")))
+    bottles = os.path.join(REPO, "bench", "models", "bottles_in_crate.json")
+    check_free_planes(ir_for("bottles_in_crate", path=bottles))
+    check_sweep_planes(ir_for("bottles_in_crate", path=bottles))
 
     print(f"test_greedy ({where}): {len(failures)} failed")
     if failures:
