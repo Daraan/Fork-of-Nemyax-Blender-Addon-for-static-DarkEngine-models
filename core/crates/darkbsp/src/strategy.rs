@@ -242,8 +242,9 @@ impl<'a> Node<'a> {
                     } else {
                         continue;
                     };
-                    // the f32 values that get written are the plane
-                    let plane = [n[0], n[1], n[2], d].map(|x| (x as f32) as f64);
+                    // the f32 values that get written are the plane; "+ 0.0" turns -0.0 into 0.0,
+                    // so the writer's byte-wise normal table does not get (-0, 1, -0) next to (0, 1, 0)
+                    let plane = [n[0], n[1], n[2], d].map(|x| (x as f32) as f64 + 0.0);
                     if !seen.insert(plane.map(f64::to_bits)) {
                         continue;
                     }
