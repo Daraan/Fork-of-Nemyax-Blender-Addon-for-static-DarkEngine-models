@@ -334,6 +334,21 @@ this).
 - Open for the user: expose sweep planes in the export dialog (which level, default)? Continue with search
   work (balance-aware greedy score, avoid rebuilding the graph at every node)?
 
+### Sweep option, depth-test probe, test package v4 (2026-12-24; addon/wrapper 1c96e9f merged as d534453)
+- User decisions (my session): sweep planes as a numeric export option 0-2, default 0 (D built it:
+  `bsp_sweep_planes`, `bsp_adapter.DEFAULT_SWEEP_PLANES = 0`); build a wrong-order depth-test probe and add it
+  to the zip (built by me).
+- **Verified by me on d534453**: regression 51/51, binreader 47/47, json 11/11, test_features, test_encode,
+  test_greedy; Blender 4.5.18 + 5.3.1 regression 51/51, test_greedy, test_operator 0 failed; zip installs,
+  `--installed` 0 failed in both (report shows "sweep planes 1"). Level 2 not tested through the wrapper.
+- Probe `zbuffer_probe/zprobe_{wrong,right}_order.{bin,blend}` (Sort = Don't sort, -0.0 fix on): left = opaque
+  red square 1 unit in front of a large blue square, right = red square in front of a 50 % blue glass pane;
+  wrong order draws the near face first. Read back: draw order, materials (red, blue, blueglass), normal
+  (0,-1,0) as intended. Built by a throwaway script (`%TEMP%/pkgscript/zprobe.py`), not in the repo.
+- Test package v4 attached (`dark_bin_testpkg_2026-12-24_v4.zip`): plugin from d534453, exports with -0.0 fix
+  on, probe, README. 48 full/free files pass order_check; 77 files read back; only negzero_fix_off.bin has -0.0.
+  v1-v3 are superseded (still attached; detaching owned uploads needs the user's OK).
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
@@ -349,4 +364,4 @@ this).
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
 | A  | done (S0 session, stopped) | cleanup/a 580a6d8 | merged into task branch |
 | C  | done/idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 788047c | 788047c merged; idle |
-| D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper c58971d | c58971d merged; idle |
+| D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper 1c96e9f | 1c96e9f merged; idle |
