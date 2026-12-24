@@ -132,6 +132,18 @@ this).
   stock files are read by path and never copied. No open question remains on the core side.
   Waiting: user approval of the design. D started 2026-12-24 at the user's request.
 
+### D wrapper progress (2026-12-24, addon/wrapper; D's report, Blender runs not re-run by me)
+- e100d0a encoder (`bsp_encode.py`, `bsp_adapter.py`, Result path in `writer.build_bin` with both
+  u16 budgets), 5655881 fake + test_encode, 649b958 operator (sort "BSP tree (darkbsp)", sidebar
+  report, `dark_bin.select_polys`, planar repair on by default), 7cc6c1e test_operator; cleanup/a
+  merged in (4fd7cdf).
+- D reports: none-path parity byte-identical on 13 IRs and 6 models in 4.5.18 + 5.3.1; hand-built
+  split Result round-trips through binreader.
+- Finding: DTrees quads are up to 0.008 off-plane; a 1e-4 planarity test repairs 140 faces. Asked C
+  to define the NOT_PLANAR tolerance and expose it as an option.
+- C answered D's contract questions (5728eee on core/bsp): the core builds the fork nodes, a full
+  code list, fragments reuse the source normal index and d, output grouped by subobject.
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
