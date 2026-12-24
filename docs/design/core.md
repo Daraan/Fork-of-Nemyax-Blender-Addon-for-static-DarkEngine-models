@@ -932,6 +932,29 @@ from `bench/`; every result has 0 certificate violations and 0 ray errors):
 
 ---
 
+### 7.3 Census of further ideas, 2026-12-24
+
+The user asked for further ways to cut less. Before building any, the core counts how much each
+idea could save on the tree it builds anyway. `params.census = 1` adds `internal.census` to the
+report and changes no tree; `python -I bench/census_table.py` prints the table from a bench run
+with `--param census=1`.
+
+Why the pair test itself is not on the list: with backface culling, face X hides face Y from
+some eye exactly if a point of X is in front of Y's plane and a point of Y is behind X's plane.
+That is the relation of 5.1, so it is exact for a pair, and two faces that straddle each other's
+plane without touching are a real cycle of two, not a false one.
+
+| Idea | What the census counts | Result |
+|---|---|---|
+| 1. Pairwise-correct tree. A face that crosses the split plane may stay whole in one child if no face of the other child is drawn wrongly against it: the eye on the positive side draws the negative child first, so the face must not hide anything there from such an eye, and the other way round (`census::hides_from`, exact for two convex faces). | Cuts where the face could have stayed whole: `whole_loose` against the faces wholly on the other side, `whole_strict` also against every other straddler. | Generated card clusters (10 seeds): 15 to 20 % strict, 46 to 64 % loose. Random triangles (10 seeds): 13 to 19 % and 32 to 55 %. foliage_cluster 14 % and 46 %. DTrees 2 % and 9 %. Simple models: none. |
+| 2. One subtree per cycle group, drawn in fixed order through fork nodes. | Cuts of faces outside the cycle group of the face that gave the plane. | 0 on every model. Dropped. |
+| 3. More planes: planes parallel to a face at any offset (they reuse a stored normal), and planes along 13 fixed directions. | At each node that cut something, the fewest cuts such a plane needs with a whole cyclic face on each side; saved cuts counted at the node only, and only cuts of faces that do not touch the face that gave the chosen plane. | Random triangles 56 to 72 % of the cuts, DTrees 38 %, foliage_cluster 8 to 14 %, card clusters 0 to 4 %, bottles_in_crate all 4. The 13 directions do as well as the face normals. An upper estimate: a cut avoided at one node may come back below it. Today's free planes get 7 to 13 % on the triangles and 2 % on DTrees. |
+| 4. Bound by vertex cover. Two faces that touch need one of them cut along the line their planes share; one cut of a face along a line is a vertex, a touching pair an edge, and the fewest cuts are a minimum vertex cover (`cover.rs`, exact by branch and bound, a range when cut short). Valid for any correct tree, also a pairwise-correct one: every cut is one fragment and one plane, so it serves one (face, line). | `cover_lower`, `cover_upper`. | Equal to the matching bound of `min_cuts` except where several faces meet on one line: potted_plant 4 instead of 2, three double-sided cards on one axis 4 instead of 2. On ten of the eleven simple models the bound equals the cuts of the best tree, and on bottles_in_crate it is 0, which free planes reach. So those minimums are proven, given the argument above. On clusters the best tree has about 2 times the bound (cards, foliage), 3 to 4 times (triangles, DTrees). |
+| 5. Search. | Rows of what lookahead rated (`picks`), and seconds per phase. | Lookahead replaces greedy's pick at 10 to 27 % of the nodes; in 9 of 10 of those it accepts more cut bytes at the node, in 8 of 10 the plane is better balanced, in half it breaks more conflict edges. So balance is worth more than a tie-break. Greedy on DTrees: 0.7 s conflict graph and 1.1 s rating the candidates, of 2 s; both are redone from nothing at every node. |
+
+What follows for the next round: build idea 1 and the planes of idea 3 as opt-in parameters and
+measure real trees; idea 2 is dropped; the cover bound can replace `min_cuts`.
+
 ## 8. Robustness
 
 | Issue | Handling |

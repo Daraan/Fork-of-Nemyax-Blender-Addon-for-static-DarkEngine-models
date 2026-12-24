@@ -46,13 +46,14 @@ impl Graph {
     }
 
     /// Per node: whether it lies on a cycle (its strongly connected component has more than
-    /// one node). Iterative Tarjan, so deep graphs cannot overflow the stack.
-    pub fn cyclic(&self) -> (Vec<bool>, usize) {
+    /// one node); the number of such components; and per node the id of its component.
+    /// Iterative Tarjan, so deep graphs cannot overflow the stack.
+    pub fn cyclic(&self) -> (Vec<bool>, usize, Vec<u32>) {
         const NONE: u32 = u32::MAX;
         let n = self.n;
         let (mut index, mut low) = (vec![NONE; n], vec![0u32; n]);
         let (mut on_stack, mut stack) = (vec![false; n], Vec::new());
-        let mut cyclic = vec![false; n];
+        let (mut cyclic, mut group, mut groups) = (vec![false; n], vec![0u32; n], 0u32);
         let (mut next, mut sccs) = (0u32, 0usize);
         let mut work: Vec<(u32, usize)> = Vec::new();
         for root in 0..n {
@@ -89,12 +90,14 @@ impl Graph {
                     for &x in &comp {
                         on_stack[x as usize] = false;
                         cyclic[x as usize] = comp.len() > 1;
+                        group[x as usize] = groups;
                     }
+                    groups += 1;
                     sccs += usize::from(comp.len() > 1);
                 }
             }
         }
-        (cyclic, sccs)
+        (cyclic, sccs, group)
     }
 
     /// Nodes reachable from `start` along `succ` (forward) or against it (backward).
@@ -184,9 +187,10 @@ mod tests {
     #[test]
     fn cycle_members_are_found_and_the_tail_is_not() {
         let g = graph(5, &[(0, 1), (1, 2), (2, 0), (2, 3), (4, 0)]);
-        let (cyclic, sccs) = g.cyclic();
+        let (cyclic, sccs, group) = g.cyclic();
         assert_eq!(cyclic, vec![true, true, true, false, false]);
         assert_eq!(sccs, 1);
+        assert!(group[0] == group[1] && group[1] == group[2] && group[3] != group[0] && group[4] != group[0] && group[3] != group[4]);
         assert_eq!(g.reach(&cyclic, true), vec![true, true, true, true, false]);
         assert_eq!(g.reach(&cyclic, false), vec![true, true, true, false, true]);
     }

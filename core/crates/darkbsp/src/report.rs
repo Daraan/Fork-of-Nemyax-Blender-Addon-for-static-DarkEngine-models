@@ -202,6 +202,7 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
         );
         let t1 = Instant::now();
         let mut stats = Stats::default();
+        stats.census.on = param(o, "census", 0.0) >= 1.0;
         let (mut trees, mut opaque, mut sub_cuts): (Vec<Tree>, Vec<Vec<PolyId>>, Vec<u64>) = (Vec::new(), Vec::new(), Vec::new());
         for (s, polys) in by_sub.iter().enumerate() {
             // partial mode: opaque polygons are drawn first, unordered and uncut; the tree
@@ -291,6 +292,18 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
         warnings,
         errors,
     );
+    if stats.census.on {
+        let c = &stats.census;
+        let sweep = |s: &crate::census::Sweep| json!({ "cheaper_nodes": s.cheaper_nodes, "zero_nodes": s.zero_nodes, "cuts_saved": s.cuts_saved, "saved_untouching": s.saved_untouching });
+        out.report["internal"]["census"] = json!({
+            "split_nodes": c.split_nodes, "cutting_nodes": c.cutting_nodes, "cuts": c.cuts,
+            "whole_strict": c.whole_strict, "whole_loose": c.whole_loose,
+            "multi_group_nodes": c.multi_group_nodes, "cuts_other_group": c.cuts_other_group,
+            "offset": sweep(&c.offset), "fixed": sweep(&c.fixed),
+            "cover_lower": c.cover.0, "cover_upper": c.cover.1,
+            "picks": c.picks, "seconds": c.seconds,
+        });
+    }
     out.report["strategy_used"] = json!(used);
     out.report["restarts_done"] = json!(restarts_done);
     Ok(out)

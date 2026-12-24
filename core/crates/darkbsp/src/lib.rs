@@ -9,7 +9,9 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+pub mod census;
 mod conflict;
+mod cover;
 mod emit;
 pub mod generate;
 pub mod geom;
