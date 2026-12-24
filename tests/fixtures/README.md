@@ -43,3 +43,33 @@ nodes on them so both versions export the same input.
 
 Main raises this `struct.error` from `Model.__init__`, outside the `try` that should turn it into
 "too many polygons", so the operator would show a Python traceback instead of the message.
+
+## Polygon-chunk bytes (polygons) per fixture
+
+From `python addon/dark_bin/binreader.py`. The conservative core budget is 65535 bytes in total.
+
+| Case | vgs | none | bsp |
+|---|---|---|---|
+| `cube_opaque` | 222 (6) | 222 (6) | 222 (6) |
+| `nested_glass_boxes` | 444 (12) | 444 (12) | 936 (24) |
+| `crossing_planes` | 74 (2) | 74 (2) | 111 (3) |
+| `cyclic_quads` | 111 (3) | 111 (3) | 222 (6) |
+| `foliage_cluster` | 1850 (50) | 1850 (50) | 13844 (374) |
+| `subobjects` (and `_joints`, `_world`, `_custom`) | 1554 (42) | 1554 (42) | 1554 (42) |
+| `mixed`, `mixed_vgroups` | 629 (17) | 629 (17) | 999 (27) |
+| `big_under` | 65527 (1771) | 65527 (1771) | 65527 (1771) |
+| `big_over_total` | 65564 (1772) | 65564 (1772) | 65564 (1772) |
+| `big_over_offset` | REJECT (65601, 1773) | REJECT | REJECT |
+| `dtrees_3b_lod` | 29721 (849) | 29721 (849) | REJECT (207049, 5515 after cuts) |
+
+What main's exporter does with these:
+- No sort mode writes a real BSP tree. `vgs` and `none` keep the stored order; `bsp` cuts with
+  `bisect_plane` and writes one fixed order into one raw node per subobject, so transparency can
+  only be right from some viewpoints. Every fixture has exactly one raw/call/split node per
+  subobject (split nodes only fork to child subobjects, with a dummy plane).
+- `bsp` cuts far more than needed: the nested boxes need no cut but go 12 -> 24 polygons; the
+  foliage grows 7.5x; the DTrees tree 6.5x, over the limit.
+- `big_over_total` is accepted although its total is over 65535: main checks only that each
+  polygon *starts* at or below 65535.
+- DTrees' leaf material has Principled alpha 1.0 (its transparency would come from the texture),
+  so `transparent` is false for it in the IR.
