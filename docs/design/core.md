@@ -31,7 +31,7 @@ Contents: 1 overview · 2 engine traversal model · 3 interface · 4 crate layou
 ```
 Blender mesh ──foreach_get──▶ flat buffers ──▶ darkbsp.build() ──▶ Result ──▶ Python .bin writer
                                                     │
-                    validate ▶ planes ▶ per subobject: Strategy ▶ emit ▶ certificate ▶ report
+                    validate ▶ planes ▶ per subobject: Strategy ▶ emit ▶ report ▶ self-check
 ```
 
 - The core (`darkbsp`, Rust) takes a whole model: vertices, convex planar polygons, per-polygon
@@ -61,7 +61,7 @@ One config object, used by the builder's emission step and by the checker. Defau
 | `plane_d_sign` | `+1`, `-1` | Written split-node d = sign × d, where the plane is n·p + d = 0 (the polygon convention). | stock files (compare a split node's d with a polygon on the same normal index); DromEd test 3 |
 | `eye_front_first` | `behind`, `front` | With the eye on the +n side: which file field's child is drawn first. | stock-file sweep (6.4); DromEd test 3 |
 | `list_order` | `forward`, `reverse` | Draw order inside one polygon list. | DromEd tests 1–2 |
-| `own_lists` | `before_children_after`, `untrusted` | Whether a split/call node draws `pgons_before`, then its children, then `pgons_after`. With `untrusted` the builder emits no before/after lists on split nodes (see 5.2). | stock files; a DromEd probe |
+| `own_lists` | `before_children_after`, `before_only`, `untrusted` | Whether a split/call node draws `pgons_before`, then its children, then `pgons_after`. `before_only`: the builder uses before-lists but no after-lists. That is the part the old exporter exercises in the game (it always writes after = 0). `untrusted`: the builder puts no polygons on split nodes at all (see 5.2). | stock files; a DromEd probe |
 | `on_plane` | `facing_child`, `node_before`, `node_after` | Where polygons lying on a split plane go. `facing_child` is safe under back-face culling (5.2). The others exist to mimic LGS files once we can read some. | stock files |
 | `empty_child` | `raw0`, `offset0`, `offsetFFFF` | How a split node with one empty side is encoded. The builder never produces one (5.2); the reader and checker need it for stock files. | stock files; DromEd test 4 |
 | `backface_cull` | `true`, `false` | Polygons are single-sided (`format.md` 2.6). | — |
@@ -94,7 +94,9 @@ Each model has a `name`. Reports and benchmark rows carry the name and the full 
   the CLI, the benchmark and the tests.
 - No third-party Python dependency. No NumPy.
 - The GIL is released around the build (`Python::detach` in PyO3 0.30).
-- All integer buffers are 32-bit except `poly_flags` (u8).
+- All integer buffers are 32-bit except `poly_flags` (u8). They are accepted by item size,
+  signed or unsigned (`array('i')` from `foreach_get` works). Values must be non-negative except
+  in `subobj_parent`.
 
 ### 3.2 Python API (package `darkbsp`)
 
@@ -120,7 +122,7 @@ class Traversal:             # section 2; defaults = preset "H0"
     plane_d_sign: int = 1
     eye_front_first: str = "behind"
     list_order: str = "forward"
-    own_lists: str = "before_children_after"
+    own_lists: str = "before_children_after"   # | "before_only" | "untrusted"
     on_plane: str = "facing_child"
     empty_child: str = "raw0"
     backface_cull: bool = True
@@ -299,6 +301,7 @@ pub struct Subobject { pub parent: i32, pub sphere: [f32; 4], pub anchor: [f32; 
 #[derive(Serialize, Deserialize)] pub struct Traversal { /* as in 3.2 */ }
 
 pub struct Output { /* the arrays of 3.3 as Vec<_> */ pub report: Report }
+/// validate -> planes -> per subobject: Strategy -> emit -> report. Does not run the certificate.
 pub fn build(mesh: &Mesh, options: &Options) -> Result<Output, InputError>;
 
 /// One ordering approach. Receives the order-sensitive polygons of one subobject.
@@ -356,7 +359,13 @@ bench/                      own cargo package (bin). Depends on `darkbsp` and `o
 ```
 
 - Dependencies: `serde`, `serde_json`, `rayon` (lib and checker); `pyo3` 0.30 (`darkbsp-py` only);
-  `proptest` (dev). The wheel links `darkbsp` and the certificate part of `order_check`.
+  `proptest` (dev).
+- Dependency edges, one way only: `darkbsp-py` → `darkbsp` and `order_check`; `bench` → `darkbsp`
+  and `order_check`. `darkbsp` and `order_check` never depend on each other. The self-check is
+  therefore run by the binding layer, not inside `darkbsp::build`: `darkbsp-py` (and `bench`) copy
+  the `Output` arrays into `order_check`'s own input struct, in process, without JSON, call the
+  certificate and add its result to the report. `order_check` has its own `Traversal` type that
+  reads the same JSON.
 - Build on this machine as in the spike: gnu host toolchain, `PYO3_USE_RAW_DYLIB=0`,
   `PYO3_CROSS_LIB_DIR=<uv python 3.11>\libs`.
 - `tools/order_check` and `bench` are separate packages, not workspace members: the missing
@@ -408,8 +417,9 @@ For the polygon set M of one tree node:
    - *Middle* = the rest: the cyclic SCCs and whatever is ordered between them.
 
    Before and after go uncut into the split node's `pgons_before` and `pgons_after`. Only the
-   middle is partitioned. With `own_lists = "untrusted"` nothing is peeled off and all of M is
-   partitioned, which costs more cuts but depends on fewer unknowns.
+   middle is partitioned. With `own_lists = "before_only"` the after-set joins the middle. With
+   `"untrusted"` nothing is peeled off and all of M is partitioned. Each step costs more cuts but
+   depends on fewer unknowns.
 4. Candidate planes: the planes of polygons in cyclic SCCs, deduplicated. For each, classify the
    middle into negative, positive, on-plane and straddling. Drop candidates that leave one side
    empty.
@@ -441,7 +451,7 @@ Each is a `Strategy`. The three D-family ones differ only in how step 5 picks th
 | `lookahead` (D+B) | Same score, but each of the top 8 candidates is rated by its own cost plus the best greedy cost in both children. Deterministic. | Measures whether greedy's short sight costs bytes on real models. |
 | `restarts` (D+C) | Picks among the top k with probability ∝ exp(−score / T). Runs many seeded builds in parallel, keeps the best. Restart 0 is plain greedy, so it is never worse. | The only approach that turns time into bytes. This is what rescues a model that greedy puts over the limit. |
 | `baseline_old` | Port of the old exporter: `rate()` plane choice, cut every straddler, assign by centroid sign, flatten to **one static list** (`io_scene_dark_bin.py:1684-1765`). | What users have today. Expected to show ordering errors on any cyclic model. |
-| `baseline_qbsp` | Classic autopartition down to the leaves, no conflict stop, score `5·facing − 5·splits − abs(front − back)` (qbsp3). Emits a real split tree. | The textbook reference. Shows what the conflict stop saves. |
+| `baseline_qbsp` | Classic autopartition with no conflict stop and no before/after peeling: it keeps splitting while any polygon plane has polygons on both sides, with the score `5·facing − 5·splits − abs(front − back)` (qbsp3). It uses the driver's partition rules (on-plane polygons to the facing child, one-sided candidates dropped). When no candidate is left, no polygon has a vertex behind another's plane, so the rest is a list. It never emits an empty child either. | The textbook reference. Shows what the conflict stop saves. |
 | `none` | Input order, one list per subobject. | Stub parity, byte oracle against the old exporter. |
 | `auto` | `greedy`. If the result is over a budget, `restarts` until `time_budget_ms`. | Shipping default. |
 
@@ -461,16 +471,19 @@ pre-merge, T-junction repair.
 
 - **Full mode.** Every polygon is order-sensitive. Correct for a painter's renderer and for a
   z-buffered one. The default.
-- **Partial mode.** Opaque polygons are not ordered and never cut. They go into the before-list of
-  a `call` node at the subobject's root; the tree behind it covers translucent polygons only:
+- **Partial mode.** Opaque polygons are not ordered and never cut. The tree covers translucent
+  polygons only, and the opaque ones are drawn before it:
 
   ```
-  subobj(i) ─▶ call(before = all opaque, callee = tree over translucent polygons)
+  tree is one list:   subobj(i) ─▶ raw(opaque…, translucent list)
+  tree has a split:   subobj(i) ─▶ split(pgons_before = all opaque, plane, children…)
   ```
 
-  This is the layout of `format.md` section 5. It is valid only if opaque polygons are depth-tested
-  and write depth. "Draw these polygons, then the callee" is the one list semantic the old exporter
-  already exercises in the game.
+  This follows `format.md` section 5 and needs no extra node. It is valid only if opaque polygons
+  are depth-tested and write depth. It relies on "a split node draws `pgons_before` before its
+  children". The old exporter writes such lists (on its dummy-plane split nodes) and they do get
+  drawn in the game, but nothing proves they are drawn *before* the children. With
+  `own_lists = "untrusted"` partial mode is refused with an error; use full mode then.
 - **Legacy layout** (`strategy = "none"`, and any subobject whose tree is a single list): exactly
   what `io_scene_dark_bin.py:776-831` writes. Per subobject, in index order: `subobj`, then a raw
   node (no children), a `call` node (one child) or the dummy-split chain (two or more).
@@ -518,7 +531,8 @@ For every pair of polygons in one subobject, the lowest common node gives their 
 A pass proves the order correct for every viewpoint, under the traversal model and the occ()
 model. Violations are listed as pairs, in two classes: *hard* (violated by more than ε) and
 *epsilon band* (inside the thick plane). Cost: milliseconds to a fraction of a second at 5000
-polygons. The wheel includes it, so every export runs it (`self_check`).
+polygons. The wheel includes it and the binding layer runs it on every export (`self_check`,
+section 4).
 
 ### 6.2 Raster check (empirical)
 
@@ -622,7 +636,8 @@ run. M7 depends on A's reader and on the Python writer learning to encode split 
 1. **Traversal semantics are guesses.** A tree that is perfect under H0 can render wrong in the
    engine. Mitigation: everything is parametrised; stock files or DromEd settle it (6.4).
 2. **Before/after lists with real planes were never exercised** by the old exporter (it writes
-   after = 0 everywhere). If they misbehave, `own_lists = "untrusted"` works but costs cuts.
+   after = 0 everywhere, and its split nodes carry a dummy plane). If they misbehave,
+   `own_lists = "before_only"` or `"untrusted"` works but costs cuts.
 3. **Partial mode rests on an unconfirmed z-buffer.** Hence `full` as default.
 4. **Order across subobjects** is positional and static. A subobject with translucent polygons and
    a moving child, or the reverse, can render wrong in some poses. The checker works per subobject
@@ -665,6 +680,12 @@ run. M7 depends on A's reader and on the Python writer learning to encode split 
 - The z-buffer hypothesis behind partial mode.
 - The attach rule for child subobjects (5.4) and whether a `subobj` node may be the callee of a
   `call` node inside a deeper tree. The old exporter only calls it from the root.
+- That a split node draws `pgons_before` before its children when it has a real plane and real
+  subtrees. Partial mode and the before-lists of 5.2 depend on it.
+- That PyO3's typed `PyBuffer` accepts a signed 32-bit buffer where unsigned is expected. If not,
+  the binding tries both formats. To check at M1.
+- The per-polygon material that the brief lists as an input is left out on purpose (3.4). If
+  pre-merge is added later it comes back as an optional field.
 - The soundness arguments for `facing_child`, for termination and for the certificate are my own
   reasoning. They are not taken from a source and are not yet tested.
 - `docs/model_ir.md` and the bpy-free reader from session A do not exist yet. The checker's input
