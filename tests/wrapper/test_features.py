@@ -109,7 +109,7 @@ def check_transforms():
     normals = binreader.read_bin(writer.build_bin(fixed))["normals"]
     check(not any(has_negative_zero(n) for n in normals) and len(normals) == 6,
           f"fix_zero_normals: nested_glass_boxes.bsp 7 -> {len(normals)} normals, no -0.0")
-    check(writer.FIX_ZERO_NORMALS is False, "FIX_ZERO_NORMALS default off (fixtures unchanged)")
+    check(writer.FIX_ZERO_NORMALS is True, "FIX_ZERO_NORMALS default on (fixture tests pin it off)")
 
 
 def main():

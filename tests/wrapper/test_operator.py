@@ -12,6 +12,7 @@ switches off); material_ir is checked on linked-emission and custom-property mat
 polygon id, and a clean refusal when darkbsp is missing.
 """
 
+import math
 import os
 import sys
 import tempfile
@@ -96,6 +97,19 @@ for free, cuts in ((False, 4), (True, 0)):
     text = "\n".join(report()["lines"])
     check(f"cuts: {cuts}," in text and ("free split planes" in text) == free,
           f"bottles_in_crate free planes {free}: {report()['lines'][3:]}")
+
+# 1c. -0.0 fix on by default (writer.FIX_ZERO_NORMALS): no -0.0 normal, nested_glass_boxes 7 -> 6
+default = bpy.ops.export_scene.dark_bin.get_rna_type().properties["fix_zero_normals"].default
+by_name["nested_glass_boxes"][0]()
+opts = cases.options("none", by_name["nested_glass_boxes"][1])
+del opts["fix_zero_normals"]  # the exporter's default path
+path = os.path.join(out_dir, "negzero_default.bin")
+export_bin.do_export(path, opts)
+with open(path, "rb") as f:
+    normals = export_bin.binreader.read_bin(f.read())["normals"]
+check(default is True and len(normals) == 6
+      and not any(math.copysign(1, c) < 0 and c == 0 for n in normals for c in n),
+      f"-0.0 fix default on (property {default}): {len(normals)} normals, no -0.0")
 
 # 2. legacy sort still reports
 by_name["cube_opaque"][0]()

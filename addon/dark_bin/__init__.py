@@ -99,8 +99,8 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
     fix_zero_normals: BoolProperty(
         name="Positive zero in normals",
         default=writer.FIX_ZERO_NORMALS,
-        description="Write -0.0 face normal components as 0.0 (WIP branch fix; changes the"
-                    " bytes of many existing models)")
+        description="Write -0.0 face normal components as 0.0 (WIP branch fix). Off gives the"
+                    " old exporter's bytes")
     node_texture: BoolProperty(
         name="Use image instead of material name",
         default=True,
