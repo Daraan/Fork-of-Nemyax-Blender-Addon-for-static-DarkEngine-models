@@ -11,7 +11,7 @@ import bmesh
 import bpy
 import mathutils as mu
 
-from . import writer
+from . import binreader, bsp_adapter, bsp_encode, writer
 
 # Joints have to be named @_##Name the second character
 re_joint = re.compile(r"@\D*(?P<number>\d+)(?P<name>.*)", re.IGNORECASE)
@@ -121,7 +121,10 @@ def calc_center(pts):
     return mu.Vector((x,y,z))
 
 
-def get_mesh(obj, materials): # and tweak materials
+SRC_LAYER = "dark_src"  # int face layer: index into face_src, only when face_src is tracked
+
+
+def get_mesh(obj, materials, face_src=None, triangulate=()): # and tweak materials
     mat_slot_lookup = {}
     for i in range(len(obj.material_slots)):
         maybe_mat = obj.material_slots[i].material
@@ -131,6 +134,17 @@ def get_mesh(obj, materials): # and tweak materials
     #bm.from_object(obj, bpy.context.scene)
     # Old code gave depsgraph wanted error just inserted not sure what this is about.
     bm.from_object(obj, bpy.context.evaluated_depsgraph_get())
+    if face_src is not None:
+        # Remember (object, face index) per face. Face indices are those of the evaluated mesh:
+        # equal to the user's faces only without topology-changing modifiers.
+        bm.faces.layers.int.verify()  # the unnamed sort layer first, so verify() keeps returning it
+        src = bm.faces.layers.int.new(SRC_LAYER)
+        for f in bm.faces:
+            f[src] = len(face_src)
+            face_src.append((obj.name, f.index))
+        if triangulate:  # repair on this temporary copy, never on the user's mesh
+            bad = [f for f in bm.faces if face_src[f[src]] in triangulate]
+            bmesh.ops.triangulate(bm, faces=bad)
 
     strip_wires(bm) # goodbye, box tweak hack
     uvs = bm.loops.layers.uv.verify()
@@ -149,6 +163,10 @@ def append_bmesh(bm1, bm2, matrix):
     uvs_orig = bm2.loops.layers.uv.verify()
     ord = bm1.faces.layers.int.verify()
     ord_orig = bm2.faces.layers.int.verify()
+    src_orig = bm2.faces.layers.int.get(SRC_LAYER)
+    src = None
+    if src_orig is not None:
+        src = bm1.faces.layers.int.get(SRC_LAYER) or bm1.faces.layers.int.new(SRC_LAYER)
     vs_so_far = len(bm1.verts)
     for v in bm2.verts:
         bm1.verts.new(v.co)
@@ -160,6 +178,8 @@ def append_bmesh(bm1, bm2, matrix):
             nf = bm1.faces.new(
                 [bm1.verts[vs_so_far+v.index] for v in f.verts])
             nf[ord] = f[ord_orig]
+            if src is not None:
+                nf[src] = f[src_orig]
         except ValueError:
             continue
         for i in range(len(f.loops)):
@@ -277,7 +297,7 @@ def prep_vg_based_ordering(objs, bms):
                     f[ord] = mark
 
 
-def prep_subs(all_objs, materials, use_origin, sorting):
+def prep_subs(all_objs, materials, use_origin, sorting, face_src=None, triangulate=()):
     bbox, root, gen2, gen3_plus = categorize_objs(all_objs)
     # Sort
     # Ordering by their @s__XX name in case of some extreme sub joints are wanted.
@@ -285,10 +305,10 @@ def prep_subs(all_objs, materials, use_origin, sorting):
     gen3_plus.sort(key=lambda kv: (kv.name.casefold() if kv.name[0] != "@" else re_joint.match(kv.name)['name']))
     # Doing for gen2 as well as it would be consistent, root meshes get combined and are sorted by name already.
     gen2.sort(key=lambda kv: (kv.name.casefold() if kv.name[0] != "@" else re_joint.match(kv.name)['name']))
-    
-    root_meshes = [get_mesh(o, materials) for o in root]
-    gen2_meshes = [get_mesh(o, materials) for o in gen2]
-    gen3_plus_meshes = [get_mesh(o, materials) for o in gen3_plus]
+
+    root_meshes = [get_mesh(o, materials, face_src, triangulate) for o in root]
+    gen2_meshes = [get_mesh(o, materials, face_src, triangulate) for o in gen2]
+    gen3_plus_meshes = [get_mesh(o, materials, face_src, triangulate) for o in gen3_plus]
     if sorting == 'vgs':
         prep_vg_based_ordering(root, root_meshes)
         for a, b in zip(gen2, gen2_meshes):
@@ -584,18 +604,27 @@ def subobject_ir(sub):
     }
 
 
-def extract_ir(options):
-    """Build the intermediate model from the scene. Returns (ir, None) or (None, message)."""
+def extract_ir(options, face_ids=None, triangulate=()):
+    """Build the intermediate model from the scene. Returns (ir, None) or (None, message).
+
+    face_ids: a list to fill with (object name, face index) per IR polygon, in IR order (the
+    darkbsp input polygon ids). triangulate: such pairs to triangulate on the temporary copy."""
     objs = get_objs_toexport(options['export_filter'])
     if not objs:
         return None, "Nothing to export."
     materials = gather_materials(objs)
+    face_src = [] if face_ids is not None else None
     root_sub, bbox = prep_subs(
         objs,
         materials,
         options['use_origin'],
-        options['sorting'])
+        options['sorting'],
+        face_src, triangulate)
     subs = root_sub.list_subtree()
+    if face_ids is not None:
+        for s in subs:
+            src = s.mesh.faces.layers.int[SRC_LAYER]
+            face_ids += [face_src[f[src]] for f in s.mesh.faces]
     ir = {
         "schema": "dark-bin-ir/1",
         "use_trans": bool(options['clear']),
@@ -610,14 +639,72 @@ def extract_ir(options):
     return ir, None
 
 
+# Report of the last export, for the operator and the "Dark BIN" panel: "lines" (text),
+# "items" (code, polygon ids) to select, "face_ids" (object name, face index) per polygon id.
+LAST_REPORT = {"lines": [], "items": [], "face_ids": []}
+
+
+def _set_report(report, data=None, face_ids=()):
+    summary = binreader.summary(binreader.read_bin(data)) if data else None
+    LAST_REPORT.update(
+        lines=bsp_adapter.report_lines(report, summary),
+        items=[(e.get("code", "?"), list(e.get("polys", [])))
+               for kind in ("errors", "warnings") for e in report.get(kind, []) if e.get("polys")],
+        face_ids=list(face_ids))
+
+
 def do_export(file_path, options):
+    if options['sorting'] == 'tree':
+        return _export_tree(file_path, options)
     ir, msg = extract_ir(options)
     if ir is None:
         return (msg, {'CANCELLED'})
     try:
         bin_bytes = writer.build_bin(ir)
     except writer.BinLimitError as e:
+        _set_report({})
         return ("The model has too many polygons. Export cancelled. (" + str(e) + ")", {'CANCELLED'})
     with open(file_path, 'wb') as f:
         f.write(bin_bytes)
+    _set_report({}, bin_bytes)
+    return ("File \"" + file_path + "\" written successfully.", {'FINISHED'})
+
+
+def _export_tree(file_path, options):
+    """Sort with the darkbsp core (bsp_adapter), repair bad faces if allowed, write the tree."""
+    LAST_REPORT.update(lines=[], items=[], face_ids=[])
+    if bsp_adapter.load() is None:
+        LAST_REPORT["lines"] = ["backend: darkbsp missing (extension built without the core)"]
+        return ("darkbsp is missing: this build has no BSP core. Export cancelled.", {'CANCELLED'})
+    ir_options = dict(options, sorting='none')  # the tree replaces every legacy sort
+    args = (None if options['bsp_mode'] == 'default' else options['bsp_mode'],
+            options['bsp_strategy'], options['bsp_time_budget'], options['bsp_traversal'])
+    face_ids = []
+    ir, msg = extract_ir(ir_options, face_ids)
+    if ir is None:
+        return (msg, {'CANCELLED'})
+    res, report = bsp_adapter.build(ir, *args)
+    bad = bsp_adapter.repairable_polys(report)
+    if bad and options['bsp_repair']:
+        tri = {face_ids[i] for i in bad}
+        face_ids = []
+        ir, msg = extract_ir(ir_options, face_ids, tri)
+        res, report = bsp_adapter.build(ir, *args)
+        report.setdefault("warnings", []).append({
+            "code": "REPAIRED", "polys": [i for i, f in enumerate(face_ids) if f in tri],
+            "msg": f"triangulated {len(tri)} non-planar / non-convex face(s) on a temporary copy"})
+    if not report.get("ok"):
+        _set_report(report, face_ids=face_ids)
+        first = (report.get("errors") or [{"code": "NOT_OK", "msg": ""}])[0]
+        return (f"BSP build failed: {first.get('code')} {first.get('msg', '')}. Export cancelled.",
+                {'CANCELLED'})
+    try:
+        bin_bytes = bsp_encode.encode(ir, res)
+    except (writer.BinLimitError, bsp_encode.EncodeError) as e:
+        report.setdefault("errors", []).append({"code": "WRITER", "polys": [], "msg": str(e)})
+        _set_report(report, face_ids=face_ids)
+        return (f"Export cancelled: {e}", {'CANCELLED'})
+    with open(file_path, 'wb') as f:
+        f.write(bin_bytes)
+    _set_report(report, bin_bytes, face_ids)
     return ("File \"" + file_path + "\" written successfully.", {'FINISHED'})
