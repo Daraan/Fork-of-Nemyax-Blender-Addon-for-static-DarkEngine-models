@@ -332,6 +332,14 @@ class NativeOrdering(unittest.TestCase):
                 self.assertTrue(rep["ok"], rep["errors"])
                 self.assertEqual(rep["self_check"]["hard"], 0)
 
+    def test_auto_searches_with_lookahead_when_greedy_is_over_a_budget(self):
+        m = load_model("foliage_cluster")
+        greedy = darkbsp.build(m, darkbsp.Options(strategy="greedy")).report["budgets"]["pgon_bytes"]
+        rep = darkbsp.build(m, darkbsp.Options(pgon_limit=greedy - 1, time_budget_ms=120000)).report
+        self.assertEqual((rep["strategy_used"], rep["restarts_done"]), ("lookahead", 0))
+        self.assertTrue(rep["ok"], rep["errors"])
+        self.assertLess(rep["budgets"]["pgon_bytes"], greedy)
+
     def test_every_strategy_answers_under_its_own_name(self):
         m = load_model("foliage_cluster")
         for name in ("lookahead", "restarts", "baseline_qbsp", "baseline_old"):

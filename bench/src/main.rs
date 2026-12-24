@@ -116,6 +116,7 @@ fn main() {
                     r["internal"]["cuts_touching"], r["internal"]["mutual_pairs"], r["internal"]["mutual_touching"], r["internal"]["min_cuts"]).unwrap();
                 let row: Value = json!({ "model": name, "mode": mode, "strategy": strategy, "traversal": r["traversal"],
                     "counts": c, "budgets": b, "internal": r["internal"], "errors": codes,
+                    "warnings": r["warnings"].as_array().unwrap().iter().filter_map(|w| w["code"].as_str()).collect::<Vec<_>>(),
                     "strategy_used": r["strategy_used"], "restarts_done": r["restarts_done"], "seed": seed, "time_budget_ms": time_ms, "params": params,
                     "check": { "hard": hard, "band": band, "structure": structure, "ray_errors": ray_errors }, "ms": ms });
                 writeln!(jsonl, "{row}").unwrap();
