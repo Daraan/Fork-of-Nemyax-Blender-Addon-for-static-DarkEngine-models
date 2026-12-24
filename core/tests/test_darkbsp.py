@@ -1,0 +1,314 @@
+"""Tests of the `darkbsp` Python package (stdlib only):
+
+    python core/tests/test_darkbsp.py            # whatever backend imports (native, else stub)
+    python core/tests/test_darkbsp.py --stub     # force the pure-Python stub
+
+They run against both backends. With the native module present they also compare it with the
+stub (strategy "none" must give identical buffers).
+"""
+
+import json
+import math
+import os
+import struct
+import sys
+import unittest
+from array import array
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+MODELS = os.path.join(REPO, "tests", "models")
+sys.path.insert(0, os.path.join(REPO, "core", "python"))
+
+FORCE_STUB = "--stub" in sys.argv
+if FORCE_STUB:
+    sys.argv.remove("--stub")
+    os.environ["DARKBSP_FORCE_STUB"] = "1"
+
+import darkbsp  # noqa: E402
+from darkbsp import _stub  # noqa: E402
+
+ARRAYS = ("new_vertices", "new_vert_src", "new_vert_t", "new_vert_subobject", "poly_loop_start",
+          "loop_vertex", "loop_corner", "poly_source", "poly_offset", "corner_src", "corner_t",
+          "node_type", "node_offset", "node_a", "node_b", "node_plane", "node_plane_poly",
+          "node_sphere", "node_list_start", "node_list", "node_before", "subobj_node")
+
+# tests/fixtures/README.md, column "none": polygon-chunk bytes (polygons)
+FIXTURE_BYTES = {
+    "cube_opaque": (222, 6), "nested_glass_boxes": (444, 12), "crossing_planes": (74, 2),
+    "cyclic_quads": (111, 3), "foliage_cluster": (1850, 50), "subobjects": (1554, 42),
+    "mixed": (629, 17), "big_under": (65527, 1771), "big_over_total": (65564, 1772),
+    "big_over_offset": (65601, 1773),
+}
+
+
+def load_model(name):
+    """tests/models/<name>.json -> darkbsp.Mesh (core.md 3.4, mapping from A's schema)."""
+    with open(os.path.join(MODELS, name + ".json")) as f:
+        m = json.load(f)
+    b = dict(vertices=array("f"), poly_loop_start=array("I", [0]), loop_vertex=array("I"),
+             poly_flags=array("B"), poly_subobject=array("I"), subobj_parent=array("i"),
+             subobj_sphere=array("f"), subobj_anchor=array("f"))
+    base = 0
+    for s, sub in enumerate(m["subobjects"]):
+        vs = sub["vertices"]
+        for v in vs:
+            b["vertices"].extend(v)
+        for p in sub["polygons"]:
+            b["loop_vertex"].extend(base + i for i in p["v"])
+            b["poly_loop_start"].append(len(b["loop_vertex"]))
+            b["poly_flags"].append(darkbsp.FLAG_TRANSLUCENT if m["materials"][p["mat"]]["transparent"] else 0)
+            b["poly_subobject"].append(s)
+        b["subobj_parent"].append(-1 if sub["parent"] is None else sub["parent"])
+        lo = [min(v[k] for v in vs) for k in range(3)]
+        hi = [max(v[k] for v in vs) for k in range(3)]
+        b["subobj_sphere"].extend([(lo[k] + hi[k]) / 2 for k in range(3)] + [math.dist(lo, hi) / 2])
+        mat = sub["matrix"]
+        b["subobj_anchor"].extend([mat[0][3], mat[1][3], mat[2][3]])
+        base += len(vs)
+    return darkbsp.Mesh(**b)
+
+
+def quad_mesh(quads, flags=None, planes=None, subobject=None, parents=(-1,)):
+    """Mesh from a list of corner lists (each corner an (x, y, z))."""
+    b = dict(vertices=array("f"), poly_loop_start=array("I", [0]), loop_vertex=array("I"),
+             poly_flags=array("B"), poly_subobject=array("I"))
+    for i, q in enumerate(quads):
+        for c in q:
+            b["loop_vertex"].append(len(b["vertices"]) // 3)
+            b["vertices"].extend(c)
+        b["poly_loop_start"].append(len(b["loop_vertex"]))
+        b["poly_flags"].append(flags[i] if flags else darkbsp.FLAG_TRANSLUCENT)
+        b["poly_subobject"].append(subobject[i] if subobject else 0)
+    S = len(parents)
+    return darkbsp.Mesh(subobj_parent=array("i", parents), subobj_sphere=array("f", [0, 0, 0, 1] * S),
+                        subobj_anchor=array("f", [0, 0, 0] * S),
+                        poly_planes=None if planes is None else array("f", [x for p in planes for x in p]),
+                        **b)
+
+
+SQUARE = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+
+
+def none(**kw):
+    return darkbsp.Options(strategy="none", **kw)
+
+
+def codes(entries):
+    return {e["code"]: e["polys"] for e in entries}
+
+
+class Backend(unittest.TestCase):
+    def test_backend_is_named(self):
+        self.assertIn(darkbsp.BACKEND, ("native", "stub"))
+        if FORCE_STUB:
+            self.assertEqual(darkbsp.BACKEND, "stub")
+        self.assertIsInstance(darkbsp.version(), str)
+
+
+class NoneStrategy(unittest.TestCase):
+    def test_polygon_bytes_match_the_fixture_table(self):
+        for name, (nbytes, npolys) in FIXTURE_BYTES.items():
+            with self.subTest(model=name):
+                r = darkbsp.build(load_model(name), none())
+                rep = r.report
+                self.assertTrue(rep["built"])
+                self.assertEqual(rep["budgets"]["pgon_bytes"], nbytes)
+                self.assertEqual(rep["counts"]["polys_out"], npolys)
+                self.assertEqual(len(r.poly_source), npolys)
+                fits = nbytes <= 65535
+                self.assertEqual(rep["budgets"]["fits"], fits)
+                self.assertEqual(rep["ok"], fits)
+                self.assertEqual("PGON_BUDGET" in codes(rep["errors"]), not fits)
+
+    def test_none_keeps_input_order_and_offsets_are_cumulative(self):
+        r = darkbsp.build(load_model("mixed"), none())
+        self.assertEqual(list(r.poly_source), list(range(17)))
+        off = 0
+        for q in range(17):
+            self.assertEqual(r.poly_offset[q], off)
+            off += 13 + 6 * (r.poly_loop_start[q + 1] - r.poly_loop_start[q])
+        self.assertEqual(list(r.loop_corner), list(range(len(r.loop_corner))))
+        self.assertEqual(len(r.new_vert_t), 0)
+
+    def test_legacy_node_layout_per_subobject(self):
+        m = load_model("subobjects")
+        r = darkbsp.build(m, none())
+        S = len(m.subobj_parent)
+        kids = [[c for c in range(S) if m.subobj_parent[c] == s] for s in range(S)]
+        self.assertEqual(len(r.subobj_node), S)
+        size = {0: 19, 1: 31, 2: 23, 4: 3}
+        off = 0
+        for i, t in enumerate(r.node_type):  # offsets follow the node sizes of format.md
+            self.assertEqual(r.node_offset[i], off)
+            n = r.node_list_start[i + 1] - r.node_list_start[i]
+            off += size[t] + 2 * n
+        self.assertEqual(r.report["budgets"]["node_bytes"], off)
+        for s in range(S):
+            i = r.subobj_node[s]
+            self.assertEqual((r.node_type[i], r.node_a[i]), (4, s))
+            k = kids[s]
+            if not k:
+                self.assertEqual(r.node_type[i + 1], 0)
+            elif len(k) == 1:
+                self.assertEqual((r.node_type[i + 1], r.node_a[i + 1]), (2, r.subobj_node[k[0]]))
+            else:  # fork chain: k-1 split rows with a zero plane; the first carries the list
+                for j in range(len(k) - 1):
+                    row = i + 1 + j
+                    self.assertEqual(r.node_type[row], 1)
+                    self.assertEqual(r.node_plane_poly[row], -1)
+                    self.assertEqual(list(r.node_plane[4 * row:4 * row + 4]), [0.0] * 4)
+                    self.assertEqual(r.node_a[row], r.subobj_node[k[j]])
+                    last = j == len(k) - 2
+                    self.assertEqual(r.node_b[row], r.subobj_node[k[-1]] if last else row + 1)
+                    n = r.node_list_start[row + 1] - r.node_list_start[row]
+                    self.assertEqual(n > 0, j == 0)
+                    self.assertEqual(r.node_before[row], n)
+        self.assertGreater(r.report["counts"]["fork_nodes"], 0)
+        self.assertEqual(r.report["counts"]["split_nodes"], 0)
+
+    def test_output_is_grouped_by_subobject_even_if_the_input_is_not(self):
+        m = quad_mesh([SQUARE, SQUARE, SQUARE], subobject=[1, 0, 1], parents=(-1, 0))
+        r = darkbsp.build(m, none())
+        self.assertEqual(list(r.poly_source), [1, 0, 2])
+
+    def test_every_polygon_is_in_exactly_one_list(self):
+        r = darkbsp.build(load_model("subobjects"), none())
+        self.assertEqual(sorted(r.node_list), list(range(42)))
+
+    def test_untextured_flag_shrinks_the_record(self):
+        r = darkbsp.build(quad_mesh([SQUARE], flags=[darkbsp.FLAG_UNTEXTURED]), none())
+        self.assertEqual(r.report["budgets"]["pgon_bytes"], 13 + 4 * 4)
+
+    def test_partial_mode_lists_opaque_polygons_first(self):
+        m = quad_mesh([SQUARE, SQUARE, SQUARE], flags=[darkbsp.FLAG_TRANSLUCENT, 0, 0])
+        r = darkbsp.build(m, none(mode="partial"))
+        self.assertEqual(list(r.poly_source), [1, 2, 0])
+
+    def test_partial_mode_is_refused_when_own_lists_are_untrusted(self):
+        t = darkbsp.Traversal(own_lists="untrusted")
+        r = darkbsp.build(quad_mesh([SQUARE]), none(mode="partial", traversal=t))
+        self.assertEqual(codes(r.report["errors"]), {"MODE_UNSUPPORTED": []})
+        self.assertFalse(r.report["built"])
+
+
+class Validation(unittest.TestCase):
+    def check(self, quads, code, **kw):
+        r = darkbsp.build(quad_mesh(quads, **kw), none())
+        self.assertEqual(codes(r.report["errors"]), {code: [0]})
+        self.assertFalse(r.report["built"])
+        self.assertFalse(r.report["ok"])
+        for a in ARRAYS:
+            self.assertEqual(len(getattr(r, a)), 0, a)
+
+    def test_zero_area_face_is_degenerate(self):
+        self.check([[(0, 0, 0), (1, 0, 0), (2, 0, 0)]], "DEGENERATE")
+
+    def test_repeated_corner_is_degenerate(self):
+        self.check([[(0, 0, 0), (1, 0, 0), (1, 0, 0), (0, 1, 0)]], "DEGENERATE")
+
+    def test_folded_quad_is_not_planar(self):
+        self.check([[(0, 0, 0), (1, 0, 0), (1, 1, 0.2), (0, 1, 0)]], "NOT_PLANAR")
+
+    def test_arrow_quad_is_not_convex(self):
+        self.check([[(0, 0, 0), (2, 0, 0), (0.5, 0.5, 0), (0, 2, 0)]], "NOT_CONVEX")
+
+    def test_nan_is_non_finite(self):
+        self.check([[(0, 0, 0), (1, 0, float("nan")), (1, 1, 0), (0, 1, 0)]], "NON_FINITE")
+
+    def test_plane_against_the_winding_is_a_mismatch(self):
+        self.check([SQUARE], "PLANE_MISMATCH", planes=[(0, 0, -1, 0)])
+
+    def test_wrong_d_on_a_flat_face_is_a_mismatch(self):
+        self.check([SQUARE], "PLANE_MISMATCH", planes=[(0, 0, 1, -0.5)])
+
+    def test_all_bad_faces_are_listed_in_one_call(self):
+        bad = [(0, 0, 0), (1, 0, 0), (1, 1, 0.2), (0, 1, 0)]
+        r = darkbsp.build(quad_mesh([bad, SQUARE, bad]), none())
+        self.assertEqual(codes(r.report["errors"]), {"NOT_PLANAR": [0, 2]})
+
+    def test_small_warp_is_kept_and_reported(self):
+        warped = [(0, 0, 0.002), (1, 0, -0.002), (1, 1, 0.002), (0, 1, -0.002)]
+        r = darkbsp.build(quad_mesh([warped]), none())
+        self.assertTrue(r.report["ok"])
+        self.assertEqual(codes(r.report["warnings"]).get("OFF_PLANE"), [0])
+        self.assertAlmostEqual(r.report["counts"]["max_off_plane"], 0.002, places=5)
+        strict = darkbsp.build(quad_mesh([warped]), none(planar_tol=0.0))
+        self.assertEqual(codes(strict.report["errors"]), {"NOT_PLANAR": [0]})
+
+    def test_malformed_buffers_raise_value_error(self):
+        m = quad_mesh([SQUARE])
+        bad = [
+            dict(vertices=array("f", [0.0] * 11)),             # not a multiple of 3
+            dict(poly_flags=array("B", [0, 0])),               # P mismatch
+            dict(loop_vertex=array("I", [0, 1, 2, 99])),       # index out of range
+            dict(vertices=array("d", [0.0] * 12)),             # wrong item size
+            dict(subobj_parent=array("i", [0])),               # parent not before child
+            dict(poly_subobject=array("I", [3])),              # subobject out of range
+        ]
+        for change in bad:
+            with self.subTest(change=list(change)):
+                fields = {f: getattr(m, f) for f in m.__dataclass_fields__}
+                fields.update(change)
+                with self.assertRaises(ValueError):
+                    darkbsp.build(darkbsp.Mesh(**fields), none())
+
+    def test_unknown_option_values_raise_value_error(self):
+        for kw in (dict(strategy="best"), dict(mode="half"), dict(planar_tol=0.5),
+                   dict(traversal=darkbsp.Traversal(list_order="sideways"))):
+            with self.subTest(kw=kw):
+                with self.assertRaises(ValueError):
+                    darkbsp.build(quad_mesh([SQUARE]), darkbsp.Options(**kw))
+
+    def test_signed_and_raw_byte_buffers_are_accepted(self):
+        m = quad_mesh([SQUARE])
+        fields = {f: getattr(m, f) for f in m.__dataclass_fields__}
+        fields["loop_vertex"] = array("i", m.loop_vertex)
+        fields["vertices"] = struct.pack("<12f", *m.vertices)
+        r = darkbsp.build(darkbsp.Mesh(**fields), none())
+        self.assertTrue(r.report["ok"])
+
+
+class Report(unittest.TestCase):
+    def test_report_shape(self):
+        r = darkbsp.build(load_model("mixed"), none())
+        rep = r.report
+        for key in ("ok", "built", "backend", "version", "mode", "strategy_used", "seed",
+                    "traversal", "budgets", "counts", "per_subobject", "timing_ms", "self_check",
+                    "warnings", "errors"):
+            self.assertIn(key, rep)
+        self.assertEqual(rep["backend"], darkbsp.BACKEND)
+        self.assertEqual(rep["strategy_used"], "none")
+        self.assertEqual(rep["traversal"]["name"], "H0")
+        self.assertEqual(rep["counts"]["polys_in"], 17)
+
+    def test_time_budget_above_the_cap_is_clamped_with_a_warning(self):
+        r = darkbsp.build(quad_mesh([SQUARE]), none(time_budget_ms=500000))
+        self.assertIn("TIME_BUDGET_CLAMPED", codes(r.report["warnings"]))
+
+
+@unittest.skipUnless(darkbsp.BACKEND == "native", "needs the native module")
+class StubParity(unittest.TestCase):
+    def test_native_none_equals_the_stub(self):
+        for name in FIXTURE_BYTES:
+            for mode in ("full", "partial"):
+                with self.subTest(model=name, mode=mode):
+                    m = load_model(name)
+                    a = darkbsp.build(m, none(mode=mode, self_check=False))
+                    b = _stub.build(m, none(mode=mode, self_check=False))
+                    for f in ARRAYS:
+                        self.assertEqual(getattr(a, f).tobytes(), getattr(b, f).tobytes(), f)
+                    for key in ("ok", "built", "budgets", "counts", "per_subobject"):
+                        self.assertEqual(a.report[key], b.report[key], key)
+                    self.assertEqual(codes(a.report["errors"]), codes(b.report["errors"]))
+
+    def test_native_and_stub_agree_on_bad_faces(self):
+        bad = [(0, 0, 0), (1, 0, 0), (1, 1, 0.2), (0, 1, 0)]
+        arrow = [(0, 0, 0), (2, 0, 0), (0.5, 0.5, 0), (0, 2, 0)]
+        m = quad_mesh([bad, SQUARE, arrow, [(0, 0, 0), (1, 0, 0), (2, 0, 0)]])
+        a, b = darkbsp.build(m, none()), _stub.build(m, none())
+        self.assertEqual(codes(a.report["errors"]), codes(b.report["errors"]))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)
