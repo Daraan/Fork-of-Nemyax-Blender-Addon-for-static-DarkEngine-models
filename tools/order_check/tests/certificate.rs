@@ -123,15 +123,57 @@ fn split_with_each_polygon_on_its_side_is_clean() {
 
 #[test]
 fn split_with_swapped_children_is_caught() {
+    // both quads reach over the plane, and the near one, drawn first, hides the far one
     let v = certify(&Fixture::split(1, 0, -0.5).model(), &Traversal::h0());
-    assert_eq!(v.hard.len(), 2, "{v:?}");
+    assert_eq!((v.overhang, &v.hard), (2, &vec![(1, 0)]), "{v:?}");
 }
 
 #[test]
 fn flipped_d_sign_is_caught() {
+    // read with the other sign the plane lies at z = -0.5 and the far quad is on its front
+    // side. The order is still right for every eye (far quad first from above, nothing seen
+    // from below), so no pair is wrong; the quad on the wrong side is what gives it away.
     let t = Traversal { plane_d_sign: -1, ..Traversal::h0() };
-    assert!(!certify(&Fixture::split(0, 1, -0.5).model(), &t).hard.is_empty());
-    assert!(certify(&Fixture::split(0, 1, 0.5).model(), &t).hard.is_empty());
+    let v = certify(&Fixture::split(0, 1, -0.5).model(), &t);
+    assert_eq!((v.overhang, v.hard.len()), (1, 0), "{v:?}");
+    let v = certify(&Fixture::split(0, 1, 0.5).model(), &t);
+    assert_eq!((v.overhang, v.hard.len()), (0, 0), "{v:?}");
+}
+
+/// Split at z = 0.5. Behind it a flat quad at z = -1, facing up or down. In the front child an
+/// upright quad far out at x = 20 that reaches from z = 0 to z = 1, so it hangs over the plane.
+fn overhang(flat_faces_up: bool) -> Fixture {
+    let mut f = Fixture::base();
+    let mut flat = quad(-1.0);
+    if !flat_faces_up {
+        flat.reverse();
+    }
+    f.vertices = flat.to_vec();
+    f.vertices.extend([[20.0, 0.0, 0.0], [21.0, 0.0, 0.0], [21.0, 0.0, 1.0], [20.0, 0.0, 1.0]]);
+    let up = if flat_faces_up { 1.0 } else { -1.0 };
+    f.poly_plane = vec![[0.0, 0.0, up, up], [0.0, -1.0, 0.0, 0.0]];
+    f.node(4, 0, -1, [0.0; 4], &[], 0);
+    f.node(1, 2, 3, [0.0, 0.0, 1.0, -0.5], &[], 0);
+    f.node(0, -1, -1, [0.0; 4], &[0], 1);
+    f.node(0, -1, -1, [0.0; 4], &[1], 1);
+    f
+}
+
+#[test]
+fn a_polygon_that_reaches_over_the_plane_is_fine_if_no_pair_is_drawn_wrongly() {
+    // the flat quad faces down: it is seen only from below z = -1, where the upright quad's
+    // lower part is never between it and the eye
+    let v = certify(&overhang(false).model(), &Traversal::h0());
+    assert_eq!((v.overhang, v.hard.len(), v.structure.len()), (1, 0, 0), "{v:?}");
+    assert!(v.ok());
+}
+
+#[test]
+fn a_polygon_that_reaches_over_the_plane_is_caught_if_it_hides_one_of_the_other_child() {
+    // the flat quad faces up: an eye just below the plane draws the upright quad first, and
+    // its lower part can be in front of the flat quad
+    let v = certify(&overhang(true).model(), &Traversal::h0());
+    assert_eq!((v.overhang, &v.hard), (1, &vec![(1, 0)]), "{v:?}");
 }
 
 #[test]
