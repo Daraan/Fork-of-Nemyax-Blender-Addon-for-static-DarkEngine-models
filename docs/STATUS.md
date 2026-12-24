@@ -83,10 +83,58 @@ this).
   translucent polygons write depth; the meaning of aux-material `trans`; translucent polygons
   across moving subobjects.
 
+### A cleanup (done 2026-12-24; cleanup/a at 580a6d8, merged into the task branch)
+- Extension `addon/dark_bin/`: bpy-free `writer.py` (IR in `docs/model_ir.md`), `binreader.py`
+  (round trip + metrics), export/import ported to 4.5/5.3. Struct tables: `docs/format_structs.md`.
+- Main needed 3 minimal fixes to run and be deterministic: A1 emission socket rename (4.0),
+  A2 first-occurrence index order, A3 insertion-ordered do_bsp. Fixture exporter:
+  `tests/fixtures/main_fixed/io_scene_dark_bin.py`.
+- 41 fixtures + 4 REJECT (`tests/fixtures/expected.txt`, byte table in `tests/fixtures/README.md`),
+  byte-identical 4.5.18 vs 5.3.1 (A's report).
+- Old exporter baseline: never writes a real BSP tree; bsp mode over-cuts (nested boxes 12 to 24,
+  foliage x7.5, DTrees 849 to 5515 polygons, over limit); big_over_total (65564 B) accepted
+  because main only checks polygon starts.
+- **Verified by me** (2026-12-24, on 580a6d8): plain Python 3.15 regression 45/45, binreader
+  41/41, json models 10/10, generator reproduces JSON; Blender 4.5.18 and 5.3.1 regression 45/45,
+  all exit 0. Not re-run by me: `tests/blender/test_extension.py` (A reports pass).
+- Not verified: GUI install (zip `dark_bin-0.6.0.zip` attached to task), DromEd, reader on real
+  split trees / vcall / v3 files. GIF import parked (blank image).
+- Decision for the user: which WIP output-changing features to port (polygon type flags,
+  double-sided, bright/self-illum, transparency fallback, normal fixes).
+
+### C design (done 2026-12-24; `core/bsp:docs/design/core.md`, a6f4710 + c04fc6f) — waiting for gate 3 approval
+- One `darkbsp.build(mesh, options) -> Result` call per model (both u16 budgets and offsets are
+  model-global); trees are built per subobject. Flat buffers in, typed memoryviews plus a JSON
+  report out. A pure-Python stub has the same API, so D can start.
+- One `Traversal` config (preset H0) holds every unknown engine semantic. Only `emit.rs` and the
+  checker read it, and results are labelled relative to the traversal model.
+- Driver: conflict digraph, SCCs, a static list when acyclic; otherwise peel before/after and cut
+  only the cyclic middle. Strategies: greedy (D+A), lookahead (D+B), restarts (D+C), auto;
+  baselines baseline_old, baseline_qbsp, none. Modes: full (default) and partial.
+- Checker crate independent of the builder: an exact certificate plus a rasteriser. Milestones
+  M0-M7 (stub, kernel+none+wheel, checker, greedy+baselines, bench, lookahead/restarts, Blender
+  smoke, round trip through A's reader).
+- Review notes (orchestrator): the occlusion test is conservative (no projection-overlap check),
+  which may over-cut foliage; the bench should show it. **Gap:** the Python writer must learn to
+  encode real split nodes and interpolate fragments from the derivation table. Proposed owner: D.
+
+### User answers to C's questions (2026-12-24)
+1. The user can provide stock models (explained: they settle the traversal model without DromEd).
+   Keep them outside the repo (game assets).
+2. DromEd probes: later.
+3. **Target: NewDark only.** `partial` can become the default once the z-buffer is confirmed.
+4. Export may take 1-2 min on large models. A search budget of 5 s or more is fine.
+5. Assume flat planar faces for now. A cheap wrapper-side repair is OK as an opt-out option.
+6. Coplanar pre-merge stays with the user in Blender.
+
+- Design amended with these answers (5a931d7 on core/bsp): `DEFAULT_MODE` in `_types.py` is the
+  one-line full/partial switch, `Traversal.depth="auto"` follows the mode, time budget 0-120000 ms,
+  stock files are read by path and never copied. No open question remains on the core side.
+  Waiting: user approval of the design. D started 2026-12-24 at the user's request.
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
-- Target NewDark only?
 - Scope of the old features (import, GIF, vhots, subobjects): unanswered. Default: keep export
   of static and subobject models; import is nice to have for verifying round trips.
 
@@ -97,6 +145,6 @@ this).
 | B1 | done | none | `docs/research/format.md` |
 | B2 | done | none | `docs/research/algorithms.md` |
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
-| A  | running (S0 session) | cleanup/a | port main to 4.5/5.3 extension layout, fixtures, synthetic models, bpy-free reader |
-| C  | design running (Fable 5.2, high, plan) | core/bsp | stops at gate 3; implementation after A is merged |
-| D  | not started | addon/wrapper | after gate 3 |
+| A  | done (S0 session, idle) | cleanup/a 580a6d8 | merged into task branch |
+| C  | idle, design done (5a931d7) | core/bsp | waits for user approval of design; implementation after A is merged |
+| D  | running (session:986a2000-640b-4c23-a231-adc45f750a05), started 2026-12-24 on user request | addon/wrapper (from cleanup/a) | operator, split-node encoder, report, planar repair, build_zip; test-only fake until C M0 stub |
