@@ -16,11 +16,11 @@ for when split planes are input face planes. The same numbers are in `CLAIMS` in
 
 | File | Faces | Transparent | Object | Perfect tree (own reasoning, not verified) |
 |---|---|---|---|---|
-| `potted_plant.json` | 16 | 6 | 8-sided pot, three leaf cards crossing on its axis | 4 in both modes: the pot's top plane separates pot and cards for free; the three cards share one line, so two of them must be cut there. (The builder's `min_cuts` says 6, yet it builds partial mode with 4 and no checker violation: the bound over-counts here.) |
+| `potted_plant.json` | 16 | 6 | 8-sided pot, three leaf cards crossing on its axis | 4 in both modes: the pot's top plane separates pot and cards for free; the three cards share one line, so two of them must be cut there. |
 | `window.json` | 26 | 2 | four frame boxes, one pane | 0: the inner face planes of the posts, then of the bars, separate every part. |
 | `lantern.json` | 48 | 12 | four posts, two plates, four glass walls, two flame cards | 2: the plate, post and wall planes separate everything for free; only the X of the flames needs one card cut. |
 | `fence.json` | 12 | 12 | five parallel panes crossed by one long pane | 10: five separate crossing lines, each needs one sheet cut (splitting on the long pane's plane cuts the five short ones). |
-| `bottles_in_crate.json` | 62 | 32 | crate (floor and four wall slabs), four 6-sided bottles | 0: floor top, wall inner faces, then bottle side faces separate everything. |
+| `bottles_in_crate.json` | 62 | 32 | crate (floor and four wall slabs), four 6-sided bottles | 0, but only with a split plane that is no face's plane (`params.free_planes = 1`): the builder then needs no cut. With face planes alone it needs 4 in full mode; whether fewer is possible that way is open. Partial mode needs none. |
 | `glass_table.json` | 38 | 14 | glass slab top on four legs, one bottle | 0: the slab's two large faces separate bottle, top and legs; box faces separate the legs. |
 | `tree_tiers.json` | 20 | 12 | 6-sided trunk, three tiers of two crossing cards through it | full 8: split x=0 (one card of each tier, 6 cuts; trunk corners lie on it), then y=0 cuts the two trunk sides it passes through. partial 6: the three card crossings only. |
 | `banners.json` | 10 | 4 | pole, two banners crossing at 30 degrees | 2: the pole's side face x=0.1 separates the pole for free; one banner is cut at the crossing. |

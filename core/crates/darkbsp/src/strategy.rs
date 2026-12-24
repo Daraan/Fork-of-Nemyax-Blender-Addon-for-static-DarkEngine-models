@@ -40,8 +40,9 @@ pub struct Stats {
     pub mutual_pairs: usize,
     pub mutual_touching: usize,
     /// Cuts that every correct tree needs at least. Two faces that touch cannot be ordered
-    /// until one is cut along the other's plane, and one cut serves only partners on one
-    /// plane. Counted over touching pairs of which no two share such a (face, plane) cut.
+    /// until one is cut along the line their planes share, and one cut of a face serves only
+    /// the partners that meet it on that line. Counted over touching pairs of which no two
+    /// share such a (face, line) cut.
     pub min_cuts: usize,
     /// `lookahead` reached its deadline and picked the remaining planes as greedy does.
     pub time_up: bool,
@@ -145,12 +146,13 @@ impl<'a> Node<'a> {
                 node.middle.push(i);
             }
         }
-        // Candidate planes, one per distinct plane.
+        // Candidate planes, one per distinct plane: first the planes of polygons on a cycle
+        // (all polygon planes without `stop`). `clean`: only a plane that cuts nothing.
         let (g, mut seen) = (&node.graph, HashSet::new());
-        for &c in node.middle.iter().filter(|&&i| !stop || node.cyclic[i]) {
+        let mut rate = |c: usize, clean: bool| -> Option<Candidate> {
             let src = env.geo.polys[set[c] as usize].src;
             if !seen.insert(env.geo.planes[src as usize].map(f64::to_bits)) {
-                continue;
+                return None;
             }
             let mut cand = Candidate { member: c, cut_bytes: 0, cuts: 0, neg: 0, pos: 0, facing: 0, free: None };
             for &m in &node.middle {
@@ -165,6 +167,7 @@ impl<'a> Node<'a> {
                             cand.neg += 1;
                         }
                     }
+                    _ if clean => return None,
                     _ => {
                         let poly = &env.geo.polys[set[m] as usize];
                         let signs = env.geo.signs(src, poly, env.eps);
@@ -178,9 +181,20 @@ impl<'a> Node<'a> {
                     }
                 }
             }
-            if cand.neg > 0 && cand.pos > 0 {
-                node.candidates.push(cand);
-            }
+            (cand.neg > 0 && cand.pos > 0).then_some(cand)
+        };
+        let mut on_cycle = vec![false; set.len()];
+        for &c in node.middle.iter().filter(|&&i| !stop || node.cyclic[i]) {
+            on_cycle[c] = true;
+            node.candidates.extend(rate(c, false));
+        }
+        // Where every such plane has to cut something, the plane of any other polygon of the set
+        // will do if it cuts nothing and has part of the middle on each side: an opaque face
+        // between two groups of cards, a wall between two bottles. That polygon may itself be
+        // peeled off into the before or after list; only its plane is used.
+        if stop && node.candidates.iter().all(|c| c.cut_bytes > 0) {
+            let clean: Vec<Candidate> = (0..set.len()).filter(|&c| !on_cycle[c]).filter_map(|c| rate(c, true)).collect();
+            node.candidates.extend(clean);
         }
         // free planes only where every polygon plane has to cut something
         if stop && env.free_planes && node.candidates.iter().all(|c| c.cut_bytes > 0) {
@@ -361,22 +375,29 @@ pub fn conflict_driven(set: Vec<PolyId>, env: &mut Env<'_>, top: bool, stop: boo
         env.stats.conflict_edges += node.graph.edges;
         env.stats.cyclic_sccs += node.sccs;
         let (g, both) = (&node.graph, FRONT | BACK);
-        // a plane and its flipped twin (the two sides of a double-sided face) are one cut plane
-        let plane_key = |p: PolyId| {
-            let pl = env.geo.planes[env.geo.polys[p as usize].src as usize];
-            let flip = pl.iter().find(|x| **x != 0.0).is_some_and(|x| *x < 0.0);
-            pl.map(|x| (if flip { -x } else { x } + 0.0).to_bits())
+        // The line the planes of two polygons share: a direction and the point nearest the
+        // origin. One cut of a face along a line serves every partner that meets it on that
+        // line: both sides of a double-sided face, and all cards that cross on one axis.
+        let line = |a: PolyId, b: PolyId| -> (V3, V3) {
+            let (pa, pb) = (env.geo.planes[env.geo.polys[a as usize].src as usize], env.geo.planes[env.geo.polys[b as usize].src as usize]);
+            let (na, nb) = ([pa[0], pa[1], pa[2]], [pb[0], pb[1], pb[2]]);
+            let cross = |u: &V3, v: &V3| [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+            let d = cross(&na, &nb);
+            let (x, y, l2) = (cross(&nb, &d), cross(&d, &na), dot(&d, &d));
+            (d.map(|c| c / l2.sqrt()), [0, 1, 2].map(|k| (-pa[3] * x[k] - pb[3] * y[k]) / l2))
         };
-        let mut used = HashSet::new();
+        let same = |p: &(V3, V3), q: &(V3, V3)| (dot(&p.0, &q.0).abs() - 1.0).abs() < 1e-9 && len(&sub(&p.1, &q.1)) < 64.0 * env.eps;
+        let mut used: Vec<Vec<(V3, V3)>> = vec![Vec::new(); g.n];
         for i in 0..g.n {
             for j in i + 1..g.n {
                 if g.cls[i * g.n + j] == both && g.cls[j * g.n + i] == both {
                     env.stats.mutual_pairs += 1;
                     if env.geo.touches(&env.geo.polys[set[i] as usize], &env.geo.polys[set[j] as usize], env.eps) {
                         env.stats.mutual_touching += 1;
-                        let (a, b) = ((set[i], plane_key(set[j])), (set[j], plane_key(set[i])));
-                        if !used.contains(&a) && !used.contains(&b) {
-                            used.extend([a, b]);
+                        let l = line(set[i], set[j]);
+                        if !used[i].iter().chain(&used[j]).any(|k| same(k, &l)) {
+                            used[i].push(l);
+                            used[j].push(l);
                             env.stats.min_cuts += 1;
                         }
                     }

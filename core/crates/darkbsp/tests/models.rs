@@ -519,11 +519,8 @@ fn a_cut_that_ends_on_an_edge_of_an_uncut_neighbour_is_counted_as_a_t_junction()
     assert_eq!((count(&out, "cuts"), count(&out, "t_junctions")), (1, 1));
     assert_eq!(warning_polys(&out, "T_JUNCTION"), Some(vec![2]));
 
-    // when nothing is peeled off, the driver cuts the card instead; its new vertices lie on
-    // no other polygon's edge
-    let mut o = opts(Mode::Full, StrategyName::Greedy);
-    o.traversal.own_lists = darkbsp::OwnLists::Untrusted;
-    let out = run(&m, &o);
+    // without the wall the same cut ends on no other polygon's edge
+    let out = run(&OwnedMesh::from_polygons(&card_and_floor(1.0), &[]), &opts(Mode::Full, StrategyName::Greedy));
     assert_eq!((count(&out, "cuts"), count(&out, "t_junctions")), (1, 0), "{}", out.report["counts"]);
     assert_eq!(warning_polys(&out, "T_JUNCTION"), None);
 }

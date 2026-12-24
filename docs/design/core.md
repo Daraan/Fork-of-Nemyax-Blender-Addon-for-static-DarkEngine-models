@@ -536,7 +536,11 @@ For the polygon set M of one tree node:
    depends on fewer unknowns.
 4. Candidate planes: the planes of polygons in cyclic SCCs, deduplicated. For each, classify the
    middle into negative, positive, on-plane and straddling. Drop candidates that leave one side
-   empty.
+   empty. If every one of them has to cut something, the plane of any other polygon of M is a
+   candidate too, provided it cuts nothing and has part of the middle on each side: the top of a
+   pot under crossing leaf cards, a plate between two groups of panes. That polygon may itself be
+   in the before or after list; only its plane is used. (Found with the simple models of 7.2:
+   without this rule `greedy` cut the potted plant 20 times instead of 4.)
 5. The strategy picks a candidate (5.3). Straddlers are cut. On-plane polygons go to the child
    they face (`on_plane = "facing_child"`) and are handled there like any other polygon.
 6. Recurse into both sides.
@@ -830,8 +834,11 @@ The DTrees `lookahead` figures (3964 faces, 6 minutes) were measured before `loo
 cap and can no longer be reproduced, because `time_budget_ms` is clamped to 120000.
 
 - **Lower bound** = faces in + `internal.min_cuts`: two faces that really touch cannot be ordered
-  until one of them is cut along the other's plane, and one cut serves only partners in one
-  plane. The bound counts touching pairs of which no two can share a cut. It is not tight.
+  until one of them is cut along the line their planes share, and one cut of a face serves only
+  the partners that meet it on that line (both sides of a double-sided face, all cards crossing
+  on one axis). The bound counts touching pairs of which no two can share a cut. It is not
+  tight. Its first version counted per partner plane, not per line, and was too high for cards
+  that cross on a common axis; the simple models showed that.
 - **DTrees does not fit in full mode with any strategy**: the best result (`lookahead`) is 144 kB of polygons
   against the limit of 65.5 kB. The bound alone leaves it open (29.7 kB of input plus 1319 cuts at
   the smallest possible 25 bytes is 62.7 kB), but a real cut through two edges costs 37 bytes,
@@ -849,6 +856,42 @@ cap and can no longer be reproduced, because `time_budget_ms` is clamped to 1200
   on DTrees. `restarts` with the default 64 builds gains 2 to 3 %.
 - `baseline_old` writes the same face counts as the old exporter on the four small models and
   5478 against 5515 on DTrees; the old exporter's result depended on set order (fixtures README).
+
+Later changes: with the candidate rule of 5.2 step 4, `greedy` on DTrees writes 5168 faces and
+`restarts` 5053; the small models above are unchanged. With its time cap at the maximum of two
+minutes, `lookahead` on DTrees wrote 5104 faces (measured before that rule).
+
+### 7.2 Simple models, 2026-12-24
+
+The user's judgement on DTrees: it has many intersecting and noisy planes, is very hard to
+optimise and likely cannot be made correct within the limits. It stays in the benchmark as a
+stress case; the builder is judged by simpler models. `bench/models/` holds eleven clean objects
+with few, deliberate intersections, each with a reasoned perfect result
+(`bench/models/README.md`; the reasoning is not verified beyond what the builder reaches).
+`core/crates/darkbsp/tests/simple.rs` holds these numbers as tests.
+
+Cuts in full mode (`cargo run --release -- --strategies greedy,lookahead --modes full models`
+from `bench/`; every result has 0 certificate violations and 0 ray errors):
+
+| Model | faces | reasoned minimum | `greedy` | `lookahead` | lower bound |
+|---|---|---|---|---|---|
+| window | 26 | 0 | 0 | 0 | 0 |
+| glass_table | 38 | 0 | 0 | 0 | 0 |
+| bottles_in_crate | 62 | 0 | 4 (0 with `free_planes`) | 4 (0 with `free_planes`) | 0 |
+| lantern | 48 | 2 | 2 | 2 | 2 |
+| banners | 10 | 2 | 2 | 2 | 2 |
+| potted_plant | 16 | 4 | 4 | 4 | 2 |
+| twin_doors | 74 | 4 | 4 | 4 | 4 |
+| tree_tiers | 20 | 8 | 8 | 8 | 8 |
+| fence | 12 | 10 | 10 | 10 | 10 |
+| chandelier | 68 | 12 | 12 | 12 | 12 |
+| shrub | 24 | 22 | 26 | 22 | 22 |
+
+- `greedy` reaches the reasoned minimum on nine of the eleven. Before the candidate rule of 5.2
+  step 4 it needed 20 cuts on potted_plant and 8 on bottles_in_crate.
+- bottles_in_crate is the case for free separating planes (5.3): no face plane passes between
+  the separate bottles without cutting one, a free plane does. In partial mode it needs no cut.
+- shrub (twelve cards, eleven crossings) needs `lookahead` to reach the minimum.
 
 ---
 
