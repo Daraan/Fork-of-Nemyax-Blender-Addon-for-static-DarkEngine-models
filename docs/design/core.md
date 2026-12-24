@@ -152,6 +152,10 @@ class Mesh:
     subobj_sphere: Buffer    # f32[4S]  centre + radius; copied into every node of that subobject
     subobj_anchor: Buffer    # f32[3S]  joint origin in the parent's space; where the child attaches
     poly_planes: Buffer | None = None   # f32[4P] (nx, ny, nz, d) with n·p + d = 0, the values Python will write
+    # where each subobject sits in its parent, and its joint; all three or none (see below)
+    subobj_basis: Buffer | None = None  # f32[9S]  row-major 3x3 B: p_parent = B · p_child + subobj_anchor
+    subobj_motion: Buffer | None = None # u8[S]    0 none, 1 rotate, 2 slide; the axis is the subobject's own x
+    subobj_range: Buffer | None = None  # f32[2S]  joint min, max as written to the file
 
 @dataclass(frozen=True, slots=True)
 class Traversal:             # section 2; defaults = preset "H0"
@@ -188,11 +192,34 @@ def version() -> str: ...
 BACKEND: str                 # "native" | "stub"
 ```
 
+**Placement and joints** (`subobj_basis`, `subobj_motion`, `subobj_range`; added 2026-12-24 for
+the child ordering of 5.4):
+
+- `subobj_basis` is the rotation part of the child's `matrix` in the IR (`docs/model_ir.md`;
+  Blender `matrix_basis`, local to the parent), row-major, for column vectors:
+  p_parent = B · p_child + `subobj_anchor`. The root's row is not read; pass the identity.
+- `subobj_motion` is the file's motion type. The joint turns about, or slides along, the
+  subobject's **own x axis**. That is what the exporter and the importer assume (Limit Rotation
+  and Limit Location on x, `export_bin.py`, `import_bin.py`); the engine is not verified.
+- `subobj_range` is min and max exactly as written to the file's subobject record: **radians**
+  for rotate (the exporter writes Blender's `min_x` / `max_x` of the Limit Rotation constraint
+  unchanged), **model units** for slide. The rest pose, 0, always counts as part of the range.
+  The sense of the turn (which way a positive angle goes) is Blender's; unverified in the engine.
+- All three absent: every subobject is unturned and fixed, which is all the core knew before.
+  If one is given, all three must be, each with S entries; otherwise `ValueError`. Also
+  `ValueError`: a motion above 2, a non-finite basis or range value.
+- A basis that is not a rotation (some entry of B·Bᵀ more than 0.001 from the identity) is
+  **used as given**, with the warning `SUBOBJECT_BASIS`. The arithmetic does not need a
+  rotation; what the engine does with a scaled or sheared subobject is unknown.
+- The stub takes and checks the three buffers in the same way and gives the same warning. Its
+  layout does not use them.
+
 The native function behind it (`darkbsp._native`, PyO3) is deliberately dumb:
 
 ```python
 def build(vertices, poly_loop_start, loop_vertex, poly_flags, poly_subobject,
-          subobj_parent, subobj_sphere, subobj_anchor, poly_planes, options_json, /
+          subobj_parent, subobj_sphere, subobj_anchor, poly_planes,
+          subobj_basis, subobj_motion, subobj_range, options_json, /
           ) -> dict[str, bytes | str]: ...
 def version() -> str: ...
 ```
@@ -315,7 +342,14 @@ list entries are `poly_offset[id]`.
 The engine does not see a null plane there. It sees the plane of whatever normal has index 0,
 through the subobject's origin, so the draw order of sibling subobjects probably depends on the
 eye's side of an arbitrary plane. That is the old exporter's behaviour, kept for byte parity, and
-unverified (risk 4). The checker treats a fork as carrying no order (6.1).
+unverified (risk 4). The checker treats a fork as giving its two branches no order (6.1).
+
+Forks are what `none`, the baselines and `params.child_order = 0` write. The other strategies
+place each child inside its parent's tree (5.4), which uses two things this table always
+allowed but that did not occur before: a **call node with an after-list** (`node_before` below
+the length of its list: polygons, the call, more polygons), and **free-plane split nodes even
+when `params.free_planes` and `params.sweep_planes` are off** (between two children there is
+often no polygon plane).
 
 **Report** (`Result.report`, a dict):
 
@@ -335,7 +369,7 @@ unverified (risk 4). The checker treats a fork as carrying no order (6.1).
               "slivers": 0, "t_junctions": 2, "max_off_plane": 0.0 },
   "per_subobject": [ { "budgets": ..., "counts": ... } ],
   "timing_ms": { "validate": 0.1, "conflicts": 0.4, "build": 1.2, "emit": 0.1, "check": 0.3 },
-  "self_check": { "relative_to": "H0", "hard": 0, "epsilon_band": 0 },   // null: not run (off, stub, not built, strategy "none")
+  "self_check": { "relative_to": "H0", "hard": 0, "cross_subobject": 0, "epsilon_band": 0 },   // null: not run (off, stub, not built, strategy "none")
   "warnings": [ { "code": "T_JUNCTION", "polys": [3, 9], "msg": "..." } ],
   "errors":   [ { "code": "NOT_CONVEX", "polys": [12], "msg": "..." } ]
 }
@@ -372,6 +406,18 @@ as a fatal error, or as a plain message if it is a warning.
 | `T_JUNCTION` | Cuts left T-vertices on these polygons (section 8): `polys` are the polygons that have a cut vertex inside one of their edges. `counts.t_junctions` counts the (vertex, edge) cases. |
 | `SLIVER` | These polygons have fragments below 1 % of the face's area (section 8). `counts.slivers` counts the fragments. |
 | `EPSILON_BAND` | The certificate found violations only inside the thick plane. |
+| `SUBOBJECT_BASIS` | These subobjects have a `subobj_basis` that is not a rotation; it was used as given (3.2). |
+| `SUBOBJECT_MOTION` | These moving subobjects are ordered for their rest pose only: the volume their joint sweeps runs into a face of the parent (`polys`) or into another child (5.4). |
+| `SUBOBJECT_UNORDERED` | For these subobjects no order against the parent's faces or the other children is right from every side, not even at rest: typically the child runs through a face. They are drawn where the builder's list put them, or after all polygons on a fork chain (5.4). |
+| `SUBOBJECT_ORDER` | The certificate found pairs of faces in two subobjects that are drawn in a wrong order (`self_check.cross_subobject`, joints at rest); `polys` = the faces. A warning, not an error: see below. |
+
+The three `SUBOBJECT_BASIS` / `_MOTION` / `_UNORDERED` entries carry one more key, `subobjects`
+(the subobject indices). `self_check.hard` counts violations inside a subobject, as before, and
+only those make `SELF_CHECK_FAILED`. Violations between subobjects are counted apart, in
+`self_check.cross_subobject`, and are a warning: a child that runs through a face of its parent
+has no right order at all, and files with a mis-ordered child were written before without a
+word. The baselines do not order children, so on a model with children they usually get
+`SUBOBJECT_ORDER`.
 
 With `built` false every array of this section has length 0, the report still carries `errors`,
 and all geometry errors of the whole model are listed in that one call, not only the first.
@@ -413,7 +459,8 @@ and all geometry errors of the whole model are listed in that one call, not only
 - **Mapping from A's IR** (`dark-bin-ir/1`, `docs/model_ir.md`; the test-model schema maps the
   same way): concatenate the subobjects' vertex arrays and offset the indices;
   `FLAG_TRANSLUCENT` = `materials[mat].transparent`; `subobj_anchor` = the translation of
-  `matrix`; `subobj_sphere` = the bounding-box sphere the writer computes; `poly_planes` = the
+  `matrix`; `subobj_basis` = its upper-left 3×3, row by row; `subobj_motion` and `subobj_range`
+  = `motion.type` (none 0, rotate 1, slide 2), `motion.min`, `motion.max`; `subobj_sphere` = the bounding-box sphere the writer computes; `poly_planes` = the
   polygon's `normal` and the d the writer's `find_d` gives. UVs and vertex normals are not passed.
   The wrapper (D) does this mapping and turns the `Result` back into an IR; the core itself
   takes and returns flat buffers only. A loader for the test-model JSON lives in the `darkbsp`
@@ -719,11 +766,63 @@ still costs its own entry.
   what `io_scene_dark_bin.py:776-831` writes. Per subobject, in index order: `subobj`, then a raw
   node (no children), a `call` node (one child) or the chain of fork nodes (two or more; their
   rows in the node table are defined in 3.3). The core builds all of these, Python none.
-- **Children under a real tree.** A child subobject is attached at the leaf of the parent's tree
-  whose region contains `subobj_anchor`. That leaf becomes `call(before = leaf list, callee =
-  child's subobj node)`. Several children at one leaf keep the fork chain (3.3). With no split
-  nodes this reduces to the legacy layout. The order between a parent's polygons and a moving child
-  is therefore positional and fixed at export. This is unverified (risk 4).
+- **Child subobjects** are ordered inside their parent's tree; see "Order of a child
+  subobject" below. `none`, the baselines and `params.child_order = 0` do not: there a child
+  hangs on the leaf of the parent's tree whose region contains `subobj_anchor`, after all of
+  that leaf's polygons (`call(before = leaf list, callee = child's subobj node)`, several
+  children on a fork chain, 3.3). With no split nodes that is the legacy layout.
+
+**Order of a child subobject** (2026-12-24). In DromEd the user saw, in `features` exported with
+`greedy`, a face painted over one in front of it. The cause: the child `flap` was called after
+all five faces of the root, so it was always drawn last, also from where a root face is in front
+of it. Until then neither the builder nor the checker compared a child with its parent's faces.
+
+The rule (for `greedy`, `lookahead`, `restarts`, `auto`):
+
+- In the parent's tree a child, with everything attached to it, is **one item that cannot be cut
+  and has no plane**: a set of points in the parent's space whose hull holds the child. It is
+  never culled. A face can hide it if a point of it lies behind the face's plane; it can hide the
+  face if a point lies in front. (Exact for a child seen from every side: an eye on the line
+  through a point of the face and a point of the child exists in both cases.) Two children can
+  always hide each other, so they always need a plane between them.
+- The driver of 5.2 orders it like a polygon, with three differences. A plane that would cut a
+  child is no candidate. A child stays out of a split node's own lists, which hold polygons only.
+  And where a child is on a cycle and every polygon plane cuts something, the zero-cut sweep of
+  5.3 runs whatever the options say, along 13 fixed directions, the normals of the node's faces
+  and the normals of the child's own faces.
+- Emission: a leaf list with one child in it becomes `call(before, child, after)`. With
+  `own_lists` other than `before_children_after` a call's after-list is not trusted; then a
+  face that has to follow a child counts as in conflict with it and gets a plane instead.
+- **Moving children.** With `subobj_motion` and `subobj_range` (3.2) the points are the hull of
+  the joint's whole sweep: a slide adds the two end positions; a turn is covered in steps of at
+  most 45°, each step by its two ends and the point where the tangents at the ends meet (about
+  8 % outside the true arc). Joints of the child's own children are swept first. A point set
+  above 4096 points is replaced by its bounding box.
+- **When no order exists.** A sweep that runs into a face of the parent (the swept points cross
+  the face's plane and no tested direction separates them from the face) or into another child
+  cannot be ordered. That child is then ordered for its **rest pose**, with the warning
+  `SUBOBJECT_MOTION`. If a subobject still ends with a child on a cycle that no plane resolves,
+  all its moving children fall back to the rest pose and the build is redone once. A child that
+  cannot be ordered even at rest (it runs through a face) gets `SUBOBJECT_UNORDERED`; several
+  such children in one list hang on a fork chain as in the legacy layout.
+
+What it does on the test models (greedy, full mode; "across" = the certificate's violations
+between subobjects, joints at rest):
+
+| Model | Before | After |
+|---|---|---|
+| features (the exported file's IR, 7 faces) | stone, card, ghost, card, lamp, then flap. Across 2: the flap against the card's far side and against the lamp | stone, ghost, card, **flap**, card, lamp. Across 0. Node bytes 62, unchanged |
+| subobjects, subobjects_joints | forks 3, call 1; node bytes 297; across 413 | splits 3 (free planes), forks 0, calls 6; node bytes 412; across 21 |
+
+The 21 left on subobjects are all between the door and its knob: the knob sticks through the
+door's face, which no order can draw right (`SUBOBJECT_UNORDERED`). With the joints passed, the
+arm and the lever get `SUBOBJECT_MOTION`: their turn dips 0.03 and 0.01 into the top of the
+base. The door slides clear and is ordered over its whole way.
+
+Limits: the check of a sweep against a face tests 13 fixed directions and the normals of the
+child's faces, not every separating axis, so it can fall back to the rest pose where an order
+exists. A plane between a child and the faces around it is only found if it cuts none of them.
+The engine facts this rests on are listed in section 12.
 
 ### 5.5 Emission
 
@@ -753,7 +852,12 @@ literally. It never calls builder code.
 
 ### 6.1 Static certificate (exact, no viewpoints)
 
-For every pair of polygons in one subobject, the lowest common node gives their relation.
+For every pair of polygons, the lowest common node gives their relation. Polygons of different
+subobjects are compared too, if the model says where the subobjects are (`subobj_parent`,
+`subobj_matrix`): all polygons and split planes are taken into the root's space, **with every
+joint at rest**, and a call is followed into the subobject it calls. A called subobject's
+polygons then stand between the call node's before-list and its after-list. Without that data
+every subobject is checked on its own, as before 2026-12-24.
 
 - **Static relation** (same list; a node's before-list against its subtree; a subtree against the
   after-list): i is always drawn before j. Required: i cannot occlude j, tested with the checker's
@@ -761,8 +865,12 @@ For every pair of polygons in one subobject, the lowest common node gives their 
 - **Split relation** (i and j under different children of a split node): required: every polygon
   under a child lies on that child's side of the emitted plane. Then a ray from an eye on one side
   can never meet the far child's polygons before the near child's.
-- **Fork nodes** (3.3) carry no order. Their children are other subobjects, which the certificate
-  does not compare; the fork's own list is checked as a before-list.
+- **Fork nodes** (3.3) give their two branches no order: the plane that decides it is not in
+  the model. Required: no polygon of one branch can occlude one of the other, in either
+  direction. The fork's own list is checked as a before-list.
+
+Violations between two subobjects are also counted apart (`cross_total`, the tool's "across
+subobjects"). Poses other than the rest pose are not checked.
 
 A pass proves the order correct for every viewpoint, under the traversal model and the occ()
 model. Violations are listed as pairs, in two classes: *hard* (violated by more than the band)
@@ -787,7 +895,8 @@ As `algorithms.md` section 3.6:
   offending polygon pairs, optional image dumps.
 
 It catches what the certificate cannot: mistakes in the occ() model itself and float effects in the
-emitted geometry.
+emitted geometry. Like the certificate it follows calls into child subobjects, joints at rest;
+the two branches of a fork are drawn in file order.
 
 ### 6.3 Checking the checker
 
@@ -805,10 +914,12 @@ emitted geometry.
   adds the raster check.
 - `MODEL.json` is "order-check-model/1": `vertices`, `polygons` (`verts`, `plane`,
   `translucent`), `nodes` (`type`, `a`, `b`, `plane`, `list`, `before`; an all-zero plane on a
-  split node marks a fork) and `subobj_node`.
+  split node marks a fork), `subobj_node`, and optionally `subobjects` (`parent`, and `matrix`:
+  the 3×4 map into the parent's space, row-major). With `subobjects` calls are followed.
 - `tools/order_check/bin2json.py MODEL.bin [OUT.json]` writes that JSON from a `.bin` through the
   add-on's reader. It marks every polygon translucent and recognises a fork as a split node
-  whose `behind` child is a subobject node.
+  whose `behind` child is a subobject node. It writes `subobjects` from the child / next links
+  and the stored transforms.
 - `tools/order_check/test_roundtrip.py` is step 2 of 6.4: core result → wrapper encoder → bytes
   → reader → tool. It passes for `greedy` on six test models, the one with child subobjects
   included.
@@ -1128,10 +1239,13 @@ milestones. The stock-file half of M7 waits for the user's files and does not bl
    probe of 2026-12-24 showed there is none inside an object (section 2). `full` is the default;
    `partial` stays as a weaker option (5.4). Models that fit only in partial mode, DTrees among
    them, therefore have no correct single-object export.
-4. **Order across subobjects** is positional and static. A subobject with translucent polygons and
-   a moving child, or the reverse, can render wrong in some poses. The checker works per subobject
-   and does not cover this. Sibling subobjects hang on fork nodes whose plane is "normal index 0,
-   d 0" (3.3), so their mutual order probably follows an arbitrary plane.
+4. **Order across subobjects.** Since 2026-12-24 a child is ordered against its parent's faces
+   and against its siblings (5.4), and the checker covers that for the rest pose. What is left:
+   poses other than rest are covered by the builder's swept volume but by no check; the joint
+   axis, unit and sense are taken from the exporter, not from the engine; a child whose sweep
+   meets a face is right at rest only; and the new layout uses a call node's after-list and
+   calls from deep in a tree, neither of which the old exporter ever wrote. If the engine
+   handles one of them differently, `params.child_order = 0` gives the old layout back.
 5. **The occlusion test is conservative.** It may report cycles that no viewpoint realises and so
    cut more than needed. The benchmark will show whether a tighter test is worth adding.
 6. **Budget.** A model over roughly 1770 quads does not fit, whatever the tree. The report says
@@ -1180,8 +1294,16 @@ core's side. What remains open is listed in section 12.
   node, and therefore every "correct" in this document for a tree with a split node.
 - The z-buffer hypothesis behind partial mode is refuted for NewDark (probe of 2026-12-24,
   section 2), on one model and one installation.
-- The attach rule for child subobjects (5.4) and whether a `subobj` node may be the callee of a
-  `call` node inside a deeper tree. The old exporter only calls it from the root.
+- Whether a `subobj` node may be the callee of a `call` node inside a deeper tree. The old
+  exporter only calls it from the root. The child ordering of 5.4 relies on it.
+- That a call node draws its after-list after the called subobject has been drawn, and that
+  the parent's transform is in force again there. The old exporter always wrote an empty
+  after-list.
+- The joint: that it turns about and slides along the subobject's own x axis, that the range
+  is in radians and model units, the sense of a positive angle, and that the game never moves
+  a joint outside the stored range (3.2).
+- That a child's split planes and polygons are used in the child's own space, moved by its
+  transform and joint, as the checker assumes for the rest pose.
 - That a split node draws `pgons_before` before its children when it has a real plane and real
   subtrees. Partial mode and the before-lists of 5.2 depend on it.
 - That PyO3's typed `PyBuffer` accepts a signed 32-bit buffer where unsigned is expected. If not,

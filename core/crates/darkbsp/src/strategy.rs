@@ -47,6 +47,8 @@ pub struct Stats {
     pub min_cuts: usize,
     /// `lookahead` reached its deadline and picked the remaining planes as greedy does.
     pub time_up: bool,
+    /// Child subobjects left on a cycle that no plane could separate (core.md 5.4).
+    pub children_stuck: Vec<u32>,
     /// Measure-only counters (`params.census`).
     pub census: Census,
 }
@@ -61,6 +63,7 @@ impl Stats {
         self.mutual_touching += o.mutual_touching;
         self.min_cuts += o.min_cuts;
         self.time_up |= o.time_up;
+        self.children_stuck.extend(&o.children_stuck);
         self.census.add(&o.census);
     }
 }
@@ -124,6 +127,9 @@ pub struct Node<'a> {
     pub sccs: usize,
     /// Per set member: id of its strongly connected component.
     pub group: Vec<u32>,
+    /// Per set member: a child subobject's volume, not a polygon. It is never cut, gives no
+    /// plane and stays out of the before and after lists.
+    pub child: Vec<bool>,
     /// Seconds spent on the conflict graph.
     pub graph_seconds: f64,
     /// Members drawn before and after both subtrees; they need no plane.
@@ -140,16 +146,20 @@ impl<'a> Node<'a> {
     /// peeled: the classic BSP.
     pub fn new(set: &'a [PolyId], env: &Env<'_>, stop: bool) -> Node<'a> {
         let t = Instant::now();
-        let graph = Graph::new(env.geo, set, env.eps);
+        let graph = Graph::new(env.geo, set, env.eps, env.own_lists != OwnLists::BeforeChildrenAfter);
         let graph_seconds = t.elapsed().as_secs_f64();
         let (cyclic, sccs, group) = graph.cyclic();
-        let mut node = Node { set, graph, cyclic, sccs, group, graph_seconds, before: Vec::new(), after: Vec::new(), middle: Vec::new(), candidates: Vec::new() };
+        let child: Vec<bool> = set.iter().map(|&p| env.geo.child(&env.geo.polys[p as usize]).is_some()).collect();
+        let mut node = Node { set, graph, cyclic, sccs, group, child, graph_seconds, before: Vec::new(), after: Vec::new(), middle: Vec::new(), candidates: Vec::new() };
         if stop && sccs == 0 {
             return node;
         }
         // Peel: what can be drawn before every cycle, and what after every cycle, needs no plane.
-        let from_cycle = node.graph.reach(&node.cyclic, true);
-        let to_cycle = node.graph.reach(&node.cyclic, false);
+        // A child stays in the middle (a split node's own lists hold polygons only), and so
+        // does whatever has to be drawn between a child and a cycle.
+        let held: Vec<bool> = (0..set.len()).map(|i| node.cyclic[i] || node.child[i]).collect();
+        let from_cycle = node.graph.reach(&held, true);
+        let to_cycle = node.graph.reach(&held, false);
         for i in 0..set.len() {
             if stop && !from_cycle[i] && env.own_lists != OwnLists::Untrusted {
                 node.before.push(i);
@@ -180,7 +190,8 @@ impl<'a> Node<'a> {
                             cand.neg += 1;
                         }
                     }
-                    _ if clean => return None,
+                    // a plane through a child is no use: a child cannot be cut
+                    _ if clean || node.child[m] => return None,
                     _ => {
                         let poly = &env.geo.polys[set[m] as usize];
                         let signs = env.geo.signs(src, poly, env.eps);
@@ -197,7 +208,7 @@ impl<'a> Node<'a> {
             (cand.neg > 0 && cand.pos > 0).then_some(cand)
         };
         let mut on_cycle = vec![false; set.len()];
-        for &c in node.middle.iter().filter(|&&i| !stop || node.cyclic[i]) {
+        for &c in node.middle.iter().filter(|&&i| (!stop || node.cyclic[i]) && !node.child[i]) {
             on_cycle[c] = true;
             node.candidates.extend(rate(c, false));
         }
@@ -206,7 +217,7 @@ impl<'a> Node<'a> {
         // between two groups of cards, a wall between two bottles. That polygon may itself be
         // peeled off into the before or after list; only its plane is used.
         if stop && node.candidates.iter().all(|c| c.cut_bytes > 0) {
-            let clean: Vec<Candidate> = (0..set.len()).filter(|&c| !on_cycle[c]).filter_map(|c| rate(c, true)).collect();
+            let clean: Vec<Candidate> = (0..set.len()).filter(|&c| !on_cycle[c] && !node.child[c]).filter_map(|c| rate(c, true)).collect();
             node.candidates.extend(clean);
         }
         // free planes only where every polygon plane has to cut something
@@ -214,8 +225,10 @@ impl<'a> Node<'a> {
         if all_cut && env.free_planes {
             node.add_free_planes(env);
         }
-        if all_cut && env.sweep_planes > 0 {
-            node.add_sweep_planes(env);
+        // a child on a cycle can only be freed by a plane that cuts nothing, option or not
+        let child_cycle = node.middle.iter().any(|&m| node.child[m] && node.cyclic[m]);
+        if all_cut && (env.sweep_planes > 0 || child_cycle) {
+            node.add_sweep_planes(env, if child_cycle { 2 } else { env.sweep_planes });
         }
         node
     }
@@ -231,7 +244,7 @@ impl<'a> Node<'a> {
         let mut pairs = Vec::new();
         for (k, &i) in cyc.iter().enumerate() {
             for &j in &cyc[k + 1..] {
-                if g.cls[i * g.n + j] == both && g.cls[j * g.n + i] == both && !geo.touches(&geo.polys[set[i] as usize], &geo.polys[set[j] as usize], env.eps) {
+                if !self.child[i] && !self.child[j] && g.cls[i * g.n + j] == both && g.cls[j * g.n + i] == both && !geo.touches(&geo.polys[set[i] as usize], &geo.polys[set[j] as usize], env.eps) {
                     pairs.push((i, j));
                 }
             }
@@ -313,15 +326,19 @@ impl<'a> Node<'a> {
     /// Adds planes that cut nothing along the normals of the node's own faces (a shifted copy
     /// of a face's plane reuses its stored normal) and along 13 fixed directions, each at
     /// the offset that splits the faces most evenly with a whole cyclic face on each side.
-    fn add_sweep_planes(&mut self, env: &Env<'_>) {
+    fn add_sweep_planes(&mut self, env: &Env<'_>, level: u8) {
         let (geo, set) = (&*env.geo, self.set);
         let poly = |m: usize| &geo.polys[set[m] as usize];
         let mut seen = HashSet::new();
-        let normals = self.middle.iter().map(|&m| {
-            let pl = geo.planes[poly(m).src as usize];
-            [pl[0], pl[1], pl[2]]
+        // a child has no plane; the normals of its own faces stand in
+        let normals = self.middle.iter().flat_map(|&m| match geo.child(poly(m)) {
+            Some(child) => child.dirs.clone(),
+            None => {
+                let pl = geo.planes[poly(m).src as usize];
+                vec![[pl[0], pl[1], pl[2]]]
+            }
         });
-        let dirs: Vec<V3> = normals.filter(|_| env.sweep_planes > 1).chain(census::fixed_directions()).filter(|n| seen.insert(n.map(f64::to_bits)) && seen.insert(n.map(|x| (-x).to_bits()))).collect();
+        let dirs: Vec<V3> = normals.filter(|_| level > 1).chain(census::fixed_directions()).filter(|n| seen.insert(n.map(f64::to_bits)) && seen.insert(n.map(|x| (-x).to_bits()))).collect();
         let (mut planes, mut found) = (HashSet::new(), Vec::new());
         for n in dirs {
             let spans: Vec<(f64, f64, bool)> = self
@@ -460,7 +477,7 @@ pub fn conflict_driven(set: Vec<PolyId>, env: &mut Env<'_>, top: bool, stop: boo
         let (mut n_cuts, mut pairs) = (0u32, Vec::new());
         for i in 0..g.n {
             for j in i + 1..g.n {
-                if g.cls[i * g.n + j] == both && g.cls[j * g.n + i] == both {
+                if !node.child[i] && !node.child[j] && g.cls[i * g.n + j] == both && g.cls[j * g.n + i] == both {
                     env.stats.mutual_pairs += 1;
                     if env.geo.touches(&env.geo.polys[set[i] as usize], &env.geo.polys[set[j] as usize], env.eps) {
                         env.stats.mutual_touching += 1;
@@ -491,9 +508,18 @@ pub fn conflict_driven(set: Vec<PolyId>, env: &mut Env<'_>, top: bool, stop: boo
         }
     }
     let all: Vec<usize> = (0..set.len()).collect();
+    // no plane separates this set: one list, and the children on a cycle in it are named
+    let stuck = |node: &Node, env: &mut Env<'_>| {
+        env.stats.unresolved += 1;
+        let on_cycle = (0..node.set.len()).filter(|&i| node.child[i] && node.cyclic[i]);
+        let subs: Vec<u32> = on_cycle.filter_map(|i| env.geo.child(&env.geo.polys[node.set[i] as usize]).map(|c| c.sub)).collect();
+        env.stats.children_stuck.extend(subs);
+    };
     if node.candidates.is_empty() {
-        // acyclic, or no plane separates this set: one list; say so if a cycle is left in it
-        env.stats.unresolved += (node.sccs > 0) as usize;
+        // acyclic, or stuck
+        if node.sccs > 0 {
+            stuck(&node, env);
+        }
         return Tree::List(node.order(env.geo, &all));
     }
     let t = Instant::now();
@@ -512,7 +538,7 @@ pub fn conflict_driven(set: Vec<PolyId>, env: &mut Env<'_>, top: bool, stop: boo
     let (plane, neg, pos) = node.partition(cand, env);
     env.stats.census.seconds[3] += t.elapsed().as_secs_f64();
     if neg.is_empty() || pos.is_empty() {
-        env.stats.unresolved += 1;
+        stuck(&node, env);
         return Tree::List(node.order(env.geo, &all));
     }
     let (before, after) = (node.order(env.geo, &node.before), node.order(env.geo, &node.after));
@@ -726,10 +752,9 @@ impl Rng {
 fn tree_cost(tree: &Tree, geo: &Geo, flags: &[u8]) -> (u64, u64, u64) {
     let bytes = |list: &[PolyId]| -> u64 {
         list.iter()
-            .map(|&p| {
-                let poly = &geo.polys[p as usize];
-                13 + if flags[poly.src as usize] & FLAG_UNTEXTURED != 0 { 4 } else { 6 } * poly.verts.len() as u64
-            })
+            .map(|&p| &geo.polys[p as usize])
+            .filter(|poly| geo.child(poly).is_none())
+            .map(|poly| 13 + if flags[poly.src as usize] & FLAG_UNTEXTURED != 0 { 4 } else { 6 } * poly.verts.len() as u64)
             .sum()
     };
     match tree {

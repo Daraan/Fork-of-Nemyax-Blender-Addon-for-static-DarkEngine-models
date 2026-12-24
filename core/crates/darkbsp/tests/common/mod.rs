@@ -39,6 +39,7 @@ fn checked<R>(m: &OwnedMesh, out: &Output, o: &Options, f: impl FnOnce(&Model, &
     let translucent: Vec<bool> =
         out.poly_source.iter().map(|&s| m.poly_flags[s as usize] & FLAG_TRANSLUCENT != 0).collect();
     let t = &o.traversal;
+    let (subobj_parent, subobj_matrix) = m.as_mesh().placement();
     f(
         &Model {
             vertices: &vertices,
@@ -54,6 +55,8 @@ fn checked<R>(m: &OwnedMesh, out: &Output, o: &Options, f: impl FnOnce(&Model, &
             node_list: &out.node_list,
             node_before: &out.node_before,
             subobj_node: &out.subobj_node,
+            subobj_parent: &subobj_parent,
+            subobj_matrix: &subobj_matrix,
         },
         &CheckTraversal {
             plane_d_sign: t.plane_d_sign,
@@ -65,7 +68,23 @@ fn checked<R>(m: &OwnedMesh, out: &Output, o: &Options, f: impl FnOnce(&Model, &
     )
 }
 
+/// No violation inside any subobject. For the strategies that leave child subobjects where the
+/// legacy layout puts them (`none`, the baselines).
+pub fn assert_clean_within(m: &OwnedMesh, out: &Output, o: &Options) {
+    let v = check(m, out, o);
+    assert!(v.hard_total == v.cross_total && v.structure.is_empty(), "{} hard, {} across subobjects, structure {:?}", v.hard_total, v.cross_total, v.structure);
+}
+
+/// No violation, except between a child subobject that the builder reported as impossible to
+/// order (`SUBOBJECT_UNORDERED`: it runs through a face of its parent) and that parent.
 pub fn assert_clean(m: &OwnedMesh, out: &Output, o: &Options) {
     let v = check(m, out, o);
-    assert!(v.ok(), "{} hard, first {:?}, structure {:?}", v.hard_total, &v.hard[..v.hard.len().min(5)], v.structure);
+    let stuck: Vec<u64> = out.report["warnings"].as_array().unwrap().iter().filter(|w| w["code"] == "SUBOBJECT_UNORDERED")
+        .flat_map(|w| w["subobjects"].as_array().unwrap().iter().map(|s| s.as_u64().unwrap())).collect();
+    let sub = |q: u32| m.poly_subobject[out.poly_source[q as usize] as usize] as usize;
+    let excused = |&(i, j): &(u32, u32)| {
+        j != order_check::NO_POLY && [(sub(i), sub(j)), (sub(j), sub(i))].iter().any(|&(c, p)| stuck.contains(&(c as u64)) && m.subobjects[c].parent == p as i32)
+    };
+    let left: Vec<(u32, u32)> = v.hard.iter().filter(|pair| !excused(pair)).copied().collect();
+    assert!(left.is_empty() && v.hard.len() == v.hard_total && v.structure.is_empty(), "{} hard, first {:?}, structure {:?}", v.hard_total, &left[..left.len().min(5)], v.structure);
 }

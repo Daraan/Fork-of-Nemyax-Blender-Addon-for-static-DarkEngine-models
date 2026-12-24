@@ -39,6 +39,11 @@ class Mesh:
     subobj_sphere: object    # f32[4S]  centre + radius; copied into every node of that subobject
     subobj_anchor: object    # f32[3S]  joint origin in the parent's space
     poly_planes: object = None   # f32[4P] (nx, ny, nz, d) with n.p + d = 0, the values Python writes
+    # Where each subobject sits in its parent and how its joint moves (core.md 3.2). All three
+    # or none; without them every subobject is unturned and fixed.
+    subobj_basis: object = None  # f32[9S]  row-major 3x3 B: p_parent = B * p + subobj_anchor
+    subobj_motion: object = None  # u8[S]   0 none, 1 rotate about local x, 2 slide along local x
+    subobj_range: object = None  # f32[2S]  joint min, max as in the file: radians / model units
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,7 +156,8 @@ def options_json(o):
 
 _KINDS = {"vertices": "f", "poly_loop_start": "I", "loop_vertex": "I", "poly_flags": "B",
           "poly_subobject": "I", "subobj_parent": "i", "subobj_sphere": "f", "subobj_anchor": "f",
-          "poly_planes": "f"}
+          "poly_planes": "f", "subobj_basis": "f", "subobj_motion": "B", "subobj_range": "f"}
+_JOINT = ("subobj_basis", "subobj_motion", "subobj_range")
 
 
 def _view(name, buf, kind):
@@ -192,4 +198,15 @@ def mesh_views(mesh):
     need("subobj_anchor", 3 * S, "3 S")
     if v["poly_planes"] is not None:
         need("poly_planes", 4 * P, "4 P")
+    given = [name for name in _JOINT if v[name] is not None]
+    if given:
+        if len(given) != len(_JOINT):
+            raise ValueError(f"darkbsp mesh: {', '.join(_JOINT)} come together; only {', '.join(given)} given")
+        need("subobj_basis", 9 * S, "9 S")
+        need("subobj_motion", S, "S")
+        need("subobj_range", 2 * S, "2 S")
+        if any(t > 2 for t in v["subobj_motion"]):
+            raise ValueError("darkbsp mesh: subobj_motion is 0 (none), 1 (rotate) or 2 (slide)")
+        if not all(math.isfinite(x) for name in ("subobj_basis", "subobj_range") for x in v[name]):
+            raise ValueError("darkbsp mesh: subobj_basis or subobj_range is not finite")
     return v

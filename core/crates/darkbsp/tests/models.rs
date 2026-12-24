@@ -94,7 +94,8 @@ fn subobject_model_keeps_its_hierarchy_and_is_clean() {
     let out = run(&m, &o);
     assert_clean(&m, &out, &o);
     assert_eq!(out.subobj_node.len(), m.subobjects.len());
-    assert!(count(&out, "fork_nodes") > 0 && count(&out, "call_nodes") > 0);
+    // every child is called from its own place in the parent's tree; no fork chain is left
+    assert_eq!((count(&out, "fork_nodes"), count(&out, "call_nodes")), (0, 6));
     // grouped by subobject in index order
     let subs: Vec<u32> = out.poly_source.iter().map(|&s| m.poly_subobject[s as usize]).collect();
     assert!(subs.windows(2).all(|w| w[0] <= w[1]));
@@ -276,7 +277,8 @@ fn every_tree_strategy_runs_under_its_own_name_and_is_clean() {
             let out = run(&m, &o);
             assert_eq!(out.report["strategy_used"], used, "{name}");
             assert!(!has_warning(&out, "STRATEGY_FALLBACK"), "{name} {used}");
-            assert_clean(&m, &out, &o);
+            // the baseline does not order child subobjects (core.md 5.4)
+            if strategy == StrategyName::BaselineQbsp { assert_clean_within(&m, &out, &o) } else { assert_clean(&m, &out, &o) }
             assert_eq!(out.report["ok"], true, "{name} {used}: {}", out.report["errors"]);
         }
     }

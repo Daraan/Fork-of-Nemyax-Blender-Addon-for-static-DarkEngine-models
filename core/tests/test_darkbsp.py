@@ -42,13 +42,19 @@ FIXTURE_BYTES = {
 }
 
 
-def load_model(name):
-    """tests/models/<name>.json -> darkbsp.Mesh (core.md 3.4, mapping from A's schema)."""
+MOTION = {"none": 0, "rotate": 1, "slide": 2}
+
+
+def load_model(name, joints=False):
+    """tests/models/<name>.json -> darkbsp.Mesh (core.md 3.4, mapping from A's schema).
+    `joints`: also pass each subobject's rotation and joint (subobj_basis, _motion, _range)."""
     with open(os.path.join(MODELS, name + ".json")) as f:
         m = json.load(f)
     b = dict(vertices=array("f"), poly_loop_start=array("I", [0]), loop_vertex=array("I"),
              poly_flags=array("B"), poly_subobject=array("I"), subobj_parent=array("i"),
              subobj_sphere=array("f"), subobj_anchor=array("f"))
+    if joints:
+        b.update(subobj_basis=array("f"), subobj_motion=array("B"), subobj_range=array("f"))
     base = 0
     for s, sub in enumerate(m["subobjects"]):
         vs = sub["vertices"]
@@ -65,6 +71,10 @@ def load_model(name):
         b["subobj_sphere"].extend([(lo[k] + hi[k]) / 2 for k in range(3)] + [math.dist(lo, hi) / 2])
         mat = sub["matrix"]
         b["subobj_anchor"].extend([mat[0][3], mat[1][3], mat[2][3]])
+        if joints:
+            b["subobj_basis"].extend(x for row in mat[:3] for x in row[:3])
+            b["subobj_motion"].append(MOTION[sub["motion"]["type"]])
+            b["subobj_range"].extend([sub["motion"]["min"], sub["motion"]["max"]])
         base += len(vs)
     return darkbsp.Mesh(**b)
 
@@ -253,6 +263,47 @@ class Validation(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     darkbsp.build(darkbsp.Mesh(**fields), none())
 
+    def test_joint_buffers_come_together_and_are_checked(self):
+        m = load_model("subobjects", joints=True)
+        S = len(m.subobj_parent)
+        self.assertTrue(darkbsp.build(m, none()).report["ok"])
+        nan = array("f", m.subobj_range)
+        nan[3] = math.nan
+        bad = [
+            dict(subobj_basis=None),                                # one of the three missing
+            dict(subobj_motion=None, subobj_range=None),
+            dict(subobj_basis=array("f", [0.0] * (9 * S - 9))),     # wrong length
+            dict(subobj_motion=array("B", [0] * (S + 1))),
+            dict(subobj_range=array("f", [0.0] * S)),
+            dict(subobj_motion=array("B", [3] * S)),                # no such motion
+            dict(subobj_range=nan),
+        ]
+        for change in bad:
+            with self.subTest(change=list(change)):
+                fields = {f: getattr(m, f) for f in m.__dataclass_fields__}
+                fields.update(change)
+                with self.assertRaises(ValueError):
+                    darkbsp.build(darkbsp.Mesh(**fields), none())
+
+    def test_joint_buffers_do_not_change_the_unsorted_layout(self):
+        plain, with_joints = load_model("subobjects"), load_model("subobjects", joints=True)
+        a, b = darkbsp.build(plain, none()), darkbsp.build(with_joints, none())
+        for f in ARRAYS:
+            self.assertEqual(getattr(a, f).tobytes(), getattr(b, f).tobytes(), f)
+        self.assertEqual(codes(a.report["warnings"]), codes(b.report["warnings"]))
+
+    def test_a_basis_that_is_no_rotation_is_used_and_reported(self):
+        m = load_model("features", joints=True)
+        fields = {f: getattr(m, f) for f in m.__dataclass_fields__}
+        basis = array("f", m.subobj_basis)
+        basis[9] = 2.0  # the flap, stretched along x
+        fields["subobj_basis"] = basis
+        rep = darkbsp.build(darkbsp.Mesh(**fields), none()).report
+        self.assertTrue(rep["ok"])
+        entry = [w for w in rep["warnings"] if w["code"] == "SUBOBJECT_BASIS"]
+        self.assertEqual([w["subobjects"] for w in entry], [[1]])
+        self.assertNotIn("SUBOBJECT_BASIS", codes(darkbsp.build(m, none()).report["warnings"]))
+
     def test_unknown_option_values_raise_value_error(self):
         for kw in (dict(strategy="best"), dict(mode="half"), dict(planar_tol=0.5),
                    dict(traversal=darkbsp.Traversal(list_order="sideways"))):
@@ -371,6 +422,39 @@ class NativeOrdering(unittest.TestCase):
             self.assertTrue(r.report["ok"], r.report["errors"])
             self.assertEqual(r.report["self_check"]["hard"], 0)
             self.assertLess(r.report["counts"]["cuts"], plain.report["counts"]["cuts"])
+
+    def test_a_child_subobject_is_called_between_its_parents_faces(self):
+        for joints in (False, True):
+            with self.subTest(joints=joints):
+                r = darkbsp.build(load_model("features", joints=joints), darkbsp.Options(strategy="greedy"))
+                rep = r.report
+                self.assertTrue(rep["ok"], rep["errors"])
+                self.assertEqual((rep["self_check"]["hard"], rep["self_check"]["cross_subobject"]), (0, 0))
+                self.assertEqual(rep["warnings"], [])
+                call = list(r.node_type).index(2)
+                listed = r.node_list_start[call + 1] - r.node_list_start[call]
+                # floor, card and ghost before the flap; the lamp, which hangs above it, after
+                self.assertEqual((r.node_before[call], listed), (3, 4))
+                self.assertEqual(r.poly_source[r.node_list[r.node_list_start[call] + 3]], 2)
+
+    def test_the_old_sort_leaves_the_child_last_and_the_self_check_says_so(self):
+        rep = darkbsp.build(load_model("features"), darkbsp.Options(strategy="baseline_old")).report
+        self.assertGreater(rep["self_check"]["cross_subobject"], 0)
+        self.assertIn("SUBOBJECT_ORDER", codes(rep["warnings"]))
+
+    def test_children_with_joints_are_ordered_and_the_impossible_ones_are_named(self):
+        plain = darkbsp.build(load_model("subobjects"), darkbsp.Options(strategy="greedy")).report
+        rep = darkbsp.build(load_model("subobjects", joints=True), darkbsp.Options(strategy="greedy")).report
+        subs = {w["code"]: w.get("subobjects") for w in rep["warnings"]}
+        # arm and lever turn through the top of the base; the knob sticks through the door
+        self.assertEqual((subs.get("SUBOBJECT_MOTION"), subs.get("SUBOBJECT_UNORDERED")), ([1, 6], [5]))
+        self.assertIn("SUBOBJECT_ORDER", subs)
+        self.assertTrue(rep["ok"], rep["errors"])
+        self.assertEqual(rep["self_check"]["hard"], 0)
+        self.assertEqual((rep["counts"]["fork_nodes"], rep["counts"]["cuts"]), (0, 0))
+        # without the joints nothing is known to move: no motion warning
+        self.assertNotIn("SUBOBJECT_MOTION", codes(plain["warnings"]))
+        self.assertEqual(plain["self_check"]["cross_subobject"], rep["self_check"]["cross_subobject"])
 
     def test_none_is_not_certified(self):
         rep = darkbsp.build(load_model("crossing_planes"), none()).report

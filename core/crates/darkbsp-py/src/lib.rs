@@ -34,6 +34,7 @@ fn self_check(mesh: &Mesh, o: &Options, out: &mut Output) {
     let poly_plane: Vec<[f32; 4]> = out.poly_source.iter().map(|&s| out.input_planes[s as usize]).collect();
     let translucent: Vec<bool> = out.poly_source.iter().map(|&s| mesh.poly_flags[s as usize] & FLAG_TRANSLUCENT != 0).collect();
     let t = &o.traversal;
+    let (subobj_parent, subobj_matrix) = mesh.placement();
     let v = certify(
         &Model {
             vertices: &vertices,
@@ -49,6 +50,8 @@ fn self_check(mesh: &Mesh, o: &Options, out: &mut Output) {
             node_list: &out.node_list,
             node_before: &out.node_before,
             subobj_node: &out.subobj_node,
+            subobj_parent: &subobj_parent,
+            subobj_matrix: &subobj_matrix,
         },
         &Traversal {
             plane_d_sign: t.plane_d_sign,
@@ -58,17 +61,32 @@ fn self_check(mesh: &Mesh, o: &Options, out: &mut Output) {
             epsilon: o.epsilon,
         },
     );
-    let r = &mut out.report;
-    r["self_check"] = json!({ "relative_to": t.name, "hard": v.hard_total, "epsilon_band": v.band, "structure": v.structure });
-    r["timing_ms"]["check"] = json!(t0.elapsed().as_secs_f64() * 1000.0);
-    if !v.ok() {
-        // input polygon ids of the listed violations, so the wrapper can select the faces
-        let mut polys: Vec<u32> = v.hard.iter().flat_map(|&(i, j)| [i, j]).filter(|&q| q != NO_POLY).map(|q| out.poly_source[q as usize]).collect();
+    // A violation between two subobjects (a child against its parent's faces or against
+    // another child, joints at rest) is a warning: such a file was written before without a
+    // word, and a child that runs through a face has no right order at all. `hard` keeps its
+    // meaning: violations inside a subobject.
+    let within = v.hard_total - v.cross_total;
+    let sub = |q: u32| mesh.poly_subobject[out.poly_source[q as usize] as usize];
+    let across = |&(i, j): &(u32, u32)| j != NO_POLY && sub(i) != sub(j);
+    // input polygon ids of the listed violations, so the wrapper can select the faces
+    let sources = |want_across: bool| {
+        let mut polys: Vec<u32> = v.hard.iter().filter(|p| across(p) == want_across).flat_map(|&(i, j)| [i, j]).filter(|&q| q != NO_POLY).map(|q| out.poly_source[q as usize]).collect();
         polys.sort_unstable();
         polys.dedup();
-        let msg = format!("{} ordering violation(s), {} structure error(s) under traversal {}", v.hard_total, v.structure.len(), t.name);
-        r["errors"].as_array_mut().unwrap().push(json!({ "code": "SELF_CHECK_FAILED", "polys": polys, "msg": msg }));
+        polys
+    };
+    let (inside, between) = (sources(false), sources(true));
+    let r = &mut out.report;
+    r["self_check"] = json!({ "relative_to": t.name, "hard": within, "cross_subobject": v.cross_total, "epsilon_band": v.band, "structure": v.structure });
+    r["timing_ms"]["check"] = json!(t0.elapsed().as_secs_f64() * 1000.0);
+    if within > 0 || !v.structure.is_empty() {
+        let msg = format!("{within} ordering violation(s), {} structure error(s) under traversal {}", v.structure.len(), t.name);
+        r["errors"].as_array_mut().unwrap().push(json!({ "code": "SELF_CHECK_FAILED", "polys": inside, "msg": msg }));
         r["ok"] = Value::Bool(false);
+    }
+    if v.cross_total > 0 {
+        let msg = format!("{} pair(s) of faces in two subobjects are drawn in an order that is wrong from some side (joints at rest, traversal {})", v.cross_total, t.name);
+        r["warnings"].as_array_mut().unwrap().push(json!({ "code": "SUBOBJECT_ORDER", "polys": between, "msg": msg }));
     }
     if v.band > 0 {
         let msg = format!("{} pair(s) are ordered only up to the warp of their faces", v.band);
@@ -79,7 +97,8 @@ fn self_check(mesh: &Mesh, o: &Options, out: &mut Output) {
 /// The whole call without Python: parse, build, self-check. Errors become ValueError.
 #[allow(clippy::too_many_arguments)]
 fn run(vertices: &[u8], poly_loop_start: &[u8], loop_vertex: &[u8], poly_flags: &[u8], poly_subobject: &[u8],
-       subobj_parent: &[u8], subobj_sphere: &[u8], subobj_anchor: &[u8], poly_planes: Option<&[u8]>, options_json: &str)
+       subobj_parent: &[u8], subobj_sphere: &[u8], subobj_anchor: &[u8], poly_planes: Option<&[u8]>,
+       joints: [Option<&[u8]>; 3], options_json: &str)
        -> Result<Output, String> {
     let o: Options = serde_json::from_str(options_json).map_err(|e| err(format!("options: {e}")))?;
     let vertices = floats::<3>("vertices", vertices)?;
@@ -89,7 +108,20 @@ fn run(vertices: &[u8], poly_loop_start: &[u8], loop_vertex: &[u8], poly_flags: 
     if sphere.len() != parent.len() || anchor.len() != parent.len() {
         return Err(err("subobj_sphere and subobj_anchor need one entry per subobject".into()));
     }
-    let subobjects: Vec<Subobject> = (0..parent.len()).map(|s| Subobject { parent: parent[s] as i32, sphere: sphere[s], anchor: anchor[s] }).collect();
+    let mut subobjects: Vec<Subobject> = (0..parent.len()).map(|s| Subobject::fixed(parent[s] as i32, sphere[s], anchor[s])).collect();
+    // subobj_basis, subobj_motion, subobj_range: all three or none
+    if let [Some(basis), Some(motion), Some(range)] = joints {
+        let (basis, range) = (floats::<9>("subobj_basis", basis)?, floats::<2>("subobj_range", range)?);
+        if basis.len() != parent.len() || motion.len() != parent.len() || range.len() != parent.len() {
+            return Err(err("subobj_basis, subobj_motion and subobj_range need one entry per subobject".into()));
+        }
+        for (s, sub) in subobjects.iter_mut().enumerate() {
+            let b = basis[s];
+            (sub.basis, sub.motion, sub.range) = ([[b[0], b[1], b[2]], [b[3], b[4], b[5]], [b[6], b[7], b[8]]], motion[s], range[s]);
+        }
+    } else if joints.iter().any(Option::is_some) {
+        return Err(err("subobj_basis, subobj_motion and subobj_range come together".into()));
+    }
     let planes = poly_planes.map(|b| floats::<4>("poly_planes", b)).transpose()?;
     let mesh = Mesh {
         vertices: &vertices,
@@ -126,15 +158,17 @@ mod _native {
     }
 
     /// build(vertices, poly_loop_start, loop_vertex, poly_flags, poly_subobject, subobj_parent,
-    ///       subobj_sphere, subobj_anchor, poly_planes, options_json, /) -> dict[str, bytes | str]
+    ///       subobj_sphere, subobj_anchor, poly_planes, subobj_basis, subobj_motion, subobj_range,
+    ///       options_json, /) -> dict[str, bytes | str]
     #[pyfunction]
-    #[pyo3(signature = (vertices, poly_loop_start, loop_vertex, poly_flags, poly_subobject, subobj_parent, subobj_sphere, subobj_anchor, poly_planes, options_json, /))]
+    #[pyo3(signature = (vertices, poly_loop_start, loop_vertex, poly_flags, poly_subobject, subobj_parent, subobj_sphere, subobj_anchor, poly_planes, subobj_basis, subobj_motion, subobj_range, options_json, /))]
     #[allow(clippy::too_many_arguments)]
     fn build<'py>(py: Python<'py>, vertices: &[u8], poly_loop_start: &[u8], loop_vertex: &[u8], poly_flags: &[u8],
                   poly_subobject: &[u8], subobj_parent: &[u8], subobj_sphere: &[u8], subobj_anchor: &[u8],
-                  poly_planes: Option<&[u8]>, options_json: &str) -> PyResult<Bound<'py, PyDict>> {
+                  poly_planes: Option<&[u8]>, subobj_basis: Option<&[u8]>, subobj_motion: Option<&[u8]>, subobj_range: Option<&[u8]>,
+                  options_json: &str) -> PyResult<Bound<'py, PyDict>> {
         let out = py
-            .detach(|| super::run(vertices, poly_loop_start, loop_vertex, poly_flags, poly_subobject, subobj_parent, subobj_sphere, subobj_anchor, poly_planes, options_json))
+            .detach(|| super::run(vertices, poly_loop_start, loop_vertex, poly_flags, poly_subobject, subobj_parent, subobj_sphere, subobj_anchor, poly_planes, [subobj_basis, subobj_motion, subobj_range], options_json))
             .map_err(PyValueError::new_err)?;
         let d = PyDict::new(py);
         let put = |k: &str, b: Vec<u8>| d.set_item(k, PyBytes::new(py, &b));

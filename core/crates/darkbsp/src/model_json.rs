@@ -41,7 +41,7 @@ impl OwnedMesh {
             m.poly_flags.push(flags.get(i).copied().unwrap_or(FLAG_TRANSLUCENT));
             m.poly_subobject.push(0);
         }
-        m.subobjects.push(Subobject { parent: -1, sphere: [0.0, 0.0, 0.0, 1.0], anchor: [0.0; 3] });
+        m.subobjects.push(Subobject::fixed(-1, [0.0, 0.0, 0.0, 1.0], [0.0; 3]));
         m
     }
 
@@ -81,11 +81,24 @@ impl OwnedMesh {
             let has = lo[0] <= hi[0];
             let centre = if has { [0, 1, 2].map(|k| (lo[k] + hi[k]) / 2.0) } else { [0.0; 3] };
             let r = if has { 0.5 * (0..3).map(|k| (hi[k] - lo[k]).powi(2)).sum::<f32>().sqrt() } else { 0.0 };
-            let mat = &sub["matrix"];
+            let (mat, motion) = (&sub["matrix"], &sub["motion"]);
+            let mut basis = [[0.0f32; 3]; 3];
+            for (i, row) in basis.iter_mut().enumerate() {
+                for (j, x) in row.iter_mut().enumerate() {
+                    *x = f(&mat[i][j])?;
+                }
+            }
             m.subobjects.push(Subobject {
                 parent: sub["parent"].as_i64().map(|p| p as i32).unwrap_or(-1),
                 sphere: [centre[0], centre[1], centre[2], r],
                 anchor: [f(&mat[0][3])?, f(&mat[1][3])?, f(&mat[2][3])?],
+                basis,
+                motion: match motion["type"].as_str() {
+                    Some("rotate") => 1,
+                    Some("slide") => 2,
+                    _ => 0,
+                },
+                range: [motion["min"].as_f64().unwrap_or(0.0) as f32, motion["max"].as_f64().unwrap_or(0.0) as f32],
             });
         }
         Ok(m)

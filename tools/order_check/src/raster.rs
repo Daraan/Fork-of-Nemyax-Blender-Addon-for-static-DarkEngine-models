@@ -4,11 +4,12 @@
 //! before a farther one. It proves nothing; it catches what the occlusion model may miss.
 //!
 //! Eyes lie outside the subobject's bounding sphere, at 1.3 and 2.5 radii, on a Fibonacci
-//! sphere. Polygons are treated as flat on their stored planes and culled when back-facing.
+//! sphere. A subobject is looked at together with the subobjects it calls, all joints at rest. Polygons are treated as flat on their stored planes and culled when back-facing.
 //! Hits within a small margin of a polygon's outline are ignored.
 
 use std::collections::HashSet;
 
+use crate::world::World;
 use crate::{Model, Traversal};
 
 type V = [f64; 3];
@@ -44,11 +45,19 @@ fn unit(a: &V) -> V {
 }
 
 /// Replays the traversal for one eye and appends the polygons in draw order. Calls into
-/// other subobjects are not followed, as in the certificate.
-fn draw(m: &Model, t: &Traversal, node: usize, eye: &V, depth: usize, out: &mut Vec<u32>) {
+/// other subobjects are followed if the model says where they are, as in the certificate. A
+/// fork's branches are drawn in file order: the plane that orders them is not in the model.
+fn draw(m: &Model, w: &World, t: &Traversal, mut node: usize, eye: &V, depth: usize, out: &mut Vec<u32>) {
+    // a subobj node leads to the tree that follows it
+    node += (node < m.node_type.len() && m.node_type[node] == 4) as usize;
     if node >= m.node_type.len() || depth > m.node_type.len() {
         return;
     }
+    let branch = |c: i32, out: &mut Vec<u32>| {
+        if w.follow && c >= 0 {
+            draw(m, w, t, c as usize, eye, depth + 1, out);
+        }
+    };
     let (s, e) = (m.node_list_start[node] as usize, m.node_list_start[node + 1] as usize);
     let nb = (m.node_before[node] as usize).min(e - s);
     let list = |range: std::ops::Range<usize>, out: &mut Vec<u32>| {
@@ -61,11 +70,17 @@ fn draw(m: &Model, t: &Traversal, node: usize, eye: &V, depth: usize, out: &mut 
     let f = m.node_plane[node];
     if m.node_type[node] == 2 {
         list(s..s + nb, out);
+        branch(m.node_a[node], out);
         list(s + nb..e, out);
-    } else if m.node_type[node] != 1 || f == [0.0; 4] {
+    } else if m.node_type[node] != 1 {
         list(s..e, out);
+    } else if f == [0.0; 4] {
+        list(s..e, out);
+        branch(m.node_a[node], out);
+        branch(m.node_b[node], out);
     } else {
-        let side = f[0] as f64 * eye[0] + f[1] as f64 * eye[1] + f[2] as f64 * eye[2] + (f[3] * t.plane_d_sign as f32) as f64;
+        let pl = &w.node_plane[node];
+        let side = pl[0] * eye[0] + pl[1] * eye[1] + pl[2] * eye[2] + pl[3];
         // eye in front: the child named by the traversal model first; eye behind: the other
         let (mut first, mut second) = if t.eye_front_first_behind { (m.node_a[node], m.node_b[node]) } else { (m.node_b[node], m.node_a[node]) };
         if side < 0.0 {
@@ -74,7 +89,7 @@ fn draw(m: &Model, t: &Traversal, node: usize, eye: &V, depth: usize, out: &mut 
         list(s..s + nb, out);
         for c in [first, second] {
             if c >= 0 {
-                draw(m, t, c as usize, eye, depth + 1, out);
+                draw(m, w, t, c as usize, eye, depth + 1, out);
             }
         }
         list(s + nb..e, out);
@@ -84,15 +99,14 @@ fn draw(m: &Model, t: &Traversal, node: usize, eye: &V, depth: usize, out: &mut 
 /// Casts `size` x `size` rays from each of `views` eye points per subobject.
 pub fn raster(m: &Model, t: &Traversal, views: usize, size: usize) -> RasterVerdict {
     let q = m.poly_plane.len();
-    let pos: Vec<V> = m.vertices.iter().map(|v| v.map(|x| x as f64)).collect();
-    let pts: Vec<Vec<V>> = (0..q).map(|p| m.loop_vertex[m.poly_loop_start[p] as usize..m.poly_loop_start[p + 1] as usize].iter().map(|&v| pos[v as usize]).collect()).collect();
-    let plane: Vec<[f64; 4]> = m.poly_plane.iter().map(|p| p.map(|x| x as f64)).collect();
+    let w = World::new(m, t.plane_d_sign);
+    let (pts, plane) = (&w.pts, &w.plane);
     let dist = |p: usize, x: &V| plane[p][0] * x[0] + plane[p][1] * x[1] + plane[p][2] * x[2] + plane[p][3];
     let (mut out, mut pairs) = (RasterVerdict::default(), HashSet::new());
     let mut rank = vec![u32::MAX; q];
     for &row in m.subobj_node {
         let (root, mut polys) = (row as usize + 1, Vec::new());
-        draw(m, t, root, &[0.0; 3], 0, &mut polys);
+        draw(m, &w, t, root, &[0.0; 3], 0, &mut polys);
         if polys.is_empty() {
             continue;
         }
@@ -121,7 +135,7 @@ pub fn raster(m: &Model, t: &Traversal, views: usize, size: usize) -> RasterVerd
             let far = if k % 2 == 0 { 2.5 * r } else { 1.3 * r };
             let eye = [0, 1, 2].map(|i| c[i] + far * dir[i]);
             let mut order = Vec::new();
-            draw(m, t, root, &eye, 0, &mut order);
+            draw(m, &w, t, root, &eye, 0, &mut order);
             for (i, &p) in order.iter().enumerate() {
                 rank[p as usize] = i as u32;
             }

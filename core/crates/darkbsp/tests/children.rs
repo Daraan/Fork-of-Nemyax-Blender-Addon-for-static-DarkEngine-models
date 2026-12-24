@@ -1,0 +1,233 @@
+//! Child subobjects against their parent's polygons and against each other (core.md 5.4).
+//! The certificate and the rays follow the calls, with every joint at rest.
+
+mod common;
+
+use common::*;
+use darkbsp::model_json::OwnedMesh;
+use darkbsp::{Mode, Output, StrategyName, Subobject};
+
+fn greedy() -> darkbsp::Options {
+    opts(Mode::Full, StrategyName::Greedy)
+}
+
+fn codes(out: &Output) -> Vec<String> {
+    out.report["warnings"].as_array().unwrap().iter().map(|w| w["code"].as_str().unwrap().to_string()).collect()
+}
+
+fn warned(out: &Output, code: &str) -> Vec<u64> {
+    let w = out.report["warnings"].as_array().unwrap().iter().find(|w| w["code"] == code);
+    w.map(|w| w["subobjects"].as_array().unwrap().iter().map(|s| s.as_u64().unwrap()).collect()).unwrap_or_default()
+}
+
+fn clean(m: &OwnedMesh, out: &Output, o: &darkbsp::Options) {
+    assert_clean(m, out, o);
+    assert_eq!(rays(m, out, o).error_pixels, 0);
+}
+
+/// A square of half-size `r` in the plane `axis` = `at`, facing +axis.
+fn square(axis: usize, at: f32, r: f32, centre: [f32; 2]) -> Vec<[f32; 3]> {
+    let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+    [[-r, -r], [r, -r], [r, r], [-r, r]]
+        .iter()
+        .map(|c| {
+            let mut p = [0.0; 3];
+            (p[axis], p[u], p[v]) = (at, centre[0] + c[0], centre[1] + c[1]);
+            p
+        })
+        .collect()
+}
+
+/// A root with `root` polygons and one child per entry of `children`: (its polygons in its
+/// own space, its placement).
+fn family(root: &[Vec<[f32; 3]>], children: &[(Vec<Vec<[f32; 3]>>, Subobject)]) -> OwnedMesh {
+    let all: Vec<Vec<[f32; 3]>> = root.iter().cloned().chain(children.iter().flat_map(|c| c.0.clone())).collect();
+    let mut m = OwnedMesh::from_polygons(&all, &[]);
+    let mut p = root.len();
+    for (c, (polys, sub)) in children.iter().enumerate() {
+        for _ in polys {
+            m.poly_subobject[p] = c as u32 + 1;
+            p += 1;
+        }
+        m.subobjects.push(*sub);
+    }
+    m
+}
+
+fn at(anchor: [f32; 3]) -> Subobject {
+    Subobject::fixed(0, [0.0, 0.0, 0.0, 1.0], anchor)
+}
+
+#[test]
+fn the_flap_of_the_features_model_is_drawn_between_its_parents_faces() {
+    let (m, o) = (model("features"), greedy());
+    let out = run(&m, &o);
+    clean(&m, &out, &o);
+    // root: one call node with the flap in the middle of the list, not after everything
+    let call = (0..out.node_type.len()).find(|&i| out.node_type[i] == 2).expect("a call node");
+    let listed = (out.node_list_start[call + 1] - out.node_list_start[call]) as usize;
+    assert_eq!(listed, 4);
+    assert!(out.node_before[call] > 0 && (out.node_before[call] as usize) < listed, "before {}", out.node_before[call]);
+    assert_eq!((count(&out, "cuts"), count(&out, "split_nodes")), (0, 0));
+    assert_eq!(codes(&out), Vec::<String>::new());
+}
+
+#[test]
+fn the_legacy_layout_of_the_features_model_fails_the_check() {
+    // what greedy wrote before: all parent polygons in one list, then the child. The old
+    // exporter's sort still writes that. The lamp hangs above the flap and is drawn before it.
+    let (m, o) = (model("features"), opts(Mode::Full, StrategyName::BaselineOld));
+    let out = run(&m, &o);
+    let call = (0..out.node_type.len()).find(|&i| out.node_type[i] == 2).expect("a call node");
+    assert_eq!(out.node_before[call], out.node_list_start[call + 1] - out.node_list_start[call]);
+    let v = check(&m, &out, &o);
+    assert!(v.cross_total > 0, "{v:?}");
+    assert!(rays(&m, &out, &o).error_pixels > 0);
+}
+
+#[test]
+fn the_subobjects_model_is_clean_at_rest_and_names_the_joints_that_sweep_into_the_base() {
+    let (m, o) = (model("subobjects"), greedy());
+    let out = run(&m, &o);
+    // arm (1) and lever (6) turn through the top of the base; the door (4) slides clear
+    assert_eq!(warned(&out, "SUBOBJECT_MOTION"), vec![1, 6]);
+    // the knob (5) sticks through a face of the door (4): no order of the two is right
+    assert_eq!(warned(&out, "SUBOBJECT_UNORDERED"), vec![5]);
+    let v = check(&m, &out, &o);
+    let sub = |q: u32| m.poly_subobject[out.poly_source[q as usize] as usize];
+    assert!(v.structure.is_empty() && v.hard_total == v.cross_total && v.hard_total == v.hard.len(), "{v:?}");
+    assert!(v.hard.iter().all(|&(i, j)| [sub(i), sub(j)] == [4, 5] || [sub(i), sub(j)] == [5, 4]), "{:?}", v.hard);
+    assert_eq!(count(&out, "cuts"), 0);
+    assert_eq!(count(&out, "fork_nodes"), 0);
+}
+
+#[test]
+fn child_order_can_be_switched_off_and_then_the_flap_is_drawn_last_again() {
+    let (m, mut o) = (model("features"), greedy());
+    o.params.insert("child_order".into(), 0.0);
+    let out = run(&m, &o);
+    let call = (0..out.node_type.len()).find(|&i| out.node_type[i] == 2).expect("a call node");
+    assert_eq!(out.node_before[call], 4);
+    let v = check(&m, &out, &o);
+    // the lamp, which hangs above the flap, is drawn before it
+    assert!(v.cross_total > 0 && v.cross_total == v.hard_total, "{v:?}");
+}
+
+#[test]
+fn none_and_the_baselines_keep_the_legacy_layout() {
+    for strategy in [StrategyName::None, StrategyName::BaselineOld, StrategyName::BaselineQbsp] {
+        let out = run(&model("subobjects"), &opts(Mode::Full, strategy));
+        // base: fork, fork; arm: fork; door: call. Every polygon comes before the children.
+        assert_eq!((count(&out, "fork_nodes"), count(&out, "call_nodes")), (3, 1), "{strategy:?}");
+        for i in (0..out.node_type.len()).filter(|&i| out.node_type[i] == 2) {
+            assert_eq!(out.node_before[i], out.node_list_start[i + 1] - out.node_list_start[i]);
+        }
+    }
+}
+
+#[test]
+fn two_children_get_a_plane_between_them_and_a_child_is_never_cut_by_one() {
+    // two boxes of one face each, side by side over a floor
+    let floor = vec![square(2, 0.0, 4.0, [0.0, 0.0])];
+    let card = |x: f32| (vec![square(0, 0.0, 0.5, [0.0, 0.0])], at([x, 0.0, 1.0]));
+    let (m, o) = (family(&floor, &[card(-2.0), card(2.0)]), greedy());
+    let out = run(&m, &o);
+    clean(&m, &out, &o);
+    assert_eq!((count(&out, "split_nodes"), count(&out, "fork_nodes"), count(&out, "call_nodes"), count(&out, "cuts")), (1, 0, 2, 0));
+    // the plane is free: no polygon's plane lies between the two
+    let split = (0..out.node_type.len()).find(|&i| out.node_type[i] == 1).unwrap();
+    assert_eq!(out.node_plane_poly[split], -1);
+    assert!(out.node_plane[split] != [0.0; 4]);
+}
+
+#[test]
+fn a_child_is_placed_with_its_rotation() {
+    // The child is a card in its own plane x = 0. Turned a quarter about z it stands in the
+    // parent's plane y = 0, in front of the wall at y = -1 (which faces +y) and behind the
+    // glass at y = 1 (which faces +y too): wall, child, glass. Unturned it would cross both.
+    let wall = square(1, -1.0, 2.0, [0.0, 0.0]);
+    let glass = square(1, 1.0, 2.0, [0.0, 0.0]);
+    let turned = Subobject { basis: [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], ..at([0.0; 3]) };
+    let child = vec![square(0, 0.0, 1.5, [0.0, 0.0])];
+    let (m, o) = (family(&[glass.clone(), wall.clone()], &[(child.clone(), turned)]), greedy());
+    let out = run(&m, &o);
+    clean(&m, &out, &o);
+    let call = (0..out.node_type.len()).find(|&i| out.node_type[i] == 2).unwrap();
+    assert_eq!((out.node_before[call], count(&out, "cuts"), count(&out, "split_nodes")), (1, 0, 0));
+    assert_eq!(out.poly_source[out.node_list[out.node_list_start[call] as usize] as usize], 1, "the wall first");
+    // unturned, the child runs through both faces: no order is right, and the report says so
+    let out = run(&family(&[glass, wall], &[(child, at([0.0; 3]))]), &o);
+    assert_eq!(warned(&out, "SUBOBJECT_UNORDERED"), vec![1]);
+}
+
+#[test]
+fn a_sliding_child_is_ordered_for_its_whole_way() {
+    // A pane at x = 1.5 facing +x. The child card rests at x = 0 and slides along x to 3: it
+    // passes the pane's plane beside the pane (the pane is at y > 2), so a plane in between
+    // must keep them apart for every pose. At rest alone, "child, pane" in one list would do.
+    let pane = square(0, 1.5, 1.0, [3.5, 0.0]);
+    let slider = Subobject { motion: 2, range: [0.0, 3.0], ..at([0.0; 3]) };
+    let child = vec![square(0, 0.0, 1.0, [0.0, 0.0])];
+    let (m, o) = (family(&[pane.clone()], &[(child.clone(), slider)]), greedy());
+    let out = run(&m, &o);
+    clean(&m, &out, &o);
+    assert_eq!((count(&out, "split_nodes"), codes(&out)), (1, vec![]));
+    // the same child without the joint needs no plane
+    let out = run(&family(&[pane.clone()], &[(child.clone(), at([0.0; 3]))]), &o);
+    assert_eq!(count(&out, "split_nodes"), 0);
+    // sliding through the pane itself cannot be ordered: rest pose, and a warning
+    let through = square(0, 1.5, 1.0, [0.0, 0.0]);
+    let (m, o) = (family(&[through], &[(child, slider)]), greedy());
+    let out = run(&m, &o);
+    clean(&m, &out, &o);
+    assert_eq!((warned(&out, "SUBOBJECT_MOTION"), count(&out, "split_nodes")), (vec![1], 0));
+    assert_eq!(out.report["warnings"][0]["polys"], serde_json::json!([0]));
+}
+
+#[test]
+fn a_turning_child_is_ordered_for_its_whole_swing() {
+    // The child card hangs in its plane y = 0 below its hinge (the x axis) and swings up to a
+    // quarter turn towards +y. A pane at y = 0.5 facing +y is behind it at rest, but the swing
+    // passes the pane's plane below the pane.
+    let pane = square(1, 0.5, 0.4, [2.0, 0.0]);
+    let child = vec![square(1, 0.0, 0.5, [-1.0, 0.0])];
+    let hinge = Subobject { motion: 1, range: [0.0, std::f32::consts::FRAC_PI_2], ..at([0.0; 3]) };
+    let (m, o) = (family(&[pane.clone()], &[(child.clone(), hinge)]), greedy());
+    let out = run(&m, &o);
+    clean(&m, &out, &o);
+    assert_eq!((count(&out, "split_nodes"), codes(&out)), (1, vec![]));
+    let out = run(&family(&[pane], &[(child, at([0.0; 3]))]), &o);
+    assert_eq!(count(&out, "split_nodes"), 0);
+}
+
+#[test]
+fn without_trusted_after_lists_a_child_is_the_last_thing_in_its_list() {
+    let (m, mut o) = (model("features"), greedy());
+    o.traversal.own_lists = darkbsp::OwnLists::BeforeOnly;
+    let out = run(&m, &o);
+    clean(&m, &out, &o);
+    for i in (0..out.node_type.len()).filter(|&i| out.node_type[i] == 2) {
+        assert_eq!(out.node_before[i], out.node_list_start[i + 1] - out.node_list_start[i], "call node {i} has an after-list");
+    }
+    assert!(count(&out, "split_nodes") > 0);
+}
+
+#[test]
+fn a_grandchild_counts_as_part_of_its_parent() {
+    // The wall stands in y = -1 and faces +y. The child's own face lies in the wall's plane,
+    // beside the wall: alone it may be drawn after the wall. Its own child sits behind the
+    // wall's plane, so the call has to come before the wall.
+    let wall = square(1, -1.0, 2.0, [0.0, 0.0]);
+    let child = (vec![square(1, -1.0, 0.5, [0.0, 4.0])], at([0.0; 3]));
+    let grandchild = (vec![square(1, 0.0, 0.5, [0.0, 0.0])], at([0.0, -3.0, 0.0]));
+    let before = |m: &OwnedMesh| {
+        let (o, out) = (greedy(), run(m, &greedy()));
+        clean(m, &out, &o);
+        let call = (0..out.node_type.len()).find(|&i| out.node_type[i] == 2).unwrap();
+        out.node_before[call]
+    };
+    let mut m = family(&[wall.clone()], &[child.clone(), grandchild]);
+    m.subobjects[2].parent = 1;
+    assert_eq!(before(&m), 0);
+    assert_eq!(before(&family(&[wall], &[child])), 1);
+}

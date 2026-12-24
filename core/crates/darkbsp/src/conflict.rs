@@ -4,6 +4,10 @@
 //! occ(A, B): some vertex of B is behind A's plane and some vertex of A is in front of B's
 //! plane, both by more than the band. Then A can hide B, so B must be drawn before A. The
 //! condition is necessary for occlusion, so the relation is conservative.
+//!
+//! A child subobject in the set (`Geo::child`) is a volume without a plane and is never culled:
+//! A can hide it if it has a point behind A's plane, and it can hide A if it has a point in
+//! front of A's plane. Two children can always hide each other.
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -22,10 +26,20 @@ pub struct Graph {
 impl Graph {
     // shortcut: O(n^2) time and n^2 bytes per tree node; fine up to the ~5000 polygons the
     // format's byte budget allows. Upgrade to a spatial index if that ever changes.
-    pub fn new(geo: &Geo, set: &[PolyId], eps: f64) -> Graph {
+    /// `child_last`: a call node's after-list is not trusted, so a polygon that would have to
+    /// be drawn after a child is in conflict with it.
+    pub fn new(geo: &Geo, set: &[PolyId], eps: f64, child_last: bool) -> Graph {
         let n = set.len();
         let mut cls = vec![0u8; n * n];
+        let child: Vec<bool> = set.iter().map(|&p| geo.child(&geo.polys[p as usize]).is_some()).collect();
         for a in 0..n {
+            if child[a] {
+                // no plane: with both bits set, the edge rule below reads only the other's plane
+                for b in (0..n).filter(|&b| b != a) {
+                    cls[a * n + b] = FRONT | BACK;
+                }
+                continue;
+            }
             let plane = geo.polys[set[a] as usize].src;
             for b in 0..n {
                 cls[a * n + b] = geo.classify(plane, &geo.polys[set[b] as usize], eps);
@@ -38,6 +52,14 @@ impl Graph {
                 // i before j  <=>  occ(j, i): i has a vertex behind j's plane, j one in front of i's
                 if cls[j * n + i] & BACK != 0 && cls[i * n + j] & FRONT != 0 {
                     succ[i].push(j as u32);
+                    edges += 1;
+                }
+            }
+        }
+        for c in (0..n).filter(|&c| child_last && child[c]) {
+            for p in succ[c].clone() {
+                if !succ[p as usize].contains(&(c as u32)) {
+                    succ[p as usize].push(c as u32);
                     edges += 1;
                 }
             }

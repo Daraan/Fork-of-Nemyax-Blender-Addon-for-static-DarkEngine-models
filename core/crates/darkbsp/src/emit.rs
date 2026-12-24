@@ -90,13 +90,32 @@ impl Emitter<'_> {
     fn tree(&mut self, t: &Tree, extra: Vec<PolyId>, depth: u64) -> usize {
         match t {
             Tree::List(l) => {
-                let list = self.ordered(extra.into_iter().chain(l.iter().copied()).collect());
-                let n = list.len() as u32;
-                let kids = self.kids_at.remove(&self.leaf).unwrap_or_default();
+                // children the builder ordered inside this list (core.md 5.4)
+                let (mut polys, mut called) = (Vec::new(), Vec::new());
+                for &id in l {
+                    match self.geo.child(&self.geo.polys[id as usize]) {
+                        Some(child) => called.push((polys.len(), child.sub as usize)),
+                        None => polys.push(id),
+                    }
+                }
+                let mut kids = self.kids_at.remove(&self.leaf).unwrap_or_default();
                 self.leaf += 1;
                 self.e.leaves += 1;
                 self.e.leaf_depth_sum += depth;
                 self.e.sub_depth[self.sub] = self.e.sub_depth[self.sub].max(depth);
+                if let (true, &[(at, child)]) = (kids.is_empty(), &called[..]) {
+                    // one child: the polygons before it, the call, the polygons after it
+                    let before = self.ordered(extra.into_iter().chain(polys[..at].iter().copied()).collect());
+                    let nb = before.len() as u32;
+                    let list = before.into_iter().chain(self.ordered(polys[at..].to_vec())).collect();
+                    return self.row(2, Ref::Sub(child), Ref::None, list, nb);
+                }
+                // several children in one list: the builder found no order (it says so), and
+                // they hang on a fork chain after all polygons, as in the legacy layout
+                kids.extend(called.iter().map(|c| c.1));
+                kids.sort_unstable();
+                let list = self.ordered(extra.into_iter().chain(polys).collect());
+                let n = list.len() as u32;
                 match kids.len() {
                     0 => self.row(0, Ref::None, Ref::None, list, n),
                     1 => self.row(2, Ref::Sub(kids[0]), Ref::None, list, n),
@@ -162,9 +181,10 @@ pub fn emit(m: &Mesh, t: &Traversal, geo: &Geo, planes: &[[f32; 4]], trees: &[Tr
         em.sub = s;
         em.leaf = 0;
         em.kids_at.clear();
-        // a child subobject hangs on the leaf whose region contains its anchor (core.md 5.4)
+        // a child subobject the builder did not order hangs on the leaf whose region contains
+        // its anchor (core.md 5.4)
         for (c, child) in m.subobjects.iter().enumerate() {
-            if child.parent == s as i32 {
+            if child.parent == s as i32 && em.geo.children.iter().all(|k| k.sub != c as u32) {
                 let anchor = child.anchor.map(|x| x as f64);
                 em.kids_at.entry(leaf_of(&trees[s], em.geo, &anchor)).or_default().push(c);
             }

@@ -35,6 +35,15 @@ pub struct Poly {
     pub src: u32,
 }
 
+/// A child subobject as its parent's tree sees it (core.md 5.4): one item that cannot be cut
+/// and has no plane. Its polygon entry holds indices into `Geo::cloud`.
+#[derive(Clone, Debug)]
+pub struct Child {
+    pub sub: u32,
+    /// Directions worth trying for a plane next to it: the normals of its faces.
+    pub dirs: Vec<V3>,
+}
+
 /// Has a vertex in front of the plane.
 pub const FRONT: u8 = 1;
 /// Has a vertex behind the plane.
@@ -62,6 +71,12 @@ pub struct Geo {
     pub dev: Vec<f64>,
     /// Arena: the first P entries are the input polygons, fragments follow.
     pub polys: Vec<Poly>,
+    /// Corner points of the child volumes, apart from `pos` so that vertex ids stay the file's.
+    pub cloud: Vec<V3>,
+    /// A child volume is the arena entry and the plane slot `first_child + k`, right after
+    /// the input polygons; its plane is zero.
+    pub first_child: u32,
+    pub children: Vec<Child>,
     pub n_in_verts: usize,
     pub n_in_loops: usize,
     pub new_vertices: Vec<[f32; 3]>,
@@ -90,6 +105,9 @@ impl Geo {
             pos,
             planes,
             dev,
+            cloud: Vec::new(),
+            first_child: polys.len() as u32,
+            children: Vec::new(),
             polys,
             new_vertices: Vec::new(),
             new_vert_src: Vec::new(),
@@ -101,6 +119,30 @@ impl Geo {
             cuts: 0,
             uncuttable: 0,
         }
+    }
+
+    /// Adds child subobject `sub` as a volume with the given corner points and returns its id.
+    /// Only before the first cut and the first free plane.
+    pub fn add_child(&mut self, sub: u32, points: &[V3], dirs: Vec<V3>) -> PolyId {
+        let id = self.polys.len() as u32;
+        assert!(id == self.first_child + self.children.len() as u32 && id as usize == self.planes.len(), "children come right after the input polygons");
+        let start = self.cloud.len() as u32;
+        self.cloud.extend_from_slice(points);
+        self.polys.push(Poly { verts: (start..start + points.len() as u32).collect(), corners: Vec::new(), src: id });
+        self.planes.push([0.0; 4]);
+        self.dev.push(0.0);
+        self.children.push(Child { sub, dirs });
+        id
+    }
+
+    /// The child volume behind a polygon entry, if it is one.
+    pub fn child(&self, poly: &Poly) -> Option<&Child> {
+        self.children.get(poly.src.wrapping_sub(self.first_child) as usize)
+    }
+
+    /// The positions that `poly.verts` index.
+    pub fn points(&self, poly: &Poly) -> &[V3] {
+        if self.child(poly).is_some() { &self.cloud } else { &self.pos }
     }
 
     /// Half-width of the thick plane of input polygon `plane_src` for a polygon of source
@@ -116,10 +158,11 @@ impl Geo {
 
     /// `signs` against any plane, with half-width `w`.
     pub fn signs_at(&self, pl: &[f64; 4], w: f64, poly: &Poly) -> Vec<i8> {
+        let pos = self.points(poly);
         poly.verts
             .iter()
             .map(|&v| {
-                let d = dist(pl, &self.pos[v as usize]);
+                let d = dist(pl, &pos[v as usize]);
                 if d > w { 1 } else if d < -w { -1 } else { 0 }
             })
             .collect()
@@ -128,9 +171,9 @@ impl Geo {
     /// FRONT | BACK bits of the polygon against the plane; 0 = on the plane.
     pub fn classify(&self, plane_src: u32, poly: &Poly, eps: f64) -> u8 {
         let (pl, w) = (&self.planes[plane_src as usize], self.band(plane_src, poly.src, eps));
-        let mut c = 0;
+        let (pos, mut c) = (self.points(poly), 0);
         for &v in &poly.verts {
-            let d = dist(pl, &self.pos[v as usize]);
+            let d = dist(pl, &pos[v as usize]);
             if d > w {
                 c |= FRONT;
             } else if d < -w {
