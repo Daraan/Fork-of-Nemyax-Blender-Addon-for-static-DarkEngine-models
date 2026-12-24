@@ -317,6 +317,23 @@ this).
 - Test package v2 predates this: its plugin has the fix off by default and its `.bin` files were exported
   with the fix off.
 
+### Sweep planes (2026-12-24; core/bsp 788047c, merged; user said "Yes build" in C's session)
+- `params.sweep_planes` opt-in, off: level 1 = cut-free planes along 13 fixed directions, level 2 = also along
+  the node's face normals; emitted like free planes. `keep_whole` (idea 1) tried and removed: no cut saved.
+  core.md 3.3 now lists D's encoder refusals.
+- C's numbers (unverified): greedy cuts, plain / level 1 / level 2 / level 1 + free: random triangles
+  1818/1598/1538/1519, card clusters 3097/3067/3064/3049, foliage 293/282/282/280, DTrees 4319/4148/4123/4137.
+  Time on DTrees greedy 1.7 s / 2.7 s / 7.8 s.
+- **Verified by me on the merge**: core cargo 24+5+4+35+9+5, order_check 16+5, test_darkbsp, regression 51/51,
+  binreader 47/47, json 11/11, test_features, test_encode, test_greedy, test_roundtrip, bench check; Blender
+  4.5.18 + 5.3.1 regression 51/51, test_greedy and test_operator 0 failed. All exit 0.
+- **Also checked by me** (throwaway script, not in the repo): sweep 0/1/2 x free 0/1, greedy, on
+  bottles_in_crate, foliage_cluster, cyclic_quads, mixed, subobjects: built through bsp_adapter (params
+  injected), `bsp_encode`, `binreader.read_bin` and `order_check`: 30 files, hard 0, structure 0.
+  foliage: cuts 293 / 282 (sweep 1) / 280 (sweep 1 + free); bottles 4 / 0.
+- Open for the user: expose sweep planes in the export dialog (which level, default)? Continue with search
+  work (balance-aware greedy score, avoid rebuilding the graph at every node)?
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
@@ -331,5 +348,5 @@ this).
 | B2 | done | none | `docs/research/algorithms.md` |
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
 | A  | done (S0 session, stopped) | cleanup/a 580a6d8 | merged into task branch |
-| C  | done/idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 40417f1 | 40417f1 merged; idle, waiting for the user in its session |
+| C  | done/idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 788047c | 788047c merged; idle |
 | D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper c58971d | c58971d merged; idle |
