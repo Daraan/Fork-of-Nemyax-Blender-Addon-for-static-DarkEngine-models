@@ -221,6 +221,18 @@ this).
   auto, raster check, checker CLI, bench generators, zip with wheel.
 - C paused on a usage limit; resumes with lookahead and restarts.
 
+### D on the real core (done 2026-12-24; addon/wrapper b17aaf0, merged into the task branch)
+- Fake removed; tests use `core/python/darkbsp` (native, or stub with `DARKBSP_FORCE_STUB=1`).
+  New `tests/wrapper/test_greedy.py`: greedy with cuts on cyclic_quads, mixed, foliage_cluster, a DBL
+  pair cut (dbl_cross) and the light-normal fallback (ln_fallback); checks budgets against the
+  written chunks, counts, normal index/d of fragments, unit light normals, DBL pairs cut alike.
+- **Verified by me** in D's worktree at b17aaf0 (uv 3.11): regression 51/51, binreader 47/47, json
+  11/11, test_features, test_encode, test_greedy 0 failed; Blender 4.5.18 and 5.3.1 test_greedy and
+  test_operator 0 failed (backend native). All exit 0.
+- D's report (not re-run by me): `tools/build_zip.py --wheels core/target/wheels` zip validates in
+  both versions, installs, and `test_operator.py -- --installed` passes with the native wheel.
+- Note: `budgets.verts` counts vertices before Python merges equal positions (mixed 40 vs 36 written).
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
@@ -236,4 +248,4 @@ this).
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
 | A  | done (S0 session, stopped) | cleanup/a 580a6d8 | merged into task branch |
 | C  | paused (usage limit), session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp cdd8efe | M0+M1 merged; next lookahead/restarts |
-| D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper 3f69c79 | merged as 3891037; -0.0 demo sent to user; next: greedy end-to-end test |
+| D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper b17aaf0 | b17aaf0 merged; idle, waiting for the -0.0 decision |
