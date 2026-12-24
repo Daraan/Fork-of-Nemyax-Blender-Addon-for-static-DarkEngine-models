@@ -254,6 +254,18 @@ this).
   support free split planes ("afaik that is supported"; D briefed for encoder + operator option).
   Free-plane default (on/off) undecided, `False` for now. -0.0: the user looks at the demo first.
 
+### auto = lookahead (2026-12-24; core/bsp 4456968, merged as 4e399ca)
+- `auto`: greedy first; if over a budget, lookahead within `time_budget_ms`, better result kept; no restarts
+  after (C's choice: shared deadline). C's numbers (unverified): gen:cards:60:1 2010 -> 1603 faces, fits;
+  DTrees unchanged at 5 s (5168, TIME_BUDGET_REACHED).
+- **Verified by me on 4e399ca**: core cargo 15+35+9+4, wheel, test_darkbsp, regression 51/51, test_encode,
+  test_greedy, test_features; Blender 4.5.18 + 5.3.1 test_greedy and test_operator 0 failed; zip installs,
+  `--installed` 0 failed in both. All exit 0.
+- Test package for the user's other PC (attached to the task: `dark_bin_testpkg_2026-12-24.zip`): plugin
+  zip, 25 `.blend` scenes, 49 `.bin` exports (auto, full + partial; dtrees full refused: 188474 B), the
+  -0.0 demo, README with DromEd checks. Built by a throwaway script, not in the repo. All 49 `.bin` read
+  back with binreader.
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
@@ -268,5 +280,5 @@ this).
 | B2 | done | none | `docs/research/algorithms.md` |
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
 | A  | done (S0 session, stopped) | cleanup/a 580a6d8 | merged into task branch |
-| C  | done/idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp e634701 | merged; working: auto uses lookahead |
+| C  | done/idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 4456968 | 4456968 merged; idle |
 | D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper b1fec65 | b1fec65 merged; working: free-plane encoder support |
