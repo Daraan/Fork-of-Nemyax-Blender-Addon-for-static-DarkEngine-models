@@ -338,7 +338,7 @@ as a fatal error, or as a plain message if it is a warning.
 | Warning code | Meaning |
 |---|---|
 | `STUB_BACKEND` | The pure-Python stub answered, not the native core. |
-| `STRATEGY_FALLBACK` | The stub was asked for a strategy other than `none` and used `none`. |
+| `STRATEGY_FALLBACK` | The requested strategy is not available and another was used: the stub uses `none`; the first native version uses `greedy` for the strategies it does not have yet (5.3). |
 | `DEPTH_MODE_MISMATCH` | `traversal.depth` was set by hand and disagrees with `mode` (section 2). |
 | `TIME_BUDGET_CLAMPED` | `time_budget_ms` was above 120000 and was clamped. |
 | `OFF_PLANE` | These faces are warped by more than ε but within `planar_tol`; they were kept (8.1). |
@@ -554,13 +554,30 @@ Cost model, used by every score. Per straddler with n vertices cut into n₁ and
 `13 + 6·(n₁ + n₂ − n)` polygon bytes (25 to 37; 4 instead of 6 if untextured) plus 2 node bytes.
 Per split: 31 node bytes plus 19 for the extra leaf. Two budgets, two running totals.
 
+A cut also adds file bytes outside both budgets: 12 for each new vertex, and up to 8 for a UV
+entry and 8 for a light entry per new corner. Python deduplicates those, so the core counts
+28 bytes per edge crossed as an estimate. A quad cut into two quads therefore costs about 95 file
+bytes (37 + 2 + 2 × 28), a split node with its extra leaf 50. That is why cuts rank before split
+nodes in every score.
+
 ### 5.3 Approaches
+
+**Objective** (the user, 2026-12-24): the smallest final file first, which means the fewest new
+faces from cuts; then fewer split nodes; then a balanced tree. Always below correct order and
+fitting the limits.
+
+**Simple first.** The first version builds `none` and `greedy` only, and `auto` is `greedy`. They
+are measured against the old exporter's real output, which A's fixtures already hold (column `bsp`
+of `tests/fixtures/README.md`), so `baseline_old` need not be ported for that comparison.
+`lookahead`, `restarts` and `baseline_qbsp` are built only if the benchmark shows a need: a real
+model that `greedy` puts over a limit, or a result that is clearly beatable. Until then a request
+for one of them falls back to `greedy` with a `STRATEGY_FALLBACK` warning.
 
 Each is a `Strategy`. The three D-family ones differ only in how step 5 picks the plane.
 
 | Name | What it does | Why it is in the set |
 |---|---|---|
-| `greedy` (D+A) | Takes a cut-free separating plane if one exists. Otherwise the candidate with the lowest (cut bytes + node bytes) per conflict edge broken, with a small balance term and a penalty for sliver fragments. Deterministic. | The cheapest correct tree. Fast enough to be the default. |
+| `greedy` (D+A) | Takes a cut-free separating plane if one exists. Otherwise the candidate whose cuts add the fewest file bytes (cost model of 5.2). Ties go to the plane that breaks more conflict edges, which means fewer splits later, then to the better balance. Sliver fragments are penalised. Deterministic. | The cheapest correct tree, in the order of the objective. Fast enough to be the default. |
 | `lookahead` (D+B) | Same score, but each of the top 8 candidates is rated by its own cost plus the best greedy cost in both children. Deterministic. | Measures whether greedy's short sight costs bytes on real models. |
 | `restarts` (D+C) | Picks among the top k with probability ∝ exp(−score / T). Runs many seeded builds in parallel, keeps the best. Restart 0 is plain greedy, so it is never worse. | The only approach that turns time into bytes. This is what rescues a model that greedy puts over the limit. |
 | `baseline_old` | Port of the old exporter: `rate()` plane choice, cut every straddler, assign by centroid sign, flatten to **one static list** (`io_scene_dark_bin.py:1684-1765`). | What users have today. Expected to show ordering errors on any cyclic model. |
@@ -568,8 +585,9 @@ Each is a `Strategy`. The three D-family ones differ only in how step 5 picks th
 | `none` | Input order, one list per subobject. | Stub parity, byte oracle against the old exporter. |
 | `auto` | `greedy`. If the result is over a budget, `restarts` until `time_budget_ms`. | Shipping default. |
 
-Results are compared lexicographically: certificate violations, bytes over budget, polygon bytes,
-node bytes, maximum depth. That is the priority list of this project.
+Results are compared lexicographically: certificate violations, bytes over budget, polygon bytes
+(the new faces), new vertices, node bytes (the splits), maximum depth. That is the priority list
+of this project and the objective above.
 
 Reproducibility: restart i uses a seed derived from (`seed`, i), so results do not depend on the
 thread count. The restart count is fixed by `params`; the time budget is only a cap. If the cap
@@ -742,6 +760,7 @@ Until step 3 or 4 has happened, every "0 errors" in this project means "0 errors
 | Issue | Handling |
 |---|---|
 | Plane classification | Thick planes: a vertex is on the plane if its distance is at most ε (plus the warp of the two faces involved, 8.1). Automatic ε = max(1e-5 × bounding radius, a few f32 ulps at the model extent). f64 arithmetic on f32 inputs. A polygon straddles only with vertices beyond both +ε and −ε. |
+| Input precision | Blender stores coordinates as 32-bit floats, about 7 significant digits. The core reads exactly those values and computes in f64, so its own rounding is far below the input's. What is left is the input: ε covers f32 rounding, `planar_tol` covers faces that are warped in the model itself (8.1). |
 | Plane drift | Planes are fixed once per input polygon. Fragments inherit them. |
 | Cracks at cuts | Canonical edge direction and a shared vertex pool (3.4). |
 | Slivers | No suppression in the first version: correctness comes first, and the thick plane already absorbs near-plane vertices. Fragments below an area threshold are counted and penalised in the score. |
@@ -807,9 +826,9 @@ self-check.
 | M0 | Interface freeze: dataclasses, `.pyi`, pure-Python stub | Stub passes the budget tests on A's models (polygon-chunk byte totals of `tests/fixtures/README.md`, column `none`; fit flags). D can import it. |
 | M1 | Workspace, geometry kernel, emission, native `none`, wheel | Native `none` returns the same buffers as the stub on all A models. The wheel builds with the spike's workaround and imports under Python 3.11. Kernel property tests pass. |
 | M2 | `order_check`: certificate, traversal simulator, rasteriser, CLI | Mutation tests are caught; cube passes; uncut `crossing_planes` fails. |
-| M3 | `baseline_old`, `baseline_qbsp`, `greedy`; full and partial mode | On A's models: zero violations under H0, the expected cut counts, `greedy` never above `baseline_qbsp` in bytes, no opaque polygon cut in partial mode. |
-| M4 | `bench` with generators | One command writes the full table for the strategies so far. |
-| M5 | `lookahead`, `restarts`, `auto` | The table covers all strategies; a fixed seed reproduces identical bytes; `restarts` is never worse than `greedy`. |
+| M3 | `greedy`; full and partial mode | On A's models: zero violations under H0, the expected cut counts, fewer polygon bytes than the old exporter's `bsp` fixtures on every model that needs cuts, no opaque polygon cut in partial mode. |
+| M4 | `bench` with generators | One command writes the table: `greedy` against the old exporter's fixture numbers. |
+| M5 | Only if M4 shows a need: `lookahead`, `restarts`, `baseline_qbsp`, a port of `baseline_old` | The table covers all strategies; a fixed seed reproduces identical bytes; `restarts` is never worse than `greedy`. |
 | M6 | Blender smoke test, 4.5 and 5.3 | `build()` from `foreach_get` buffers gives the same result bits as the CLI on the same model. |
 | M7 | Round trip through A's reader; traversal sweep | File-level check equals core-level check. With stock files: a table of error rates per traversal variant. |
 
@@ -859,6 +878,11 @@ milestones. The stock-file half of M7 waits for the user's files and does not bl
 | 4 | Search time during export? | One to two minutes on large models is acceptable. Default 5 s stays; up to 120000 ms allowed. | 3.2, 5.3 |
 | 5 | Non-convex / non-planar faces? | Assume flat, planar, convex faces. The core only reports; the wrapper may repair cheaply, with an opt-out. | 3.4 |
 | 6 | Coplanar pre-merge? | Stays with the user in Blender. Out of the first version. | 5.3, risk 6 |
+| 7 | What to optimise? | A simple BSP, optimised for the final file size: fewest new faces from cuts first, then fewer splits, then balance. | 5.2 cost model, 5.3 objective and `greedy`, M3 to M5 |
+| 8 | Float precision? | The user notes that tolerance errors can be high with Blender data. Blender stores f32; the core computes in f64. | section 8, 8.1 |
+
+Row 7 is my reading of "simple": one strategy first, the others only on evidence. It needs the
+user's confirmation together with the design.
 
 Also decided: the Python writer's support for real split nodes, and the interpolation of fragment
 attributes from the derivation table, belong to the wrapper session D (section 1, section 9).
