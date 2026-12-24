@@ -10,9 +10,9 @@ dbl_cross (crossing_planes with its material double-sided: a cut crosses a DBL p
 ln_fallback (crossing_planes with opposite light normals on the cut edges, so a derived light
 normal is zero and falls back to the face normal), clones (crossing_planes as the root and as
 two identical child subobjects: every subobject cut, equal local positions in each) and
-free_planes (bench/models/bottles_in_crate with and without `free_planes`; plain Python converts
-the model JSON itself, flat light normals; the written file goes through tools/order_check if
-that is built).
+free_planes (bench/models/bottles_in_crate with and without `free_planes`, and as three cloned
+subobjects; plain Python converts the model JSON with testmodel.to_ir; the written file goes
+through tools/order_check if that is built).
 
 Checked: report ok, cuts made, both budgets respected and equal to the written chunks; polygon
 and vertex counts equal `counts` / `budgets`; every fragment has its source's normal vector and
@@ -36,6 +36,7 @@ import binreader  # noqa: E402
 import bsp_adapter  # noqa: E402
 import bsp_encode  # noqa: E402
 import darkbsp  # noqa: E402
+import testmodel  # noqa: E402
 import writer  # noqa: E402
 
 try:
@@ -53,32 +54,12 @@ def check(cond, msg):
         failures.append(msg)
 
 
-def model_ir(m):
-    """IR of a dark-bin-test-model/1 dict without Blender: Newell face normals rounded to f32,
-    light normals = face normal per corner."""
-    def normal(pts):
-        n = [sum((a[j] - b[j]) * (a[k] + b[k]) for a, b in zip(pts, pts[1:] + pts[:1]))
-             for j, k in ((1, 2), (2, 0), (0, 1))]
-        return [writer._f32(c / math.hypot(*n)) for c in n]
-    subs = []
-    for part in m["subobjects"]:
-        vs = part["vertices"]
-        polys = [dict(p, normal=normal([vs[i] for i in p["v"]])) for p in part["polygons"]]
-        subs.append(dict(part, joint=-1, normals=[[0.0, 0.0, 1.0]] * len(vs),
-                         polygons=[dict(p, ln=[p["normal"]] * len(p["v"])) for p in polys]))
-    vs = [v for part in m["subobjects"] for v in part["vertices"]]
-    return {"schema": "dark-bin-ir/1", "use_trans": True, "use_illum": True,
-            "bbox": {"min": [min(v[k] for v in vs) for k in range(3)],
-                     "max": [max(v[k] for v in vs) for k in range(3)]},
-            "materials": [dict(mat, emission=0.0) for mat in m["materials"]], "subobjects": subs}
-
-
 def ir_for(name, double_sided=False, path=None):
     """The IR of a model as the exporter makes it (DBL copies included). `path`: a model JSON
-    outside tests/models (plain Python converts it with model_ir)."""
+    outside tests/models (plain Python converts it with testmodel.to_ir)."""
     if path and not IN_BLENDER:
         with open(path, encoding="utf-8") as f:
-            return model_ir(json.load(f))
+            return testmodel.to_ir(json.load(f))
     if IN_BLENDER:
         sys.path[:0] = [os.path.join(REPO, "tests", "blender"), os.path.join(REPO, "addon")]
         import load_model
@@ -208,27 +189,47 @@ def free_plane_nodes(res):
             if t == 1 and pp == -1 and any(res["node_plane"][4 * i:4 * i + 3])]
 
 
+def check_free_nodes(tag, ir, res, m):
+    """Each free split node's normal entry lies in its own subobject's range (owner from the
+    read-back node_start, not from the encoder) and reads back bit for bit; every subobject
+    writes one normal entry per distinct polygon or free-plane normal (added or reused)."""
+    nodes = free_plane_nodes(res)
+    by_off = {n["offset"]: n for n in m["nodes"]}
+    starts = [sub["node_start"] for sub in m["subobjects"]]
+    keys = [{pack("<3f", *p["normal"]) for p in sub["polygons"]}
+            for sub in bsp_encode.apply_result(ir, res)["subobjects"]]
+    poly_keys = sum(map(len, keys))
+    bad, owners = [], []
+    for i in nodes:
+        off, pl = res["node_offset"][i], res["node_plane"][4 * i:4 * i + 4]
+        s = max(k for k, st in enumerate(starts) if st <= off)
+        sub, n = m["subobjects"][s], by_off[off]
+        owners.append(s)
+        keys[s].add(pack("<3f", *pl[:3]))
+        if not (sub["norm_start"] <= n["norm"] < sub["norm_start"] + sub["norm_num"]
+                and pack("<3f", *m["normals"][n["norm"]]) == pack("<3f", *pl[:3])
+                and pack("<f", n["d"]) == pack("<f", pl[3])):
+            bad.append(i)
+    check(not bad, f"{tag} free split nodes (subobjects {owners}) in their own normal range, "
+                   f"core's plane read back (bad: {bad})")
+    counts = [sub["norm_num"] for sub in m["subobjects"]]
+    check(counts == [len(k) for k in keys],
+          f"{tag} normal entries per subobject {counts}: distinct polygon normals + "
+          f"{sum(map(len, keys)) - poly_keys} added for free planes")
+    return nodes, owners
+
+
 def check_free_planes(ir):
-    """bottles_in_crate: 4 cuts without free planes, 0 with (C's numbers, bench/models/README.md).
-    A free split node's normal entry is in its subobject's range and reads back bit for bit."""
+    """bottles_in_crate: 4 cuts without free planes, 0 with (C's numbers, bench/models/README.md),
+    then as root + two cloned children (free nodes in every subobject)."""
     sizes = {}
     for free, cuts in ((False, 4), (True, 0)):
         tag = "free_planes:" if free else "no_free_planes:"
         res, rep, m, _ = run(tag[:-1], ir, free_planes=free, cuts=cuts)
         data = bsp_encode.encode(ir, res)
         sizes[free] = len(data)
-        nodes = free_plane_nodes(res)
+        nodes, _ = check_free_nodes(tag, ir, res, m)
         check(bool(nodes) == free, f"{tag} {len(nodes)} free-plane split nodes")
-        by_off = {n["offset"]: n for n in m["nodes"]}
-        sub = m["subobjects"][0]  # one subobject
-        bad = []
-        for i in nodes:
-            n, pl = by_off[res["node_offset"][i]], res["node_plane"][4 * i:4 * i + 4]
-            if not (sub["norm_start"] <= n["norm"] < sub["norm_start"] + sub["norm_num"]
-                    and pack("<3f", *m["normals"][n["norm"]]) == pack("<3f", *pl[:3])
-                    and pack("<f", n["d"]) == pack("<f", pl[3])):
-                bad.append(i)
-        check(not bad, f"{tag} free split nodes read back with the core's plane (bad: {bad})")
         order_check(tag, data)
     print(f"bottles_in_crate bytes: {sizes[False]} without free planes, {sizes[True]} with")
 
@@ -244,6 +245,17 @@ def check_free_planes(ir):
             check(False, f"free_planes: {what} accepted")
         except bsp_encode.EncodeError as e:
             check(True, f"free_planes: {what} refused ({e})")
+
+    root = ir["subobjects"][0]
+    for k in (1, 2):
+        m4 = [[float(i == j) for j in range(4)] for i in range(4)]
+        m4[0][3] = 5.0 * k
+        ir["subobjects"].append(dict(root, name=f"bottle{k}", parent=0, matrix=m4,
+                                     motion={"type": "rotate", "min": 0.0, "max": 0.0}))
+    res, rep, m, _ = run("free_clones", ir, free_planes=True, cuts=0)
+    _, owners = check_free_nodes("free_clones:", ir, res, m)
+    check(sorted(set(owners)) == [0, 1, 2], f"free_clones: free split nodes in every subobject {owners}")
+    order_check("free_clones:", bsp_encode.encode(ir, res))
 
 
 def main():
