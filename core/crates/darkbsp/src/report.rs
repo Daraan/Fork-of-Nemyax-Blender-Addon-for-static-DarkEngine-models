@@ -17,8 +17,8 @@ fn param(o: &Options, name: &str, default: f64) -> f64 {
     o.params.get(name).copied().unwrap_or(default)
 }
 
-/// The search of `restarts` and of `auto` (core.md 5.3). Tuned by `params`: `restarts`,
-/// `top_k`, `temperature`.
+/// The search of `restarts` (core.md 5.3). Tuned by `params`: `restarts`, `top_k`,
+/// `temperature`.
 fn restarts(o: &Options, deadline: Instant) -> Restarts {
     Restarts {
         count: param(o, "restarts", 64.0).max(1.0) as usize,
@@ -30,14 +30,18 @@ fn restarts(o: &Options, deadline: Instant) -> Restarts {
     }
 }
 
+/// `lookahead`, and the search of `auto` (core.md 5.3). Tuned by `params`: `lookahead_width`,
+/// `lookahead_depth`.
+fn lookahead(o: &Options, deadline: Instant) -> Lookahead {
+    Lookahead { width: param(o, "lookahead_width", 8.0).max(1.0) as usize, depth: param(o, "lookahead_depth", 1e9).max(0.0) as usize, deadline }
+}
+
 /// `auto` starts as greedy; `run` adds the search if the result is over a budget.
 fn pick(o: &Options, deadline: Instant) -> Box<dyn Strategy> {
     match o.strategy {
         StrategyName::None => Box::new(NoSort),
         StrategyName::Greedy | StrategyName::Auto => Box::new(Greedy),
-        StrategyName::Lookahead => {
-            Box::new(Lookahead { width: param(o, "lookahead_width", 8.0).max(1.0) as usize, depth: param(o, "lookahead_depth", 1e9).max(0.0) as usize, deadline })
-        }
+        StrategyName::Lookahead => Box::new(lookahead(o, deadline)),
         StrategyName::Restarts => Box::new(restarts(o, deadline)),
         StrategyName::BaselineOld => Box::new(BaselineOld),
         StrategyName::BaselineQbsp => Box::new(BaselineQbsp),
@@ -198,6 +202,7 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
         );
         let t1 = Instant::now();
         let mut stats = Stats::default();
+        stats.census.on = param(o, "census", 0.0) >= 1.0;
         let (mut trees, mut opaque, mut sub_cuts): (Vec<Tree>, Vec<Vec<PolyId>>, Vec<u64>) = (Vec::new(), Vec::new(), Vec::new());
         for (s, polys) in by_sub.iter().enumerate() {
             // partial mode: opaque polygons are drawn first, unordered and uncut; the tree
@@ -218,13 +223,14 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     };
     let over = |b: &Built| b.e.pgon_bytes.saturating_sub(o.pgon_limit as u64) + b.e.node_bytes.saturating_sub(o.node_limit as u64);
     let mut built = attempt(&*strategy);
-    let (mut used, mut restarts_done) = (strategy.name(), built.stats.restarts_done);
-    // auto: search only if greedy is over a budget that the input itself fits
+    let (mut used, restarts_done, mut time_up) = (strategy.name(), built.stats.restarts_done, built.stats.time_up);
+    // auto: search only if greedy is over a budget that the input itself fits. The search is
+    // lookahead alone: restarts gained 2-3 % where lookahead gained 14-20 % (core.md 7.1)
     if o.strategy == StrategyName::Auto && over(&built) > 0 && input_bytes <= o.pgon_limit as u64 && o.time_budget_ms > 0 {
-        let searched = attempt(&restarts(o, deadline));
-        restarts_done = searched.stats.restarts_done;
+        let searched = attempt(&lookahead(o, deadline));
+        time_up = searched.stats.time_up;
         if (over(&searched), searched.e.pgon_bytes) < (over(&built), built.e.pgon_bytes) {
-            (built, used) = (searched, "restarts");
+            (built, used) = (searched, "lookahead");
         }
     }
     let Built { geo, stats, sub_cuts, e, t_build, t_emit } = built;
@@ -244,7 +250,7 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     if e.node_bytes > o.node_limit as u64 {
         errors.push(entry("NODE_BUDGET", &[], format!("{}/{} bytes", e.node_bytes, o.node_limit)));
     }
-    if stats.time_up {
+    if time_up {
         warnings.push(entry("TIME_BUDGET_REACHED", &[], "lookahead ran out of time_budget_ms; the rest of the tree was built with greedy picks".into()));
     }
     let [slivers, tees] = defects(m, &out, &val.eps);
@@ -286,6 +292,18 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
         warnings,
         errors,
     );
+    if stats.census.on {
+        let c = &stats.census;
+        let sweep = |s: &crate::census::Sweep| json!({ "cheaper_nodes": s.cheaper_nodes, "zero_nodes": s.zero_nodes, "cuts_saved": s.cuts_saved, "saved_untouching": s.saved_untouching });
+        out.report["internal"]["census"] = json!({
+            "split_nodes": c.split_nodes, "cutting_nodes": c.cutting_nodes, "cuts": c.cuts,
+            "whole_strict": c.whole_strict, "whole_loose": c.whole_loose,
+            "multi_group_nodes": c.multi_group_nodes, "cuts_other_group": c.cuts_other_group,
+            "offset": sweep(&c.offset), "fixed": sweep(&c.fixed),
+            "cover_lower": c.cover.0, "cover_upper": c.cover.1,
+            "picks": c.picks, "seconds": c.seconds,
+        });
+    }
     out.report["strategy_used"] = json!(used);
     out.report["restarts_done"] = json!(restarts_done);
     Ok(out)

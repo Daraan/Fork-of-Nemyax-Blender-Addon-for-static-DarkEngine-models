@@ -9,8 +9,9 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
+use crate::census::{self, Census};
 use crate::conflict::Graph;
-use crate::geom::{BACK, FRONT, Geo, PolyId, V3, dot, len, sub};
+use crate::geom::{BACK, FRONT, Geo, Poly, PolyId, V3, dot, len, sub};
 use crate::{FLAG_UNTEXTURED, OwnLists};
 
 /// Semantic tree of one subobject. `neg`/`pos` are the two sides of plane `plane` of the
@@ -46,6 +47,8 @@ pub struct Stats {
     pub min_cuts: usize,
     /// `lookahead` reached its deadline and picked the remaining planes as greedy does.
     pub time_up: bool,
+    /// Measure-only counters (`params.census`).
+    pub census: Census,
 }
 
 impl Stats {
@@ -58,6 +61,7 @@ impl Stats {
         self.mutual_touching += o.mutual_touching;
         self.min_cuts += o.min_cuts;
         self.time_up |= o.time_up;
+        self.census.add(&o.census);
     }
 }
 
@@ -115,6 +119,10 @@ pub struct Node<'a> {
     /// Per set member: on a conflict cycle.
     pub cyclic: Vec<bool>,
     pub sccs: usize,
+    /// Per set member: id of its strongly connected component.
+    pub group: Vec<u32>,
+    /// Seconds spent on the conflict graph.
+    pub graph_seconds: f64,
     /// Members drawn before and after both subtrees; they need no plane.
     pub before: Vec<usize>,
     pub after: Vec<usize>,
@@ -128,9 +136,11 @@ impl<'a> Node<'a> {
     /// cyclic polygons only). Without it every polygon plane is a candidate and nothing is
     /// peeled: the classic BSP.
     pub fn new(set: &'a [PolyId], env: &Env<'_>, stop: bool) -> Node<'a> {
+        let t = Instant::now();
         let graph = Graph::new(env.geo, set, env.eps);
-        let (cyclic, sccs) = graph.cyclic();
-        let mut node = Node { set, graph, cyclic, sccs, before: Vec::new(), after: Vec::new(), middle: Vec::new(), candidates: Vec::new() };
+        let graph_seconds = t.elapsed().as_secs_f64();
+        let (cyclic, sccs, group) = graph.cyclic();
+        let mut node = Node { set, graph, cyclic, sccs, group, graph_seconds, before: Vec::new(), after: Vec::new(), middle: Vec::new(), candidates: Vec::new() };
         if stop && sccs == 0 {
             return node;
         }
@@ -242,8 +252,9 @@ impl<'a> Node<'a> {
                     } else {
                         continue;
                     };
-                    // the f32 values that get written are the plane
-                    let plane = [n[0], n[1], n[2], d].map(|x| (x as f32) as f64);
+                    // the f32 values that get written are the plane; "+ 0.0" turns -0.0 into 0.0,
+                    // so the writer's byte-wise normal table does not get (-0, 1, -0) next to (0, 1, 0)
+                    let plane = [n[0], n[1], n[2], d].map(|x| (x as f32) as f64 + 0.0);
                     if !seen.insert(plane.map(f64::to_bits)) {
                         continue;
                     }
@@ -364,13 +375,19 @@ fn cut_bytes(corners: usize, plan: &crate::geom::CutPlan, untextured: bool) -> u
 /// Penalty for a straddler that cannot be cut cleanly: never pick such a plane if avoidable.
 const UNCUTTABLE: u64 = 1 << 40;
 
+/// Search nodes the exact cover bound may spend per subobject; beyond that it reports a range.
+const COVER_NODES: u64 = 20_000;
+
 /// Chooses among the candidate planes of a node; returns an index into `node.candidates`.
 pub type Pick<'p> = &'p mut dyn FnMut(&Node, &mut Env<'_>) -> usize;
 
 /// The driver all tree strategies share. `stop` selects the conflict-driven rules of
 /// `Node::new`; `pick` chooses the plane.
 pub fn conflict_driven(set: Vec<PolyId>, env: &mut Env<'_>, top: bool, stop: bool, pick: Pick) -> Tree {
+    let t = Instant::now();
     let node = Node::new(&set, env, stop);
+    env.stats.census.seconds[0] += node.graph_seconds;
+    env.stats.census.seconds[1] += t.elapsed().as_secs_f64() - node.graph_seconds;
     if top {
         env.stats.conflict_edges += node.graph.edges;
         env.stats.cyclic_sccs += node.sccs;
@@ -388,6 +405,10 @@ pub fn conflict_driven(set: Vec<PolyId>, env: &mut Env<'_>, top: bool, stop: boo
         };
         let same = |p: &(V3, V3), q: &(V3, V3)| (dot(&p.0, &q.0).abs() - 1.0).abs() < 1e-9 && len(&sub(&p.1, &q.1)) < 64.0 * env.eps;
         let mut used: Vec<Vec<(V3, V3)>> = vec![Vec::new(); g.n];
+        // census: every (face, line) cut as a vertex, every touching pair as an edge between
+        // the two cuts that could resolve it; a minimum vertex cover is the fewest cuts
+        let mut cuts_of: Vec<Vec<((V3, V3), u32)>> = vec![Vec::new(); g.n];
+        let (mut n_cuts, mut pairs) = (0u32, Vec::new());
         for i in 0..g.n {
             for j in i + 1..g.n {
                 if g.cls[i * g.n + j] == both && g.cls[j * g.n + i] == both {
@@ -395,6 +416,17 @@ pub fn conflict_driven(set: Vec<PolyId>, env: &mut Env<'_>, top: bool, stop: boo
                     if env.geo.touches(&env.geo.polys[set[i] as usize], &env.geo.polys[set[j] as usize], env.eps) {
                         env.stats.mutual_touching += 1;
                         let l = line(set[i], set[j]);
+                        if env.stats.census.on {
+                            let mut cut_id = |face: usize| match cuts_of[face].iter().find(|(k, _)| same(k, &l)) {
+                                Some(&(_, id)) => id,
+                                None => {
+                                    cuts_of[face].push((l, n_cuts));
+                                    n_cuts += 1;
+                                    n_cuts - 1
+                                }
+                            };
+                            pairs.push((cut_id(i), cut_id(j)));
+                        }
                         if !used[i].iter().chain(&used[j]).any(|k| same(k, &l)) {
                             used[i].push(l);
                             used[j].push(l);
@@ -404,6 +436,10 @@ pub fn conflict_driven(set: Vec<PolyId>, env: &mut Env<'_>, top: bool, stop: boo
                 }
             }
         }
+        if env.stats.census.on {
+            let (lower, upper) = crate::cover::vertex_cover(n_cuts as usize, &pairs, COVER_NODES);
+            env.stats.census.cover = (env.stats.census.cover.0 + lower, env.stats.census.cover.1 + upper);
+        }
     }
     let all: Vec<usize> = (0..set.len()).collect();
     if node.candidates.is_empty() {
@@ -411,14 +447,21 @@ pub fn conflict_driven(set: Vec<PolyId>, env: &mut Env<'_>, top: bool, stop: boo
         env.stats.unresolved += (node.sccs > 0) as usize;
         return Tree::List(node.order(env.geo, &all));
     }
+    let t = Instant::now();
     let chosen = pick(&node, env);
+    env.stats.census.seconds[2] += t.elapsed().as_secs_f64();
     let cand = &node.candidates[chosen];
+    if env.stats.census.on {
+        census_node(&node, cand, env);
+    }
     for &m in node.middle.iter().filter(|&&m| cand.free.is_none() && node.side(env.geo, cand, m) == 0) {
         let face = &env.geo.polys[set[cand.member] as usize];
         // the whole input face that gave the plane: arena entry `src`
         env.stats.cuts_touching += env.geo.touches(&env.geo.polys[face.src as usize], &env.geo.polys[set[m] as usize], env.eps) as usize;
     }
+    let t = Instant::now();
     let (plane, neg, pos) = node.partition(cand, env);
+    env.stats.census.seconds[3] += t.elapsed().as_secs_f64();
     if neg.is_empty() || pos.is_empty() {
         env.stats.unresolved += 1;
         return Tree::List(node.order(env.geo, &all));
@@ -431,6 +474,71 @@ pub fn conflict_driven(set: Vec<PolyId>, env: &mut Env<'_>, top: bool, stop: boo
         pos: Box::new(conflict_driven(pos, env, false, stop, pick)),
         before,
         after,
+    }
+}
+
+/// What the ideas of core.md 7.3 could have saved at this node, given the plane that was chosen.
+fn census_node(node: &Node, cand: &Candidate, env: &mut Env<'_>) {
+    let (geo, set, c) = (&*env.geo, node.set, &mut env.stats.census);
+    let poly = |m: usize| -> &Poly { &geo.polys[set[m] as usize] };
+    let on_side = |s: i8| -> Vec<&Poly> { node.middle.iter().filter(|&&m| node.side(geo, cand, m) == s).map(|&m| poly(m)).collect() };
+    let cut: Vec<usize> = node.middle.iter().copied().filter(|&m| node.side(geo, cand, m) == 0).collect();
+    c.split_nodes += 1;
+    c.multi_group_nodes += (node.sccs > 1) as usize;
+    if cut.is_empty() {
+        return;
+    }
+    c.cutting_nodes += 1;
+    c.cuts += cut.len();
+    // only a polygon plane cuts: free planes are kept only if they cut nothing
+    let h = geo.planes[poly(cand.member).src as usize];
+    c.cuts_other_group += cut.iter().filter(|&&m| node.group[m] != node.group[cand.member]).count();
+
+    let (neg, pos) = (on_side(-1), on_side(1));
+    for &q in &cut {
+        if census::stays_whole(geo, poly(q), &neg, &pos, &h, env.eps) {
+            c.whole_loose += 1;
+            let others = cut.iter().filter(|&&m| m != q).map(|&m| poly(m));
+            let (neg, pos): (Vec<&Poly>, Vec<&Poly>) = (neg.iter().copied().chain(others.clone()).collect(), pos.iter().copied().chain(others).collect());
+            c.whole_strict += census::stays_whole(geo, poly(q), &neg, &pos, &h, env.eps) as usize;
+        }
+    }
+
+    let best = |dirs: Vec<V3>| -> Option<usize> {
+        dirs.iter()
+            .filter_map(|n| {
+                let spans: Vec<(f64, f64, bool)> = node
+                    .middle
+                    .iter()
+                    .map(|&m| {
+                        let (lo, hi) = census::span(geo, poly(m), n, env.eps + geo.dev[poly(m).src as usize]);
+                        (lo, hi, node.cyclic[m])
+                    })
+                    .collect();
+                census::sweep(&spans)
+            })
+            .min()
+    };
+    let mut seen = HashSet::new();
+    let normals: Vec<V3> = node
+        .middle
+        .iter()
+        .map(|&m| {
+            let pl = geo.planes[poly(m).src as usize];
+            [pl[0], pl[1], pl[2]]
+        })
+        .filter(|n| seen.insert(n.map(f64::to_bits)) && seen.insert(n.map(|x| (-x).to_bits())))
+        .collect();
+    // the whole input face that gave the plane: arena entry `src`
+    let face = &geo.polys[poly(cand.member).src as usize];
+    let untouching = cut.iter().filter(|&&m| !geo.touches(face, poly(m), env.eps)).count();
+    for (sweep, best) in [(&mut c.offset, best(normals)), (&mut c.fixed, best(census::fixed_directions()))] {
+        if let Some(b) = best.filter(|&b| b < cut.len()) {
+            sweep.cheaper_nodes += 1;
+            sweep.zero_nodes += (b == 0) as usize;
+            sweep.cuts_saved += cut.len() - b;
+            sweep.saved_untouching += untouching.saturating_sub(b);
+        }
     }
 }
 
@@ -525,6 +633,7 @@ impl Strategy for Lookahead {
             // the shortlist starts with greedy's pick, and only a strictly lower cost replaces it
             let list = shortlist(node, env, self.width);
             let (mut best, mut best_cost) = (list[0], u64::MAX);
+            let mut rated = Vec::new();
             for &i in &list {
                 if Instant::now() >= self.deadline {
                     env.stats.time_up = true;
@@ -537,6 +646,14 @@ impl Strategy for Lookahead {
                 env.geo.rollback(mark);
                 if cost < best_cost {
                     (best, best_cost) = (i, cost);
+                }
+                rated.push((i, cost));
+            }
+            if env.stats.census.on && rated.len() > 1 {
+                for (i, cost) in rated {
+                    let c = &node.candidates[i];
+                    let row = [node.middle.len() as u64, (i == list[0]) as u64, c.cut_bytes, c.cuts as u64, node.edges_broken(env.geo, c) as u64, c.neg.abs_diff(c.pos) as u64, cost, (i == best) as u64];
+                    env.stats.census.picks.push(row);
                 }
             }
             best

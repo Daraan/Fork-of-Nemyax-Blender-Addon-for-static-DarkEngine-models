@@ -250,8 +250,55 @@ this).
 - C's numbers (unverified): simple models greedy = reasoned minimum except shrub 26 vs 22 (lookahead 22)
   and bottles_in_crate 4 vs 0 (0 only with free planes). DTrees full mode does not fit with any strategy
   (greedy 5168 faces, lookahead at 2 min 5104); partial fits with no cut.
-- Open for the user: (2) `auto` uses lookahead instead of restarts when over budget? (3) keep free planes
-  (needs encoder support in D) or delete? Plus the -0.0 decision.
+- User decisions (2026-12-24, my session): `auto` uses lookahead when greedy is over budget (C briefed);
+  support free split planes ("afaik that is supported"; D briefed for encoder + operator option).
+  Free-plane default (on/off) undecided, `False` for now. -0.0: the user looks at the demo first.
+
+### auto = lookahead (2026-12-24; core/bsp 4456968, merged as 4e399ca)
+- `auto`: greedy first; if over a budget, lookahead within `time_budget_ms`, better result kept; no restarts
+  after (C's choice: shared deadline). C's numbers (unverified): gen:cards:60:1 2010 -> 1603 faces, fits;
+  DTrees unchanged at 5 s (5168, TIME_BUDGET_REACHED).
+- **Verified by me on 4e399ca**: core cargo 15+35+9+4, wheel, test_darkbsp, regression 51/51, test_encode,
+  test_greedy, test_features; Blender 4.5.18 + 5.3.1 test_greedy and test_operator 0 failed; zip installs,
+  `--installed` 0 failed in both. All exit 0.
+- Test package for the user's other PC (attached to the task: `dark_bin_testpkg_2026-12-24.zip`): plugin
+  zip, 25 `.blend` scenes, 49 `.bin` exports (auto, full + partial; dtrees full refused: 188474 B), the
+  -0.0 demo, README with DromEd checks. Built by a throwaway script, not in the repo. All 49 `.bin` read
+  back with binreader.
+
+### Free split planes in the wrapper (2026-12-24; addon/wrapper 91758d0, merged as ec754e8)
+- Encoder adds free-plane normals to the owning subobject's normal table (byte-wise de-dup), refuses bad
+  planes; export option "Free split planes", default `bsp_adapter.DEFAULT_FREE_PLANES = False` (user undecided).
+- **Verified by me on ec754e8**: regression 51/51, binreader 47/47, json 11/11, test_features, test_encode,
+  test_greedy (order_check built, not skipped), test_roundtrip; Blender 4.5.18 + 5.3.1 test_greedy,
+  test_operator, regression 0 failed; zip installs, `--installed` 0 failed in both. All exit 0.
+- bottles_in_crate (greedy, full, Blender IR): 5609 B / 4 cuts without, 5053 B / 0 cuts with (also in my
+  package export).
+- -0.0 note: free-plane normals can be (-0,1,-0); `fix_zero_normals` only rewrites face normals, so they
+  get their own entry either way. C asked to emit +0.0 for free-plane normals if cheap, and to fix stale
+  core.md text.
+- Test package v2 attached (`dark_bin_testpkg_2026-12-24_v2.zip`): adds `*.free.bin` exports and the plugin
+  with the option. All 48 full + free files pass `order_check` (hard 0) via bin2json.
+
+### Free planes without -0.0 (2026-12-24; core/bsp 9704026, merged)
+- `add_free_planes` adds +0.0 to the plane values; test on bottles_in_crate; core.md 3.3 and 5.3 updated
+  (free planes supported, default is the user's open decision).
+- **Verified by me on the merge**: core cargo 15+35+9+5, wheel, test_darkbsp, test_encode, test_greedy;
+  Blender 4.5.18 + 5.3.1 test_greedy and test_operator 0 failed. All exit 0. Zip not rebuilt.
+- Test package v2 predates this: its `*.free.bin` files may carry an extra -0.0 normal entry.
+
+### Census of further cut savings (2026-12-24; core/bsp 40417f1, merged; requested by the user in C's session)
+- Measure-only: `params.census = 1` adds `internal.census`; off by default. core.md 7.3 has the table.
+  C's numbers (unverified): pairwise-correct trees 2-64 % fewer cuts depending on model; extra plane
+  candidates (parallel offsets, 13 fixed directions) up to 38 % on DTrees as an upper estimate; fork-per-cycle
+  0 (dropped); vertex-cover bound proves 10 of 11 simple-model minimums.
+- **Verified by me on the merge**: core cargo 28+5+35+9+5, wheel, test_darkbsp, regression 51/51, test_encode,
+  test_greedy, test_roundtrip, bench check; Blender 4.5.18 + 5.3.1 test_greedy and test_operator 0 failed.
+  Re-export of all 73 package files: 71 byte-identical to v2; the 2 that differ are `*.free.bin`, each
+  12 bytes smaller (one -0.0 normal entry, from 9704026). So the census changes no output.
+- Next (waiting for the user's word in C's session): build pairwise-correct trees and extra planes as
+  opt-in. Orchestrator concern: pairwise-correct trees need the certificate in `tools/order_check` changed,
+  so the ray check becomes the only unchanged independent judge for them.
 
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
@@ -267,5 +314,5 @@ this).
 | B2 | done | none | `docs/research/algorithms.md` |
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
 | A  | done (S0 session, stopped) | cleanup/a 580a6d8 | merged into task branch |
-| C  | done/idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp e634701 | merged; idle, waiting for decisions 2 and 3 |
-| D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper b1fec65 | b1fec65 merged; idle, waiting for the -0.0 decision |
+| C  | done/idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 40417f1 | 40417f1 merged; idle, waiting for the user in its session |
+| D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper 91758d0 | 91758d0 merged; idle, waiting for -0.0 decision |

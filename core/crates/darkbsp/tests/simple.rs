@@ -61,6 +61,18 @@ fn separate_bottles_need_no_cut_once_free_planes_are_allowed() {
 }
 
 #[test]
+fn a_free_plane_is_written_without_negative_zeros() {
+    // the writer de-duplicates normals byte-wise: (-0, 1, -0) next to a face's (0, 1, 0)
+    // would cost an extra normal entry
+    let (m, mut o) = (simple("bottles_in_crate"), opts(Mode::Full, StrategyName::Greedy));
+    o.params.insert("free_planes".into(), 1.0);
+    let out = run(&m, &o);
+    let free: Vec<[f32; 4]> = (0..out.node_type.len()).filter(|&i| out.node_type[i] == 1 && out.node_plane_poly[i] < 0 && out.node_plane[i] != [0.0; 4]).map(|i| out.node_plane[i]).collect();
+    assert!(!free.is_empty());
+    assert!(free.iter().flatten().all(|x| x.to_bits() != (-0.0f32).to_bits()), "{free:?}");
+}
+
+#[test]
 fn the_shrub_needs_two_cuts_per_crossing_and_lookahead_finds_them() {
     assert_eq!(cuts("shrub", Mode::Full, StrategyName::Lookahead).0, 22);
     assert!(cuts("shrub", Mode::Full, StrategyName::Greedy).0 >= 22);

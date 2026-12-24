@@ -400,19 +400,39 @@ fn auto_searches_only_when_greedy_is_over_a_budget() {
     let m = model("foliage_cluster");
     let greedy = run(&m, &opts(Mode::Full, StrategyName::Greedy));
     let mut o = opts(Mode::Full, StrategyName::Auto);
-    o.params.insert("restarts".into(), 8.0);
+    o.time_budget_ms = 120_000;
     let fits = run(&m, &o);
-    assert_eq!((&fits.report["strategy_used"], &fits.report["restarts_done"]), (&serde_json::json!("greedy"), &serde_json::json!(0)));
+    assert_eq!(fits.report["strategy_used"], "greedy");
+    assert_eq!(pgon_bytes(&fits), pgon_bytes(&greedy));
 
+    // over the limit by one byte: the search is lookahead, and it is the one that is kept
     o.pgon_limit = pgon_bytes(&greedy) as u32 - 1;
     let tight = run(&m, &o);
-    assert_eq!(tight.report["restarts_done"], 8, "{}", tight.report);
-    assert!(pgon_bytes(&tight) <= pgon_bytes(&greedy));
+    let mut l = opts(Mode::Full, StrategyName::Lookahead);
+    l.time_budget_ms = 120_000;
+    assert_eq!((&tight.report["strategy_used"], &tight.report["restarts_done"]), (&serde_json::json!("lookahead"), &serde_json::json!(0)), "{}", tight.report);
+    assert_eq!(tight.poly_source, run(&m, &l).poly_source);
+    assert!(pgon_bytes(&tight) < pgon_bytes(&greedy));
     assert_clean(&m, &tight, &o);
 
+    // no time for a search: greedy's result is the answer
+    o.time_budget_ms = 0;
+    assert_eq!(run(&m, &o).report["strategy_used"], "greedy");
+
     // over the limit before any cut: no search can help, so none is run
-    o.pgon_limit = 100;
-    assert_eq!(run(&m, &o).report["restarts_done"], 0);
+    (o.time_budget_ms, o.pgon_limit) = (120_000, 100);
+    assert_eq!(run(&m, &o).report["strategy_used"], "greedy");
+}
+
+#[test]
+fn auto_reports_a_search_that_ran_out_of_time() {
+    let m = model("foliage_cluster");
+    let greedy = run(&m, &opts(Mode::Full, StrategyName::Greedy));
+    let mut o = opts(Mode::Full, StrategyName::Auto);
+    (o.time_budget_ms, o.pgon_limit) = (1, pgon_bytes(&greedy) as u32 - 1);
+    let out = run(&m, &o);
+    assert!(has_warning(&out, "TIME_BUDGET_REACHED"), "{}", out.report["warnings"]);
+    assert!(pgon_bytes(&out) <= pgon_bytes(&greedy));
 }
 
 #[test]
