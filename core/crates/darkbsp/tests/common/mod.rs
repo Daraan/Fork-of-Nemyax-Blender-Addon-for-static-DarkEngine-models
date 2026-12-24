@@ -3,7 +3,7 @@
 
 use darkbsp::model_json::OwnedMesh;
 use darkbsp::{FLAG_TRANSLUCENT, Mode, Options, Output, StrategyName, build};
-use order_check::{Model, Traversal as CheckTraversal, Verdict, certify};
+use order_check::{Model, RasterVerdict, Traversal as CheckTraversal, Verdict, certify, raster};
 
 pub fn model(name: &str) -> OwnedMesh {
     let path = format!("{}/../../../tests/models/{name}.json", env!("CARGO_MANIFEST_DIR"));
@@ -23,13 +23,23 @@ pub fn count(out: &Output, key: &str) -> u64 {
 }
 
 pub fn check(m: &OwnedMesh, out: &Output, o: &Options) -> Verdict {
+    checked(m, out, o, certify)
+}
+
+/// The raster check: 48 eye points, 40 x 40 rays each.
+pub fn rays(m: &OwnedMesh, out: &Output, o: &Options) -> RasterVerdict {
+    checked(m, out, o, |model, t| raster(model, t, 48, 40))
+}
+
+/// Runs a checker on the built result as the file would hold it.
+fn checked<R>(m: &OwnedMesh, out: &Output, o: &Options, f: impl FnOnce(&Model, &CheckTraversal) -> R) -> R {
     assert_eq!(out.report["built"], true, "{}", out.report);
     let vertices: Vec<[f32; 3]> = m.vertices.iter().chain(&out.new_vertices).copied().collect();
     let poly_plane: Vec<[f32; 4]> = out.poly_source.iter().map(|&s| out.input_planes[s as usize]).collect();
     let translucent: Vec<bool> =
         out.poly_source.iter().map(|&s| m.poly_flags[s as usize] & FLAG_TRANSLUCENT != 0).collect();
     let t = &o.traversal;
-    certify(
+    f(
         &Model {
             vertices: &vertices,
             poly_loop_start: &out.poly_loop_start,

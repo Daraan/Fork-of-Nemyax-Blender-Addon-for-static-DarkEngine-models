@@ -1,5 +1,5 @@
 //! Hand-built node tables: the certificate must accept correct orders and catch wrong ones.
-use order_check::{Model, Traversal, certify};
+use order_check::{Model, Traversal, certify, raster};
 
 /// Two parallel quads facing +z: A at z = 0, B at z = 1. B is nearer for every eye that sees
 /// both, so the only correct static order is A, B.
@@ -206,4 +206,39 @@ fn a_flat_fragment_inherits_the_warp_of_the_polygons_that_share_its_plane() {
     let v = certify(&f.model(), &Traversal::h0());
     assert_eq!(v.hard.len(), 0, "{v:?}");
     assert!(v.band >= 1, "{v:?}");
+}
+
+// ---- the raster check: rays from many eye points, draw order against real depth order ----
+
+#[test]
+fn rays_see_no_error_in_a_correct_list_and_in_a_correct_split() {
+    for f in [Fixture::one_list(&[0, 1]), Fixture::split(0, 1, -0.5)] {
+        let r = raster(&f.model(), &Traversal::h0(), 64, 32);
+        assert_eq!((r.views, r.error_pixels, r.pairs.len()), (64, 0, 0), "{r:?}");
+    }
+}
+
+#[test]
+fn rays_see_the_near_quad_overdrawn_when_it_is_drawn_first() {
+    let r = raster(&Fixture::one_list(&[1, 0]).model(), &Traversal::h0(), 64, 32);
+    assert!(r.error_pixels > 0 && r.bad_views > 0, "{r:?}");
+    // (drawn first although nearer, drawn later)
+    assert_eq!(r.pairs, vec![(1, 0)]);
+}
+
+#[test]
+fn rays_catch_swapped_children_and_follow_the_traversal_model() {
+    assert!(raster(&Fixture::split(1, 0, -0.5).model(), &Traversal::h0(), 64, 32).error_pixels > 0);
+    let front_first = Traversal { eye_front_first_behind: false, ..Traversal::h0() };
+    assert_eq!(raster(&Fixture::split(1, 0, -0.5).model(), &front_first, 64, 32).error_pixels, 0);
+    let reverse = Traversal { list_reverse: true, ..Traversal::h0() };
+    assert_eq!(raster(&Fixture::one_list(&[1, 0]).model(), &reverse, 64, 32).error_pixels, 0);
+}
+
+#[test]
+fn rays_ignore_an_opaque_near_polygon_under_the_z_buffer_model() {
+    let mut f = Fixture::one_list(&[1, 0]);
+    f.poly_translucent = vec![true, false];
+    let t = Traversal { zbuffer_opaque: true, ..Traversal::h0() };
+    assert_eq!(raster(&f.model(), &t, 64, 32).error_pixels, 0);
 }

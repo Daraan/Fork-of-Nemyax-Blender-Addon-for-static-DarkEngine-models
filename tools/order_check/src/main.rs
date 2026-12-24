@@ -1,15 +1,16 @@
 //! Command-line front end of the checker.
 //!
 //! `order_check MODEL.json [--sweep] [--d-sign -1] [--front-first] [--list-reverse]
-//!                         [--zbuffer-opaque] [--epsilon X] [--verbose]`
+//!                         [--zbuffer-opaque] [--epsilon X] [--rays] [--verbose]`
 //!
 //! MODEL.json is the file-level node table ("order-check-model/1"; `bin2json.py` writes it from
 //! a `.bin`). Without `--sweep` the exit code is 0 if the order is correct under the chosen
-//! traversal model and 1 if not. `--sweep` prints all eight combinations of plane sign, child
-//! order and list order: on a file built by the original tools, the combination with (near)
-//! zero violations is the engine's convention.
+//! traversal model and 1 if not. `--rays` adds the raster check (64 eye points, 48 x 48 rays).
+//! `--sweep` prints all eight combinations of plane sign, child order and list order: on a
+//! file built by the original tools, the combination with (near) zero violations is the
+//! engine's convention.
 
-use order_check::{Model, NO_POLY, Traversal, certify};
+use order_check::{Model, NO_POLY, Traversal, certify, raster};
 use serde_json::Value;
 
 #[derive(Default)]
@@ -75,17 +76,18 @@ fn load(path: &str) -> Result<Owned, String> {
 }
 
 fn usage() -> ! {
-    eprintln!("usage: order_check MODEL.json [--sweep] [--d-sign -1] [--front-first] [--list-reverse] [--zbuffer-opaque] [--epsilon X] [--verbose]");
+    eprintln!("usage: order_check MODEL.json [--sweep] [--d-sign -1] [--front-first] [--list-reverse] [--zbuffer-opaque] [--epsilon X] [--rays] [--verbose]");
     std::process::exit(2)
 }
 
 fn main() {
-    let (mut path, mut sweep, mut verbose, mut t) = (None, false, false, Traversal::h0());
+    let (mut path, mut sweep, mut verbose, mut rays, mut t) = (None, false, false, false, Traversal::h0());
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--sweep" => sweep = true,
             "--verbose" => verbose = true,
+            "--rays" => rays = true,
             "--front-first" => t.eye_front_first_behind = false,
             "--list-reverse" => t.list_reverse = true,
             "--zbuffer-opaque" => t.zbuffer_opaque = true,
@@ -127,8 +129,15 @@ fn main() {
     for t in &variants {
         let v = certify(&model, t);
         ok &= v.ok();
+        let seen = if rays {
+            let r = raster(&model, t, 64, 48);
+            ok &= r.error_pixels == 0;
+            format!("  ray errors {} ({} of {} views)", r.error_pixels, r.bad_views, r.views)
+        } else {
+            String::new()
+        };
         println!(
-            "d_sign {:+}  {}  list {}  {} : hard {}  band {}  structure {}",
+            "d_sign {:+}  {}  list {}  {} : hard {}  band {}  structure {}{seen}",
             t.plane_d_sign,
             if t.eye_front_first_behind { "behind-first" } else { "front-first" },
             if t.list_reverse { "reverse" } else { "forward" },

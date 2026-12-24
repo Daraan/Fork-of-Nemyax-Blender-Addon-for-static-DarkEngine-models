@@ -1,0 +1,180 @@
+//! The raster check (docs/design/core.md 6.2): an empirical test that shares no reasoning with
+//! the certificate. For many eye points it replays the engine's traversal to get the draw
+//! order, casts a grid of rays, and reports every ray on which a nearer polygon is drawn
+//! before a farther one. It proves nothing; it catches what the occlusion model may miss.
+//!
+//! Eyes lie outside the subobject's bounding sphere, at 1.3 and 2.5 radii, on a Fibonacci
+//! sphere. Polygons are treated as flat on their stored planes and culled when back-facing.
+//! Hits within a small margin of a polygon's outline are ignored.
+
+use std::collections::HashSet;
+
+use crate::{Model, Traversal};
+
+type V = [f64; 3];
+
+#[derive(Debug, Default)]
+pub struct RasterVerdict {
+    /// Eye points tried, summed over subobjects.
+    pub views: usize,
+    /// Eye points with at least one wrong ray.
+    pub bad_views: usize,
+    /// Rays on which some nearer polygon is drawn before a farther one.
+    pub error_pixels: u64,
+    /// Distinct (nearer polygon that is drawn first, farther polygon drawn after it), sorted,
+    /// at most `MAX_LISTED`.
+    pub pairs: Vec<(u32, u32)>,
+}
+
+fn sub(a: &V, b: &V) -> V {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn dot(a: &V, b: &V) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross(a: &V, b: &V) -> V {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+fn unit(a: &V) -> V {
+    let l = dot(a, a).sqrt();
+    a.map(|x| x / l)
+}
+
+/// Replays the traversal for one eye and appends the polygons in draw order. Calls into
+/// other subobjects are not followed, as in the certificate.
+fn draw(m: &Model, t: &Traversal, node: usize, eye: &V, depth: usize, out: &mut Vec<u32>) {
+    if node >= m.node_type.len() || depth > m.node_type.len() {
+        return;
+    }
+    let (s, e) = (m.node_list_start[node] as usize, m.node_list_start[node + 1] as usize);
+    let nb = (m.node_before[node] as usize).min(e - s);
+    let list = |range: std::ops::Range<usize>, out: &mut Vec<u32>| {
+        let mut l: Vec<u32> = m.node_list[range].iter().copied().filter(|&q| (q as usize) < m.poly_plane.len()).collect();
+        if t.list_reverse {
+            l.reverse();
+        }
+        out.extend(l);
+    };
+    let f = m.node_plane[node];
+    if m.node_type[node] == 2 {
+        list(s..s + nb, out);
+        list(s + nb..e, out);
+    } else if m.node_type[node] != 1 || f == [0.0; 4] {
+        list(s..e, out);
+    } else {
+        let side = f[0] as f64 * eye[0] + f[1] as f64 * eye[1] + f[2] as f64 * eye[2] + (f[3] * t.plane_d_sign as f32) as f64;
+        // eye in front: the child named by the traversal model first; eye behind: the other
+        let (mut first, mut second) = if t.eye_front_first_behind { (m.node_a[node], m.node_b[node]) } else { (m.node_b[node], m.node_a[node]) };
+        if side < 0.0 {
+            std::mem::swap(&mut first, &mut second);
+        }
+        list(s..s + nb, out);
+        for c in [first, second] {
+            if c >= 0 {
+                draw(m, t, c as usize, eye, depth + 1, out);
+            }
+        }
+        list(s + nb..e, out);
+    }
+}
+
+/// Casts `size` x `size` rays from each of `views` eye points per subobject.
+pub fn raster(m: &Model, t: &Traversal, views: usize, size: usize) -> RasterVerdict {
+    let q = m.poly_plane.len();
+    let pos: Vec<V> = m.vertices.iter().map(|v| v.map(|x| x as f64)).collect();
+    let pts: Vec<Vec<V>> = (0..q).map(|p| m.loop_vertex[m.poly_loop_start[p] as usize..m.poly_loop_start[p + 1] as usize].iter().map(|&v| pos[v as usize]).collect()).collect();
+    let plane: Vec<[f64; 4]> = m.poly_plane.iter().map(|p| p.map(|x| x as f64)).collect();
+    let dist = |p: usize, x: &V| plane[p][0] * x[0] + plane[p][1] * x[1] + plane[p][2] * x[2] + plane[p][3];
+    let (mut out, mut pairs) = (RasterVerdict::default(), HashSet::new());
+    let mut rank = vec![u32::MAX; q];
+    for &row in m.subobj_node {
+        let (root, mut polys) = (row as usize + 1, Vec::new());
+        draw(m, t, root, &[0.0; 3], 0, &mut polys);
+        if polys.is_empty() {
+            continue;
+        }
+        let (mut lo, mut hi, mut warp) = ([f64::MAX; 3], [f64::MIN; 3], 0.0f64);
+        for &p in &polys {
+            for x in &pts[p as usize] {
+                for k in 0..3 {
+                    lo[k] = lo[k].min(x[k]);
+                    hi[k] = hi[k].max(x[k]);
+                }
+                warp = warp.max(dist(p as usize, x).abs());
+            }
+        }
+        let c = [0, 1, 2].map(|k| 0.5 * (lo[k] + hi[k]));
+        let r = (0.5 * dot(&sub(&hi, &lo), &sub(&hi, &lo)).sqrt()).max(1e-9);
+        // Two hits closer than this along a ray are not compared, and a hit closer than this to
+        // its polygon's outline does not count: at shared edges and cut lines the order is a
+        // matter of rounding, and of warp where the faces are not flat (the certificate's
+        // "band" class). Without the second rule a grazing ray along the shared edge of two
+        // warped faces is reported.
+        let tol = 1e-4 * r + 2.0 * warp;
+        for k in 0..views {
+            let z = 1.0 - (2 * k + 1) as f64 / views as f64;
+            let (ring, phi) = ((1.0 - z * z).sqrt(), k as f64 * 2.399963229728653);
+            let dir = [ring * phi.cos(), ring * phi.sin(), z];
+            let far = if k % 2 == 0 { 2.5 * r } else { 1.3 * r };
+            let eye = [0, 1, 2].map(|i| c[i] + far * dir[i]);
+            let mut order = Vec::new();
+            draw(m, t, root, &eye, 0, &mut order);
+            for (i, &p) in order.iter().enumerate() {
+                rank[p as usize] = i as u32;
+            }
+            let visible: Vec<usize> = order.iter().map(|&p| p as usize).filter(|&p| dist(p, &eye) > 0.0).collect();
+            let fwd = dir.map(|x| -x);
+            let right = unit(&cross(&fwd, &if z.abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] }));
+            let up = cross(&right, &fwd);
+            let tan = 1.02 * r / (far * far - r * r).sqrt();
+            let (mut bad, mut hits) = (false, Vec::new());
+            for py in 0..size {
+                for px in 0..size {
+                    let (x, y) = (tan * ((2 * px + 1) as f64 / size as f64 - 1.0), tan * ((2 * py + 1) as f64 / size as f64 - 1.0));
+                    let rd = unit(&[0, 1, 2].map(|i| fwd[i] + x * right[i] + y * up[i]));
+                    hits.clear();
+                    for &p in &visible {
+                        let n = [plane[p][0], plane[p][1], plane[p][2]];
+                        let along = dot(&n, &rd);
+                        if along >= -1e-12 {
+                            continue;
+                        }
+                        let s = -dist(p, &eye) / along;
+                        let hit = [0, 1, 2].map(|i| eye[i] + s * rd[i]);
+                        let poly = &pts[p];
+                        let inside = (0..poly.len()).all(|i| {
+                            let edge = sub(&poly[(i + 1) % poly.len()], &poly[i]);
+                            dot(&cross(&edge, &sub(&hit, &poly[i])), &n) >= tol * dot(&edge, &edge).sqrt()
+                        });
+                        if s > 0.0 && inside {
+                            hits.push((s, p as u32));
+                        }
+                    }
+                    hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+                    let mut wrong = false;
+                    for a in 0..hits.len() {
+                        for b in a + 1..hits.len() {
+                            let ((sn, near), (sf, far_poly)) = (hits[a], hits[b]);
+                            let sensitive = !t.zbuffer_opaque || m.poly_translucent[near as usize];
+                            if sf - sn > tol && sensitive && rank[near as usize] < rank[far_poly as usize] {
+                                wrong = true;
+                                pairs.insert((near, far_poly));
+                            }
+                        }
+                    }
+                    out.error_pixels += wrong as u64;
+                    bad |= wrong;
+                }
+            }
+            out.views += 1;
+            out.bad_views += bad as usize;
+        }
+    }
+    out.pairs = pairs.into_iter().collect();
+    out.pairs.sort();
+    out.pairs.truncate(crate::MAX_LISTED);
+    out
+}

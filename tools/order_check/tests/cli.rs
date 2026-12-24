@@ -56,3 +56,14 @@ fn a_file_that_is_not_a_model_is_an_error() {
     let out = Command::new(env!("CARGO_BIN_EXE_order_check")).arg("no_such_file.json").output().unwrap();
     assert_eq!(out.status.code(), Some(2));
 }
+
+#[test]
+fn rays_are_cast_on_request_and_agree_with_the_certificate() {
+    let (code, text) = run(&["--rays"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("ray errors 0"), "{text}");
+    let (code, text) = run(&["--rays", "--front-first"]);
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("ray errors ") && !text.contains("ray errors 0"), "{text}");
+    assert!(!run(&[]).1.contains("ray errors"));
+}

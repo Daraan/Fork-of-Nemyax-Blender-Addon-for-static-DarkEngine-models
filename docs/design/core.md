@@ -725,9 +725,10 @@ emitted geometry.
 ### 6.3a The tool, as built
 
 - `tools/order_check/src/main.rs`: `order_check MODEL.json [--sweep] [--d-sign -1]
-  [--front-first] [--list-reverse] [--zbuffer-opaque] [--epsilon X] [--verbose]`. Exit code 0 if
-  the order is correct under the chosen traversal model, 1 if not, 2 on a bad file. `--sweep`
-  prints all eight combinations of plane sign, child order and list order.
+  [--front-first] [--list-reverse] [--zbuffer-opaque] [--epsilon X] [--rays] [--verbose]`. Exit
+  code 0 if the order is correct under the chosen traversal model, 1 if not, 2 on a bad file.
+  `--sweep` prints all eight combinations of plane sign, child order and list order. `--rays`
+  adds the raster check.
 - `MODEL.json` is "order-check-model/1": `vertices`, `polygons` (`verts`, `plane`,
   `translucent`), `nodes` (`type`, `a`, `b`, `plane`, `list`, `before`; an all-zero plane on a
   split node marks a fork) and `subobj_node`.
@@ -737,8 +738,19 @@ emitted geometry.
 - `tools/order_check/test_roundtrip.py` is step 2 of 6.4: core result → wrapper encoder → bytes
   → reader → tool. It passes for `greedy` on six test models, the one with child subobjects
   included.
-- Not built: the raster check of 6.2. Reading `own_lists` variants from a file is not in the
-  sweep either; the tool always reads a node's lists as before-children-after.
+- The raster check of 6.2 is `raster()` in `src/raster.rs`, in a smaller form than planned: eye
+  points on a Fibonacci sphere at 1.3 and 2.5 bounding radii (none inside the model, none per
+  split plane), a grid of rays instead of a rasteriser, no image output. For each ray it compares
+  the replayed draw order with the real depth order of the polygons hit. Hits within a small
+  margin of a polygon's outline are ignored; without that, one grazing ray along the shared edge
+  of two warped faces of DTrees was reported, a case the certificate counts as band, not hard.
+- Certificate against rays (6.3), in `core/crates/darkbsp/tests/random.rs`: 36 trees the
+  certificate accepts (9 models, 4 strategy variants, free planes included) show no ray error;
+  unsorted lists and the old exporter's flat list show errors; a partial-mode tree is clean
+  under the z-buffer model and wrong when read as a painter. The bench table has a
+  `ray errors` column; DTrees with `greedy` has 0.
+- Reading `own_lists` variants from a file is not in the sweep; the tool always reads a node's
+  lists as before-children-after.
 
 ### 6.4 Split nodes without an oracle
 

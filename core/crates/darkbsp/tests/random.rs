@@ -65,3 +65,46 @@ fn a_thousand_random_triangles_build_in_reasonable_time() {
     assert_clean(&m, &out, &o);
     assert!(t.elapsed().as_secs() < 120, "took {:?}", t.elapsed());
 }
+
+// ---- the raster check against the certificate (core.md 6.3) ----
+
+#[test]
+fn a_tree_the_certificate_accepts_shows_no_error_to_the_rays() {
+    let mut cases = vec![("soup", generate::soup(60, 5)), ("cards", generate::cards(20, 2)), ("ring", generate::ring(12))];
+    for name in ["crossing_planes", "cyclic_quads", "foliage_cluster", "mixed", "nested_glass_boxes", "subobjects"] {
+        cases.push((name, model(name)));
+    }
+    for (name, m) in &cases {
+        for (s, free) in [(StrategyName::Greedy, 0.0), (StrategyName::Greedy, 1.0), (StrategyName::Lookahead, 0.0), (StrategyName::BaselineQbsp, 0.0)] {
+            let mut o = opts(Mode::Full, s);
+            o.params.insert("free_planes".into(), free);
+            let out = run(m, &o);
+            assert_clean(m, &out, &o);
+            let r = rays(m, &out, &o);
+            assert!(r.views > 0, "{name}");
+            assert_eq!((r.error_pixels, r.pairs.len()), (0, 0), "{name} {s:?} free {free}: {} bad views, pairs {:?}", r.bad_views, &r.pairs[..r.pairs.len().min(5)]);
+        }
+    }
+}
+
+#[test]
+fn the_rays_see_what_the_certificate_rejects() {
+    // one unsorted list, and the old exporter's flat list
+    for (name, s) in [("crossing_planes", StrategyName::None), ("foliage_cluster", StrategyName::None), ("foliage_cluster", StrategyName::BaselineOld)] {
+        let (m, o) = (model(name), opts(Mode::Full, s));
+        let out = run(&m, &o);
+        assert!(!check(&m, &out, &o).ok(), "{name}");
+        assert!(rays(&m, &out, &o).error_pixels > 0, "{name} {s:?}");
+    }
+}
+
+#[test]
+fn the_rays_agree_with_partial_mode_under_the_z_buffer_model_only() {
+    let (m, o) = (model("mixed"), opts(Mode::Partial, StrategyName::Greedy));
+    let out = run(&m, &o);
+    assert_eq!(rays(&m, &out, &o).error_pixels, 0);
+    // read as a painter, the unordered opaque polygons of the same file are wrong
+    let mut painter = o.clone();
+    painter.traversal.depth = darkbsp::Depth::Painter;
+    assert!(rays(&m, &out, &painter).error_pixels > 0);
+}

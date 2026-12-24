@@ -10,6 +10,9 @@
 /// Marks a containment violation: the polygon is on the wrong side of a split plane.
 use std::collections::HashMap;
 
+mod raster;
+pub use raster::{RasterVerdict, raster};
+
 pub const NO_POLY: u32 = u32::MAX;
 /// At most this many violating pairs are kept in `Verdict::hard`; `hard_total` counts all.
 pub const MAX_LISTED: usize = 1000;
