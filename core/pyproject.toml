@@ -1,0 +1,14 @@
+[build-system]
+requires = ["maturin>=1.17,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "darkbsp"
+version = "0.1.0"
+description = "BSP ordering for Dark Engine .bin models"
+requires-python = ">=3.11"
+
+[tool.maturin]
+python-source = "python"
+module-name = "darkbsp._native"
+manifest-path = "crates/darkbsp-py/Cargo.toml"

@@ -1,0 +1,301 @@
+//! Expectation tests on session A's models (`tests/models/*.json`) and on small hand-made
+//! ones. Every built tree is checked by the independent certificate (`order_check`).
+
+use darkbsp::model_json::OwnedMesh;
+use darkbsp::{FLAG_TRANSLUCENT, Mode, Options, Output, StrategyName, build};
+use order_check::{Model, Traversal as CheckTraversal, Verdict, certify};
+
+fn model(name: &str) -> OwnedMesh {
+    let path = format!("{}/../../../tests/models/{name}.json", env!("CARGO_MANIFEST_DIR"));
+    OwnedMesh::load(path).expect("test model")
+}
+
+fn opts(mode: Mode, strategy: StrategyName) -> Options {
+    Options::new(mode, strategy)
+}
+
+fn run(m: &OwnedMesh, o: &Options) -> Output {
+    build(&m.as_mesh(), o).expect("well-formed input")
+}
+
+fn count(out: &Output, key: &str) -> u64 {
+    out.report["counts"][key].as_u64().unwrap_or_else(|| panic!("counts.{key} in {}", out.report))
+}
+
+fn check(m: &OwnedMesh, out: &Output, o: &Options) -> Verdict {
+    assert_eq!(out.report["built"], true, "{}", out.report);
+    let vertices: Vec<[f32; 3]> = m.vertices.iter().chain(&out.new_vertices).copied().collect();
+    let poly_plane: Vec<[f32; 4]> = out.poly_source.iter().map(|&s| out.input_planes[s as usize]).collect();
+    let translucent: Vec<bool> =
+        out.poly_source.iter().map(|&s| m.poly_flags[s as usize] & FLAG_TRANSLUCENT != 0).collect();
+    let t = &o.traversal;
+    certify(
+        &Model {
+            vertices: &vertices,
+            poly_loop_start: &out.poly_loop_start,
+            loop_vertex: &out.loop_vertex,
+            poly_plane: &poly_plane,
+            poly_translucent: &translucent,
+            node_type: &out.node_type,
+            node_a: &out.node_a,
+            node_b: &out.node_b,
+            node_plane: &out.node_plane,
+            node_list_start: &out.node_list_start,
+            node_list: &out.node_list,
+            node_before: &out.node_before,
+            subobj_node: &out.subobj_node,
+        },
+        &CheckTraversal {
+            plane_d_sign: t.plane_d_sign,
+            eye_front_first_behind: t.eye_front_first == darkbsp::EyeFrontFirst::Behind,
+            list_reverse: t.list_order == darkbsp::ListOrder::Reverse,
+            zbuffer_opaque: t.zbuffer_opaque(o.mode),
+            epsilon: o.epsilon,
+        },
+    )
+}
+
+fn assert_clean(m: &OwnedMesh, out: &Output, o: &Options) {
+    let v = check(m, out, o);
+    assert!(v.ok(), "{} hard, first {:?}, structure {:?}", v.hard_total, &v.hard[..v.hard.len().min(5)], v.structure);
+}
+
+fn area(pts: &[[f64; 3]]) -> f64 {
+    let mut n = [0.0f64; 3];
+    for i in 0..pts.len() {
+        let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+        n[0] += (a[1] - b[1]) * (a[2] + b[2]);
+        n[1] += (a[2] - b[2]) * (a[0] + b[0]);
+        n[2] += (a[0] - b[0]) * (a[1] + b[1]);
+    }
+    0.5 * (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt()
+}
+
+fn out_pts(m: &OwnedMesh, out: &Output, q: usize) -> Vec<[f64; 3]> {
+    let (a, b) = (out.poly_loop_start[q] as usize, out.poly_loop_start[q + 1] as usize);
+    out.loop_vertex[a..b]
+        .iter()
+        .map(|&v| {
+            let p = if (v as usize) < m.vertices.len() { m.vertices[v as usize] } else { out.new_vertices[v as usize - m.vertices.len()] };
+            p.map(|x| x as f64)
+        })
+        .collect()
+}
+
+const A_MODELS: [(&str, u64); 10] = [
+    ("cube_opaque", 222), ("nested_glass_boxes", 444), ("crossing_planes", 74), ("cyclic_quads", 111),
+    ("foliage_cluster", 1850), ("subobjects", 1554), ("mixed", 629), ("big_under", 65527),
+    ("big_over_total", 65564), ("big_over_offset", 65601),
+];
+
+#[test]
+fn none_reproduces_the_fixture_byte_totals() {
+    for (name, bytes) in A_MODELS {
+        let out = run(&model(name), &opts(Mode::Full, StrategyName::None));
+        assert_eq!(out.report["budgets"]["pgon_bytes"], bytes, "{name}");
+        assert_eq!(out.report["budgets"]["fits"], bytes <= 65535, "{name}");
+        assert_eq!(out.report["ok"], bytes <= 65535, "{name}");
+    }
+}
+
+#[test]
+fn uncut_crossing_planes_in_one_list_fail_the_certificate() {
+    let (m, o) = (model("crossing_planes"), opts(Mode::Full, StrategyName::None));
+    assert!(check(&m, &run(&m, &o), &o).hard_total > 0);
+}
+
+#[test]
+fn cube_needs_no_cut_and_no_split() {
+    let (m, o) = (model("cube_opaque"), opts(Mode::Full, StrategyName::Greedy));
+    let out = run(&m, &o);
+    assert_eq!((count(&out, "cuts"), count(&out, "split_nodes"), count(&out, "polys_out")), (0, 0, 6));
+    assert_clean(&m, &out, &o);
+}
+
+#[test]
+fn nested_glass_boxes_need_no_cut() {
+    let (m, o) = (model("nested_glass_boxes"), opts(Mode::Full, StrategyName::Greedy));
+    let out = run(&m, &o);
+    assert_eq!((count(&out, "cuts"), count(&out, "polys_out")), (0, 12));
+    assert_clean(&m, &out, &o);
+}
+
+#[test]
+fn crossing_planes_need_exactly_one_cut() {
+    let (m, o) = (model("crossing_planes"), opts(Mode::Full, StrategyName::Greedy));
+    let out = run(&m, &o);
+    assert_eq!((count(&out, "cuts"), count(&out, "polys_out"), count(&out, "split_nodes")), (1, 3, 1));
+    assert_eq!(out.new_vertices.len(), 2);
+    assert_clean(&m, &out, &o);
+}
+
+#[test]
+fn greedy_is_clean_and_beats_the_old_exporter_on_every_model_that_needs_cuts() {
+    // (model, polygons the old exporter's "bsp" mode writes; tests/fixtures/README.md)
+    for (name, old) in [("cyclic_quads", 6), ("foliage_cluster", 374), ("mixed", 27), ("nested_glass_boxes", 24)] {
+        let (m, o) = (model(name), opts(Mode::Full, StrategyName::Greedy));
+        let out = run(&m, &o);
+        assert_clean(&m, &out, &o);
+        assert!(count(&out, "polys_out") < old, "{name}: {} polygons, old exporter {old}", count(&out, "polys_out"));
+        assert_eq!(out.report["ok"], true, "{name}: {}", out.report);
+    }
+}
+
+#[test]
+fn subobject_model_keeps_its_hierarchy_and_is_clean() {
+    let (m, o) = (model("subobjects"), opts(Mode::Full, StrategyName::Greedy));
+    let out = run(&m, &o);
+    assert_clean(&m, &out, &o);
+    assert_eq!(out.subobj_node.len(), m.subobjects.len());
+    assert!(count(&out, "fork_nodes") > 0 && count(&out, "call_nodes") > 0);
+    // grouped by subobject in index order
+    let subs: Vec<u32> = out.poly_source.iter().map(|&s| m.poly_subobject[s as usize]).collect();
+    assert!(subs.windows(2).all(|w| w[0] <= w[1]));
+}
+
+#[test]
+fn partial_mode_never_cuts_an_opaque_polygon() {
+    let (m, o) = (model("mixed"), opts(Mode::Partial, StrategyName::Greedy));
+    let out = run(&m, &o);
+    assert_clean(&m, &out, &o);
+    for (p, &flags) in m.poly_flags.iter().enumerate() {
+        if flags & FLAG_TRANSLUCENT == 0 {
+            assert_eq!(out.poly_source.iter().filter(|&&s| s as usize == p).count(), 1, "opaque polygon {p}");
+        }
+    }
+    let full = run(&m, &opts(Mode::Full, StrategyName::Greedy));
+    assert!(count(&out, "polys_out") <= count(&full, "polys_out"));
+}
+
+#[test]
+fn the_other_own_list_models_are_clean_too() {
+    for own in [darkbsp::OwnLists::BeforeOnly, darkbsp::OwnLists::Untrusted] {
+        for name in ["foliage_cluster", "mixed", "cyclic_quads"] {
+            let mut o = opts(Mode::Full, StrategyName::Greedy);
+            o.traversal.own_lists = own;
+            let m = model(name);
+            let out = run(&m, &o);
+            assert_clean(&m, &out, &o);
+            if own == darkbsp::OwnLists::Untrusted {
+                for i in 0..out.node_type.len() {
+                    let n = out.node_list_start[i + 1] - out.node_list_start[i];
+                    assert!(out.node_type[i] != 1 || out.node_plane_poly[i] < 0 || n == 0, "{name}: split node {i} has a list");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn traversal_variants_are_applied_at_emission() {
+    let m = model("foliage_cluster");
+    for (sign, first, order) in [(-1, darkbsp::EyeFrontFirst::Behind, darkbsp::ListOrder::Forward),
+                                 (1, darkbsp::EyeFrontFirst::Front, darkbsp::ListOrder::Forward),
+                                 (1, darkbsp::EyeFrontFirst::Behind, darkbsp::ListOrder::Reverse)] {
+        let mut o = opts(Mode::Full, StrategyName::Greedy);
+        o.traversal.plane_d_sign = sign;
+        o.traversal.eye_front_first = first;
+        o.traversal.list_order = order;
+        let out = run(&m, &o);
+        assert_clean(&m, &out, &o);
+        // the same file read under H0 must be wrong: the variant really changed the output
+        assert!(!check(&m, &out, &opts(Mode::Full, StrategyName::Greedy)).ok());
+    }
+}
+
+#[test]
+fn double_sided_faces_cause_no_cut_between_their_two_sides() {
+    // crossing planes, each quad duplicated with the opposite winding
+    let x = [[-2.0, 0.0, -2.0], [2.0, 0.0, -2.0], [2.0, 0.0, 2.0], [-2.0, 0.0, 2.0f32]];
+    let y = [[0.0, -2.0, -2.0], [0.0, 2.0, -2.0], [0.0, 2.0, 2.0], [0.0, -2.0, 2.0f32]];
+    let rev = |q: &[[f32; 3]; 4]| q.iter().rev().copied().collect::<Vec<_>>();
+    let m = OwnedMesh::from_polygons(&[x.to_vec(), rev(&x), y.to_vec(), rev(&y)], &[]);
+    let o = opts(Mode::Full, StrategyName::Greedy);
+    let out = run(&m, &o);
+    assert_clean(&m, &out, &o);
+    // one plane cuts the two sides of the other quad: 2 cuts, and they share their 2 new vertices
+    assert_eq!((count(&out, "cuts"), count(&out, "polys_out"), out.new_vertices.len()), (2, 6, 2));
+
+    // a lone double-sided quad needs nothing at all
+    let m = OwnedMesh::from_polygons(&[x.to_vec(), rev(&x)], &[]);
+    let out = run(&m, &o);
+    assert_eq!((count(&out, "cuts"), count(&out, "split_nodes"), count(&out, "conflict_edges")), (0, 0, 0));
+    assert_clean(&m, &out, &o);
+}
+
+#[test]
+fn fragments_cover_their_source_and_corners_derive_their_vertices() {
+    let (m, o) = (model("foliage_cluster"), opts(Mode::Full, StrategyName::Greedy));
+    let out = run(&m, &o);
+    let p_in = m.poly_flags.len();
+    let mut got = vec![0.0f64; p_in];
+    for q in 0..out.poly_source.len() {
+        got[out.poly_source[q] as usize] += area(&out_pts(&m, &out, q));
+    }
+    for p in 0..p_in {
+        let (a, b) = (m.poly_loop_start[p] as usize, m.poly_loop_start[p + 1] as usize);
+        let src: Vec<[f64; 3]> = m.loop_vertex[a..b].iter().map(|&v| m.vertices[v as usize].map(|x| x as f64)).collect();
+        assert!((got[p] - area(&src)).abs() < 1e-4 * area(&src), "polygon {p}: area {} vs {}", got[p], area(&src));
+    }
+    // positions as a per-corner attribute: the derivation table must reproduce every corner
+    let l_in = m.loop_vertex.len();
+    let mut attr: Vec<[f64; 3]> = m.loop_vertex.iter().map(|&v| m.vertices[v as usize].map(|x| x as f64)).collect();
+    for (k, src) in out.corner_src.iter().enumerate() {
+        let (a, b, t) = (attr[src[0] as usize], attr[src[1] as usize], out.corner_t[k] as f64);
+        assert!((src[0] as usize) < l_in + k && (src[1] as usize) < l_in + k, "corner {k} is not in topological order");
+        attr.push([0, 1, 2].map(|i| a[i] + t * (b[i] - a[i])));
+    }
+    for q in 0..out.poly_source.len() {
+        let pts = out_pts(&m, &out, q);
+        let (a, _) = (out.poly_loop_start[q] as usize, 0);
+        for (i, p) in pts.iter().enumerate() {
+            let c = attr[out.loop_corner[a + i] as usize];
+            assert!((0..3).all(|k| (c[k] - p[k]).abs() < 1e-4), "polygon {q} corner {i}: {c:?} vs {p:?}");
+        }
+    }
+    assert!(out.poly_loop_start.windows(2).all(|w| w[1] - w[0] >= 3));
+}
+
+#[test]
+fn the_same_input_gives_the_same_output() {
+    let (m, o) = (model("foliage_cluster"), opts(Mode::Full, StrategyName::Greedy));
+    let (mut a, mut b) = (run(&m, &o), run(&m, &o));
+    a.report = serde_json::Value::Null;
+    b.report = serde_json::Value::Null;
+    assert_eq!(a, b);
+}
+
+#[test]
+fn swapping_the_children_of_a_built_split_node_breaks_the_certificate() {
+    let (m, o) = (model("crossing_planes"), opts(Mode::Full, StrategyName::Greedy));
+    let mut out = run(&m, &o);
+    let i = out.node_type.iter().position(|&t| t == 1).expect("a split node");
+    let (a, b) = (out.node_a[i], out.node_b[i]);
+    out.node_a[i] = b;
+    out.node_b[i] = a;
+    assert!(!check(&m, &out, &o).ok());
+}
+
+#[test]
+fn malformed_input_is_an_error_and_bad_geometry_is_reported() {
+    let mut m = model("cube_opaque");
+    m.loop_vertex[0] = 999;
+    assert!(build(&m.as_mesh(), &opts(Mode::Full, StrategyName::Greedy)).is_err());
+
+    let bent = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.2], [0.0, 1.0, 0.0f32]];
+    let m = OwnedMesh::from_polygons(&[bent], &[]);
+    let out = run(&m, &opts(Mode::Full, StrategyName::Greedy));
+    assert_eq!(out.report["built"], false);
+    assert_eq!(out.report["errors"][0]["code"], "NOT_PLANAR");
+    assert!(out.node_type.is_empty() && out.poly_source.is_empty());
+}
+
+#[test]
+fn big_model_builds_within_the_budget_and_in_reasonable_time() {
+    let (m, o) = (model("big_under"), opts(Mode::Full, StrategyName::Greedy));
+    let t = std::time::Instant::now();
+    let out = run(&m, &o);
+    assert_eq!(out.report["ok"], true, "{}", out.report["errors"]);
+    assert_clean(&m, &out, &o);
+    assert!(t.elapsed().as_secs() < 60, "took {:?}", t.elapsed());
+}

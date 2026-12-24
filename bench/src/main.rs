@@ -1,0 +1,114 @@
+//! Benchmark (core.md section 7): model x strategy x mode, each result checked by the
+//! independent certificate.
+//!
+//!     cargo run --release -- [--strategies a,b] [--modes full,partial] [--out DIR] MODEL.json|DIR ...
+//!
+//! Models are session A's test models or IR dumps (`tests/fixtures/ir/*.json.gz`, unpacked).
+//! Writes `results.jsonl` and `summary.md` to --out (default `bench/out`, git-ignored) and
+//! prints the summary. Every "0 violations" is relative to the traversal model (H0).
+
+use std::fmt::Write as _;
+use std::path::PathBuf;
+
+use darkbsp::model_json::OwnedMesh;
+use darkbsp::{FLAG_TRANSLUCENT, Mode, Options, Output, StrategyName, build};
+use order_check::{Model, Traversal, Verdict, certify};
+use serde_json::{Value, json};
+
+fn check(m: &OwnedMesh, out: &Output, o: &Options) -> Verdict {
+    let vertices: Vec<[f32; 3]> = m.vertices.iter().chain(&out.new_vertices).copied().collect();
+    let poly_plane: Vec<[f32; 4]> = out.poly_source.iter().map(|&s| out.input_planes[s as usize]).collect();
+    let translucent: Vec<bool> = out.poly_source.iter().map(|&s| m.poly_flags[s as usize] & FLAG_TRANSLUCENT != 0).collect();
+    let t = &o.traversal;
+    certify(
+        &Model {
+            vertices: &vertices, poly_loop_start: &out.poly_loop_start, loop_vertex: &out.loop_vertex,
+            poly_plane: &poly_plane, poly_translucent: &translucent, node_type: &out.node_type,
+            node_a: &out.node_a, node_b: &out.node_b, node_plane: &out.node_plane,
+            node_list_start: &out.node_list_start, node_list: &out.node_list,
+            node_before: &out.node_before, subobj_node: &out.subobj_node,
+        },
+        &Traversal {
+            plane_d_sign: t.plane_d_sign,
+            eye_front_first_behind: t.eye_front_first == darkbsp::EyeFrontFirst::Behind,
+            list_reverse: t.list_order == darkbsp::ListOrder::Reverse,
+            zbuffer_opaque: t.zbuffer_opaque(o.mode),
+            epsilon: o.epsilon,
+        },
+    )
+}
+
+fn main() {
+    let mut strategies = vec!["none".to_string(), "greedy".to_string()];
+    let mut modes = vec!["full".to_string(), "partial".to_string()];
+    let mut out_dir = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/out"));
+    let mut models: Vec<PathBuf> = Vec::new();
+    let mut args = std::env::args().skip(1);
+    let list = |s: Option<String>| s.expect("value").split(',').map(String::from).collect::<Vec<_>>();
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--strategies" => strategies = list(args.next()),
+            "--modes" => modes = list(args.next()),
+            "--out" => out_dir = args.next().expect("value").into(),
+            p => {
+                let p = PathBuf::from(p);
+                if p.is_dir() {
+                    let mut found: Vec<PathBuf> = std::fs::read_dir(&p).expect("model directory").filter_map(|e| Some(e.ok()?.path()))
+                        .filter(|f| f.extension().is_some_and(|x| x == "json")).collect();
+                    found.sort();
+                    models.extend(found);
+                } else {
+                    models.push(p);
+                }
+            }
+        }
+    }
+    if models.is_empty() {
+        eprintln!("usage: bench [--strategies a,b] [--modes full,partial] [--out DIR] MODEL.json|DIR ...");
+        std::process::exit(2);
+    }
+    let mut jsonl = String::new();
+    let mut md = String::from(
+        "| model | mode | strategy | faces in | faces out | cuts | new verts | pgon bytes | node bytes | splits | depth | hard | band | ok | ms |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");
+    for path in &models {
+        let name = path.file_stem().unwrap().to_string_lossy().replace(".none", "");
+        let mesh = match OwnedMesh::load(path) {
+            Ok(m) => m,
+            Err(e) => {
+                eprintln!("skip {e}");
+                continue;
+            }
+        };
+        for mode in &modes {
+            for strategy in &strategies {
+                let mode_v: Mode = serde_json::from_value(json!(mode)).unwrap_or_else(|_| panic!("unknown mode {mode}"));
+                let strat_v: StrategyName = serde_json::from_value(json!(strategy)).unwrap_or_else(|_| panic!("unknown strategy {strategy}"));
+                let o = Options::new(mode_v, strat_v);
+                let t = std::time::Instant::now();
+                let out = build(&mesh.as_mesh(), &o).expect("well-formed model");
+                let ms = t.elapsed().as_secs_f64() * 1000.0;
+                let r = &out.report;
+                let (hard, band, structure) = if r["built"] == true {
+                    let v = check(&mesh, &out, &o);
+                    (v.hard_total as i64, v.band as i64, v.structure.len() as i64)
+                } else {
+                    (-1, -1, -1)
+                };
+                let (c, b) = (&r["counts"], &r["budgets"]);
+                let codes: Vec<&str> = r["errors"].as_array().unwrap().iter().filter_map(|e| e["code"].as_str()).collect();
+                let ok = if r["ok"] == true && hard == 0 && structure == 0 { "yes".to_string() } else { format!("NO {}", codes.join(",")) };
+                writeln!(md, "| {name} | {mode} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {hard} | {band} | {ok} | {ms:.0} |",
+                    r["strategy_used"].as_str().unwrap(), c["polys_in"], c["polys_out"], c["cuts"], c["verts_new"],
+                    b["pgon_bytes"], b["node_bytes"], c["split_nodes"], c["depth_max"]).unwrap();
+                let row: Value = json!({ "model": name, "mode": mode, "strategy": strategy, "traversal": r["traversal"],
+                    "counts": c, "budgets": b, "internal": r["internal"], "errors": codes,
+                    "check": { "hard": hard, "band": band, "structure": structure }, "ms": ms });
+                writeln!(jsonl, "{row}").unwrap();
+            }
+        }
+    }
+    std::fs::create_dir_all(&out_dir).expect("output directory");
+    std::fs::write(out_dir.join("results.jsonl"), jsonl).expect("results.jsonl");
+    std::fs::write(out_dir.join("summary.md"), &md).expect("summary.md");
+    print!("{md}");
+}

@@ -1,0 +1,361 @@
+//! Geometry kernel: planes, thick-plane classification, cutting, the shared vertex pool and
+//! the per-corner derivation table (core.md 3.3, 3.4, 8, 8.1).
+//!
+//! All arithmetic is f64 on the f32 input values. One classification rule serves the conflict
+//! graph, the partitioning and the cutting; that consistency is what termination rests on.
+
+use std::collections::HashMap;
+
+pub type V3 = [f64; 3];
+pub type PolyId = u32;
+
+pub fn sub(a: &V3, b: &V3) -> V3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+pub fn dot(a: &V3, b: &V3) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+pub fn len(a: &V3) -> f64 {
+    (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()
+}
+
+/// Signed distance of `p` from the plane n.p + d = 0 (positive = in front).
+pub fn dist(pl: &[f64; 4], p: &V3) -> f64 {
+    pl[0] * p[0] + pl[1] * p[1] + pl[2] * p[2] + pl[3]
+}
+
+/// A polygon or a fragment of one. `src` is the input polygon it comes from: plane, flags and
+/// material are looked up there.
+#[derive(Clone, Debug)]
+pub struct Poly {
+    pub verts: Vec<u32>,
+    pub corners: Vec<u32>,
+    pub src: u32,
+}
+
+/// Has a vertex in front of the plane.
+pub const FRONT: u8 = 1;
+/// Has a vertex behind the plane.
+pub const BACK: u8 = 2;
+
+/// How a cut would split a polygon: corner counts of the two fragments and edges crossed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CutPlan {
+    pub front: usize,
+    pub back: usize,
+    pub crossings: usize,
+}
+
+type PoolKey = ([u32; 3], [u32; 3], [u64; 4]);
+
+/// All geometry of one build: input polygons, fragments, new vertices, derived corners.
+pub struct Geo {
+    /// Positions of all vertices, input then new, as the f32 values that get written.
+    pub pos: Vec<V3>,
+    /// Plane and off-plane distance (warp) per input polygon.
+    pub planes: Vec<[f64; 4]>,
+    pub dev: Vec<f64>,
+    /// Arena: the first P entries are the input polygons, fragments follow.
+    pub polys: Vec<Poly>,
+    pub n_in_verts: usize,
+    pub n_in_loops: usize,
+    pub new_vertices: Vec<[f32; 3]>,
+    pub new_vert_src: Vec<[u32; 2]>,
+    pub new_vert_t: Vec<f32>,
+    pub new_vert_subobject: Vec<u32>,
+    pub corner_src: Vec<[u32; 2]>,
+    pub corner_t: Vec<f32>,
+    pool: HashMap<PoolKey, u32>,
+    pub cuts: usize,
+    /// Straddlers that could not be cut cleanly (more than two crossings). Should stay 0.
+    pub uncuttable: usize,
+}
+
+fn bits(p: &V3) -> [u32; 3] {
+    // + 0.0 turns -0.0 into 0.0, so equal positions give equal keys
+    [0, 1, 2].map(|k| (p[k] as f32 + 0.0).to_bits())
+}
+
+impl Geo {
+    pub fn new(pos: Vec<V3>, planes: Vec<[f64; 4]>, dev: Vec<f64>, polys: Vec<Poly>) -> Geo {
+        let n_in_loops = polys.iter().map(|p| p.verts.len()).sum();
+        Geo {
+            n_in_verts: pos.len(),
+            n_in_loops,
+            pos,
+            planes,
+            dev,
+            polys,
+            new_vertices: Vec::new(),
+            new_vert_src: Vec::new(),
+            new_vert_t: Vec::new(),
+            new_vert_subobject: Vec::new(),
+            corner_src: Vec::new(),
+            corner_t: Vec::new(),
+            pool: HashMap::new(),
+            cuts: 0,
+            uncuttable: 0,
+        }
+    }
+
+    /// Half-width of the thick plane of input polygon `plane_src` for a polygon of source
+    /// `poly_src`: w = eps + dev(A) + dev(B). For flat faces it is eps (core.md 8.1).
+    pub fn band(&self, plane_src: u32, poly_src: u32, eps: f64) -> f64 {
+        eps + self.dev[plane_src as usize] + self.dev[poly_src as usize]
+    }
+
+    /// Per vertex: +1 in front of the plane, -1 behind, 0 on it.
+    pub fn signs(&self, plane_src: u32, poly: &Poly, eps: f64) -> Vec<i8> {
+        let (pl, w) = (&self.planes[plane_src as usize], self.band(plane_src, poly.src, eps));
+        poly.verts
+            .iter()
+            .map(|&v| {
+                let d = dist(pl, &self.pos[v as usize]);
+                if d > w { 1 } else if d < -w { -1 } else { 0 }
+            })
+            .collect()
+    }
+
+    /// FRONT | BACK bits of the polygon against the plane; 0 = on the plane.
+    pub fn classify(&self, plane_src: u32, poly: &Poly, eps: f64) -> u8 {
+        let (pl, w) = (&self.planes[plane_src as usize], self.band(plane_src, poly.src, eps));
+        let mut c = 0;
+        for &v in &poly.verts {
+            let d = dist(pl, &self.pos[v as usize]);
+            if d > w {
+                c |= FRONT;
+            } else if d < -w {
+                c |= BACK;
+            }
+        }
+        c
+    }
+
+    /// Which fragments each vertex joins (FRONT | BACK bits), for a polygon with vertices on
+    /// both sides. On-plane vertices between the two arcs join both; one inside an arc joins
+    /// that arc only. None if the outline crosses the plane more than twice.
+    fn membership(signs: &[i8]) -> Option<Vec<u8>> {
+        let n = signs.len();
+        let nonzero: Vec<i8> = signs.iter().copied().filter(|&s| s != 0).collect();
+        let changes = (0..nonzero.len()).filter(|&i| nonzero[i] != nonzero[(i + 1) % nonzero.len()]).count();
+        if changes != 2 {
+            return None;
+        }
+        let side = |s: i8| if s > 0 { FRONT } else { BACK };
+        Some(
+            (0..n)
+                .map(|i| {
+                    if signs[i] != 0 {
+                        return side(signs[i]);
+                    }
+                    let prev = (1..n).map(|k| signs[(i + n - k) % n]).find(|&s| s != 0).unwrap();
+                    let next = (1..n).map(|k| signs[(i + k) % n]).find(|&s| s != 0).unwrap();
+                    side(prev) | side(next)
+                })
+                .collect(),
+        )
+    }
+
+    /// Corner counts a cut would produce. None: not a straddler, or not cuttable.
+    pub fn cut_plan(signs: &[i8]) -> Option<CutPlan> {
+        if !signs.contains(&1) || !signs.contains(&-1) {
+            return None;
+        }
+        let m = Geo::membership(signs)?;
+        let n = signs.len();
+        let crossings = (0..n).filter(|&i| signs[i] * signs[(i + 1) % n] < 0).count();
+        Some(CutPlan {
+            front: m.iter().filter(|&&b| b & FRONT != 0).count() + crossings,
+            back: m.iter().filter(|&&b| b & BACK != 0).count() + crossings,
+            crossings,
+        })
+    }
+
+    /// The vertex where edge (va, vb) meets the plane, and the derived corner for it.
+    /// The edge is taken in lexicographic position order, so two polygons that share it get
+    /// the same bits even with different vertex ids (core.md 3.4).
+    fn cut_edge(&mut self, plane_src: u32, mut e: [(u32, u32); 2], subobject: u32) -> (u32, u32) {
+        if self.pos[e[0].0 as usize].partial_cmp(&self.pos[e[1].0 as usize]) == Some(std::cmp::Ordering::Greater) {
+            e.swap(0, 1);
+        }
+        let [(va, ca), (vb, cb)] = e;
+        let pl = self.planes[plane_src as usize];
+        let (a, b) = (self.pos[va as usize], self.pos[vb as usize]);
+        let (da, db) = (dist(&pl, &a), dist(&pl, &b));
+        let t = da / (da - db);
+        let key = (bits(&a), bits(&b), pl.map(f64::to_bits));
+        let vid = match self.pool.get(&key) {
+            Some(&v) => v,
+            None => {
+                let p = [0, 1, 2].map(|k| (a[k] + t * (b[k] - a[k])) as f32 + 0.0);
+                let v = (self.n_in_verts + self.new_vertices.len()) as u32;
+                self.new_vertices.push(p);
+                self.new_vert_src.push([va, vb]);
+                self.new_vert_t.push(t as f32);
+                self.new_vert_subobject.push(subobject);
+                self.pos.push(p.map(|x| x as f64));
+                self.pool.insert(key, v);
+                v
+            }
+        };
+        let corner = (self.n_in_loops + self.corner_src.len()) as u32;
+        self.corner_src.push([ca, cb]);
+        self.corner_t.push(t as f32);
+        (vid, corner)
+    }
+
+    /// Cuts polygon `id` by the plane of input polygon `plane_src`. Returns the ids of the
+    /// (front, back) fragments, or None if the polygon does not straddle or cannot be cut.
+    pub fn cut(&mut self, plane_src: u32, id: PolyId, eps: f64, subobject: u32) -> Option<(PolyId, PolyId)> {
+        let poly = self.polys[id as usize].clone();
+        let signs = self.signs(plane_src, &poly, eps);
+        if !signs.contains(&1) || !signs.contains(&-1) {
+            return None;
+        }
+        let Some(member) = Geo::membership(&signs) else {
+            self.uncuttable += 1;
+            return None;
+        };
+        let n = signs.len();
+        let mut parts = [Poly { verts: vec![], corners: vec![], src: poly.src }, Poly { verts: vec![], corners: vec![], src: poly.src }];
+        for i in 0..n {
+            for (part, bit) in parts.iter_mut().zip([FRONT, BACK]) {
+                if member[i] & bit != 0 {
+                    part.verts.push(poly.verts[i]);
+                    part.corners.push(poly.corners[i]);
+                }
+            }
+            let j = (i + 1) % n;
+            if signs[i] * signs[j] < 0 {
+                let (v, c) = self.cut_edge(plane_src, [(poly.verts[i], poly.corners[i]), (poly.verts[j], poly.corners[j])], subobject);
+                for part in &mut parts {
+                    part.verts.push(v);
+                    part.corners.push(c);
+                }
+            }
+        }
+        self.cuts += 1;
+        let [front, back] = parts;
+        let f = self.polys.len() as u32;
+        self.polys.push(front);
+        self.polys.push(back);
+        Some((f, f + 1))
+    }
+
+    /// Sign of the polygon's centroid against the plane; the fallback side for a straddler
+    /// that cannot be cut.
+    pub fn centroid_side(&self, plane_src: u32, poly: &Poly) -> f64 {
+        let pl = &self.planes[plane_src as usize];
+        poly.verts.iter().map(|&v| dist(pl, &self.pos[v as usize])).sum()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Polygon 0 is the plane z = 0 (a big quad); polygon 1 is the given outline.
+    fn geo(outline: &[[f64; 3]]) -> Geo {
+        let mut pos = vec![[-9.0, -9.0, 0.0], [9.0, -9.0, 0.0], [9.0, 9.0, 0.0], [-9.0, 9.0, 0.0]];
+        pos.extend_from_slice(outline);
+        let n = outline.len() as u32;
+        let polys = vec![
+            Poly { verts: vec![0, 1, 2, 3], corners: vec![0, 1, 2, 3], src: 0 },
+            Poly { verts: (4..4 + n).collect(), corners: (4..4 + n).collect(), src: 1 },
+        ];
+        Geo::new(pos, vec![[0.0, 0.0, 1.0, 0.0], [0.0, 1.0, 0.0, 0.0]], vec![0.0, 0.0], polys)
+    }
+
+    const QUAD: [[f64; 3]; 4] = [[0.0, 0.0, -1.0], [2.0, 0.0, -1.0], [2.0, 0.0, 1.0], [0.0, 0.0, 1.0]];
+
+    #[test]
+    fn quad_through_the_middle_gives_two_quads_and_two_new_vertices() {
+        let mut g = geo(&QUAD);
+        let (f, b) = g.cut(0, 1, 1e-6, 0).unwrap();
+        assert_eq!((g.polys[f as usize].verts.len(), g.polys[b as usize].verts.len()), (4, 4));
+        assert_eq!(g.new_vertices, vec![[2.0, 0.0, 0.0], [0.0, 0.0, 0.0]]);
+        assert_eq!(g.cuts, 1);
+        // each new vertex has one derived corner, shared by both fragments
+        assert_eq!(g.corner_src.len(), 2);
+        assert_eq!(g.polys[f as usize].corners.iter().filter(|&&c| c >= 8).count(), 2);
+        assert_eq!(Geo::cut_plan(&[-1, -1, 1, 1]), Some(CutPlan { front: 4, back: 4, crossings: 2 }));
+    }
+
+    #[test]
+    fn fragments_keep_the_winding_and_the_source() {
+        let mut g = geo(&QUAD);
+        let (f, b) = g.cut(0, 1, 1e-6, 0).unwrap();
+        for id in [f, b] {
+            let p = &g.polys[id as usize];
+            assert_eq!(p.src, 1);
+            let pts: Vec<V3> = p.verts.iter().map(|&v| g.pos[v as usize]).collect();
+            // the source's winding gives a Newell normal along -y; the fragments must keep it
+            let ny: f64 = (0..4).map(|i| (pts[i][2] - pts[(i + 1) % 4][2]) * (pts[i][0] + pts[(i + 1) % 4][0])).sum();
+            assert!(ny < 0.0, "{pts:?}");
+        }
+        assert!(g.polys[f as usize].verts.iter().all(|&v| g.pos[v as usize][2] >= 0.0));
+        assert!(g.polys[b as usize].verts.iter().all(|&v| g.pos[v as usize][2] <= 0.0));
+    }
+
+    #[test]
+    fn a_vertex_on_the_plane_joins_both_fragments_without_a_new_vertex_there() {
+        // triangle with one corner on the plane: one new vertex, two triangles
+        let mut g = geo(&[[0.0, 0.0, 0.0], [2.0, 0.0, -1.0], [2.0, 0.0, 1.0]]);
+        let (f, b) = g.cut(0, 1, 1e-6, 0).unwrap();
+        assert_eq!((g.polys[f as usize].verts.len(), g.polys[b as usize].verts.len()), (3, 3));
+        assert_eq!(g.new_vertices.len(), 1);
+        assert_eq!(Geo::cut_plan(&[0, -1, 1]), Some(CutPlan { front: 3, back: 3, crossings: 1 }));
+    }
+
+    #[test]
+    fn cutting_a_corner_off_adds_one_corner_to_the_rest() {
+        let mut g = geo(&[[0.0, 0.0, -3.0], [2.0, 0.0, -3.0], [2.0, 0.0, -1.0], [1.0, 0.0, 1.0], [0.0, 0.0, -1.0]]);
+        let (f, b) = g.cut(0, 1, 1e-6, 0).unwrap();
+        assert_eq!((g.polys[f as usize].verts.len(), g.polys[b as usize].verts.len()), (3, 6));
+    }
+
+    #[test]
+    fn touching_or_one_sided_polygons_are_not_cut() {
+        let mut g = geo(&[[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [2.0, 0.0, 1.0], [0.0, 0.0, 1.0]]);
+        assert_eq!(g.classify(0, &g.polys[1].clone(), 1e-6), FRONT);
+        assert!(g.cut(0, 1, 1e-6, 0).is_none());
+        assert_eq!((g.cuts, g.uncuttable), (0, 0));
+    }
+
+    #[test]
+    fn two_polygons_sharing_an_edge_get_the_same_cut_vertex() {
+        // the same outline twice with its own vertex ids and the opposite winding
+        let mut g = geo(&QUAD);
+        let base = g.pos.len() as u32;
+        g.pos.extend(QUAD.iter().rev());
+        g.n_in_verts = g.pos.len();
+        g.polys.push(Poly { verts: (base..base + 4).collect(), corners: (8..12).collect(), src: 1 });
+        g.n_in_loops = 12;
+        g.cut(0, 1, 1e-6, 0).unwrap();
+        g.cut(0, 2, 1e-6, 0).unwrap();
+        assert_eq!(g.new_vertices.len(), 2, "the pool must merge by position");
+        assert_eq!(g.corner_src.len(), 4, "corners stay per polygon");
+        // both polygons derive the shared vertex with the same t
+        assert_eq!((g.corner_t[0], g.corner_t[1]), (g.corner_t[2], g.corner_t[3]));
+    }
+
+    #[test]
+    fn warp_widens_the_band_so_a_polygon_is_on_its_own_plane() {
+        let mut g = geo(&[[0.0, 0.0, 0.004], [2.0, 0.0, -0.004], [2.0, 1.0, 0.004], [0.0, 1.0, -0.004]]);
+        g.planes[1] = [0.0, 0.0, 1.0, 0.0];
+        g.dev[1] = 0.004;
+        assert_eq!(g.classify(1, &g.polys[1].clone(), 1e-6), 0);
+        // and against the flat polygon 0's plane z = 0 it is on-plane too, not a straddler
+        assert_eq!(g.classify(0, &g.polys[1].clone(), 1e-6), 0);
+    }
+
+    #[test]
+    fn an_outline_that_crosses_four_times_is_refused_not_mangled() {
+        assert_eq!(Geo::cut_plan(&[1, -1, 1, -1]), None);
+        let mut g = geo(&[[0.0, 0.0, 1.0], [1.0, 0.0, -1.0], [2.0, 0.0, 1.0], [3.0, 0.0, -1.0]]);
+        assert!(g.cut(0, 1, 1e-6, 0).is_none());
+        assert_eq!(g.uncuttable, 1);
+    }
+}
