@@ -48,7 +48,9 @@ pub struct CutPlan {
     pub crossings: usize,
 }
 
-type PoolKey = ([u32; 3], [u32; 3], [u64; 4]);
+// subobject first: positions are subobject-local, so equal bits in two subobjects are
+// different vertices (each subobject's vertex range is its own in the file)
+type PoolKey = (u32, [u32; 3], [u32; 3], [u64; 4]);
 
 /// All geometry of one build: input polygons, fragments, new vertices, derived corners.
 #[derive(Clone)]
@@ -190,7 +192,7 @@ impl Geo {
         let (a, b) = (self.pos[va as usize], self.pos[vb as usize]);
         let (da, db) = (dist(&pl, &a), dist(&pl, &b));
         let t = da / (da - db);
-        let key = (bits(&a), bits(&b), pl.map(f64::to_bits));
+        let key = (subobject, bits(&a), bits(&b), pl.map(f64::to_bits));
         let vid = match self.pool.get(&key) {
             Some(&v) => v,
             None => {
@@ -425,6 +427,21 @@ mod tests {
         assert_eq!(g.corner_src.len(), 4, "corners stay per polygon");
         // both polygons derive the shared vertex with the same t
         assert_eq!((g.corner_t[0], g.corner_t[1]), (g.corner_t[2], g.corner_t[3]));
+    }
+
+    #[test]
+    fn equal_positions_in_two_subobjects_get_their_own_cut_vertices() {
+        // a cloned child: the same local outline in subobject 1 must not reuse subobject 0's vertex
+        let mut g = geo(&QUAD);
+        let base = g.pos.len() as u32;
+        g.pos.extend(QUAD.iter());
+        g.n_in_verts = g.pos.len();
+        g.polys.push(Poly { verts: (base..base + 4).collect(), corners: (8..12).collect(), src: 1 });
+        g.n_in_loops = 12;
+        g.cut(0, 1, 1e-6, 0).unwrap();
+        g.cut(0, 2, 1e-6, 1).unwrap();
+        assert_eq!(g.new_vertices.len(), 4);
+        assert_eq!(g.new_vert_subobject, vec![0, 0, 1, 1]);
     }
 
     #[test]
