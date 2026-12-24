@@ -187,3 +187,23 @@ fn warp_inside_the_band_is_counted_as_band_not_hard() {
     assert_eq!(v.hard.len(), 0, "{v:?}");
     assert_eq!(v.band, 1, "{v:?}");
 }
+
+#[test]
+fn a_flat_fragment_inherits_the_warp_of_the_polygons_that_share_its_plane() {
+    // A was cut in two: A1 (polygon 0) happens to be flat, A2 (polygon 2) carries the warp.
+    // Both store A's plane. The builder treats every fragment with the source's band, so the
+    // checker must too: B, 0.005 behind A1, is inside the band, not a hard violation.
+    let mut f = Fixture::one_list(&[0, 1, 2]);
+    for v in &mut f.vertices[4..8] {
+        v[2] = -0.005;
+    }
+    f.poly_plane[1] = [0.0, 0.0, 1.0, 0.005];
+    f.vertices.extend([[5.0, 5.0, 0.01], [6.0, 5.0, -0.01], [6.0, 6.0, 0.01], [5.0, 6.0, -0.01]]);
+    f.loop_vertex.extend(8..12);
+    f.poly_loop_start.push(12);
+    f.poly_plane.push([0.0, 0.0, 1.0, 0.0]);
+    f.poly_translucent.push(true);
+    let v = certify(&f.model(), &Traversal::h0());
+    assert_eq!(v.hard.len(), 0, "{v:?}");
+    assert!(v.band >= 1, "{v:?}");
+}

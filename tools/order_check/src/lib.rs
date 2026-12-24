@@ -8,6 +8,8 @@
 //! under a guessed model prove nothing about the engine.
 
 /// Marks a containment violation: the polygon is on the wrong side of a split plane.
+use std::collections::HashMap;
+
 pub const NO_POLY: u32 = u32::MAX;
 /// At most this many violating pairs are kept in `Verdict::hard`; `hard_total` counts all.
 pub const MAX_LISTED: usize = 1000;
@@ -86,7 +88,9 @@ struct Check<'a> {
     t: &'a Traversal,
     pos: Vec<[f64; 3]>,
     plane: Vec<[f64; 4]>,
+    /// Off-plane distance per polygon: the largest among all polygons storing the same plane.
     dev: Vec<f64>,
+    plane_dev: HashMap<[u32; 4], f64>,
     seen_node: Vec<bool>,
     seen_poly: Vec<u32>,
     eps: f64,
@@ -239,13 +243,7 @@ impl<'a> Check<'a> {
                 let front = self.child(node, second).map(|c| self.check(c)).unwrap_or_default();
                 // the plane is as warped as the polygons that store it
                 let all: Vec<u32> = back.iter().chain(&front).chain(&before).chain(&after).copied().collect();
-                let plane_dev = all.iter()
-                    .filter(|&&p| {
-                        let s = self.m.poly_plane[p as usize];
-                        s[0] == f[0] && s[1] == f[1] && s[2] == f[2] && s[3] == d_geo
-                    })
-                    .map(|&p| self.dev[p as usize])
-                    .fold(0.0, f64::max);
+                let plane_dev = self.plane_dev.get(&[f[0], f[1], f[2], d_geo].map(f32::to_bits)).copied().unwrap_or(0.0);
                 self.contained(&back, &pl, plane_dev, -1.0);
                 self.contained(&front, &pl, plane_dev, 1.0);
                 self.within(&before);
@@ -330,13 +328,21 @@ pub fn certify(m: &Model, t: &Traversal) -> Verdict {
     }
     let pos: Vec<[f64; 3]> = m.vertices.iter().map(|v| [v[0] as f64, v[1] as f64, v[2] as f64]).collect();
     let plane: Vec<[f64; 4]> = m.poly_plane.iter().map(|p| p.map(|x| x as f64)).collect();
-    let dev = (0..q)
+    // A polygon is as warped as all polygons that store its plane: fragments of one face
+    // share the face's plane, and the builder gives each of them the whole face's band.
+    let own: Vec<f64> = (0..q)
         .map(|p| {
             let (a, b) = (m.poly_loop_start[p] as usize, m.poly_loop_start[p + 1] as usize);
             m.loop_vertex[a..b].iter().map(|&v| dist(&plane[p], &pos[v as usize]).abs()).fold(0.0, f64::max)
         })
         .collect();
-    let check = Check { m, t, pos, plane, dev, seen_node: vec![false; n], seen_poly: vec![0; q], eps: 0.0, out };
+    let mut plane_dev: HashMap<[u32; 4], f64> = HashMap::new();
+    for p in 0..q {
+        let e = plane_dev.entry(m.poly_plane[p].map(f32::to_bits)).or_insert(0.0);
+        *e = e.max(own[p]);
+    }
+    let dev = (0..q).map(|p| plane_dev[&m.poly_plane[p].map(f32::to_bits)]).collect();
+    let check = Check { m, t, pos, plane, dev, plane_dev, seen_node: vec![false; n], seen_poly: vec![0; q], eps: 0.0, out };
     // deep trees recurse deeply: run on a thread with a large stack
     std::thread::scope(|s| {
         std::thread::Builder::new()
