@@ -119,10 +119,12 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         default="vgs")
     bsp_mode: EnumProperty(
         name="Mode",
-        items=(("default", "Core default", "darkbsp.DEFAULT_MODE (full until the engine's"
-                                           " z-buffer is confirmed)"),
+        items=(("default", "Core default", "darkbsp.DEFAULT_MODE: full, every polygon ordered"),
                ("full", "Full", "Order every polygon"),
-               ("partial", "Partial", "Order translucent polygons only; needs the z-buffer")),
+               ("partial", "Partial (weaker)",
+                "Order translucent polygons only. Weaker: NewDark does not depth-test faces inside"
+                " an object (DromEd test 2026-12-24), so opaque faces can show through each other."
+                " Smaller files")),
         default="default")
     bsp_strategy: EnumProperty(
         name="Strategy",

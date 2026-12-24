@@ -164,7 +164,10 @@ def report_lines(report, summary=None):
         lines.append("not built: fix the errors below")
     if "wall_ms" in report:
         lines.append(f"runtime: {report['wall_ms']:.0f} ms (strategy {report.get('strategy_used', '?')},"
-                     f" mode {report.get('mode', '?')}, traversal {report.get('traversal', {}).get('name', '?')}"
+                     f" mode {report.get('mode', '?')}"
+                     + (" (weaker: no depth test inside an object in NewDark)"
+                        if report.get("mode") == "partial" else "")
+                     + f", traversal {report.get('traversal', {}).get('name', '?')}"
                      + (", free split planes" if report.get("free_planes") else "")
                      + (f", sweep planes {report['sweep_planes']}" if report.get("sweep_planes") else "") + ")")
     for kind in ("errors", "warnings"):
