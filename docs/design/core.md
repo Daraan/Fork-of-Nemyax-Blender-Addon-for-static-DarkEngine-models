@@ -553,7 +553,8 @@ back-face culled. The split node needs no own polygon list for it, which avoids 
 Termination: the chosen polygon A sits in a cycle, so some polygon has a vertex behind A's plane
 and the negative side is not empty. A itself goes to the positive side, where it has no in-edges
 left and can never be in a cycle again. Each split removes at least one plane from the cyclic set
-on both sides. No empty child is ever produced.
+on both sides. No empty child is ever produced. A clean plane of another polygon (step 4) cuts nothing and has
+part of the middle on each side, so both children are strictly smaller than the middle.
 
 Cost model, used by every score. Per straddler with n vertices cut into n₁ and n₂:
 `13 + 6·(n₁ + n₂ − n)` polygon bytes (25 to 37; 4 instead of 6 if untextured) plus 2 node bytes.
