@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 pub mod census;
+mod child;
 mod conflict;
 mod cover;
 mod emit;
@@ -49,6 +50,32 @@ pub struct Subobject {
     pub sphere: [f32; 4],
     /// joint origin in the parent's space; where the child attaches in the parent's tree
     pub anchor: [f32; 3],
+    /// With `anchor` the map into the parent's space at rest, row-major:
+    /// p_parent = basis * p + anchor. Not used for a root.
+    pub basis: [[f32; 3]; 3],
+    /// The joint: 0 none, 1 rotate about the subobject's x axis, 2 slide along it.
+    pub motion: u8,
+    /// The joint's min and max as written to the file: radians for rotate, model units for slide.
+    pub range: [f32; 2],
+}
+
+impl Subobject {
+    /// A subobject that is not turned against its parent and does not move.
+    pub fn fixed(parent: i32, sphere: [f32; 4], anchor: [f32; 3]) -> Subobject {
+        Subobject { parent, sphere, anchor, basis: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], motion: 0, range: [0.0; 2] }
+    }
+}
+
+impl Mesh<'_> {
+    /// Per subobject its parent and the rows [b0 b1 b2 t] of its map into the parent's space:
+    /// what `order_check::Model` takes as `subobj_parent` and `subobj_matrix`.
+    pub fn placement(&self) -> (Vec<i32>, Vec<[f32; 12]>) {
+        let row = |s: &Subobject| {
+            let (b, t) = (s.basis, s.anchor);
+            [b[0][0], b[0][1], b[0][2], t[0], b[1][0], b[1][1], b[1][2], t[1], b[2][0], b[2][1], b[2][2], t[2]]
+        };
+        (self.subobjects.iter().map(|s| s.parent).collect(), self.subobjects.iter().map(row).collect())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

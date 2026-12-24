@@ -27,7 +27,8 @@ __all__ = ["BACKEND", "DEFAULT_MODE", "FLAG_TRANSLUCENT", "FLAG_UNTEXTURED", "MA
            "build", "make_result", "version"]
 
 _ORDER = ("vertices", "poly_loop_start", "loop_vertex", "poly_flags", "poly_subobject",
-          "subobj_parent", "subobj_sphere", "subobj_anchor", "poly_planes")
+          "subobj_parent", "subobj_sphere", "subobj_anchor", "poly_planes",
+          "subobj_basis", "subobj_motion", "subobj_range")
 
 
 def version():

@@ -21,12 +21,14 @@ fn check(m: &OwnedMesh, out: &Output, o: &Options) -> (i64, i64, i64, i64) {
     let poly_plane: Vec<[f32; 4]> = out.poly_source.iter().map(|&s| out.input_planes[s as usize]).collect();
     let translucent: Vec<bool> = out.poly_source.iter().map(|&s| m.poly_flags[s as usize] & FLAG_TRANSLUCENT != 0).collect();
     let t = &o.traversal;
+    let (subobj_parent, subobj_matrix) = m.as_mesh().placement();
     let model = Model {
             vertices: &vertices, poly_loop_start: &out.poly_loop_start, loop_vertex: &out.loop_vertex,
             poly_plane: &poly_plane, poly_translucent: &translucent, node_type: &out.node_type,
             node_a: &out.node_a, node_b: &out.node_b, node_plane: &out.node_plane,
             node_list_start: &out.node_list_start, node_list: &out.node_list,
             node_before: &out.node_before, subobj_node: &out.subobj_node,
+            subobj_parent: &subobj_parent, subobj_matrix: &subobj_matrix,
         };
     let traversal = Traversal {
             plane_d_sign: t.plane_d_sign,

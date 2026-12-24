@@ -7,11 +7,19 @@ use serde_json::{Value, json};
 
 use crate::geom::{Geo, Poly, PolyId, V3, dot, len, sub};
 use crate::strategy::{BaselineOld, BaselineQbsp, Env, Greedy, Lookahead, NoSort, Restarts, Stats, Strategy, Tree};
-use crate::{Depth, FLAG_TRANSLUCENT, FLAG_UNTEXTURED, InputError, MAX_TIME_BUDGET_MS, Mesh, Mode, Options, Output, OwnLists, StrategyName, VERSION, emit, validate};
+use crate::{Depth, FLAG_TRANSLUCENT, FLAG_UNTEXTURED, InputError, MAX_TIME_BUDGET_MS, Mesh, Mode, Options, Output, OwnLists, StrategyName, VERSION, child, emit, validate};
 
 fn entry(code: &str, polys: &[u32], msg: String) -> Value {
     json!({ "code": code, "polys": polys, "msg": msg })
 }
+
+/// A warning about child subobjects: the entry also names them.
+fn sub_entry(code: &str, subs: &[u32], polys: &[u32], msg: &str) -> Value {
+    json!({ "code": code, "polys": polys, "subobjects": subs, "msg": format!("subobject(s) {subs:?}: {msg}") })
+}
+
+/// A basis this far from a rotation (largest entry of B * B^T - 1) gets a warning.
+const BASIS_TOL: f64 = 1e-3;
 
 fn param(o: &Options, name: &str, default: f64) -> f64 {
     o.params.get(name).copied().unwrap_or(default)
@@ -154,6 +162,15 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     if !val.off_plane.is_empty() {
         warnings.push(entry("OFF_PLANE", &val.off_plane, format!("{} warped face(s) kept, worst {:.4}", val.off_plane.len(), val.max_dev)));
     }
+    let skewed: Vec<u32> = (0..s_count as u32)
+        .filter(|&s| {
+            let (sub, b) = (&m.subobjects[s as usize], m.subobjects[s as usize].basis.map(|r| r.map(|x| x as f64)));
+            sub.parent >= 0 && (0..3).any(|i| (0..3).any(|j| ((0..3).map(|k| b[i][k] * b[j][k]).sum::<f64>() - (i == j) as u8 as f64).abs() > BASIS_TOL))
+        })
+        .collect();
+    if !skewed.is_empty() {
+        warnings.push(sub_entry("SUBOBJECT_BASIS", &skewed, &[], "the basis is not a rotation; it is used as given"));
+    }
     let t_validate = ms(t0);
     let input_bytes: u64 = (0..p_count).map(rec_size).sum();
     let mode = serde_json::to_value(o.mode).unwrap();
@@ -184,7 +201,22 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
         return Ok(Output { report, ..Default::default() });
     }
 
-    let attempt = |strategy: &dyn Strategy| -> Built {
+    // Child subobjects are ordered inside their parent's tree as volumes (core.md 5.4). Not
+    // for `none` and the baselines, which keep the legacy layout; `params.child_order = 0`
+    // asks for that layout too.
+    let with_children = matches!(o.strategy, StrategyName::Auto | StrategyName::Greedy | StrategyName::Lookahead | StrategyName::Restarts)
+        && param(o, "child_order", 1.0) >= 1.0;
+    let ordered = |p: &&u32| o.mode == Mode::Full || m.poly_flags[**p as usize] & FLAG_TRANSLUCENT != 0;
+    let vols = if with_children { child::volumes(m, &val.planes) } else { Vec::new() };
+    // moving children whose sweep cannot be ordered are ordered for their rest pose
+    let mut at_rest: Vec<(u32, Vec<u32>)> = if with_children {
+        let sets: Vec<Vec<u32>> = by_sub.iter().map(|polys| polys.iter().filter(ordered).copied().collect()).collect();
+        child::blocked(m, &vols, &val.planes, &sets, &val.eps, &val.dev)
+    } else {
+        Vec::new()
+    };
+
+    let attempt = |strategy: &dyn Strategy, at_rest: &[(u32, Vec<u32>)]| -> Built {
         let mut loop_id = 0u32;
         let polys: Vec<Poly> = (0..p_count)
             .map(|p| {
@@ -203,12 +235,16 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
         let t1 = Instant::now();
         let mut stats = Stats::default();
         stats.census.on = param(o, "census", 0.0) >= 1.0;
+        let mut kids: Vec<Vec<PolyId>> = vec![Vec::new(); s_count];
+        for (c, vol) in vols.iter().enumerate().filter(|(c, _)| m.subobjects[*c].parent >= 0) {
+            let swept = vol.swept.as_ref().filter(|_| at_rest.iter().all(|r| r.0 != c as u32));
+            kids[m.subobjects[c].parent as usize].push(geo.add_child(c as u32, swept.unwrap_or(&vol.rest), vol.dirs.clone()));
+        }
         let (mut trees, mut opaque, mut sub_cuts): (Vec<Tree>, Vec<Vec<PolyId>>, Vec<u64>) = (Vec::new(), Vec::new(), Vec::new());
         for (s, polys) in by_sub.iter().enumerate() {
             // partial mode: opaque polygons are drawn first, unordered and uncut; the tree
             // covers the translucent ones only
-            let ordered = |p: &&u32| o.mode == Mode::Full || m.poly_flags[**p as usize] & FLAG_TRANSLUCENT != 0;
-            let set: Vec<PolyId> = polys.iter().filter(ordered).copied().collect();
+            let set: Vec<PolyId> = polys.iter().filter(ordered).copied().chain(kids[s].iter().copied()).collect();
             opaque.push(polys.iter().filter(|p| !ordered(p)).copied().collect());
             let cuts_before = geo.cuts;
             let mut env = Env { geo: &mut geo, flags: m.poly_flags, eps: val.eps[s], subobject: s as u32, own_lists: o.traversal.own_lists,
@@ -222,12 +258,23 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
         Built { geo, stats, sub_cuts, e, t_build, t_emit: ms(t2) }
     };
     let over = |b: &Built| b.e.pgon_bytes.saturating_sub(o.pgon_limit as u64) + b.e.node_bytes.saturating_sub(o.node_limit as u64);
-    let mut built = attempt(&*strategy);
+    let mut built = attempt(&*strategy, &at_rest);
+    // A swept volume can pass the pairwise test of `child::blocked` and still not be ordered.
+    // Then every moving child of that parent is ordered for its rest pose, and the build is redone.
+    let stuck_parents: Vec<i32> = built.stats.children_stuck.iter().map(|&c| m.subobjects[c as usize].parent).collect();
+    let more: Vec<u32> = (0..s_count as u32)
+        .filter(|&c| vols.get(c as usize).is_some_and(|v| v.swept.is_some()) && stuck_parents.contains(&m.subobjects[c as usize].parent) && at_rest.iter().all(|r| r.0 != c))
+        .collect();
+    if !more.is_empty() {
+        at_rest.extend(more.into_iter().map(|c| (c, Vec::new())));
+        at_rest.sort();
+        built = attempt(&*strategy, &at_rest);
+    }
     let (mut used, restarts_done, mut time_up) = (strategy.name(), built.stats.restarts_done, built.stats.time_up);
     // auto: search only if greedy is over a budget that the input itself fits. The search is
     // lookahead alone: restarts gained 2-3 % where lookahead gained 14-20 % (core.md 7.1)
     if o.strategy == StrategyName::Auto && over(&built) > 0 && input_bytes <= o.pgon_limit as u64 && o.time_budget_ms > 0 {
-        let searched = attempt(&lookahead(o, deadline));
+        let searched = attempt(&lookahead(o, deadline), &at_rest);
         time_up = searched.stats.time_up;
         if (over(&searched), searched.e.pgon_bytes) < (over(&built), built.e.pgon_bytes) {
             (built, used) = (searched, "lookahead");
@@ -252,6 +299,19 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     }
     if time_up {
         warnings.push(entry("TIME_BUDGET_REACHED", &[], "lookahead ran out of time_budget_ms; the rest of the tree was built with greedy picks".into()));
+    }
+    if !at_rest.is_empty() {
+        let (subs, polys): (Vec<u32>, Vec<Vec<u32>>) = at_rest.iter().cloned().unzip();
+        let mut polys = polys.concat();
+        polys.sort_unstable();
+        polys.dedup();
+        warnings.push(sub_entry("SUBOBJECT_MOTION", &subs, &polys, "ordered for the rest pose only; the joint's sweep runs into a face of the parent or into another child"));
+    }
+    if !stats.children_stuck.is_empty() {
+        let mut subs = stats.children_stuck.clone();
+        subs.sort_unstable();
+        subs.dedup();
+        warnings.push(sub_entry("SUBOBJECT_UNORDERED", &subs, &[], "no order against the parent's faces or the other children is right from every side"));
     }
     let [slivers, tees] = defects(m, &out, &val.eps);
     if slivers.0 > 0 {

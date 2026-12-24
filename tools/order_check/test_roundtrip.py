@@ -40,18 +40,32 @@ def check(model, *args):
 @unittest.skipUnless(os.path.exists(TOOL), "build tools/order_check first")
 class RoundTrip(unittest.TestCase):
     def test_a_written_greedy_tree_is_correct_at_file_level(self):
-        for name in ("crossing_planes", "cyclic_quads", "nested_glass_boxes", "mixed", "foliage_cluster", "subobjects"):
+        # subobjects: its knob sticks through its door, so 21 pairs of the two have no right
+        # order. The file-level check must find exactly what the core's self-check found.
+        for name, across in (("crossing_planes", 0), ("cyclic_quads", 0), ("nested_glass_boxes", 0), ("mixed", 0),
+                             ("foliage_cluster", 0), ("features", 0), ("subobjects", 21)):
             with self.subTest(model=name):
                 model_ir = ir(name)
                 res, rep = bsp_adapter.build(model_ir, mode="full", strategy="greedy")
                 self.assertTrue(rep["ok"], rep["errors"])
+                self.assertEqual((rep["self_check"]["hard"], rep["self_check"]["cross_subobject"]), (0, across))
                 model = bin2json.convert(bsp_encode.encode(model_ir, res))
                 self.assertEqual(len(model["polygons"]), rep["counts"]["polys_out"])
                 self.assertEqual(len(model["subobj_node"]), len(model_ir["subobjects"]))
+                self.assertEqual([s["parent"] for s in model["subobjects"]],
+                                 [-1 if s["parent"] is None else s["parent"] for s in model_ir["subobjects"]])
                 code, text = check(model)
-                self.assertEqual(code, 0, text)
-                self.assertIn("hard 0", text)
+                self.assertEqual(code, 1 if across else 0, text)
+                self.assertIn(f"hard {across} ", text)
+                self.assertIn(f"across subobjects {across}", text)
                 self.assertIn("structure 0", text)
+
+    def test_the_old_layout_with_the_child_drawn_last_fails_at_file_level(self):
+        with open(os.path.join(FIXTURES, "features.none.bin"), "rb") as f:
+            model = bin2json.convert(f.read())
+        code, text = check(model)
+        self.assertEqual(code, 1, text)
+        self.assertNotIn("across subobjects 0", text)
 
     def test_the_file_is_wrong_under_another_child_order(self):
         model_ir = ir("crossing_planes")

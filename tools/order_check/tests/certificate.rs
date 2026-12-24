@@ -17,6 +17,8 @@ struct Fixture {
     node_list: Vec<u32>,
     node_before: Vec<u32>,
     subobj_node: Vec<u32>,
+    subobj_parent: Vec<i32>,
+    subobj_matrix: Vec<[f32; 12]>,
 }
 
 fn quad(z: f32) -> [[f32; 3]; 4] {
@@ -41,6 +43,8 @@ impl Fixture {
             node_list: vec![],
             node_before: vec![],
             subobj_node: vec![0],
+            subobj_parent: vec![],
+            subobj_matrix: vec![],
         }
     }
     fn node(&mut self, ty: u8, a: i32, b: i32, plane: [f32; 4], list: &[u32], before: u32) {
@@ -83,6 +87,8 @@ impl Fixture {
             node_list: &self.node_list,
             node_before: &self.node_before,
             subobj_node: &self.subobj_node,
+            subobj_parent: &self.subobj_parent,
+            subobj_matrix: &self.subobj_matrix,
         }
     }
 }
@@ -241,4 +247,103 @@ fn rays_ignore_an_opaque_near_polygon_under_the_z_buffer_model() {
     f.poly_translucent = vec![true, false];
     let t = Traversal { zbuffer_opaque: true, ..Traversal::h0() };
     assert_eq!(raster(&f.model(), &t, 64, 32).error_pixels, 0);
+}
+
+const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+/// (x, y, z) -> (x, -z, y): a quarter turn about x.
+const TURN_X: [f32; 9] = [1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0];
+
+fn matrix(b: [f32; 9], t: [f32; 3]) -> [f32; 12] {
+    [b[0], b[1], b[2], t[0], b[3], b[4], b[5], t[1], b[6], b[7], b[8], t[2]]
+}
+
+/// Polygon 0 (z = 0, facing +z) is the root's. Polygon 1 is a child subobject's: the same quad
+/// at local z = 0, placed by `child`. The root calls the child with polygon 0 in the before-list
+/// (`parent_first`) or in the after-list.
+fn with_child(child: [f32; 12], parent_first: bool) -> Fixture {
+    let mut f = Fixture::base();
+    for v in &mut f.vertices[4..] {
+        v[2] = 0.0;
+    }
+    f.poly_plane[1] = [0.0, 0.0, 1.0, 0.0];
+    f.node(4, 0, -1, [0.0; 4], &[], 0);
+    f.node(2, 2, -1, [0.0; 4], &[0], parent_first as u32);
+    f.node(4, 1, -1, [0.0; 4], &[], 0);
+    f.node(0, -1, -1, [0.0; 4], &[1], 1);
+    f.subobj_node = vec![0, 2];
+    f.subobj_parent = vec![-1, 0];
+    f.subobj_matrix = vec![IDENTITY, child];
+    f
+}
+
+#[test]
+fn a_child_in_front_of_a_parent_face_must_be_called_after_it() {
+    let above = matrix([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 1.0]);
+    let v = certify(&with_child(above, true).model(), &Traversal::h0());
+    assert!(v.ok(), "{v:?}");
+    let v = certify(&with_child(above, false).model(), &Traversal::h0());
+    assert_eq!((v.hard.clone(), v.cross_total), (vec![(1, 0)], 1), "{v:?}");
+}
+
+#[test]
+fn a_child_behind_a_parent_face_must_be_called_before_it() {
+    let below = matrix([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0], [0.0, 0.0, -1.0]);
+    let v = certify(&with_child(below, true).model(), &Traversal::h0());
+    assert_eq!((v.hard.clone(), v.cross_total), (vec![(0, 1)], 1), "{v:?}");
+    assert!(certify(&with_child(below, false).model(), &Traversal::h0()).ok());
+    // the rays see the same
+    assert!(raster(&with_child(below, true).model(), &Traversal::h0(), 32, 24).error_pixels > 0);
+    assert_eq!(raster(&with_child(below, false).model(), &Traversal::h0(), 32, 24).error_pixels, 0);
+}
+
+#[test]
+fn the_child_is_placed_with_its_rotation_too() {
+    // turned, the child stands in y = 3 across the parent face's plane and faces it
+    let stands = matrix(TURN_X, [0.0, 3.0, 0.0]);
+    assert_eq!(certify(&with_child(stands, true).model(), &Traversal::h0()).hard, vec![(0, 1)]);
+    assert!(certify(&with_child(stands, false).model(), &Traversal::h0()).ok());
+    // not turned, it lies in the parent face's plane and no order is wrong
+    let flat = matrix([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0], [0.0, 3.0, 0.0]);
+    assert!(certify(&with_child(flat, true).model(), &Traversal::h0()).ok());
+}
+
+#[test]
+fn without_subobject_matrices_calls_are_not_followed() {
+    let below = matrix([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0], [0.0, 0.0, -1.0]);
+    let mut f = with_child(below, true);
+    (f.subobj_parent, f.subobj_matrix) = (vec![], vec![]);
+    assert!(certify(&f.model(), &Traversal::h0()).ok());
+}
+
+/// Two child subobjects, one polygon each (the base quads at z = 0 and z = 1), under a fork
+/// or under a split node with the plane z = 0.5 whose children call them.
+fn two_children(fork: bool) -> Fixture {
+    let mut f = Fixture::base();
+    f.node(4, 0, -1, [0.0; 4], &[], 0);
+    if fork {
+        f.node(1, 2, 4, [0.0; 4], &[], 0);
+    } else {
+        f.node(1, 6, 7, [0.0, 0.0, 1.0, -0.5], &[], 0);
+    }
+    f.node(4, 1, -1, [0.0; 4], &[], 0);
+    f.node(0, -1, -1, [0.0; 4], &[0], 1);
+    f.node(4, 2, -1, [0.0; 4], &[], 0);
+    f.node(0, -1, -1, [0.0; 4], &[1], 1);
+    if !fork {
+        f.node(2, 2, -1, [0.0; 4], &[], 0);
+        f.node(2, 4, -1, [0.0; 4], &[], 0);
+    }
+    f.subobj_node = vec![0, 2, 4];
+    f.subobj_parent = vec![-1, 0, 0];
+    f.subobj_matrix = vec![IDENTITY; 3];
+    f
+}
+
+#[test]
+fn a_fork_gives_its_children_no_order_and_a_split_plane_between_them_does() {
+    let v = certify(&two_children(true).model(), &Traversal::h0());
+    assert_eq!((v.hard.clone(), v.cross_total, v.structure.len()), (vec![(1, 0)], 1, 0), "{v:?}");
+    let v = certify(&two_children(false).model(), &Traversal::h0());
+    assert!(v.ok(), "{v:?}");
+    assert_eq!(raster(&two_children(false).model(), &Traversal::h0(), 32, 24).error_pixels, 0);
 }

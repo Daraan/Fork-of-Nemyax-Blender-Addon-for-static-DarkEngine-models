@@ -125,7 +125,8 @@ pub fn fixed_directions() -> Vec<V3> {
 
 /// Span of a face along `n`, shrunk by `w` at both ends.
 pub fn span(geo: &Geo, p: &Poly, n: &V3, w: f64) -> (f64, f64) {
-    let (lo, hi) = p.verts.iter().map(|&v| dot(n, &geo.pos[v as usize])).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), s| (lo.min(s), hi.max(s)));
+    let pos = geo.points(p);
+    let (lo, hi) = p.verts.iter().map(|&v| dot(n, &pos[v as usize])).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), s| (lo.min(s), hi.max(s)));
     (lo + w, hi - w)
 }
 

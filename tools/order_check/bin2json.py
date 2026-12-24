@@ -8,6 +8,9 @@ Reads the file with the add-on's bpy-free reader. Stdlib only.
 - Every polygon is marked translucent: the file is checked as if nothing were depth-tested.
 - A split node whose `behind` child is a subobject node is a fork (core.md 3.3) and gets an
   all-zero plane; it carries no order.
+- "subobjects" gives each subobject's parent (from the child / next links) and its stored
+  transform as a row-major 3x4 matrix into the parent's space; a root gets the identity. With
+  it the checker follows calls into child subobjects, all joints at rest.
 - Polygon planes are the stored normal and d. If most polygons fit n.p - d = 0 better than
   n.p + d = 0, d is negated and "poly_d_sign" says -1. Node planes are passed on as written;
   the checker's --d-sign and --sweep interpret them.
@@ -56,8 +59,20 @@ def convert(data):
     missing = [s for s in range(len(m["subobjects"])) if s not in rows]
     if missing:
         raise binreader.BinFormatError(f"no subobject node for subobject(s) {missing}")
+    subs = m["subobjects"]
+    parent = [-1] * len(subs)
+    for s, sub in enumerate(subs):
+        k = sub["child"]  # the last child; "next" leads to the sibling before it
+        while 0 <= k < len(subs) and parent[k] < 0 and k != s:
+            parent[k], k = s, subs[k]["next"]
+    # the file stores the 3x3 column by column, then the translation; a root stores zeros
+    subobjects = [{"parent": parent[s],
+                   "matrix": [x[0], x[3], x[6], x[9], x[1], x[4], x[7], x[10], x[2], x[5], x[8], x[11]]
+                   if parent[s] >= 0 else [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]}
+                  for s, x in enumerate(sub["xform"] for sub in subs)]
     return {"format": "order-check-model/1", "poly_d_sign": d_sign, "vertices": [list(v) for v in verts],
-            "polygons": polygons, "nodes": nodes, "subobj_node": [rows[s] for s in range(len(m["subobjects"]))]}
+            "polygons": polygons, "nodes": nodes, "subobj_node": [rows[s] for s in range(len(subs))],
+            "subobjects": subobjects}
 
 
 def main(argv):

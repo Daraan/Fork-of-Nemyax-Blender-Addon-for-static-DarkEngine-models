@@ -11,7 +11,9 @@
 use std::collections::HashMap;
 
 mod raster;
+mod world;
 pub use raster::{RasterVerdict, raster};
+use world::World;
 
 pub const NO_POLY: u32 = u32::MAX;
 /// At most this many violating pairs are kept in `Verdict::hard`; `hard_total` counts all.
@@ -38,6 +40,12 @@ pub struct Model<'a> {
     /// split/call: how many list entries are `pgons_before`
     pub node_before: &'a [u32],
     pub subobj_node: &'a [u32],
+    /// Per subobject: its parent, -1 for a root. A parent comes before its children.
+    pub subobj_parent: &'a [i32],
+    /// Per subobject: the map into its parent's space at rest, as three rows [b0 b1 b2 t]:
+    /// p_parent = B * p + t. Both empty: every subobject is checked on its own and calls into
+    /// other subobjects are not followed.
+    pub subobj_matrix: &'a [[f32; 12]],
 }
 
 /// The engine traversal model the check is relative to (core.md section 2).
@@ -70,6 +78,9 @@ pub struct Verdict {
     /// split plane. Violated by more than the band.
     pub hard: Vec<(u32, u32)>,
     pub hard_total: usize,
+    /// How many of `hard_total` are between polygons of two subobjects, or between a polygon
+    /// and a split plane of another subobject. Judged with every joint at rest.
+    pub cross_total: usize,
     /// Violations beyond eps that the warp of the faces involved explains (core.md 8.1).
     pub band: usize,
     /// Broken structure: bad indices, a node reached twice, polygons in no list or in two.
@@ -89,8 +100,9 @@ fn dist(pl: &[f64; 4], p: &[f64; 3]) -> f64 {
 struct Check<'a> {
     m: &'a Model<'a>,
     t: &'a Traversal,
-    pos: Vec<[f64; 3]>,
-    plane: Vec<[f64; 4]>,
+    w: World,
+    /// The subobject whose tree is being checked.
+    cur: usize,
     /// Off-plane distance per polygon: the largest among all polygons storing the same plane.
     dev: Vec<f64>,
     plane_dev: HashMap<[u32; 4], f64>,
@@ -101,13 +113,10 @@ struct Check<'a> {
 }
 
 impl<'a> Check<'a> {
-    fn verts(&self, p: u32) -> &'a [u32] {
-        let (a, b) = (self.m.poly_loop_start[p as usize], self.m.poly_loop_start[p as usize + 1]);
-        &self.m.loop_vertex[a as usize..b as usize]
-    }
-
     fn hard(&mut self, i: u32, j: u32) {
         self.out.hard_total += 1;
+        let other = if j == NO_POLY { self.cur } else { self.w.poly_sub[j as usize] };
+        self.out.cross_total += (self.w.poly_sub[i as usize] != other) as usize;
         if self.out.hard.len() < MAX_LISTED {
             self.out.hard.push((i, j));
         }
@@ -118,12 +127,12 @@ impl<'a> Check<'a> {
         if self.t.zbuffer_opaque && !self.m.poly_translucent[i as usize] {
             return;
         }
-        let (pi, pj) = (self.plane[i as usize], self.plane[j as usize]);
-        let behind = self.verts(j).iter().map(|&v| -dist(&pi, &self.pos[v as usize])).fold(f64::MIN, f64::max);
+        let (pi, pj) = (self.w.plane[i as usize], self.w.plane[j as usize]);
+        let behind = self.w.pts[j as usize].iter().map(|x| -dist(&pi, x)).fold(f64::MIN, f64::max);
         if behind <= self.eps {
             return;
         }
-        let front = self.verts(i).iter().map(|&v| dist(&pj, &self.pos[v as usize])).fold(f64::MIN, f64::max);
+        let front = self.w.pts[i as usize].iter().map(|x| dist(&pj, x)).fold(f64::MIN, f64::max);
         let depth = behind.min(front);
         if depth > self.eps + self.dev[i as usize] + self.dev[j as usize] {
             self.hard(i, j);
@@ -151,7 +160,7 @@ impl<'a> Check<'a> {
     /// Every polygon of `polys` must lie on side `side` (-1 back, +1 front) of `pl`.
     fn contained(&mut self, polys: &[u32], pl: &[f64; 4], plane_dev: f64, side: f64) {
         for &p in polys {
-            let out = self.verts(p).iter().map(|&v| -side * dist(pl, &self.pos[v as usize])).fold(f64::MIN, f64::max);
+            let out = self.w.pts[p as usize].iter().map(|x| -side * dist(pl, x)).fold(f64::MIN, f64::max);
             if out > self.eps + plane_dev + self.dev[p as usize] {
                 self.hard(p, NO_POLY);
             } else if out > self.eps {
@@ -198,7 +207,7 @@ impl<'a> Check<'a> {
             return;
         }
         let (s, e) = (self.m.node_list_start[node] as usize, self.m.node_list_start[node + 1] as usize);
-        out.extend(self.m.node_list[s..e].iter().filter(|&&q| (q as usize) < self.plane.len()));
+        out.extend(self.m.node_list[s..e].iter().filter(|&&q| (q as usize) < self.w.plane.len()));
         if self.m.node_type[node] == 1 && self.m.node_plane[node] != [0.0; 4] {
             for c in [self.m.node_a[node], self.m.node_b[node]] {
                 if c >= 0 {
@@ -223,21 +232,30 @@ impl<'a> Check<'a> {
             }
             2 => {
                 let (before, after) = (self.list(node, 1), self.list(node, 2));
+                let called = self.branch(node, self.m.node_a[node]);
                 self.within(&before);
                 self.within(&after);
                 self.cross(&before, &after);
-                [before, after].concat()
+                self.cross(&before, &called);
+                self.cross(&called, &after);
+                [before, called, after].concat()
             }
             1 if self.m.node_plane[node] == [0.0; 4] => {
-                // fork node: its children are other subobjects and carry no order
+                // fork node: its list first, then its two branches in an order that no plane
+                // of the model decides, so neither may be able to hide the other
                 let l = self.list(node, 0);
                 self.within(&l);
-                l
+                let (a, b) = (self.branch(node, self.m.node_a[node]), self.branch(node, self.m.node_b[node]));
+                self.cross(&l, &a);
+                self.cross(&l, &b);
+                self.cross(&a, &b);
+                self.cross(&b, &a);
+                [l, a, b].concat()
             }
             1 => {
                 let f = self.m.node_plane[node];
                 let d_geo = f[3] * self.t.plane_d_sign as f32;
-                let pl = [f[0] as f64, f[1] as f64, f[2] as f64, d_geo as f64];
+                let pl = self.w.node_plane[node];
                 let (before, after) = (self.list(node, 1), self.list(node, 2));
                 let (a, b) = (self.m.node_a[node], self.m.node_b[node]);
                 // the child drawn first when the eye is in front must hold the far (back) side
@@ -265,18 +283,51 @@ impl<'a> Check<'a> {
         }
     }
 
+    /// What a call node or a fork node leads to, checked: the polygons under it. Nothing if
+    /// the model does not say where the subobjects are.
+    fn branch(&mut self, node: usize, c: i32) -> Vec<u32> {
+        if !self.w.follow {
+            return Vec::new();
+        }
+        match self.child(node, c) {
+            Some(c) if self.m.node_type[c] == 4 => self.subobject(c),
+            Some(c) => self.check(c),
+            None => Vec::new(),
+        }
+    }
+
+    /// Checks the tree behind the subobj node at `row` and returns its polygons, those of the
+    /// subobjects it calls included.
+    fn subobject(&mut self, row: usize) -> Vec<u32> {
+        let (root, n_nodes) = (row + 1, self.m.node_type.len());
+        if root >= n_nodes || self.m.node_type[root] == 4 {
+            self.out.structure.push(format!("no tree behind the subobj node at row {row}"));
+            return Vec::new();
+        }
+        let mut polys = Vec::new();
+        self.collect(root, 0, &mut polys);
+        let outer = (self.eps, self.cur);
+        self.eps = if self.t.epsilon > 0.0 { self.t.epsilon } else { auto_eps(self, &polys) };
+        self.cur = self.m.node_a[row] as usize;
+        let all = self.check(root);
+        (self.eps, self.cur) = outer;
+        all
+    }
+
     fn run(mut self) -> Verdict {
         let n_nodes = self.m.node_type.len();
+        self.out.structure.append(&mut self.w.errors);
         for (s, &row) in self.m.subobj_node.iter().enumerate() {
-            let (row, root) = (row as usize, row as usize + 1);
-            if row >= n_nodes || self.m.node_type[row] != 4 || root >= n_nodes || self.m.node_type[root] == 4 {
-                self.out.structure.push(format!("subobject {s}: no subobj node followed by a tree at row {row}"));
+            let row = row as usize;
+            if row >= n_nodes || self.m.node_type[row] != 4 {
+                self.out.structure.push(format!("subobject {s}: no subobj node at row {row}"));
                 continue;
             }
-            let mut polys = Vec::new();
-            self.collect(root, 0, &mut polys);
-            self.eps = if self.t.epsilon > 0.0 { self.t.epsilon } else { auto_eps(&self, &polys) };
-            self.check(root);
+            // a child was checked with the subobject that calls it
+            if row + 1 < n_nodes && self.seen_node[row + 1] {
+                continue;
+            }
+            self.subobject(row);
         }
         let missing = self.seen_poly.iter().filter(|&&c| c == 0).count();
         let twice = self.seen_poly.iter().filter(|&&c| c > 1).count();
@@ -294,12 +345,11 @@ impl<'a> Check<'a> {
 fn auto_eps(c: &Check, polys: &[u32]) -> f64 {
     let (mut lo, mut hi, mut big) = ([f64::MAX; 3], [f64::MIN; 3], 0.0f64);
     for &p in polys {
-        for &v in c.verts(p) {
+        for x in &c.w.pts[p as usize] {
             for k in 0..3 {
-                let x = c.pos[v as usize][k];
-                lo[k] = lo[k].min(x);
-                hi[k] = hi[k].max(x);
-                big = big.max(x.abs());
+                lo[k] = lo[k].min(x[k]);
+                hi[k] = hi[k].max(x[k]);
+                big = big.max(x[k].abs());
             }
         }
     }
@@ -345,7 +395,8 @@ pub fn certify(m: &Model, t: &Traversal) -> Verdict {
         *e = e.max(own[p]);
     }
     let dev = (0..q).map(|p| plane_dev[&m.poly_plane[p].map(f32::to_bits)]).collect();
-    let check = Check { m, t, pos, plane, dev, plane_dev, seen_node: vec![false; n], seen_poly: vec![0; q], eps: 0.0, out };
+    let w = World::new(m, t.plane_d_sign);
+    let check = Check { m, t, w, cur: usize::MAX, dev, plane_dev, seen_node: vec![false; n], seen_poly: vec![0; q], eps: 0.0, out };
     // deep trees recurse deeply: run on a thread with a large stack
     std::thread::scope(|s| {
         std::thread::Builder::new()

@@ -22,6 +22,19 @@ class Mesh:
     subobj_sphere: Buffer
     subobj_anchor: Buffer
     poly_planes: Buffer | None = None
+    # Where each subobject sits in its parent, and its joint. All three or none (ValueError
+    # otherwise, also for a wrong length, a non-finite value or a motion above 2). Without
+    # them every subobject is unturned and fixed.
+    # f32[9*S], row-major 3x3 B, column vectors: p_parent = B * p_child + subobj_anchor. The
+    # rotation part of the child's matrix (Blender matrix_basis, local to the parent). Root:
+    # identity. A B that is not a rotation is used as given, with warning SUBOBJECT_BASIS.
+    subobj_basis: Buffer | None = None
+    # u8[S]: 0 none, 1 rotate, 2 slide. The axis is the subobject's own x axis, as the
+    # exporter and the importer assume; not verified in the engine.
+    subobj_motion: Buffer | None = None
+    # f32[2*S]: min, max exactly as written to the file's subobject record: radians for
+    # rotate (Blender's Limit Rotation min_x / max_x), model units for slide.
+    subobj_range: Buffer | None = None
 
 @dataclass(frozen=True, slots=True)
 class Traversal:

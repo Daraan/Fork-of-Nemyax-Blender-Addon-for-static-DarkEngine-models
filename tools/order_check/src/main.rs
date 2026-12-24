@@ -4,7 +4,8 @@
 //!                         [--zbuffer-opaque] [--epsilon X] [--rays] [--verbose]`
 //!
 //! MODEL.json is the file-level node table ("order-check-model/1"; `bin2json.py` writes it from
-//! a `.bin`). Without `--sweep` the exit code is 0 if the order is correct under the chosen
+//! a `.bin`). With its optional list "subobjects" (parent and 3x4 matrix into the parent's
+//! space, row-major) the check follows calls into child subobjects, all joints at rest. Without `--sweep` the exit code is 0 if the order is correct under the chosen
 //! traversal model and 1 if not. `--rays` adds the raster check (64 eye points, 48 x 48 rays).
 //! `--sweep` prints all eight combinations of plane sign, child order and list order: on a
 //! file built by the original tools, the combination with (near) zero violations is the
@@ -28,6 +29,8 @@ struct Owned {
     node_list: Vec<u32>,
     node_before: Vec<u32>,
     subobj_node: Vec<u32>,
+    subobj_parent: Vec<i32>,
+    subobj_matrix: Vec<[f32; 12]>,
 }
 
 fn floats<const N: usize>(v: &Value, what: &str) -> Result<[f32; N], String> {
@@ -72,6 +75,11 @@ fn load(path: &str) -> Result<Owned, String> {
         m.node_list_start.push(m.node_list.len() as u32);
     }
     m.subobj_node = ints(&v["subobj_node"], "subobj_node")?;
+    // optional: where each subobject sits in its parent. Without it calls are not followed.
+    for s in v["subobjects"].as_array().map(Vec::as_slice).unwrap_or_default() {
+        m.subobj_parent.push(s["parent"].as_i64().unwrap_or(-1) as i32);
+        m.subobj_matrix.push(floats(&s["matrix"], "subobject matrix")?);
+    }
     Ok(m)
 }
 
@@ -110,6 +118,7 @@ fn main() {
         node_a: &m.node_a, node_b: &m.node_b, node_plane: &m.node_plane,
         node_list_start: &m.node_list_start, node_list: &m.node_list,
         node_before: &m.node_before, subobj_node: &m.subobj_node,
+        subobj_parent: &m.subobj_parent, subobj_matrix: &m.subobj_matrix,
     };
     let variants: Vec<Traversal> = if sweep {
         let mut v = Vec::new();
@@ -137,12 +146,12 @@ fn main() {
             String::new()
         };
         println!(
-            "d_sign {:+}  {}  list {}  {} : hard {}  band {}  structure {}{seen}",
+            "d_sign {:+}  {}  list {}  {} : hard {}  band {}  structure {}  across subobjects {}{seen}",
             t.plane_d_sign,
             if t.eye_front_first_behind { "behind-first" } else { "front-first" },
             if t.list_reverse { "reverse" } else { "forward" },
             if t.zbuffer_opaque { "zbuffer-opaque" } else { "painter" },
-            v.hard_total, v.band, v.structure.len()
+            v.hard_total, v.band, v.structure.len(), v.cross_total
         );
         if verbose {
             for s in &v.structure {

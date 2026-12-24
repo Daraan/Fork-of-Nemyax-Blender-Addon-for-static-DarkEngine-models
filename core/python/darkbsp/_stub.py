@@ -196,6 +196,13 @@ def build(mesh, options=None):
     if off_plane:
         warnings.append({"code": "OFF_PLANE", "polys": off_plane,
                          "msg": f"{len(off_plane)} warped face(s) kept, worst {max_dev:.4g}"})
+    b = v["subobj_basis"] or ()
+    skewed = [s for s in range(len(b) // 9) if v["subobj_parent"][s] >= 0 and any(
+        abs(sum(b[9 * s + 3 * i + k] * b[9 * s + 3 * j + k] for k in range(3)) - (i == j)) > 1e-3
+        for i in range(3) for j in range(3))]
+    if skewed:
+        warnings.append({"code": "SUBOBJECT_BASIS", "polys": [], "subobjects": skewed,
+                         "msg": f"subobject(s) {skewed}: the basis is not a rotation; it is used as given"})
     input_bytes = sum(rec_size(p) for p in range(P))
     report = {
         "ok": False, "built": False, "backend": "stub", "version": VERSION, "mode": o.mode,

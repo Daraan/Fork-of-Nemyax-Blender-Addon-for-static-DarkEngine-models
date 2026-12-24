@@ -28,6 +28,12 @@ pub fn check_input(m: &Mesh, o: &Options) -> Result<(), InputError> {
         if sub.parent < -1 || sub.parent >= i as i32 {
             return err(format!("subobject {i} has parent {}; a parent must come first", sub.parent));
         }
+        if sub.motion > 2 {
+            return err(format!("subobject {i} has motion {} (0 none, 1 rotate, 2 slide)", sub.motion));
+        }
+        if sub.basis.iter().flatten().chain(&sub.range).any(|x| !x.is_finite()) {
+            return err(format!("subobject {i}: basis or range is not finite"));
+        }
     }
     if !(0.0..=MAX_PLANAR_TOL).contains(&o.planar_tol) {
         return err(format!("planar_tol {} (0 to {MAX_PLANAR_TOL})", o.planar_tol));
