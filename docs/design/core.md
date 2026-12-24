@@ -1,0 +1,677 @@
+# C: Rust BSP core — design (gate 3)
+
+Status: design, 2026-12-24. Nothing here is implemented. Implementation starts after the user
+approves this document and session A is merged.
+
+Inputs: `docs/research/format.md` (B1), `docs/research/algorithms.md` (B2), `docs/STATUS.md`,
+`spike/wheel_smoke/`, the old exporter (`io_scene_dark_bin.py` on `main`), and session A's test
+model schema (`cleanup/a:tests/models/README.md`, `dark-bin-test-model/1`).
+
+Priorities, in this order, decide every trade-off below:
+
+1. correct rendering order;
+2. fit within the format limits;
+3. few and cheap cuts;
+4. a reasonably balanced tree.
+
+**The central caveat.** Four runtime semantics of the engine are unknown (section 2). The design
+makes them parameters of one "engine traversal model". Every correctness result in this project is
+relative to the traversal model it was checked against. **A zero-error result against a guessed
+traversal model proves nothing about the engine.** Only stock LGS-built files or DromEd tests can
+settle the model (section 6.4).
+
+Contents: 1 overview · 2 engine traversal model · 3 interface · 4 crate layout and tests ·
+5 algorithms and approaches · 6 checker · 7 benchmark · 8 robustness · 9 milestones · 10 risks ·
+11 open questions · 12 unverified.
+
+---
+
+## 1. Overview
+
+```
+Blender mesh ──foreach_get──▶ flat buffers ──▶ darkbsp.build() ──▶ Result ──▶ Python .bin writer
+                                                    │
+                    validate ▶ planes ▶ per subobject: Strategy ▶ emit ▶ certificate ▶ report
+```
+
+- The core (`darkbsp`, Rust) takes a whole model: vertices, convex planar polygons, per-polygon
+  flags and subobject ids, and the subobject hierarchy. It returns the complete node chunk as a
+  table, the polygon list in file order with split fragments, new vertices, and a report.
+- Python stays the writer of bytes. It packs the fields the core hands over and interpolates
+  UVs, lights and normals for split fragments from a derivation table.
+- The core does not know Blender, materials, UVs or the file's other chunks.
+- A separate checker (`tools/order_check`) reads the emitted node list and verifies the draw order.
+  It shares no code with the builder.
+
+Why one call per model, not per subobject: both u16 budgets are model-global, node polygon lists
+hold byte offsets into the one polygon chunk, and the node chunk also contains the `subobj` nodes
+and the links to child subobjects. A per-subobject interface would leave the budget arithmetic and
+the hierarchy layout split between Rust and Python. Trees are still built **per subobject**, each
+in its own local space.
+
+---
+
+## 2. Engine traversal model
+
+One config object, used by the builder's emission step and by the checker. Defaults are preset
+`H0`, the hypothesis from `format.md` section 3. All of it is unverified.
+
+| Field | Values (default first) | Meaning | Settled by |
+|---|---|---|---|
+| `plane_d_sign` | `+1`, `-1` | Written split-node d = sign × d, where the plane is n·p + d = 0 (the polygon convention). | stock files (compare a split node's d with a polygon on the same normal index); DromEd test 3 |
+| `eye_front_first` | `behind`, `front` | With the eye on the +n side: which file field's child is drawn first. | stock-file sweep (6.4); DromEd test 3 |
+| `list_order` | `forward`, `reverse` | Draw order inside one polygon list. | DromEd tests 1–2 |
+| `own_lists` | `before_children_after`, `untrusted` | Whether a split/call node draws `pgons_before`, then its children, then `pgons_after`. With `untrusted` the builder emits no before/after lists on split nodes (see 5.2). | stock files; a DromEd probe |
+| `on_plane` | `facing_child`, `node_before`, `node_after` | Where polygons lying on a split plane go. `facing_child` is safe under back-face culling (5.2). The others exist to mimic LGS files once we can read some. | stock files |
+| `empty_child` | `raw0`, `offset0`, `offsetFFFF` | How a split node with one empty side is encoded. The builder never produces one (5.2); the reader and checker need it for stock files. | stock files; DromEd test 4 |
+| `backface_cull` | `true`, `false` | Polygons are single-sided (`format.md` 2.6). | — |
+| `depth` | `painter`, `zbuffer_opaque` | Which pairs are order-sensitive (below). | DromEd tests 1, 2, 7 |
+
+Order-sensitive pairs, for a nearer fragment N and a farther fragment F on the same ray:
+
+| `depth` | Wrong when |
+|---|---|
+| `painter` | N is drawn before F, for every pair |
+| `zbuffer_opaque` | N is translucent and is drawn before F. Opaque N never matters: the depth test resolves it. Whether translucent polygons write depth changes how the error looks, not which pairs are errors. |
+
+`Options.mode` (what the builder does) and `Traversal.depth` (what the checker counts) are separate
+on purpose: one can build in partial mode and check under `painter` to see what the software
+renderer would show. `build()` warns when they disagree.
+
+Each model has a `name`. Reports and benchmark rows carry the name and the full field values.
+
+---
+
+## 3. Interface
+
+### 3.1 Boundary rules
+
+- In: buffer-protocol objects (`array.array`, `bytes`, `memoryview`, NumPy arrays). A typed buffer
+  must have the right item size; raw `bytes` are read as little-endian. Non-contiguous buffers are
+  copied. This is the pattern verified in `spike/wheel_smoke/src/lib.rs`.
+- Out: `bytes` objects, wrapped as typed `memoryview`s by a thin pure-Python layer.
+- Options go in as a JSON string, the report comes back as a JSON string. The same JSON is used by
+  the CLI, the benchmark and the tests.
+- No third-party Python dependency. No NumPy.
+- The GIL is released around the build (`Python::detach` in PyO3 0.30).
+- All integer buffers are 32-bit except `poly_flags` (u8).
+
+### 3.2 Python API (package `darkbsp`)
+
+```python
+FLAG_TRANSLUCENT = 1   # order-sensitive in partial mode
+FLAG_UNTEXTURED  = 2   # polygon record is 13 + 4n bytes instead of 13 + 6n
+
+@dataclass(frozen=True, slots=True)
+class Mesh:
+    vertices: Buffer         # f32[3V]  subobject-local coordinates, exactly the f32 values written to the file
+    poly_loop_start: Buffer  # u32[P+1] first loop of each polygon, plus L at the end
+    loop_vertex: Buffer      # u32[L]   vertex index per corner; counter-clockwise = front (Blender convention)
+    poly_flags: Buffer       # u8[P]    FLAG_* bits
+    poly_subobject: Buffer   # u32[P]
+    subobj_parent: Buffer    # i32[S]   -1 = root; a parent comes before its children
+    subobj_sphere: Buffer    # f32[4S]  centre + radius; copied into every node of that subobject
+    subobj_anchor: Buffer    # f32[3S]  joint origin in the parent's space; where the child attaches
+    poly_planes: Buffer | None = None   # f32[4P] (nx, ny, nz, d) with n·p + d = 0, the values Python will write
+
+@dataclass(frozen=True, slots=True)
+class Traversal:             # section 2; defaults = preset "H0"
+    name: str = "H0"
+    plane_d_sign: int = 1
+    eye_front_first: str = "behind"
+    list_order: str = "forward"
+    own_lists: str = "before_children_after"
+    on_plane: str = "facing_child"
+    empty_child: str = "raw0"
+    backface_cull: bool = True
+    depth: str = "painter"
+
+@dataclass(frozen=True, slots=True)
+class Options:
+    mode: str = "full"       # "full" | "partial"
+    strategy: str = "auto"   # "auto" | "none" | "greedy" | "lookahead" | "restarts"
+                             # | "baseline_old" | "baseline_qbsp"
+    seed: int = 0
+    time_budget_ms: int = 5000
+    threads: int = 0         # 0 = all cores
+    epsilon: float = 0.0     # 0 = automatic (section 8)
+    pgon_limit: int = 65535
+    node_limit: int = 65535
+    self_check: bool = True  # run the static certificate (6.1) on the result
+    traversal: Traversal = Traversal()
+    params: Mapping[str, float] = field(default_factory=dict)   # strategy weights, k, restart count
+
+def build(mesh: Mesh, options: Options = Options()) -> Result: ...
+def version() -> str: ...
+BACKEND: str                 # "native" | "stub"
+```
+
+The native function behind it (`darkbsp._native`, PyO3) is deliberately dumb:
+
+```python
+def build(vertices, poly_loop_start, loop_vertex, poly_flags, poly_subobject,
+          subobj_parent, subobj_sphere, subobj_anchor, poly_planes, options_json, /
+          ) -> dict[str, bytes | str]: ...
+def version() -> str: ...
+```
+
+Blender side, for orientation (session D owns this code):
+
+```python
+co = array("f", bytes(12 * len(me.vertices)));   me.vertices.foreach_get("co", co)
+ls = array("i", bytes(4 * len(me.polygons)));    me.polygons.foreach_get("loop_start", ls)
+lv = array("i", bytes(4 * len(me.loops)));       me.loops.foreach_get("vertex_index", lv)
+ls.append(len(me.loops))
+```
+
+### 3.3 `Result`
+
+All arrays are `memoryview`s (`'f'`, `'I'`, `'i'`, `'B'`).
+
+**Vertices.** Ids `0..V-1` are the input vertices, unchanged. New ones follow.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `new_vertices` | f32[3·Vn] | Positions. Authoritative: Python writes these exact values. |
+| `new_vert_src` | u32[2·Vn] | The edge (a, b) the vertex lies on. May refer to earlier new vertices. |
+| `new_vert_t` | f32[Vn] | position = a + t·(b − a) |
+| `new_vert_subobject` | u32[Vn] | Owner, so Python can place the vertex in that subobject's range (`format.md` 2.3). |
+
+**Polygons**, in polygon-chunk order.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `poly_loop_start` | u32[Q+1] | As in the input. |
+| `loop_vertex` | u32[Lq] | Vertex id per corner, same winding as the source polygon. |
+| `loop_corner` | u32[Lq] | Corner id per corner (below). |
+| `poly_source` | u32[Q] | Input polygon this record comes from: material, normal, flags are looked up there. |
+| `poly_offset` | u32[Q] | Byte offset of the record in the polygon chunk. Python asserts its own offsets match. |
+
+**Derived corners.** UVs and lights are per corner, not per vertex, so the mapping is per corner.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `corner_src` | u32[2·K] | (corner a, corner b) |
+| `corner_t` | f32[K] | attribute = attr[a] + t·(attr[b] − attr[a]) |
+
+A corner id below L is input loop number id. Id `L + k` is derived corner k. Derived corners are in
+topological order, so Python computes any per-corner attribute in one pass:
+
+```python
+for k in range(K):
+    a, b = corner_src[2*k], corner_src[2*k + 1]
+    uv.append(lerp(uv[a], uv[b], corner_t[k]))
+```
+
+This survives nested cuts. A second cut through a fragment puts its new vertex on the first cut's
+chord, which is inside the source polygon, not on a source edge. "Source edge + t" could not
+express that; a chain of lerps can. Both fragments that share a cut vertex get the same derivation,
+so there is no UV seam.
+
+**Nodes**, in node-chunk order. One row per node.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `node_type` | u8[N] | 0 raw, 1 split, 2 call, 4 subobj |
+| `node_offset` | u32[N] | Byte offset in the node chunk |
+| `node_a`, `node_b` | i32[N] | split: node indices for the `node_behind` and `node_front` fields, already mapped by the traversal model. call: `node_a` = callee. subobj: `node_a` = subobject index. Unused = −1. |
+| `node_plane` | f32[4·N] | split: normal and the d to write (sign applied) |
+| `node_plane_poly` | i32[N] | split: input polygon whose stored normal index Python reuses. −1 = Python adds a normal entry (not produced in the first version). |
+| `node_sphere` | f32[4·N] | Copied from `subobj_sphere` |
+| `node_list_start` | u32[N+1] | Range of this node's polygon list in `node_list` |
+| `node_list` | u32[…] | Output polygon ids, in the order to write them |
+| `node_before` | u32[N] | split/call: how many list entries are `pgons_before`; the rest are `pgons_after` |
+| `subobj_node` | u32[S] | Node index of each subobject's `subobj` node (for `node_start`) |
+
+Python encodes a node with one `struct.pack` per row; child offsets are `node_offset[node_a]`,
+list entries are `poly_offset[id]`.
+
+**Report** (`Result.report`, a dict):
+
+```jsonc
+{
+  "ok": true,                       // false: do not write a file
+  "backend": "native", "version": "0.1.0",
+  "mode": "full", "strategy_used": "greedy", "seed": 0, "restarts_done": 0,
+  "traversal": { "name": "H0", ... },          // full echo
+  "budgets": { "pgon_bytes": 1924, "pgon_limit": 65535,
+               "node_bytes": 214,  "node_limit": 65535,
+               "verts": 208, "vert_limit": 65535, "fits": true },
+  "counts": { "polys_in": 50, "polys_out": 52, "cuts": 2, "verts_new": 4,
+              "split_nodes": 3, "raw_nodes": 4, "call_nodes": 0,
+              "depth_max": 3, "depth_mean": 2.1, "conflict_edges": 17, "cyclic_sccs": 1,
+              "slivers": 0, "t_junctions": 2 },
+  "per_subobject": [ { "budgets": ..., "counts": ... } ],
+  "timing_ms": { "validate": 0.1, "conflicts": 0.4, "build": 1.2, "emit": 0.1, "check": 0.3 },
+  "self_check": { "relative_to": "H0", "hard": 0, "epsilon_band": 0 },
+  "warnings": [ { "code": "T_JUNCTION", "polys": [3, 9], "msg": "..." } ],
+  "errors":   [ { "code": "NOT_CONVEX", "polys": [12], "msg": "..." } ]
+}
+```
+
+### 3.4 Rules of the interface
+
+- **Errors.** Malformed buffers (wrong length, wrong item size, index out of range) raise
+  `ValueError`. Everything else is reported: bad geometry (non-convex, non-planar, degenerate,
+  NaN), an exceeded budget, a failed self-check. Then `ok` is false and `errors[]` lists polygon
+  ids, so the wrapper can select the faces. An over-budget result is still returned in full, so
+  the user sees by how much it misses.
+- **Budgets.** Polygon bytes = Σ record sizes ≤ `pgon_limit`. Node bytes = Σ node sizes ≤
+  `node_limit`. Both are the conservative totals from `format.md` section 1. Record size is
+  13 + 6n, or 13 + 4n with `FLAG_UNTEXTURED`. Node sizes: raw 19 + 2n, split 31 + 2n, call 23 + 2n,
+  subobj 3. Also checked: polygons ≤ 65535, vertices ≤ 65535, vertices per polygon ≤ 255. Python
+  still checks the chunks the core cannot see (lights, UVs, normals).
+- **One owner for planes.** With `poly_planes` the core classifies with exactly those values,
+  after checking them against the vertices. Without it (tests, benchmark) it computes planes with
+  Newell's method in f64 on the f32 positions and rounds to f32. Fragments inherit their source
+  polygon's plane and never recompute it. A split plane is always the plane of an input polygon, so
+  the node reuses that polygon's normal index and d bit for bit.
+- **Shared cut vertices.** A new vertex is computed in f64 along the edge taken in lexicographic
+  order of its endpoint positions, then rounded to f32. The vertex pool is keyed by the two endpoint
+  positions and the plane. Two polygons that share an edge get the same bits even if they use
+  different vertex ids, so Python's position-based vertex dedup still merges them.
+- **Fragments stay n-gons.** Nothing is ever triangulated.
+- **Not an input:** material (looked up through `poly_source`), UVs, normals. Double-sided faces
+  are duplicated by Python before the call; the format has no double-sided flag. The two copies are
+  coplanar and opposite-facing, the same planes cut both, and they share cut vertices.
+- **Input must be convex and planar.** The wrapper repairs offenders with Blender operators before
+  calling again. The core only detects them.
+- **Mapping from A's schema** (`dark-bin-test-model/1`): concatenate the subobjects' vertex arrays
+  and offset the indices; `FLAG_TRANSLUCENT` = `materials[mat].transparent`; `subobj_anchor` = the
+  translation of `matrix`; `subobj_sphere` = the bounding-box sphere the old exporter writes. UVs
+  are not passed. The loader lives in the `darkbsp` crate.
+
+### 3.5 Pure Rust API (crate `darkbsp`)
+
+```rust
+pub struct Mesh<'a> {
+    pub vertices: &'a [[f32; 3]],
+    pub poly_loop_start: &'a [u32],
+    pub loop_vertex: &'a [u32],
+    pub poly_flags: &'a [u8],
+    pub poly_subobject: &'a [u32],
+    pub subobjects: &'a [Subobject],
+    pub poly_planes: Option<&'a [[f32; 4]]>,
+}
+pub struct Subobject { pub parent: i32, pub sphere: [f32; 4], pub anchor: [f32; 3] }
+
+#[derive(Serialize, Deserialize)] pub struct Options { /* as in 3.2 */ }
+#[derive(Serialize, Deserialize)] pub struct Traversal { /* as in 3.2 */ }
+
+pub struct Output { /* the arrays of 3.3 as Vec<_> */ pub report: Report }
+pub fn build(mesh: &Mesh, options: &Options) -> Result<Output, InputError>;
+
+/// One ordering approach. Receives the order-sensitive polygons of one subobject.
+pub trait Strategy: Sync {
+    fn name(&self) -> &'static str;
+    fn build(&self, set: PolySet, env: &mut Env<'_>) -> Tree;
+}
+
+/// Semantic tree. `neg`/`pos` are the two sides of the plane of polygon `plane`.
+pub enum Tree {
+    List(Vec<PolyId>),
+    Split { plane: PolyId, neg: Box<Tree>, pos: Box<Tree>, before: Vec<PolyId>, after: Vec<PolyId> },
+}
+```
+
+`Env` carries the shared services: the geometry kernel (classify, cut, vertex pool, corner
+derivations), the conflict graph, the byte-cost function, a seeded generator and the deadline.
+Every strategy cuts through `Env`, so cut geometry and accounting are identical across approaches.
+
+### 3.6 Stub plan
+
+Session D must be able to build the wrapper before the core exists.
+
+- `core/python/darkbsp/_stub.py`: pure Python, the same `build()` signature, the same dataclasses
+  (`_types.py`), `BACKEND = "stub"`.
+- It implements `strategy="none"` only: one list per subobject in input order, no cuts, the legacy
+  node layout (5.4), a correct budget report, and a `STUB_BACKEND` warning. Any other strategy
+  falls back to `none` with a warning. Files written from it load, and render like the old exporter
+  without sorting.
+- `darkbsp/__init__.py` imports `_native` and falls back to `_stub` only if the import fails. The
+  wrapper shows `BACKEND` in its report so a missing wheel is never silent.
+- The stub is milestone M0, the first thing implemented. Later it stays as the parity reference:
+  native `none` must return identical buffers.
+- The signature in 3.2 and the tables in 3.3 are the contract D codes against.
+
+---
+
+## 4. Crate layout, tests, fuzzing
+
+```
+core/                       cargo workspace
+  Cargo.toml
+  pyproject.toml            maturin: abi3-py311, python-source = "python",
+                            module-name = "darkbsp._native", manifest-path = crates/darkbsp-py
+  crates/darkbsp/           pure lib, no PyO3
+    src/geom.rs             planes, thick-plane classification, cutting, vertex pool
+    src/conflict.rs         occlusion relation, digraph, SCC, topological order
+    src/strategy/           one file per strategy + the shared conflict-driven driver
+    src/emit.rs             Tree -> node table; the only place that reads Traversal
+    src/report.rs, model_json.rs, lib.rs
+  crates/darkbsp-py/        cdylib: buffers -> lib -> bytes, nothing else
+  python/darkbsp/           __init__.py, _types.py, _stub.py, __init__.pyi, py.typed
+tools/order_check/          own cargo package (lib + CLI). No dependency on `darkbsp`.
+bench/                      own cargo package (bin). Depends on `darkbsp` and `order_check`.
+```
+
+- Dependencies: `serde`, `serde_json`, `rayon` (lib and checker); `pyo3` 0.30 (`darkbsp-py` only);
+  `proptest` (dev). The wheel links `darkbsp` and the certificate part of `order_check`.
+- Build on this machine as in the spike: gnu host toolchain, `PYO3_USE_RAW_DYLIB=0`,
+  `PYO3_CROSS_LIB_DIR=<uv python 3.11>\libs`.
+- `tools/order_check` and `bench` are separate packages, not workspace members: the missing
+  dependency edge from the checker to the builder is then enforced by cargo.
+
+Tests:
+
+| Kind | What |
+|---|---|
+| Unit (lib) | Classification and cutting (n₁ + n₂ = n + 2, shared vertices, inherited planes); the occlusion relation on the cases of `algorithms.md` section 2; SCC and stable topological order; record and node sizes against `format.md`; budget arithmetic. |
+| Expectation | A's models (`tests/models/*.json`, read-only for me): byte totals equal A's README table; `big_under` fits, `big_over_total` and `big_over_offset` do not; cube gives 0 cuts and 0 split nodes; `crossing_planes` gives at least one cut; every model has zero certificate violations under H0. |
+| Property (`proptest`) | Random polygon soups: the independent certificate passes; fragment areas sum to the source area; fragments are convex and lie on the source plane; every input polygon is covered; offsets recomputed from scratch match; the same seed gives identical bytes; degenerate input returns an error and never panics. |
+| Differential | All strategies on one model must pass the certificate. Certificate pass must imply zero raster errors outside the epsilon band. |
+| Python boundary | stdlib `unittest` under Python 3.11 and headless Blender 4.5 / 5.3: malformed buffers raise `ValueError`; stub and native `none` agree. |
+
+Fuzzing is long `proptest` runs (a raised case count, left running). cargo-fuzz is not planned:
+as far as I know libFuzzer does not work with the windows-gnu toolchain, and CI is out of scope.
+
+---
+
+## 5. Algorithms
+
+### 5.1 The model
+
+As in `algorithms.md` section 2. For one-sided polygons A and B:
+
+> occ(A, B) ⇔ some vertex of B is behind A's plane by more than ε **and** some vertex of A is in
+> front of B's plane by more than ε.
+
+occ(A, B) means A can hide B, so B must be drawn before A. This is a necessary condition for
+occlusion, so the relation is conservative: it may demand an order that no viewpoint needs, never
+the reverse. A constraint exists only if the nearer polygon is order-sensitive (section 2): every
+polygon in full mode, translucent ones in partial mode.
+
+One side-classification kernel feeds both the conflict edges and the partitioning. That
+consistency is what makes the termination argument below hold with thick planes.
+
+### 5.2 The conflict-driven driver (shared by `greedy`, `lookahead`, `restarts`)
+
+For the polygon set M of one tree node:
+
+1. Build the constraint digraph over M and run Tarjan's SCC algorithm.
+2. **No cycle:** emit a static list in topological order (ties by input order, so decals stay above
+   their base). Done. A convex solid, a room interior and coplanar faces all end here with zero
+   cuts and zero split nodes.
+3. **Cycles:** split M three ways.
+   - *Before* = polygons not reachable from any cyclic SCC. They can be drawn first.
+   - *After* = polygons that are reachable from a cyclic SCC but reach none. They can be drawn last.
+   - *Middle* = the rest: the cyclic SCCs and whatever is ordered between them.
+
+   Before and after go uncut into the split node's `pgons_before` and `pgons_after`. Only the
+   middle is partitioned. With `own_lists = "untrusted"` nothing is peeled off and all of M is
+   partitioned, which costs more cuts but depends on fewer unknowns.
+4. Candidate planes: the planes of polygons in cyclic SCCs, deduplicated. For each, classify the
+   middle into negative, positive, on-plane and straddling. Drop candidates that leave one side
+   empty.
+5. The strategy picks a candidate (5.3). Straddlers are cut. On-plane polygons go to the child
+   they face (`on_plane = "facing_child"`) and are handled there like any other polygon.
+6. Recurse into both sides.
+
+Why `facing_child` is safe: a polygon on the plane facing +n lies on the boundary of the positive
+side. Nothing on that side has a vertex behind it, so nothing there must be drawn before it; and
+everything on the negative side is drawn first when the eye is in front. From behind it is
+back-face culled. The split node needs no own polygon list for it, which avoids one unknown.
+
+Termination: the chosen polygon A sits in a cycle, so some polygon has a vertex behind A's plane
+and the negative side is not empty. A itself goes to the positive side, where it has no in-edges
+left and can never be in a cycle again. Each split removes at least one plane from the cyclic set
+on both sides. No empty child is ever produced.
+
+Cost model, used by every score. Per straddler with n vertices cut into n₁ and n₂:
+`13 + 6·(n₁ + n₂ − n)` polygon bytes (25 to 37; 4 instead of 6 if untextured) plus 2 node bytes.
+Per split: 31 node bytes plus 19 for the extra leaf. Two budgets, two running totals.
+
+### 5.3 Approaches
+
+Each is a `Strategy`. The three D-family ones differ only in how step 5 picks the plane.
+
+| Name | What it does | Why it is in the set |
+|---|---|---|
+| `greedy` (D+A) | Takes a cut-free separating plane if one exists. Otherwise the candidate with the lowest (cut bytes + node bytes) per conflict edge broken, with a small balance term and a penalty for sliver fragments. Deterministic. | The cheapest correct tree. Fast enough to be the default. |
+| `lookahead` (D+B) | Same score, but each of the top 8 candidates is rated by its own cost plus the best greedy cost in both children. Deterministic. | Measures whether greedy's short sight costs bytes on real models. |
+| `restarts` (D+C) | Picks among the top k with probability ∝ exp(−score / T). Runs many seeded builds in parallel, keeps the best. Restart 0 is plain greedy, so it is never worse. | The only approach that turns time into bytes. This is what rescues a model that greedy puts over the limit. |
+| `baseline_old` | Port of the old exporter: `rate()` plane choice, cut every straddler, assign by centroid sign, flatten to **one static list** (`io_scene_dark_bin.py:1684-1765`). | What users have today. Expected to show ordering errors on any cyclic model. |
+| `baseline_qbsp` | Classic autopartition down to the leaves, no conflict stop, score `5·facing − 5·splits − abs(front − back)` (qbsp3). Emits a real split tree. | The textbook reference. Shows what the conflict stop saves. |
+| `none` | Input order, one list per subobject. | Stub parity, byte oracle against the old exporter. |
+| `auto` | `greedy`. If the result is over a budget, `restarts` until `time_budget_ms`. | Shipping default. |
+
+Results are compared lexicographically: certificate violations, bytes over budget, polygon bytes,
+node bytes, maximum depth. That is the priority list of this project.
+
+Reproducibility: restart i uses a seed derived from (`seed`, i), so results do not depend on the
+thread count. The restart count is fixed by `params`; the time budget is only a cap. If the cap
+cuts a run short, `restarts_done` in the report says so.
+
+Deliberately not in the first round, added only when the benchmark shows a need: beam search,
+simulated annealing, the unsplit pass, free separating planes (the output format already allows
+them through `node_plane_poly = −1`), a tighter occlusion test with projection overlap, coplanar
+pre-merge, T-junction repair.
+
+### 5.4 Modes and hierarchy
+
+- **Full mode.** Every polygon is order-sensitive. Correct for a painter's renderer and for a
+  z-buffered one. The default.
+- **Partial mode.** Opaque polygons are not ordered and never cut. They go into the before-list of
+  a `call` node at the subobject's root; the tree behind it covers translucent polygons only:
+
+  ```
+  subobj(i) ─▶ call(before = all opaque, callee = tree over translucent polygons)
+  ```
+
+  This is the layout of `format.md` section 5. It is valid only if opaque polygons are depth-tested
+  and write depth. "Draw these polygons, then the callee" is the one list semantic the old exporter
+  already exercises in the game.
+- **Legacy layout** (`strategy = "none"`, and any subobject whose tree is a single list): exactly
+  what `io_scene_dark_bin.py:776-831` writes. Per subobject, in index order: `subobj`, then a raw
+  node (no children), a `call` node (one child) or the dummy-split chain (two or more).
+- **Children under a real tree.** A child subobject is attached at the leaf of the parent's tree
+  whose region contains `subobj_anchor`. That leaf becomes `call(before = leaf list, callee =
+  child's subobj node)`. Several children at one leaf keep the dummy-split chain. With no split
+  nodes this reduces to the legacy layout. The order between a parent's polygons and a moving child
+  is therefore positional and fixed at export. This is unverified (risk 4).
+
+### 5.5 Emission
+
+`emit.rs` is the only code that reads `Traversal`. It maps the semantic tree to file fields:
+
+| Semantic | File |
+|---|---|
+| plane of polygon k: (n, d) | normal index of k (Python), `d` = `plane_d_sign` × d |
+| negative-side subtree, to be drawn first when the eye is on +n | `node_behind` if `eye_front_first = "behind"`, else `node_front` |
+| list order | reversed if `list_order = "reverse"` |
+| before / after | `node_before` and the list split |
+
+Then it lays out the nodes (subobject blocks in index order, each tree in depth-first order),
+orders the polygon records, computes all byte offsets and fills the budgets.
+
+---
+
+## 6. Ordering checker (`tools/order_check`)
+
+Input: a file-level model as JSON — vertices, polygons with flags, and the node list as it stands
+in the file (type, plane, child references, polygon lists) — plus a traversal model. Two producers
+feed it: a dump of the core's `Result`, and a `.bin` read back through session A's reader. The
+checker computes its own planes from the emitted f32 vertices and interprets the node fields
+literally. It never calls builder code.
+
+### 6.1 Static certificate (exact, no viewpoints)
+
+For every pair of polygons in one subobject, the lowest common node gives their relation.
+
+- **Static relation** (same list; a node's before-list against its subtree; a subtree against the
+  after-list): i is always drawn before j. Required: i cannot occlude j, tested with the checker's
+  own occ() and counting only order-sensitive pairs.
+- **Split relation** (i and j under different children of a split node): required: every polygon
+  under a child lies on that child's side of the emitted plane. Then a ray from an eye on one side
+  can never meet the far child's polygons before the near child's.
+
+A pass proves the order correct for every viewpoint, under the traversal model and the occ()
+model. Violations are listed as pairs, in two classes: *hard* (violated by more than ε) and
+*epsilon band* (inside the thick plane). Cost: milliseconds to a fraction of a second at 5000
+polygons. The wheel includes it, so every export runs it (`self_check`).
+
+### 6.2 Raster check (empirical)
+
+As `algorithms.md` section 3.6:
+
+- Views: 256 Fibonacci-sphere directions at each of 1.1, 1.5 and 3.0 × the bounding radius, plus
+  two eyes per split plane (just in front of and just behind its polygon), plus optional eyes
+  inside the bounding box.
+- Per view: simulate the engine traversal to get every polygon's draw index; rasterise at 256²
+  into per-pixel fragment lists with back-face culling per the model; count inverted
+  order-sensitive pairs whose depths differ by more than a threshold.
+- Output: error pixels and pairs per view, the worst views with eye positions, a histogram of
+  offending polygon pairs, optional image dumps.
+
+It catches what the certificate cannot: mistakes in the occ() model itself and float effects in the
+emitted geometry.
+
+### 6.3 Checking the checker
+
+- Mutations must be caught: swap the children of a split node, shuffle a list, flip
+  `plane_d_sign`. Each must turn a clean result into errors.
+- A cube in any order has none. `crossing_planes` uncut in one list has some.
+- On random soups: certificate pass implies zero raster errors outside the epsilon band.
+
+### 6.4 Split nodes without an oracle
+
+The old exporter never writes a real split node, so no reference bytes exist for them. The plan:
+
+1. **Byte oracle where one exists.** `strategy = "none"` through the Python writer must equal the
+   old exporter's output (A's fixtures): polygon, vertex and node bytes.
+2. **Round trip.** Core result → Python writer → `.bin` → A's reader → the same node list →
+   checker. The file-level check must equal the core-level check. This catches encoding mistakes
+   (offsets, field order, list split). The byte layout itself is confirmed by three independent
+   readers (`format.md` 2.7).
+3. **Stock files identify the traversal model.** LGS-built files must be correct under the true
+   engine semantics. Run the checker over stock `.bin` files under every combination of
+   `plane_d_sign` × `eye_front_first` × `list_order` × `own_lists` reading. The combination with
+   near-zero errors across many files is the engine's convention; wrong ones give many errors.
+   Independently, a split node's d compared with the d of a polygon using the same normal index
+   gives the d sign with no rendering at all. The same files show where BSP.exe puts on-plane
+   polygons and how it encodes an empty child. This needs files from the user's own Thief 2
+   install; they are used locally and not committed.
+4. **DromEd probes** for whatever remains. Because the model is a parameter, the same two-quad
+   model can be exported once per variant; the user reports which one renders correctly.
+
+Until step 3 or 4 has happened, every "0 errors" in this project means "0 errors under H0".
+
+---
+
+## 7. Benchmark (`bench/`)
+
+- Models: A's JSON files; seeded generators inside `bench` for scale and stress (random triangle
+  soup, crossed foliage cards, a ring of glass panes, a three-stick cycle, 1k–5k polygon props);
+  `DTrees292` once it can be dumped to the JSON schema (needs a Blender run).
+- Matrix: model × strategy × mode × seed, under a named traversal model.
+- One row per run: polygon bytes and node bytes against their limits, faces in and out, vertices
+  in and new, cuts, split nodes, leaves, depth max and mean, build time, check time, certificate
+  violations (hard, epsilon band), raster errors (pixels, pairs, worst view, share of views with
+  errors), slivers, T-junctions, traversal model, seed, parameters.
+- Output: `results.jsonl` and a `summary.md` table per run, in a git-ignored directory. One
+  command runs everything.
+
+---
+
+## 8. Robustness
+
+| Issue | Handling |
+|---|---|
+| Plane classification | Thick planes: a vertex is on the plane if its distance is at most ε. Automatic ε = max(1e-5 × bounding radius, a few f32 ulps at the model extent). f64 arithmetic on f32 inputs. A polygon straddles only with vertices beyond both +ε and −ε. |
+| Plane drift | Planes are fixed once per input polygon. Fragments inherit them. |
+| Cracks at cuts | Canonical edge direction and a shared vertex pool (3.4). |
+| Slivers | No suppression in the first version: correctness comes first, and the thick plane already absorbs near-plane vertices. Fragments below an area threshold are counted and penalised in the score. |
+| T-junctions | A cut that ends on an edge shared with an uncut neighbour leaves a T-vertex. Counted and reported, not repaired. Visual impact in the engine is unknown. |
+| Coplanar faces | Same facing: no constraint, input order kept. Opposite facing: never both visible. |
+| Interpenetrating faces | They appear as 2-cycles and are cut. |
+| Degenerate input | Fewer than 3 distinct vertices, near-zero area, non-planar beyond ε, non-convex, NaN: reported with polygon ids, no build. |
+| Growth | A fragment with more than 255 vertices, more than 65535 polygons or vertices: reported as errors. |
+
+---
+
+## 9. Milestones
+
+| # | Content | Done when |
+|---|---|---|
+| M0 | Interface freeze: dataclasses, `.pyi`, pure-Python stub | Stub passes the budget tests on A's models (byte totals of A's README, fit flags). D can import it. |
+| M1 | Workspace, geometry kernel, emission, native `none`, wheel | Native `none` returns the same buffers as the stub on all A models. The wheel builds with the spike's workaround and imports under Python 3.11. Kernel property tests pass. |
+| M2 | `order_check`: certificate, traversal simulator, rasteriser, CLI | Mutation tests are caught; cube passes; uncut `crossing_planes` fails. |
+| M3 | `baseline_old`, `baseline_qbsp`, `greedy`; full and partial mode | On A's models: zero violations under H0, the expected cut counts, `greedy` never above `baseline_qbsp` in bytes, no opaque polygon cut in partial mode. |
+| M4 | `bench` with generators | One command writes the full table for the strategies so far. |
+| M5 | `lookahead`, `restarts`, `auto` | The table covers all strategies; a fixed seed reproduces identical bytes; `restarts` is never worse than `greedy`. |
+| M6 | Blender smoke test, 4.5 and 5.3 | `build()` from `foreach_get` buffers gives the same result bits as the CLI on the same model. |
+| M7 | Round trip through A's reader; traversal sweep | File-level check equals core-level check. With stock files: a table of error rates per traversal variant. |
+
+The checker (M2) comes before the strategies (M3) so that each strategy is checked from its first
+run. M7 depends on A's reader and on the Python writer learning to encode split nodes.
+
+---
+
+## 10. Risks
+
+1. **Traversal semantics are guesses.** A tree that is perfect under H0 can render wrong in the
+   engine. Mitigation: everything is parametrised; stock files or DromEd settle it (6.4).
+2. **Before/after lists with real planes were never exercised** by the old exporter (it writes
+   after = 0 everywhere). If they misbehave, `own_lists = "untrusted"` works but costs cuts.
+3. **Partial mode rests on an unconfirmed z-buffer.** Hence `full` as default.
+4. **Order across subobjects** is positional and static. A subobject with translucent polygons and
+   a moving child, or the reverse, can render wrong in some poses. The checker works per subobject
+   and does not cover this.
+5. **The occlusion test is conservative.** It may report cycles that no viewpoint realises and so
+   cut more than needed. The benchmark will show whether a tighter test is worth adding.
+6. **Budget.** A model over roughly 1770 quads does not fit, whatever the tree. The report says
+   "over budget before any cut" in that case. Pre-merging coplanar faces is the lever, and it is
+   outside the first version.
+7. **Node sphere.** The core copies the subobject's sphere into every node, as the old exporter
+   does. If the engine culls or tests sides with it, a subtree sphere may be needed.
+8. **Checker independence is limited.** Separate code, own arithmetic, but the same author and the
+   same model of the engine.
+9. **Toolchain.** Only the windows-gnu build is proven. `rayon` threads inside Blender's process
+   are untested.
+10. **Float edge cases.** Thick planes make classification consistent, not exact. The checker's
+    epsilon-band class measures what is left.
+
+---
+
+## 11. Open questions for the user
+
+1. Can you supply stock Thief 2 models (the `.bin` files in `obj.crf`)? This is the cheapest way to
+   settle the traversal model, and needs no DromEd work.
+2. Can you run a handful of small probe models in DromEd and say which variant renders correctly?
+3. Is NewDark the only target? If so, `partial` can become the default once the z-buffer is
+   confirmed. If the original software renderer matters, `full` stays.
+4. Is a multi-threaded search of up to 5 seconds acceptable during export when the greedy result is
+   over budget?
+5. Non-convex and non-planar faces: the core reports them, the wrapper repairs them with Blender
+   operators and calls again. Agreed?
+6. Coplanar pre-merge (turning triangle pairs into quads and n-gons to save bytes): leave it to
+   the user in Blender for now?
+
+---
+
+## 12. Unverified
+
+- Every field of the traversal model (section 2), and therefore every "correct" in this document.
+- The z-buffer hypothesis behind partial mode.
+- The attach rule for child subobjects (5.4) and whether a `subobj` node may be the callee of a
+  `call` node inside a deeper tree. The old exporter only calls it from the root.
+- The soundness arguments for `facing_child`, for termination and for the certificate are my own
+  reasoning. They are not taken from a source and are not yet tested.
+- `docs/model_ir.md` and the bpy-free reader from session A do not exist yet. The checker's input
+  schema and the loader mapping in 3.4 are aligned with `tests/models/README.md` only.
+- maturin with `manifest-path` into a workspace crate plus `python-source`: read in the docs, not
+  built. `rayon` in the windows-gnu wheel: not built.
+- That cargo-fuzz does not work on windows-gnu: from memory.
+- Runtime expectations come from the micro-benchmark in `algorithms.md` 3.7, extrapolated.
+- The `node_num` field of the subobject header stays Python's business; its meaning under real
+  trees is unknown.
