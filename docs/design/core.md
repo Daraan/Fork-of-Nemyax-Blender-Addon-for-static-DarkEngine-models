@@ -3,7 +3,7 @@
 Status: design, 2026-12-24. Nothing here is implemented. Implementation starts after the user
 approves this document and session A is merged. The user's answers to the open questions are
 worked in (section 11). Session D's contract questions are answered in 3.3 and 3.4 (fork nodes,
-report codes, fragment normals, polygon order).
+report codes, fragment normals, polygon order) and in 8.1 (planarity tolerance).
 
 Target: **NewDark only.** The original software renderer is out of scope.
 
@@ -153,6 +153,7 @@ class Options:
     time_budget_ms: int = 5000   # cap for the search, 0 to 120000 (5.3)
     threads: int = 0         # 0 = all cores
     epsilon: float = 0.0     # 0 = automatic (section 8)
+    planar_tol: float = 0.01 # allowed warp of a face: off-plane distance / face diameter, 0 to 0.1 (8.1)
     pgon_limit: int = 65535
     node_limit: int = 65535
     self_check: bool = True  # run the static certificate (6.1) on the result
@@ -305,7 +306,7 @@ unverified (risk 4). The checker treats a fork as carrying no order (6.1).
   "counts": { "polys_in": 50, "polys_out": 52, "cuts": 2, "verts_new": 4,
               "split_nodes": 3, "fork_nodes": 0, "raw_nodes": 4, "call_nodes": 0,
               "depth_max": 3, "depth_mean": 2.1, "conflict_edges": 17, "cyclic_sccs": 1,
-              "slivers": 0, "t_junctions": 2 },
+              "slivers": 0, "t_junctions": 2, "max_off_plane": 0.0 },
   "per_subobject": [ { "budgets": ..., "counts": ... } ],
   "timing_ms": { "validate": 0.1, "conflicts": 0.4, "build": 1.2, "emit": 0.1, "check": 0.3 },
   "self_check": { "relative_to": "H0", "hard": 0, "epsilon_band": 0 },   // null: not run (off, stub, not built)
@@ -321,11 +322,11 @@ as a fatal error, or as a plain message if it is a warning.
 
 | Error code | Meaning | `built` | Wrapper repair |
 |---|---|---|---|
-| `NOT_CONVEX` | Polygon is not convex beyond ε. | false | triangulate |
-| `NOT_PLANAR` | Vertices are off the polygon's own best plane beyond ε. | false | triangulate |
+| `NOT_CONVEX` | Polygon, projected onto its plane, is not convex beyond ε. | false | triangulate |
+| `NOT_PLANAR` | A vertex is further off the polygon's plane than `planar_tol` allows (8.1). | false | triangulate, or raise `planar_tol` |
 | `DEGENERATE` | Fewer than 3 corners, fewer than 3 distinct positions, two consecutive corners at one position, or near-zero area. | false | not by triangulation: dissolve or delete the face. Triangulating a non-convex face can itself produce zero-area triangles, so this code can appear on the second call. |
 | `NON_FINITE` | NaN or infinity in vertices, planes, spheres or anchors. `polys` lists the polygons that touch them. | false | none |
-| `PLANE_MISMATCH` | `poly_planes` entry disagrees with a planar polygon's vertices: not unit length, facing against the winding, or off by more than ε. A wrapper bug. | false | none |
+| `PLANE_MISMATCH` | The `poly_planes` entry is wrong for a face that is itself flat enough: not unit length, facing against the winding, or the vertices fail the test of 8.1 against it while they pass against the face's own Newell plane. A wrapper bug. | false | none |
 | `TOO_MANY_CORNERS` | A polygon has more than 255 corners. On an input polygon: not built. On a fragment (a cut can add one corner): built. | either | none |
 | `MODE_UNSUPPORTED` | `mode = "partial"` with `own_lists = "untrusted"` (5.4). | false | none |
 | `PGON_BUDGET` | Polygon bytes over `pgon_limit`. `msg` says if the input was already over before any cut. | true | none |
@@ -340,6 +341,7 @@ as a fatal error, or as a plain message if it is a warning.
 | `STRATEGY_FALLBACK` | The stub was asked for a strategy other than `none` and used `none`. |
 | `DEPTH_MODE_MISMATCH` | `traversal.depth` was set by hand and disagrees with `mode` (section 2). |
 | `TIME_BUDGET_CLAMPED` | `time_budget_ms` was above 120000 and was clamped. |
+| `OFF_PLANE` | These faces are warped by more than ε but within `planar_tol`; they were kept (8.1). |
 | `T_JUNCTION` | Cuts left T-vertices on these polygons (section 8). |
 | `SLIVER` | These polygons have fragments below the area threshold (section 8). |
 | `EPSILON_BAND` | The certificate found violations only inside the thick plane. |
@@ -361,7 +363,7 @@ and all geometry errors of the whole model are listed in that one call, not only
   subobj 3. Also checked: polygons ≤ 65535, vertices ≤ 65535, vertices per polygon ≤ 255. Python
   still checks the chunks the core cannot see (lights, UVs, normals).
 - **One owner for planes.** With `poly_planes` the core classifies with exactly those values,
-  after checking them against the vertices. Without it (tests, benchmark) it computes planes with
+  after checking them against the vertices (8.1). Without it (tests, benchmark) it computes planes with
   Newell's method in f64 on the f32 positions and rounds to f32. Fragments inherit their source
   polygon's plane and never recompute it. A split plane is always the plane of an input polygon, so
   the node reuses that polygon's normal index and d bit for bit.
@@ -373,9 +375,11 @@ and all geometry errors of the whole model are listed in that one call, not only
 - **Not an input:** material (looked up through `poly_source`), UVs, normals. Double-sided faces
   are duplicated by Python before the call; the format has no double-sided flag. The two copies are
   coplanar and opposite-facing, the same planes cut both, and they share cut vertices.
-- **Input must be flat, planar and convex.** That is the assumption for now. The core only
-  reports violations, with polygon ids. The wrapper may do a cheap repair with Blender operators
-  and call again; that repair is the wrapper's, and the user can switch it off.
+- **Input must be flat, planar and convex.** That is the assumption for now. "Planar" means
+  within `Options.planar_tol`, a ratio of the face's size (8.1), so slightly warped quads pass
+  uncut and untriangulated. The core only reports violations, with polygon ids, and its test is
+  the authoritative one. The wrapper may do a cheap repair with Blender operators and call again;
+  that repair is the wrapper's, and the user can switch it off.
 - **Default mode in one place.** `DEFAULT_MODE` in `_types.py` is the only default for `mode`. The
   Rust `Options` has no default for it; the CLI and the benchmark always pass a mode. With
   `depth = "auto"`, changing that one line switches builder and checker together.
@@ -434,7 +438,9 @@ Session D must be able to build the wrapper before the core exists.
   (`_types.py`), `BACKEND = "stub"`.
 - It implements `strategy="none"` only: one list per subobject in input order, no cuts, the legacy
   node layout (5.4), a correct budget report, and a `STUB_BACKEND` warning. Any other strategy
-  falls back to `none` with a warning. Files written from it load, and render like the old exporter
+  falls back to `none` with a warning. It runs the same input validation as the core (the
+  geometry codes of 3.3, the planarity test of 8.1), so the wrapper's repair loop behaves the
+  same on both backends. Files written from it load, and render like the old exporter
   without sorting.
 - `darkbsp/__init__.py` imports `_native` and falls back to `_stub` only if the import fails. The
   wrapper shows `BACKEND` in its report so a missing wheel is never silent.
@@ -506,7 +512,9 @@ the reverse. A constraint exists only if the nearer polygon is order-sensitive (
 polygon in full mode, translucent ones in partial mode.
 
 One side-classification kernel feeds both the conflict edges and the partitioning. That
-consistency is what makes the termination argument below hold with thick planes.
+consistency is what makes the termination argument below hold with thick planes. For a pair that
+involves a warped face, "more than ε" reads "more than w(A, B) = ε + dev(A) + dev(B)" here and in
+5.2 (section 8.1).
 
 ### 5.2 The conflict-driven driver (shared by `greedy`, `lookahead`, `restarts`)
 
@@ -648,8 +656,9 @@ For every pair of polygons in one subobject, the lowest common node gives their 
   does not compare; the fork's own list is checked as a before-list.
 
 A pass proves the order correct for every viewpoint, under the traversal model and the occ()
-model. Violations are listed as pairs, in two classes: *hard* (violated by more than ε) and
-*epsilon band* (inside the thick plane). Cost: milliseconds to a fraction of a second at 5000
+model. Violations are listed as pairs, in two classes: *hard* (violated by more than the band)
+and *epsilon band* (inside the thick plane). The band is ε for flat faces and w of section 8.1
+for warped ones, with dev measured by the checker itself. Cost: milliseconds to a fraction of a second at 5000
 polygons. The wheel includes it and the binding layer runs it on every export (`self_check`,
 section 4).
 
@@ -732,15 +741,62 @@ Until step 3 or 4 has happened, every "0 errors" in this project means "0 errors
 
 | Issue | Handling |
 |---|---|
-| Plane classification | Thick planes: a vertex is on the plane if its distance is at most ε. Automatic ε = max(1e-5 × bounding radius, a few f32 ulps at the model extent). f64 arithmetic on f32 inputs. A polygon straddles only with vertices beyond both +ε and −ε. |
+| Plane classification | Thick planes: a vertex is on the plane if its distance is at most ε (plus the warp of the two faces involved, 8.1). Automatic ε = max(1e-5 × bounding radius, a few f32 ulps at the model extent). f64 arithmetic on f32 inputs. A polygon straddles only with vertices beyond both +ε and −ε. |
 | Plane drift | Planes are fixed once per input polygon. Fragments inherit them. |
 | Cracks at cuts | Canonical edge direction and a shared vertex pool (3.4). |
 | Slivers | No suppression in the first version: correctness comes first, and the thick plane already absorbs near-plane vertices. Fragments below an area threshold are counted and penalised in the score. |
 | T-junctions | A cut that ends on an edge shared with an uncut neighbour leaves a T-vertex. Counted and reported, not repaired. Visual impact in the engine is unknown. |
 | Coplanar faces | Same facing: no constraint, input order kept. Opposite facing: never both visible. |
 | Interpenetrating faces | They appear as 2-cycles and are cut. |
-| Degenerate input | Fewer than 3 distinct vertices, near-zero area, non-planar beyond ε, non-convex, NaN: reported with polygon ids, no build. |
+| Degenerate input | Fewer than 3 distinct vertices, near-zero area, non-planar beyond `planar_tol` (8.1), non-convex, NaN: reported with polygon ids, no build. |
 | Growth | A fragment with more than 255 vertices, more than 65535 polygons or vertices: reported as errors. |
+
+### 8.1 Faces that are not quite flat
+
+Real models have warped quads. In A's fixture `dtrees_3b_lod` (849 polygons, bounding radius 13.5)
+140 faces are more than 1e-4 units off their plane. The worst is 0.008 units off, which is 0.27 %
+of that face's diameter. Triangulating such a face costs about 25 polygon bytes. So the core
+tolerates a small warp instead of rejecting it.
+
+**The test.** For every input polygon:
+
+- dev = the largest distance of one of its vertices from its plane, in model units. The plane is
+  the `poly_planes` entry, or the Newell plane through the centroid if none is given.
+- diameter = the largest distance between two of its vertices.
+- `NOT_PLANAR` ⇔ dev > max(ε, `planar_tol` × diameter).
+
+The tolerance is a ratio **relative to the face size**, not to the model radius: a warp is a
+property of the face, and models differ in size by orders of magnitude. Default 0.01, which is a
+square quad folded by about 4.6° along its diagonal and 3.7 times the worst DTrees face. That
+default rests on this one model. 0 means strict (ε only); the accepted range is 0 to 0.1.
+Convexity is tested on the polygon projected onto its plane. The core's test is the one that
+counts: the wrapper should not run a stricter test of its own before the call.
+
+**Classification: the vertices decide, inside a band that hides the warp.** A vertex of polygon B
+is on the plane of polygon A when its distance is at most
+
+> w(A, B) = ε + dev(A) + dev(B)
+
+The same w is used in occ() (5.1), in partitioning and in cutting; it replaces the plain ε
+everywhere. For flat faces it is ε. What it buys:
+
+- A polygon is always on its own plane, so the termination argument of 5.2 holds.
+- Vertices that a neighbour shares with a warped face A are on A's plane. Without that, every
+  neighbour would straddle A's plane and be cut into slivers.
+- A warped polygon classified with dev(B) of slack behaves like its flat projection, so a plane
+  crosses its outline at most twice and the convex cut stays valid.
+- Cut vertices lie on real edges. A fragment is never further off the plane than its source, so
+  it inherits the source's plane and dev, and nothing is tested again.
+
+**The price.** The order is guaranteed only up to the band: two surfaces closer together than w
+may be drawn in the wrong order. With the DTrees numbers that is at most 0.016 units. Tolerated
+faces with dev > ε are listed in the `OFF_PLANE` warning, and `counts.max_off_plane` gives the
+largest dev.
+
+**The checker** measures dev itself, from the emitted vertices against each polygon's stored
+plane, and applies the same w. A split plane takes the dev of the polygons that store that plane.
+Violations inside w count as epsilon band, not as hard, so a tolerated face does not fail the
+self-check.
 
 ---
 
@@ -835,6 +891,10 @@ core's side. What remains open is listed in section 12.
 - The fork plane: the engine evaluates normal index 0 with d 0 there, so the order of sibling
   subobjects may depend on the view. Not tested.
 - The rule for fragment vertex normals (3.3) is a choice, not something the format prescribes.
+- Warped faces (8.1): the default `planar_tol` of 0.01 comes from one model and is untested. The
+  band rule and its "at most two crossings" argument are my own reasoning. With warped faces the
+  order is guaranteed only up to the band. How the engine triangulates and culls a warped polygon
+  is unknown; the raster check will assume a fan from the first corner.
 - maturin with `manifest-path` into a workspace crate plus `python-source`: read in the docs, not
   built. `rayon` in the windows-gnu wheel: not built.
 - That cargo-fuzz does not work on windows-gnu: from memory.
