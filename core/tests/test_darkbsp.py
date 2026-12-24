@@ -332,6 +332,18 @@ class NativeOrdering(unittest.TestCase):
                 self.assertTrue(rep["ok"], rep["errors"])
                 self.assertEqual(rep["self_check"]["hard"], 0)
 
+    def test_every_strategy_answers_under_its_own_name(self):
+        m = load_model("foliage_cluster")
+        for name in ("lookahead", "restarts", "baseline_qbsp", "baseline_old"):
+            with self.subTest(strategy=name):
+                rep = darkbsp.build(m, darkbsp.Options(strategy=name, seed=3, params={"restarts": 4})).report
+                self.assertEqual(rep["strategy_used"], name)
+                self.assertNotIn("STRATEGY_FALLBACK", [w["code"] for w in rep["warnings"]])
+                # the old exporter's flat list is the one that cannot be right
+                self.assertEqual(rep["self_check"]["hard"] == 0, name != "baseline_old")
+                self.assertEqual(rep["ok"], name != "baseline_old")
+        self.assertEqual(darkbsp.build(m, darkbsp.Options(strategy="restarts", params={"restarts": 4})).report["restarts_done"], 4)
+
     def test_none_is_not_certified(self):
         rep = darkbsp.build(load_model("crossing_planes"), none()).report
         self.assertIsNone(rep["self_check"])

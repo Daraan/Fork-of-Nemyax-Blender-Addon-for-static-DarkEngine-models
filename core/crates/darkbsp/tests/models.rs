@@ -299,3 +299,136 @@ fn big_model_builds_within_the_budget_and_in_reasonable_time() {
     assert_clean(&m, &out, &o);
     assert!(t.elapsed().as_secs() < 60, "took {:?}", t.elapsed());
 }
+
+// ---- the other strategies (core.md 5.3) ----
+
+const CUT_MODELS: [&str; 6] = ["crossing_planes", "cyclic_quads", "foliage_cluster", "mixed", "nested_glass_boxes", "subobjects"];
+
+fn pgon_bytes(out: &Output) -> u64 {
+    out.report["budgets"]["pgon_bytes"].as_u64().unwrap()
+}
+
+fn has_warning(out: &Output, code: &str) -> bool {
+    out.report["warnings"].as_array().unwrap().iter().any(|w| w["code"] == code)
+}
+
+fn same_arrays(mut a: Output, mut b: Output) -> bool {
+    a.report = serde_json::Value::Null;
+    b.report = serde_json::Value::Null;
+    a == b
+}
+
+#[test]
+fn every_tree_strategy_runs_under_its_own_name_and_is_clean() {
+    for (strategy, used) in [(StrategyName::Lookahead, "lookahead"), (StrategyName::Restarts, "restarts"),
+                             (StrategyName::BaselineQbsp, "baseline_qbsp"), (StrategyName::Auto, "greedy")] {
+        for name in CUT_MODELS {
+            let (m, mut o) = (model(name), opts(Mode::Full, strategy));
+            o.params.insert("restarts".into(), 8.0);
+            let out = run(&m, &o);
+            assert_eq!(out.report["strategy_used"], used, "{name}");
+            assert!(!has_warning(&out, "STRATEGY_FALLBACK"), "{name} {used}");
+            assert_clean(&m, &out, &o);
+            assert_eq!(out.report["ok"], true, "{name} {used}: {}", out.report["errors"]);
+        }
+    }
+}
+
+#[test]
+fn lookahead_never_writes_more_polygon_bytes_than_greedy_on_the_models() {
+    for name in CUT_MODELS {
+        let m = model(name);
+        let (g, l) = (run(&m, &opts(Mode::Full, StrategyName::Greedy)), run(&m, &opts(Mode::Full, StrategyName::Lookahead)));
+        assert!(pgon_bytes(&l) <= pgon_bytes(&g), "{name}: lookahead {} greedy {}", pgon_bytes(&l), pgon_bytes(&g));
+    }
+}
+
+#[test]
+fn restarts_are_never_worse_than_greedy() {
+    for name in CUT_MODELS {
+        let (m, mut o) = (model(name), opts(Mode::Full, StrategyName::Restarts));
+        o.params.insert("restarts".into(), 16.0);
+        o.time_budget_ms = 120_000;
+        let (g, r) = (run(&m, &opts(Mode::Full, StrategyName::Greedy)), run(&m, &o));
+        assert!(pgon_bytes(&r) <= pgon_bytes(&g), "{name}: restarts {} greedy {}", pgon_bytes(&r), pgon_bytes(&g));
+    }
+}
+
+#[test]
+fn restarts_with_a_fixed_seed_do_not_depend_on_the_thread_count() {
+    let (m, mut o) = (model("foliage_cluster"), opts(Mode::Full, StrategyName::Restarts));
+    o.params.insert("restarts".into(), 12.0);
+    o.time_budget_ms = 120_000;
+    o.seed = 7;
+    o.threads = 1;
+    let a = run(&m, &o);
+    o.threads = 4;
+    let b = run(&m, &o);
+    assert_eq!(a.report["restarts_done"], 12);
+    assert_eq!(b.report["restarts_done"], 12);
+    assert!(same_arrays(a, b));
+}
+
+#[test]
+fn restarts_with_no_time_budget_are_plain_greedy() {
+    let (m, mut o) = (model("foliage_cluster"), opts(Mode::Full, StrategyName::Restarts));
+    o.time_budget_ms = 0;
+    let r = run(&m, &o);
+    assert_eq!(r.report["restarts_done"], 1);
+    assert!(same_arrays(r, run(&m, &opts(Mode::Full, StrategyName::Greedy))));
+}
+
+#[test]
+fn greedy_never_writes_more_polygon_bytes_than_the_classic_bsp() {
+    for name in CUT_MODELS {
+        let m = model(name);
+        let (g, q) = (run(&m, &opts(Mode::Full, StrategyName::Greedy)), run(&m, &opts(Mode::Full, StrategyName::BaselineQbsp)));
+        assert!(pgon_bytes(&g) <= pgon_bytes(&q), "{name}: greedy {} qbsp {}", pgon_bytes(&g), pgon_bytes(&q));
+    }
+}
+
+#[test]
+fn the_classic_bsp_splits_where_greedy_stops() {
+    // nested boxes have no conflict cycle: greedy writes one list, the classic BSP a tree
+    let (m, o) = (model("nested_glass_boxes"), opts(Mode::Full, StrategyName::BaselineQbsp));
+    let out = run(&m, &o);
+    assert!(count(&out, "split_nodes") > 0);
+    assert_clean(&m, &out, &o);
+}
+
+#[test]
+fn the_old_exporter_port_cuts_like_the_old_exporter_and_writes_one_flat_list() {
+    // old exporter: 12 -> 24 polygons on the nested boxes, with no need (tests/fixtures/README.md)
+    let (m, o) = (model("nested_glass_boxes"), opts(Mode::Full, StrategyName::BaselineOld));
+    let out = run(&m, &o);
+    assert_eq!(out.report["strategy_used"], "baseline_old");
+    assert_eq!((count(&out, "polys_out"), count(&out, "split_nodes")), (24, 0));
+    // every face is still covered and nothing is lost
+    let mut src: Vec<u32> = out.poly_source.clone();
+    src.sort();
+    src.dedup();
+    assert_eq!(src.len(), 12);
+    // a cube needs nothing even there
+    let out = run(&model("cube_opaque"), &o);
+    assert_eq!((count(&out, "polys_out"), count(&out, "cuts")), (6, 0));
+}
+
+#[test]
+fn auto_searches_only_when_greedy_is_over_a_budget() {
+    let m = model("foliage_cluster");
+    let greedy = run(&m, &opts(Mode::Full, StrategyName::Greedy));
+    let mut o = opts(Mode::Full, StrategyName::Auto);
+    o.params.insert("restarts".into(), 8.0);
+    let fits = run(&m, &o);
+    assert_eq!((&fits.report["strategy_used"], &fits.report["restarts_done"]), (&serde_json::json!("greedy"), &serde_json::json!(0)));
+
+    o.pgon_limit = pgon_bytes(&greedy) as u32 - 1;
+    let tight = run(&m, &o);
+    assert_eq!(tight.report["restarts_done"], 8, "{}", tight.report);
+    assert!(pgon_bytes(&tight) <= pgon_bytes(&greedy));
+    assert_clean(&m, &tight, &o);
+
+    // over the limit before any cut: no search can help, so none is run
+    o.pgon_limit = 100;
+    assert_eq!(run(&m, &o).report["restarts_done"], 0);
+}

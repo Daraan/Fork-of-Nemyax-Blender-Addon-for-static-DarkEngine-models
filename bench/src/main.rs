@@ -43,6 +43,7 @@ fn main() {
     let mut modes = vec!["full".to_string(), "partial".to_string()];
     let mut out_dir = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/out"));
     let mut models: Vec<PathBuf> = Vec::new();
+    let (mut params, mut seed, mut time_ms) = (std::collections::BTreeMap::new(), 0u64, 5000u64);
     let mut args = std::env::args().skip(1);
     let list = |s: Option<String>| s.expect("value").split(',').map(String::from).collect::<Vec<_>>();
     while let Some(a) = args.next() {
@@ -50,6 +51,13 @@ fn main() {
             "--strategies" => strategies = list(args.next()),
             "--modes" => modes = list(args.next()),
             "--out" => out_dir = args.next().expect("value").into(),
+            "--seed" => seed = args.next().expect("value").parse().expect("seed"),
+            "--time" => time_ms = args.next().expect("value").parse().expect("milliseconds"),
+            "--param" => {
+                let kv = args.next().expect("value");
+                let (k, v) = kv.split_once('=').expect("--param name=value");
+                params.insert(k.to_string(), v.parse::<f64>().expect("number"));
+            }
             p => {
                 let p = PathBuf::from(p);
                 if p.is_dir() {
@@ -64,7 +72,7 @@ fn main() {
         }
     }
     if models.is_empty() {
-        eprintln!("usage: bench [--strategies a,b] [--modes full,partial] [--out DIR] MODEL.json|DIR ...");
+        eprintln!("usage: bench [--strategies a,b] [--modes full,partial] [--seed N] [--time MS] [--param name=value]... [--out DIR] MODEL.json|DIR ...");
         std::process::exit(2);
     }
     let mut jsonl = String::new();
@@ -83,7 +91,8 @@ fn main() {
             for strategy in &strategies {
                 let mode_v: Mode = serde_json::from_value(json!(mode)).unwrap_or_else(|_| panic!("unknown mode {mode}"));
                 let strat_v: StrategyName = serde_json::from_value(json!(strategy)).unwrap_or_else(|_| panic!("unknown strategy {strategy}"));
-                let o = Options::new(mode_v, strat_v);
+                let mut o = Options::new(mode_v, strat_v);
+                (o.seed, o.time_budget_ms, o.params) = (seed, time_ms, params.clone());
                 let t = std::time::Instant::now();
                 let out = build(&mesh.as_mesh(), &o).expect("well-formed model");
                 let ms = t.elapsed().as_secs_f64() * 1000.0;
@@ -98,10 +107,11 @@ fn main() {
                 let codes: Vec<&str> = r["errors"].as_array().unwrap().iter().filter_map(|e| e["code"].as_str()).collect();
                 let ok = if r["ok"] == true && hard == 0 && structure == 0 { "yes".to_string() } else { format!("NO {}", codes.join(",")) };
                 writeln!(md, "| {name} | {mode} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {hard} | {band} | {ok} | {ms:.0} |",
-                    r["strategy_used"].as_str().unwrap(), c["polys_in"], c["polys_out"], c["cuts"], c["verts_new"],
+                    strategy, c["polys_in"], c["polys_out"], c["cuts"], c["verts_new"],
                     b["pgon_bytes"], b["node_bytes"], c["split_nodes"], c["depth_max"]).unwrap();
                 let row: Value = json!({ "model": name, "mode": mode, "strategy": strategy, "traversal": r["traversal"],
                     "counts": c, "budgets": b, "internal": r["internal"], "errors": codes,
+                    "strategy_used": r["strategy_used"], "restarts_done": r["restarts_done"], "seed": seed, "time_budget_ms": time_ms, "params": params,
                     "check": { "hard": hard, "band": band, "structure": structure }, "ms": ms });
                 writeln!(jsonl, "{row}").unwrap();
             }

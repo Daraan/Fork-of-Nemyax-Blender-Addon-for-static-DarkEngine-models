@@ -1,25 +1,57 @@
 //! The build pipeline and the report (core.md 3.3). Report shape and code order are the same
 //! as the pure-Python stub's.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
 use crate::geom::{Geo, Poly, PolyId};
-use crate::strategy::{Env, Greedy, NoSort, Stats, Strategy, Tree};
+use crate::strategy::{BaselineOld, BaselineQbsp, Env, Greedy, Lookahead, NoSort, Restarts, Stats, Strategy, Tree};
 use crate::{Depth, FLAG_TRANSLUCENT, FLAG_UNTEXTURED, InputError, MAX_TIME_BUDGET_MS, Mesh, Mode, Options, Output, OwnLists, StrategyName, VERSION, emit, validate};
 
 fn entry(code: &str, polys: &[u32], msg: String) -> Value {
     json!({ "code": code, "polys": polys, "msg": msg })
 }
 
-/// The strategy to run and whether it stands in for one that is not built yet.
-fn pick(name: StrategyName) -> (Box<dyn Strategy>, bool) {
-    match name {
-        StrategyName::None => (Box::new(NoSort), false),
-        StrategyName::Greedy | StrategyName::Auto => (Box::new(Greedy), false),
-        _ => (Box::new(Greedy), true),
+fn param(o: &Options, name: &str, default: f64) -> f64 {
+    o.params.get(name).copied().unwrap_or(default)
+}
+
+/// The search of `restarts` and of `auto` (core.md 5.3). Tuned by `params`: `restarts`,
+/// `top_k`, `temperature`.
+fn restarts(o: &Options, deadline: Instant) -> Restarts {
+    Restarts {
+        count: param(o, "restarts", 64.0).max(1.0) as usize,
+        top_k: param(o, "top_k", 4.0).max(1.0) as usize,
+        temperature: param(o, "temperature", 40.0).max(1e-9),
+        seed: o.seed,
+        threads: o.threads as usize,
+        deadline,
     }
+}
+
+/// `auto` starts as greedy; `run` adds the search if the result is over a budget.
+fn pick(o: &Options, deadline: Instant) -> Box<dyn Strategy> {
+    match o.strategy {
+        StrategyName::None => Box::new(NoSort),
+        StrategyName::Greedy | StrategyName::Auto => Box::new(Greedy),
+        StrategyName::Lookahead => {
+            Box::new(Lookahead { width: param(o, "lookahead_width", 8.0).max(1.0) as usize, depth: param(o, "lookahead_depth", 1e9).max(0.0) as usize })
+        }
+        StrategyName::Restarts => Box::new(restarts(o, deadline)),
+        StrategyName::BaselineOld => Box::new(BaselineOld),
+        StrategyName::BaselineQbsp => Box::new(BaselineQbsp),
+    }
+}
+
+/// One complete build with one strategy.
+struct Built {
+    geo: Geo,
+    stats: Stats,
+    sub_cuts: Vec<u64>,
+    e: emit::Emitted,
+    t_build: f64,
+    t_emit: f64,
 }
 
 pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
@@ -29,12 +61,9 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     let corners = |p: usize| (m.poly_loop_start[p + 1] - m.poly_loop_start[p]) as u64;
     let rec_size = |p: usize| 13 + if m.poly_flags[p] & FLAG_UNTEXTURED != 0 { 4 } else { 6 } * corners(p);
 
-    let (strategy, fallback) = pick(o.strategy);
+    let deadline = t0 + Duration::from_millis(o.time_budget_ms.min(MAX_TIME_BUDGET_MS));
+    let strategy = pick(o, deadline);
     let (mut warnings, mut errors): (Vec<Value>, Vec<Value>) = (Vec::new(), Vec::new());
-    if fallback {
-        let asked = serde_json::to_value(o.strategy).unwrap();
-        warnings.push(entry("STRATEGY_FALLBACK", &[], format!("strategy {asked} is not built yet, used '{}'", strategy.name())));
-    }
     let want = if o.mode == Mode::Partial { Depth::ZbufferOpaque } else { Depth::Painter };
     if o.traversal.depth != Depth::Auto && o.traversal.depth != want {
         warnings.push(entry("DEPTH_MODE_MISMATCH", &[], format!("mode {:?} is checked as {:?}", o.mode, o.traversal.depth)));
@@ -87,41 +116,53 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
         return Ok(Output { report, ..Default::default() });
     }
 
-    let mut loop_id = 0u32;
-    let polys: Vec<Poly> = (0..p_count)
-        .map(|p| {
-            let (a, b) = (m.poly_loop_start[p] as usize, m.poly_loop_start[p + 1] as usize);
-            let poly = Poly { verts: m.loop_vertex[a..b].to_vec(), corners: (loop_id..loop_id + (b - a) as u32).collect(), src: p as u32 };
-            loop_id += (b - a) as u32;
-            poly
-        })
-        .collect();
-    let mut geo = Geo::new(
-        m.vertices.iter().map(|v| v.map(|x| x as f64)).collect(),
-        val.planes.iter().map(|pl| pl.map(|x| x as f64)).collect(),
-        val.dev.clone(),
-        polys,
-    );
-
-    let t1 = Instant::now();
-    let mut stats = Stats::default();
-    let (mut trees, mut opaque, mut sub_cuts): (Vec<Tree>, Vec<Vec<PolyId>>, Vec<u64>) = (Vec::new(), Vec::new(), Vec::new());
-    for (s, polys) in by_sub.iter().enumerate() {
-        // partial mode: opaque polygons are drawn first, unordered and uncut; the tree
-        // covers the translucent ones only
-        let ordered = |p: &&u32| o.mode == Mode::Full || m.poly_flags[**p as usize] & FLAG_TRANSLUCENT != 0;
-        let set: Vec<PolyId> = polys.iter().filter(ordered).copied().collect();
-        opaque.push(polys.iter().filter(|p| !ordered(p)).copied().collect());
-        let cuts_before = geo.cuts;
-        let mut env = Env { geo: &mut geo, flags: m.poly_flags, eps: val.eps[s], subobject: s as u32, own_lists: o.traversal.own_lists, stats: &mut stats };
-        trees.push(strategy.build(set, &mut env));
-        sub_cuts.push((geo.cuts - cuts_before) as u64);
+    let attempt = |strategy: &dyn Strategy| -> Built {
+        let mut loop_id = 0u32;
+        let polys: Vec<Poly> = (0..p_count)
+            .map(|p| {
+                let (a, b) = (m.poly_loop_start[p] as usize, m.poly_loop_start[p + 1] as usize);
+                let poly = Poly { verts: m.loop_vertex[a..b].to_vec(), corners: (loop_id..loop_id + (b - a) as u32).collect(), src: p as u32 };
+                loop_id += (b - a) as u32;
+                poly
+            })
+            .collect();
+        let mut geo = Geo::new(
+            m.vertices.iter().map(|v| v.map(|x| x as f64)).collect(),
+            val.planes.iter().map(|pl| pl.map(|x| x as f64)).collect(),
+            val.dev.clone(),
+            polys,
+        );
+        let t1 = Instant::now();
+        let mut stats = Stats::default();
+        let (mut trees, mut opaque, mut sub_cuts): (Vec<Tree>, Vec<Vec<PolyId>>, Vec<u64>) = (Vec::new(), Vec::new(), Vec::new());
+        for (s, polys) in by_sub.iter().enumerate() {
+            // partial mode: opaque polygons are drawn first, unordered and uncut; the tree
+            // covers the translucent ones only
+            let ordered = |p: &&u32| o.mode == Mode::Full || m.poly_flags[**p as usize] & FLAG_TRANSLUCENT != 0;
+            let set: Vec<PolyId> = polys.iter().filter(ordered).copied().collect();
+            opaque.push(polys.iter().filter(|p| !ordered(p)).copied().collect());
+            let cuts_before = geo.cuts;
+            let mut env = Env { geo: &mut geo, flags: m.poly_flags, eps: val.eps[s], subobject: s as u32, own_lists: o.traversal.own_lists, stats: &mut stats };
+            trees.push(strategy.build(set, &mut env));
+            sub_cuts.push((geo.cuts - cuts_before) as u64);
+        }
+        let t_build = ms(t1);
+        let t2 = Instant::now();
+        let e = emit::emit(m, &o.traversal, &geo, &val.planes, &trees, &opaque);
+        Built { geo, stats, sub_cuts, e, t_build, t_emit: ms(t2) }
+    };
+    let over = |b: &Built| b.e.pgon_bytes.saturating_sub(o.pgon_limit as u64) + b.e.node_bytes.saturating_sub(o.node_limit as u64);
+    let mut built = attempt(&*strategy);
+    let (mut used, mut restarts_done) = (strategy.name(), built.stats.restarts_done);
+    // auto: search only if greedy is over a budget that the input itself fits
+    if o.strategy == StrategyName::Auto && over(&built) > 0 && input_bytes <= o.pgon_limit as u64 && o.time_budget_ms > 0 {
+        let searched = attempt(&restarts(o, deadline));
+        restarts_done = searched.stats.restarts_done;
+        if (over(&searched), searched.e.pgon_bytes) < (over(&built), built.e.pgon_bytes) {
+            (built, used) = (searched, "restarts");
+        }
     }
-    let t_build = ms(t1);
-
-    let t2 = Instant::now();
-    let e = emit::emit(m, &o.traversal, &geo, &val.planes, &trees, &opaque);
-    let t_emit = ms(t2);
+    let Built { geo, stats, sub_cuts, e, t_build, t_emit } = built;
     let mut out = e.out;
     let polys_out = out.poly_source.len() as u64;
     let verts = (v_count + out.new_vertices.len()) as u64;
@@ -169,5 +210,7 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
         warnings,
         errors,
     );
+    out.report["strategy_used"] = json!(used);
+    out.report["restarts_done"] = json!(restarts_done);
     Ok(out)
 }

@@ -51,6 +51,7 @@ pub struct CutPlan {
 type PoolKey = ([u32; 3], [u32; 3], [u64; 4]);
 
 /// All geometry of one build: input polygons, fragments, new vertices, derived corners.
+#[derive(Clone)]
 pub struct Geo {
     /// Positions of all vertices, input then new, as the f32 values that get written.
     pub pos: Vec<V3>,
@@ -244,6 +245,27 @@ impl Geo {
         Some((f, f + 1))
     }
 
+    /// A point to roll back to: everything cut after it can be undone.
+    pub fn mark(&self) -> [usize; 5] {
+        [self.polys.len(), self.new_vertices.len(), self.corner_src.len(), self.cuts, self.uncuttable]
+    }
+
+    /// Undoes every cut made since `mark`.
+    pub fn rollback(&mut self, mark: [usize; 5]) {
+        let [polys, verts, corners, cuts, uncuttable] = mark;
+        self.polys.truncate(polys);
+        self.new_vertices.truncate(verts);
+        self.new_vert_src.truncate(verts);
+        self.new_vert_t.truncate(verts);
+        self.new_vert_subobject.truncate(verts);
+        self.pos.truncate(self.n_in_verts + verts);
+        self.corner_src.truncate(corners);
+        self.corner_t.truncate(corners);
+        let limit = (self.n_in_verts + verts) as u32;
+        self.pool.retain(|_, v| *v < limit);
+        (self.cuts, self.uncuttable) = (cuts, uncuttable);
+    }
+
     /// Sign of the polygon's centroid against the plane; the fallback side for a straddler
     /// that cannot be cut.
     pub fn centroid_side(&self, plane_src: u32, poly: &Poly) -> f64 {
@@ -281,6 +303,17 @@ mod tests {
         assert_eq!(g.corner_src.len(), 2);
         assert_eq!(g.polys[f as usize].corners.iter().filter(|&&c| c >= 8).count(), 2);
         assert_eq!(Geo::cut_plan(&[-1, -1, 1, 1]), Some(CutPlan { front: 4, back: 4, crossings: 2 }));
+    }
+
+    #[test]
+    fn a_rolled_back_cut_leaves_no_trace_and_can_be_made_again() {
+        let mut g = geo(&QUAD);
+        let mark = g.mark();
+        let first = g.cut(0, 1, 1e-6, 0).unwrap();
+        let verts = g.new_vertices.clone();
+        g.rollback(mark);
+        assert_eq!((g.polys.len(), g.pos.len(), g.new_vertices.len(), g.corner_src.len(), g.cuts), (2, 8, 0, 0, 0));
+        assert_eq!((g.cut(0, 1, 1e-6, 0).unwrap(), &g.new_vertices), (first, &verts));
     }
 
     #[test]
