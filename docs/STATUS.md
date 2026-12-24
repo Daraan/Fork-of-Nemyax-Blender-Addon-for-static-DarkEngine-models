@@ -233,6 +233,26 @@ this).
   both versions, installs, and `test_operator.py -- --installed` passes with the native wheel.
 - Note: `budgets.verts` counts vertices before Python merges equal positions (mixed 40 vs 36 written).
 
+### C strategies + checks, D review fixes (2026-12-24; core/bsp e634701 and addon/wrapper b1fec65, merged as 4bbdf95 / bafa32d)
+- C: lookahead (obeys `time_budget_ms`, user decision in C's session; warning TIME_BUDGET_REACHED),
+  restarts, baseline_qbsp, baseline_old, auto; opt-in free planes (`params.free_planes`, off);
+  SLIVER / T_JUNCTION counted; order_check CLI (`bin2json.py`, `order_check OUT.json --sweep`) and raster
+  check; seeded generators; 11 simple bench models in `bench/models/` with reasoned minimums.
+- D (user's /code-review in D's session): cut-vertex pool keyed by subobject (core bug: cloned child
+  subobjects shared cut vertices; C cherry-picked it as 68d3430), stub-only zip no longer ships a stale
+  `_native.pyd`, test_greedy case `clones`.
+- **Verified by me on the merged tree 4bbdf95** (uv 3.11, wheel rebuilt): core cargo 15+34+8+4,
+  order_check 16+5, test_darkbsp OK, test_roundtrip OK, regression 51/51, binreader 47/47, json 11/11,
+  test_features, test_encode, test_greedy 0 failed, `bench/models/gen_models.py --check` exit 0;
+  Blender 4.5.18 + 5.3.1 regression 51/51, test_greedy and test_operator 0 failed; zip with the native
+  wheel validates, installs, `test_operator.py -- --installed` (no `--factory-startup`) 0 failed, backend
+  native. All exit 0.
+- C's numbers (unverified): simple models greedy = reasoned minimum except shrub 26 vs 22 (lookahead 22)
+  and bottles_in_crate 4 vs 0 (0 only with free planes). DTrees full mode does not fit with any strategy
+  (greedy 5168 faces, lookahead at 2 min 5104); partial fits with no cut.
+- Open for the user: (2) `auto` uses lookahead instead of restarts when over budget? (3) keep free planes
+  (needs encoder support in D) or delete? Plus the -0.0 decision.
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
@@ -247,5 +267,5 @@ this).
 | B2 | done | none | `docs/research/algorithms.md` |
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
 | A  | done (S0 session, stopped) | cleanup/a 580a6d8 | merged into task branch |
-| C  | paused (usage limit), session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp cdd8efe | M0+M1 merged; next lookahead/restarts |
-| D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper b17aaf0 | b17aaf0 merged; idle, waiting for the -0.0 decision |
+| C  | done/idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp e634701 | merged; idle, waiting for decisions 2 and 3 |
+| D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper b1fec65 | b1fec65 merged; idle, waiting for the -0.0 decision |
