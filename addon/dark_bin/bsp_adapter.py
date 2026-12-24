@@ -74,12 +74,14 @@ def default_mode():
 
 def mesh_buffers(ir, flag_translucent):
     """darkbsp.Mesh fields from the IR: subobjects concatenated in index order, planes = the
-    values the writer writes, sphere = the node sphere the writer writes."""
+    values the writer writes, sphere = the node sphere the writer writes, placement and joint =
+    the matrix and motion the writer writes to the subobject record (root: identity, fixed)."""
     b = {k: array(t) for k, t in (("vertices", "f"), ("poly_loop_start", "I"),
                                   ("loop_vertex", "I"), ("poly_flags", "B"),
                                   ("poly_subobject", "I"), ("subobj_parent", "i"),
                                   ("subobj_sphere", "f"), ("subobj_anchor", "f"),
-                                  ("poly_planes", "f"))}
+                                  ("poly_planes", "f"), ("subobj_basis", "f"),
+                                  ("subobj_motion", "B"), ("subobj_range", "f"))}
     b["poly_loop_start"].append(0)
     mats = ir["materials"]
     base = 0
@@ -98,6 +100,11 @@ def mesh_buffers(ir, flag_translucent):
         b["subobj_sphere"].extend(unpack("<4f", writer.encode_sphere(*writer._local_bbox(vs))))
         m = sub["matrix"]
         b["subobj_anchor"].extend([0.0] * 3 if s == 0 else [m[0][3], m[1][3], m[2][3]])
+        b["subobj_basis"].extend([float(i == j) for i in range(3) for j in range(3)] if s == 0
+                                 else [m[i][j] for i in range(3) for j in range(3)])
+        motion = sub.get("motion") or {"type": "none", "min": 0.0, "max": 0.0}  # as writer.py
+        b["subobj_motion"].append(0 if s == 0 else writer.MOTION_TYPES[motion["type"]])
+        b["subobj_range"].extend([0.0, 0.0] if s == 0 else [motion["min"], motion["max"]])
         base += len(vs)
     return b
 
@@ -128,6 +135,9 @@ def build(ir, mode=None, strategy="auto", time_budget_s=5.0, preset="H0",
     report["wall_ms"] = wall_ms
     report["free_planes"] = bool(free_planes)
     report["sweep_planes"] = int(sweep_planes)
+    for w in report.get("warnings", []):  # SUBOBJECT_MOTION / _UNORDERED / _BASIS name them
+        if "subobjects" in w:
+            w["names"] = [ir["subobjects"][s]["name"] for s in w["subobjects"]]
     return out, report
 
 
@@ -175,6 +185,7 @@ def report_lines(report, summary=None):
             polys = e.get("polys", [])
             hint = f" -> {HINTS[e.get('code')]}" if kind == "errors" and e.get("code") in HINTS else ""
             lines.append(f"{kind[:-1]}: {e.get('code')} {e.get('msg', '')}{hint}"
+                         + (f" (subobjects {', '.join(e['names'])})" if e.get("names") else "")
                          + (f" (polygons {', '.join(map(str, polys[:10]))}"
                             f"{'...' if len(polys) > 10 else ''})" if polys else ""))
     return lines

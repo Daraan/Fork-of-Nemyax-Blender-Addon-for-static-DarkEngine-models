@@ -64,7 +64,7 @@ def export(name, setup=True, **props):
     path = os.path.join(out_dir, name + ".bin")
     if os.path.exists(path):
         os.remove(path)
-    opts = dict(cases.options("tree", by_name[name][1]), bsp_strategy="none", **props)
+    opts = dict(cases.options("tree", by_name[name][1]), **{"bsp_strategy": "none", **props})
     try:
         result = bpy.ops.export_scene.dark_bin(filepath=path, **opts)
     except RuntimeError as e:  # {'ERROR'} reports raise in background mode
@@ -112,6 +112,12 @@ bpy.ops.export_scene.dark_bin(filepath=os.path.join(out_dir, "bottles_partial.bi
 text = "\n".join(report()["lines"])
 check(mode.default == "default" and "weaker" in mode.enum_items["partial"].name.lower()
       and "mode partial (weaker" in text, f"partial labelled weaker (default {mode.default}): {report()['lines'][3:]}")
+# child joints reach the core: arm and lever sweep into the base, the knob runs through the door
+result, _ = export("subobjects_joints", bsp_strategy="greedy")
+text = "\n".join(report()["lines"])
+check(result == {"FINISHED"} and "SUBOBJECT_MOTION" in text and "(subobjects @s06arm, @s01lever)" in text
+      and "SUBOBJECT_UNORDERED" in text and "(subobjects @s02knob)" in text,
+      f"subobjects_joints greedy: report names the subobjects: {report()['lines'][3:]}")
 
 # 1c. -0.0 fix on by default (writer.FIX_ZERO_NORMALS): no -0.0 normal, nested_glass_boxes 7 -> 6
 default = bpy.ops.export_scene.dark_bin.get_rna_type().properties["fix_zero_normals"].default

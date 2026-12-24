@@ -50,7 +50,7 @@ package falls back to its pure-Python stub (no sorting), and `test_greedy.py` fa
 ```powershell
 $PY311 = uv python find 3.11
 python tests/wrapper/test_encode.py   # Result path == .none fixtures; hand-built split Result round trip
-& $PY311 tests/wrapper/test_greedy.py # native core, strategy greedy: cuts, budgets, planes, lights, DBL, free and sweep planes
+& $PY311 tests/wrapper/test_greedy.py # native core, strategy greedy: cuts, budgets, planes, lights, DBL, free and sweep planes, child joints; every file through order_check
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_greedy.py   # same, from scenes
 python tests/wrapper/test_features.py # WIP material switches: DBL copies, bright type, TRANSP/ILLUM aux
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_operator.py   # repo add-on
