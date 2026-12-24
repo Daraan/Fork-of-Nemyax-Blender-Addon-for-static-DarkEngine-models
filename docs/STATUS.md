@@ -355,6 +355,17 @@ this).
   unchanged (the header/subobject names come from object names, at most 8 bytes). Attached as
   `dark_bin_testpkg_2026-12-24_v5.zip`. Proposed to the user: exporter warning for file names over 15.
 
+### DromEd result: depth-test probe (2026-12-24, user's test on another PC with v5 files)
+- User report: zwrong left (opaque, near red drawn first): red square not visible from the front, "rendered
+  behind and moves with the camera". zwrong right (wall first, glass behind drawn after): red square looks
+  transparent, mixes with the background. zright: red square solid and visible. Right half shows a missing
+  texture in both files (which face: asked).
+- My reading: within one object NewDark draws faces in list order with no depth test between them, for
+  opaque-opaque and translucent-over-opaque alike. **Partial mode is not safe; full mode is required.**
+  Also confirms list order = draw order (first drawn first, later paints over), as H0 assumes.
+- Consequence: DTrees (full: ~5100 faces, ~144 kB vs 65.5 kB; C's lower-bound estimate 62.7-78.5 kB) does
+  not fit one model with any strategy; it needs a simpler or split model.
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
