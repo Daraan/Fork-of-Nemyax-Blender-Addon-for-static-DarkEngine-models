@@ -401,6 +401,18 @@ this).
 - D briefed to pass `subobj_basis` / `subobj_motion` / `subobj_range` and show the new warnings. Then
   package v7 for the user.
 
+### Child joints passed, package v7 (2026-12-24; addon/wrapper 19f5a46, merged as 6992df1)
+- D passes `subobj_basis` / `subobj_motion` / `subobj_range` (root identity), report names subobjects in
+  warnings; encoder needed no change (after-lists, forced free planes confirmed). test_greedy runs every file
+  through order_check with exact expected counts; new rotated_child case (across 0 with buffers, 1 without).
+- **Verified by me on 6992df1**: regression 51/51, binreader 47/47, json 11/11, test_features, test_encode,
+  test_greedy (no SKIP); Blender 4.5.18 + 5.3.1 regression, test_greedy, test_operator 0 failed. All exit 0.
+- Package v7 attached (`dark_bin_testpkg_2026-12-24_v7.zip`): fresh operator exports, stock textures, short
+  names, plugin from 6992df1 (installs, `--installed` 0 failed in both). order_check on 48 full/free files:
+  40 clean, 8 = subobjects variants with the expected 21 knob/door pairs. Changed vs v6: subobjects family and
+  doors (sizes), feat (order, same size).
+- Stale: core.md line ~315 says free planes only with `params.free_planes = 1` (D's note). Queue for C.
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
@@ -416,4 +428,4 @@ this).
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
 | A  | done (S0 session, stopped) | cleanup/a 580a6d8 | merged into task branch |
 | C  | idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 6f6ab31 | merged |
-| D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper 1c96e9f | working: pass child joints to the core |
+| D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper 19f5a46 | merged; idle |
