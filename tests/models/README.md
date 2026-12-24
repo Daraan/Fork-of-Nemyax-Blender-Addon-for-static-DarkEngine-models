@@ -56,7 +56,8 @@ Polygon bytes assume v4 textured records (`13 + 6n`) and that no polygon is drop
 ```
 
 Rules:
-- Exactly one root (`parent: null`), and it comes first. A parent comes before its children.
+- Exactly one root (`parent: null`), and it comes first. Subobjects are in depth-first order:
+  a parent, then each child's whole subtree (the order the exporter writes).
 - `v`: indices into this subobject's `vertices`, 3 or more, any convex planar n-gon.
   The front side is counter-clockwise (right-hand rule, Blender convention). Polygons are
   single-sided.

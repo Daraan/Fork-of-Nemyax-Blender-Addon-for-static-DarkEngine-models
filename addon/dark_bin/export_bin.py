@@ -580,7 +580,7 @@ def material_ir(m, use_node_image):
         emission = max(emission_in.default_value[:-1]) * shaders['Emission Strength'].default_value
     # Alpha = 1 is fully visible, as is alpha = 0! Low values are more transparent.
     alpha = shaders["Alpha"].default_value
-    return {"name": name, "alpha": alpha, "emission": emission, "transparent": alpha < 1.0}
+    return {"name": name, "alpha": alpha, "emission": emission, "transparent": 0.0 < alpha < 1.0}
 
 
 def subobject_ir(sub):

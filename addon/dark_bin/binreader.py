@@ -235,28 +235,38 @@ def write_bin(m):
 def tree_depth(m):
     """Longest chain of nodes from node offset 0, following subobject (+3), split (behind,
     front) and call links. A subobject node and the node after it count as two levels."""
+    if not m["nodes"]:
+        return 0
     by_off = {n["offset"]: n for n in m["nodes"]}
-    sizes = {n["offset"]: len(_pack_node(n)) for n in m["nodes"]}
-    memo = {}
 
-    def depth(off, path):
-        if off in memo:
-            return memo[off]
-        if off in path or off not in by_off:
-            raise BinFormatError(f"node link to {off} is a loop or does not start a node")
+    def kids(off):
         n = by_off[off]
-        kids = []
         if n["type"] == NODE_SUBOBJ:
-            kids = [off + sizes[off]]
-        elif n["type"] == NODE_SPLIT:
-            kids = [n["behind"], n["front"]]
-        elif n["type"] == NODE_CALL:
-            kids = [n["call"]]
-        d = 1 + max((depth(k, path | {off}) for k in kids), default=0)
-        memo[off] = d
-        return d
+            return [off + 3]
+        if n["type"] == NODE_SPLIT:
+            return [n["behind"], n["front"]]
+        if n["type"] == NODE_CALL:
+            return [n["call"]]
+        return []
 
-    return depth(0, frozenset()) if m["nodes"] else 0
+    # Iterative post-order DFS (BSP trees can be deeper than Python's recursion limit).
+    depth = {}
+    on_path = set()
+    stack = [(0, False)]
+    while stack:
+        off, done = stack.pop()
+        if done:
+            on_path.discard(off)
+            depth[off] = 1 + max((depth[k] for k in kids(off)), default=0)
+            continue
+        if off in depth:
+            continue
+        if off in on_path or off not in by_off:
+            raise BinFormatError(f"node link to {off} is a loop or does not start a node")
+        on_path.add(off)
+        stack.append((off, True))
+        stack.extend((k, False) for k in kids(off) if k not in depth)
+    return depth[0]
 
 
 def summary(m):

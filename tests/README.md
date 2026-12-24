@@ -16,6 +16,7 @@ $env:BLENDER_USER_RESOURCES = "$env:TEMP\dark_bin_tests"
 python tests/models/gen_models.py; git diff --exit-code tests/models   # JSON regenerates identically
 python tests/test_regression.py      # stored IR -> writer -> bytes == fixtures (45 cases)
 python tests/test_binreader.py       # every fixture round-trips through the reader
+python tests/test_json_models.py     # raw JSON models -> IR -> writer: structure == fixtures
 python addon/dark_bin/binreader.py --roundtrip tests/fixtures/subobjects.vgs.bin   # one summary
 ```
 
@@ -61,3 +62,4 @@ New-Item -ItemType Directory -Force addon/dist | Out-Null
 | `fixtures/` | `.bin` fixtures, `expected.txt`, IR dumps, the minimally fixed main exporter |
 | `test_regression.py` | byte regression (Blender or plain Python) |
 | `test_binreader.py` | reader round trip and consistency |
+| `test_json_models.py` | writer on the raw JSON models via `addon/dark_bin/testmodel.py` (structural) |
