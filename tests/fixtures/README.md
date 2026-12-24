@@ -1,0 +1,40 @@
+# `.bin` fixtures
+
+**Captured with the minimally fixed main exporter** (`main_fixed/io_scene_dark_bin.py`, which is
+`main:io_scene_dark_bin.py` plus the fixes below). The restructured exporter in `addon/dark_bin/`
+must reproduce every file byte for byte (`tests/README.md`).
+
+- Name: `<case>.<sorting>.bin`, sorting = `vgs` (UI default), `none` or `bsp`.
+- Cases: every `tests/models/*.json` plus `dtrees_3b_lod` (`3bLeavesLod2` + `3bTrunkLod` from
+  `tests/models/DTrees292.blend`). Definition: `tests/blender/cases.py`.
+- Options: the exporter UI defaults (Use Alpha, Use Emission, image instead of material name,
+  origin = bounding box centre) and `export_filter = all` on a scene that holds only the case.
+- Captured in Blender 4.5.18 and 5.3.1: all 29 files are identical across the two versions, and
+  two separate 4.5.18 runs gave identical files.
+- Recapture: `blender -b --factory-startup --python-exit-code 1 --python tests/blender/capture_fixtures.py -- <dir>`
+
+## Minimal fixes to main (byte-neutral by intent)
+
+See `git diff --no-index io_scene_dark_bin.py tests/fixtures/main_fixed/io_scene_dark_bin.py`
+(the root file is unchanged main).
+
+| Fix | Where | Why |
+|---|---|---|
+| A1 | `Model.__init__`, aux data | Blender 4.0 renamed Principled `Emission` to `Emission Color` and added `Emission Strength` (default colour white, strength 0). Unfixed: `KeyError: 'Emission'` on every model. 2.83 had no strength socket, so emission = max(R,G,B) of the colour meant "colour × 1"; the fix uses max(R,G,B) × strength. Default materials give 0, as in 2.83. |
+| A2 | `extend_verts`, `extend_loops`, `extend_faces`, `gather_materials` | Main assigned vertex, UV, light and normal indices in `set` iteration order. These sets hold `bytes`/tuples, and Blender runs Python with hash randomization, so every export numbered them differently (A1-only main: all 14 tested outputs differed between two runs, same sizes). Material order came from a `set` of `Material` objects (pointer hashes). Fix: insertion-ordered dicts, i.e. first-occurrence order; materials in object order, then slot order. The file content is the same up to index numbering. |
+| A3 | `do_bsp`, `slash` | Same problem with `set`s of `BMFace` (pointer hashes): set order decided `rate()` ties and the `bisect_plane` geometry order, so the BSP result changed between runs, sizes included (`mixed.bsp` 2416 vs 2243 B, `nested_glass_boxes.bsp` 2133 vs 2165 B). Fix: insertion-ordered dicts. The algorithm is unchanged. |
+
+Test-side, not an exporter change: `DTrees292.blend` has two materials without a node tree
+(`replBark`, `replace1.gif`). Main crashes on such materials (`m.node_tree.nodes`), in any
+Blender version. 5.x converts them to node trees on load, 4.5 does not. `cases.py` enables
+nodes on them so both versions export the same input.
+
+## Cases the exporter rejects (no fixture file)
+
+| Case | Sorting | Error |
+|---|---|---|
+| `big_over_offset` | all | `struct.error: ushort format requires 0 <= number <= 65535` (a polygon starts after byte 65535) |
+| `dtrees_3b_lod` | `bsp` | same: BSP cuts push the polygon chunk past the u16 offsets |
+
+Main raises this `struct.error` from `Model.__init__`, outside the `try` that should turn it into
+"too many polygons", so the operator would show a Python traceback instead of the message.
