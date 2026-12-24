@@ -262,7 +262,7 @@ equal bits (one light entry on a smooth edge, not two).
 | `node_offset` | u32[N] | Byte offset in the node chunk |
 | `node_a`, `node_b` | i32[N] | split: node indices for the `node_behind` and `node_front` fields, already mapped by the traversal model (fork nodes: not mapped, see below). call: `node_a` = callee. subobj: `node_a` = subobject index. Unused = −1. |
 | `node_plane` | f32[4·N] | split: normal and the d to write (sign applied). Fork node: all four 0.0. Other types: 0.0. |
-| `node_plane_poly` | i32[N] | split: input polygon whose stored normal index Python reuses. −1 with an all-zero `node_plane` = fork node. −1 with a non-zero plane = free plane, Python adds a normal entry; produced only with `params.free_planes = 1` (5.3), which is off by default, and the writer may reject it. Other types: −1. |
+| `node_plane_poly` | i32[N] | split: input polygon whose stored normal index Python reuses. −1 with an all-zero `node_plane` = fork node. −1 with a non-zero plane = free plane: Python writes its normal into the node's subobject's normal range (a new entry, or an equal one reused, byte-wise like polygon normals); produced only with `params.free_planes = 1` (5.3), off by default. A non-finite plane, or a zero normal with `node_plane_poly` ≥ 0, is refused (`EncodeError`). Other types: −1. |
 | `node_sphere` | f32[4·N] | Copied from `subobj_sphere` |
 | `node_list_start` | u32[N+1] | Range of this node's polygon list in `node_list` |
 | `node_list` | u32[…] | Output polygon ids, in the order to write them |
@@ -276,8 +276,8 @@ list entries are `poly_offset[id]`.
 (and by the stub), not by Python. It is the layout of `writer.py:_encode_nodes`:
 
 - A fork is `node_type` 1 with `node_plane_poly = −1` and `node_plane` all zero. Python writes
-  **normal index 0 and d 0.0**. A zero normal can never be a real plane, so this stays unambiguous
-  when free planes are added.
+  **normal index 0 and d 0.0**. A zero normal can never be a real plane, so a fork stays
+  distinguishable from a free plane (non-zero normal).
 - k children give k − 1 fork nodes in a row. The first carries the whole polygon list with
   `node_before` = list length (after = 0); the others have empty lists.
 - `node_a` (the `node_behind` field) = the `subobj` node of child i. `node_b` (the `node_front`
@@ -625,8 +625,11 @@ straddle each other's plane form a cycle that no polygon plane resolves without 
 the faces do not touch. Where every polygon plane of a node has to cut something, the driver then
 also tries planes that pass between such a pair (normal = an edge of one crossed with an edge of
 the other, halfway in the gap) and keeps those that cut nothing. Such a split node has
-`node_plane_poly = −1` and a non-zero plane (3.3); the wrapper's encoder does not accept that yet,
-which is why the option is off. Measured gain: 2 to 4 % fewer cuts (section 7.1). Free planes that
+`node_plane_poly = −1` and a non-zero plane (3.3); the wrapper's encoder writes it with a normal
+entry of its own subobject, and the export option "Free split planes" passes the param
+(`bsp_adapter.DEFAULT_FREE_PLANES`, `False` until the user decides the default). A free plane's
+normal can carry −0.0 components; it then gets its own entry beside a value-equal polygon normal,
+and `fix_zero_normals` (IR face normals only) does not fold it. Measured gain: 2 to 4 % fewer cuts (section 7.1). Free planes that
 cut something were tried and dropped: greedy and lookahead both got worse with them.
 
 ### 5.4 Modes and hierarchy
