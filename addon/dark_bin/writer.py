@@ -135,10 +135,14 @@ def _tree(subs):
 
 # --- IR transforms --------------------------------------------------------------------------
 
-# WIP branch normal fix: face normal components -0.0 -> 0.0. Changes 30 existing fixtures
-# (sign bits; nested_glass_boxes.bsp also merges two normals). Off until the user decides; the
-# one line to flip. The double-sided copies never produce -0.0 either way.
-FIX_ZERO_NORMALS = False
+# WIP branch normal fix: face normal components -0.0 -> 0.0. On by the user's decision
+# (2026-12-24). It changes the bytes of 30 existing fixtures (sign bits; nested_glass_boxes.bsp
+# also merges two normals), so the fixture tests pin it off (tests/blender/cases.py OPTIONS).
+# The double-sided copies never produce -0.0 either way.
+# TODO(user): check the files for differences: compare exports with the fix on and off in
+# DromEd (negzero_fix_on.bin / negzero_fix_off.bin, a fixture model such as
+# nested_glass_boxes), then remove this TODO.
+FIX_ZERO_NORMALS = True
 
 
 def fix_zero_normals(ir):

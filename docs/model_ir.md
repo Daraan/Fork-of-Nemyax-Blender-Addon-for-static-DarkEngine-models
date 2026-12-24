@@ -89,9 +89,11 @@ Blender fixtures in structure but not byte for byte (`tests/test_json_models.py`
 ## IR transforms (`writer.py`, run by `extract_ir` before any sort or BSP build)
 
 - `fix_zero_normals(ir)`: face normal components `-0.0` become `0.0` (the WIP branch's fix in
-  `extend_faces`). It changes the bytes of 30 existing fixtures (sign bits; in
-  `nested_glass_boxes.bsp` two normals merge), so it is off: operator switch "Positive zero in
-  normals" (`fix_zero_normals`), default `writer.FIX_ZERO_NORMALS = False`, the one line to flip.
+  `extend_faces`). On by default since 2026-12-24 (user's decision): operator switch "Positive
+  zero in normals" (`fix_zero_normals`), default `writer.FIX_ZERO_NORMALS = True`. It changes the
+  bytes of 30 existing fixtures (sign bits; in `nested_glass_boxes.bsp` two normals merge), so
+  the fixture tests pin it off (`tests/blender/cases.py` OPTIONS). Open: the user checks the
+  files for differences in DromEd (TODO at the flag).
 - `double_sided(ir, face_ids)`: after each polygon of a `double_sided` material, a copy with
   reversed `v` and `uv`, normal `0.0 - c` (never `-0.0`), `ln` = the original's light normals
   (its `ln`, else its vertex normals) reversed and negated, and `d` negated when present. Same
