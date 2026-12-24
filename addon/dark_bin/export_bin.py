@@ -5,6 +5,7 @@ every value read from Blender come from main's exporter (io_scene_dark_bin.py 0.
 fixes listed in tests/fixtures/README.md. The bytes are written by the bpy-free writer.py.
 """
 
+import os
 import re
 
 import bmesh
@@ -680,6 +681,20 @@ def extract_ir(options, face_ids=None, triangulate=()):
     if face_ids is not None:
         face_ids[:] = ids
     return ir, None
+
+
+# DromEd accepts model file names of at most this many characters, extension not counted
+# (user, 2026-12-24). Longer names are written anyway, with a warning.
+MAX_NAME_LEN = 15
+
+
+def name_warning(file_path):
+    """Warning text if the file name (without extension) is too long for DromEd, else None."""
+    name = os.path.splitext(os.path.basename(file_path))[0]
+    if len(name) > MAX_NAME_LEN:
+        return (f"file name \"{name}\" has {len(name)} characters; DromEd accepts at most "
+                f"{MAX_NAME_LEN} (extension not counted)")
+    return None
 
 
 # Report of the last export, for the operator and the "Dark BIN" panel: "lines" (text),
