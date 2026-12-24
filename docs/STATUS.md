@@ -366,7 +366,7 @@ this).
 - Consequence: DTrees (full: ~5100 faces, ~144 kB vs 65.5 kB; C's lower-bound estimate 62.7-78.5 kB) does
   not fit one model with any strategy; it needs a simpler or split model.
 - **User decision (2026-12-24):** keep Partial as a weaker option, default stays full. D relabelled it (8d0e6aa, merged; test_operator 4.5.18 + 5.3.1, test_features, test_encode, test_greedy, regression 51/51 verified by me) in
-  the dialog; C updates core.md and the `DEFAULT_MODE` comment.
+  the dialog; C updated core.md and the `DEFAULT_MODE` comment (9542cc6, merged; cargo and test_darkbsp verified by me). Note from C: a partial self-check result means "what partial promises", not NewDark-correct; checking a partial tree with depth = painter counts what NewDark gets wrong.
 
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
