@@ -105,6 +105,13 @@ text = "\n".join(report()["lines"])
 check(sweep.default == 0 and sweep.hard_max == 2 and result == {"FINISHED"} and "cuts: 0," in text
       and "sweep planes 1" in text, f"bottles_in_crate sweep planes 1 (default {sweep.default}): "
                                     f"{result} {report()['lines'][3:]}")
+# "Partial" is labelled weaker (no depth test inside an object in NewDark); default stays core default (full)
+mode = bpy.ops.export_scene.dark_bin.get_rna_type().properties["bsp_mode"]
+bpy.ops.export_scene.dark_bin(filepath=os.path.join(out_dir, "bottles_partial.bin"),
+                              **dict(cases.options("tree"), bsp_strategy="greedy", bsp_mode="partial"))
+text = "\n".join(report()["lines"])
+check(mode.default == "default" and "weaker" in mode.enum_items["partial"].name.lower()
+      and "mode partial (weaker" in text, f"partial labelled weaker (default {mode.default}): {report()['lines'][3:]}")
 
 # 1c. -0.0 fix on by default (writer.FIX_ZERO_NORMALS): no -0.0 normal, nested_glass_boxes 7 -> 6
 default = bpy.ops.export_scene.dark_bin.get_rna_type().properties["fix_zero_normals"].default
