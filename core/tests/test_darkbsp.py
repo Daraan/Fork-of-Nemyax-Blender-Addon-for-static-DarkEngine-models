@@ -310,5 +310,48 @@ class StubParity(unittest.TestCase):
         self.assertEqual(codes(a.report["errors"]), codes(b.report["errors"]))
 
 
+@unittest.skipUnless(darkbsp.BACKEND == "native", "needs the native module")
+class NativeOrdering(unittest.TestCase):
+    def test_greedy_cuts_the_crossing_planes_once_and_passes_the_self_check(self):
+        r = darkbsp.build(load_model("crossing_planes"), darkbsp.Options(strategy="greedy"))
+        rep = r.report
+        self.assertTrue(rep["ok"], rep["errors"])
+        self.assertEqual(rep["strategy_used"], "greedy")
+        self.assertEqual((rep["counts"]["cuts"], rep["counts"]["polys_out"], len(r.new_vert_t)), (1, 3, 2))
+        self.assertEqual(rep["self_check"]["hard"], 0)
+        self.assertEqual(rep["self_check"]["relative_to"], "H0")
+        split = [i for i, t in enumerate(r.node_type) if t == 1]
+        self.assertEqual(len(split), 1)
+        self.assertGreaterEqual(r.node_plane_poly[split[0]], 0)
+        self.assertEqual(sorted(r.node_list), [0, 1, 2])
+
+    def test_auto_is_the_default_and_orders_every_model_that_fits(self):
+        for name in ("cube_opaque", "nested_glass_boxes", "cyclic_quads", "foliage_cluster", "mixed", "subobjects"):
+            with self.subTest(model=name):
+                rep = darkbsp.build(load_model(name)).report
+                self.assertTrue(rep["ok"], rep["errors"])
+                self.assertEqual(rep["self_check"]["hard"], 0)
+
+    def test_none_is_not_certified(self):
+        rep = darkbsp.build(load_model("crossing_planes"), none()).report
+        self.assertIsNone(rep["self_check"])
+        self.assertTrue(rep["ok"])
+
+    def test_self_check_can_be_switched_off(self):
+        rep = darkbsp.build(load_model("crossing_planes"), darkbsp.Options(strategy="greedy", self_check=False)).report
+        self.assertIsNone(rep["self_check"])
+        self.assertTrue(rep["ok"])
+
+    def test_buffers_from_other_array_types_give_the_same_bits(self):
+        m = load_model("foliage_cluster")
+        fields = {f: getattr(m, f) for f in m.__dataclass_fields__}
+        fields["loop_vertex"] = array("i", m.loop_vertex)
+        fields["poly_loop_start"] = bytes(m.poly_loop_start)
+        a = darkbsp.build(m, darkbsp.Options(strategy="greedy"))
+        b = darkbsp.build(darkbsp.Mesh(**fields), darkbsp.Options(strategy="greedy"))
+        for f in ARRAYS:
+            self.assertEqual(getattr(a, f).tobytes(), getattr(b, f).tobytes(), f)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
