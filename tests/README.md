@@ -43,23 +43,26 @@ New-Item -ItemType Directory -Force addon/dist | Out-Null
 
 ## BSP-tree wrapper (`tests/wrapper/`)
 
-Until the core's stub (M0) lands, `darkbsp` is the test fake `wrapper/fake_darkbsp.py`
-(strategy `none` only, plus hand-built Results).
+`darkbsp` comes from `core/python` (repo runs) or the extension's wheel (`--installed`).
+`bash core/build_wheel.sh` builds the native module into `core/python/darkbsp/`; without it the
+package falls back to its pure-Python stub (no sorting), and `test_greedy.py` fails on purpose.
 
 ```powershell
+$PY311 = uv python find 3.11
 python tests/wrapper/test_encode.py   # Result path == .none fixtures; hand-built split Result round trip
+& $PY311 tests/wrapper/test_greedy.py # native core, strategy greedy: cuts, budgets, planes, lights, DBL
+& $B45 -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_greedy.py   # same, from scenes
 python tests/wrapper/test_features.py # WIP material switches: DBL copies, bright type, TRANSP/ILLUM aux
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_operator.py   # repo add-on
 ```
 
 Zip with the core inside, built and validated by `tools/build_zip.py` (`--wheels DIR` for the
 native wheel; without it a stub-only zip from `--stub-src`, default `core/python/darkbsp`; without
-either the zip has no darkbsp). Today, a stub-only zip from the fake:
+either the zip has no darkbsp). With the native wheel:
 
 ```powershell
-$stub = "$env:TEMP\dark_bin_fake_stub\darkbsp"; New-Item -ItemType Directory -Force $stub | Out-Null
-Copy-Item tests/wrapper/fake_darkbsp.py "$stub\__init__.py"
-python tools/build_zip.py --blender $B45 --blender $B53 --stub-src $stub --out "$env:TEMP\dark_bin_dist"
+bash core/build_wheel.sh   # core/target/wheels/darkbsp-0.1.0-cp311-abi3-win_amd64.whl
+python tools/build_zip.py --blender $B45 --blender $B53 --wheels core/target/wheels --out "$env:TEMP\dark_bin_dist"
 # per version, in a fresh isolated folder:
 $env:BLENDER_USER_RESOURCES = "$env:TEMP\dark_bin_install\4.5.18"
 & $B45 --command extension install-file -r user_default -e "$env:TEMP\dark_bin_dist\dark_bin-0.6.0.zip"
@@ -90,7 +93,7 @@ $env:BLENDER_USER_RESOURCES = "$env:TEMP\dark_bin_install\4.5.18"
 | `test_regression.py` | byte regression (Blender or plain Python) |
 | `test_binreader.py` | reader round trip and consistency |
 | `test_json_models.py` | writer on the raw JSON models via `addon/dark_bin/testmodel.py` (structural) |
-| `wrapper/fake_darkbsp.py` | test-only darkbsp fake (replace with `core/python/darkbsp` at M0) |
 | `wrapper/test_encode.py` | Result encoder: fixture parity, split-node round trip (plain Python) |
+| `wrapper/test_greedy.py` | native core, strategy greedy, end to end to binreader (plain Python or Blender) |
 | `wrapper/test_features.py` | `features*` fixtures and the IR transforms, via binreader (plain Python) |
 | `wrapper/test_operator.py` | BSP-tree export operator, report, repair, selection (Blender) |

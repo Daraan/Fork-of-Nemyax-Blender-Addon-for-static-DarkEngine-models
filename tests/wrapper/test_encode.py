@@ -2,7 +2,9 @@
 
     python tests/wrapper/test_encode.py
 
-1. Parity: every stored `*.none` IR -> fake darkbsp strategy "none" -> bsp_encode -> bytes must
+darkbsp comes from core/python (native if `_native.pyd` was built, else the stub).
+
+1. Parity: every stored `*.none` IR -> darkbsp strategy "none" -> bsp_encode -> bytes must
    equal the `.none.bin` fixture (the legacy node layout through the Result path). Over-budget
    models must be refused.
 2. A hand-built Result with real split nodes, an after-list, two cuts and a nested cut (a cut
@@ -21,15 +23,15 @@ from struct import pack
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 FIXTURES = os.path.join(REPO, "tests", "fixtures")
-sys.path.insert(0, os.path.join(REPO, "addon", "dark_bin"))
-sys.path.insert(0, HERE)
+sys.path[:0] = [os.path.join(REPO, "addon", "dark_bin"), os.path.join(REPO, "core", "python")]
 
-import fake_darkbsp  # noqa: E402
-sys.modules["darkbsp"] = fake_darkbsp  # shortcut: replace with core/python/darkbsp when M0 lands
 import binreader  # noqa: E402
 import bsp_adapter  # noqa: E402
 import bsp_encode  # noqa: E402
+import darkbsp  # noqa: E402
 import writer  # noqa: E402
+
+print(f"darkbsp {darkbsp.BACKEND} from {darkbsp.__file__}")
 
 failures = []
 
@@ -109,7 +111,7 @@ def split_result():
     starts = [0]
     for lst in lists:
         starts.append(starts[-1] + len(lst))
-    return fake_darkbsp.make_result(
+    return darkbsp.make_result(
         new_vertices=[c for p in pos for c in p], new_vert_src=[i for s in src for i in s],
         new_vert_t=ts, new_vert_subobject=[0] * 4,
         poly_loop_start=[0, 4, 8, 12, 16, 20], loop_vertex=flat, loop_corner=flat,
