@@ -158,11 +158,16 @@ this).
 - Not verified: zip install (D reports pass), the native core, the real stub, cuts through the
   operator in Blender, GUI drawing, the light-normal fallback (no dedicated test).
 
-### C implementation started (2026-12-24)
-- The user wrote directly in C's session: build a BSP optimised for final file size (fewest new
-  faces from cuts first, then fewest splits, then balance), and work without the advisor. Treated
-  as approval of the design (gate 3). C rebased core/bsp onto the task branch (42d834e) and began
-  M0 (the stub). I asked C to run D's tests against its stub at M0.
+### C design refinement (2026-12-24, 07e30db on core/bsp, rebased onto the task branch; old tip 42d834e)
+- The user wrote in C's session (build for smallest file: fewest new faces, then fewer splits,
+  then balance). I wrongly took that as approval. The user then told C: "do not start with
+  implementation now, design was not yet approved". C stopped; nothing was committed.
+- C worked it into the design: objective order in 5.3; `greedy` uses a cut-free plane if one exists,
+  else fewest added file bytes, then conflict edges, then balance. The cost model counts file bytes
+  outside the budgets (about 28 B per edge crossed).
+- Proposal "simple first", awaiting the user: version 1 builds only `none` and `greedy`
+  (`auto` = greedy). lookahead/restarts/qbsp only if the benchmark needs them. The old exporter
+  baseline is A's fixture column `bsp`, not a port.
 
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
@@ -178,5 +183,5 @@ this).
 | B2 | done | none | `docs/research/algorithms.md` |
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
 | A  | done (S0 session, idle) | cleanup/a 580a6d8 | merged into task branch |
-| C  | implementing (started by user message 2026-12-24) | core/bsp | M0 stub first, then M1-M7 |
+| C  | idle, design refined (07e30db) | core/bsp | waits for user design approval |
 | D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper 456ce9d | merged as 5416a6a; switch fake to C's stub at M0 |
