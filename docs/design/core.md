@@ -342,8 +342,8 @@ as a fatal error, or as a plain message if it is a warning.
 | `DEPTH_MODE_MISMATCH` | `traversal.depth` was set by hand and disagrees with `mode` (section 2). |
 | `TIME_BUDGET_CLAMPED` | `time_budget_ms` was above 120000 and was clamped. |
 | `OFF_PLANE` | These faces are warped by more than ε but within `planar_tol`; they were kept (8.1). |
-| `T_JUNCTION` | Cuts left T-vertices on these polygons (section 8). Not computed yet: `counts.t_junctions` is always 0. |
-| `SLIVER` | These polygons have fragments below the area threshold (section 8). Not computed yet: `counts.slivers` is always 0. |
+| `T_JUNCTION` | Cuts left T-vertices on these polygons (section 8): `polys` are the polygons that have a cut vertex inside one of their edges. `counts.t_junctions` counts the (vertex, edge) cases. |
+| `SLIVER` | These polygons have fragments below 1 % of the face's area (section 8). `counts.slivers` counts the fragments. |
 | `EPSILON_BAND` | The certificate found violations only inside the thick plane. |
 
 With `built` false every array of this section has length 0, the report still carries `errors`,
@@ -582,7 +582,7 @@ Each is a `Strategy`. The three D-family ones differ only in how step 5 picks th
 
 | Name | What it does | Why it is in the set |
 |---|---|---|
-| `greedy` (D+A) | Takes a cut-free separating plane if one exists. Otherwise the candidate whose cuts add the fewest file bytes (cost model of 5.2). Ties go to the plane that breaks more conflict edges, which means fewer splits later, then to the better balance. Sliver fragments are penalised. Deterministic. | The cheapest correct tree, in the order of the objective. Fast enough to be the default. |
+| `greedy` (D+A) | Takes a cut-free separating plane if one exists. Otherwise the candidate whose cuts add the fewest file bytes (cost model of 5.2). Ties go to the plane that breaks more conflict edges, which means fewer splits later, then to the better balance. Deterministic. | The cheapest correct tree, in the order of the objective. Fast enough to be the default. |
 | `lookahead` (D+B) | Same score, but each plane of a shortlist is rated by its own cut bytes plus the cut bytes greedy then spends in both children, down to the leaves (a greedy rollout). The shortlist is greedy's own pick and the next cheapest planes, 8 in all (`params.lookahead_width`). Greedy's pick is always rated, so the tree never costs more cut bytes than greedy's. `params.lookahead_depth` limits the rollout to that many levels; limits of 0 and 1 were worse than greedy on the foliage model. Deterministic. Costs roughly the width times the tree depth times greedy's time. | Measures whether greedy's short sight costs bytes on real models. |
 | `restarts` (D+C) | Each build picks among greedy's choice and the next cheapest planes, k = 4 in all (`params.top_k`), with probability ∝ exp(−extra cut bytes / T), T = 40 bytes (`params.temperature`). Runs 64 seeded builds per subobject (`params.restarts`) in parallel and keeps the best. Restart 0 is plain greedy, so it is never worse. A subobject whose set needs no plane is not searched. | The only approach that turns time into bytes. This is what rescues a model that greedy puts over the limit. |
 | `baseline_old` | Port of the old exporter: `rate()` plane choice, cut every straddler, assign by centroid sign, flatten to **one static list** (`io_scene_dark_bin.py:1684-1765`). It keeps the old tolerance: a vertex within 0.05 units of the plane counts as on it. | What users have today. It fails the certificate on every test model that needs a tree, so with `self_check` on its result is `ok: false`. |
@@ -826,8 +826,8 @@ Build time on DTrees: `greedy` 2 s, `restarts` 26 s (64 builds), `baseline_qbsp`
 | Input precision | Blender stores coordinates as 32-bit floats, about 7 significant digits. The core reads exactly those values and computes in f64, so its own rounding is far below the input's. What is left is the input: ε covers f32 rounding, `planar_tol` covers faces that are warped in the model itself (8.1). |
 | Plane drift | Planes are fixed once per input polygon. Fragments inherit them. |
 | Cracks at cuts | Canonical edge direction and a shared vertex pool (3.4). |
-| Slivers | No suppression in the first version: correctness comes first, and the thick plane already absorbs near-plane vertices. Fragments below an area threshold are counted and penalised in the score. |
-| T-junctions | A cut that ends on an edge shared with an uncut neighbour leaves a T-vertex. Counted and reported, not repaired. Visual impact in the engine is unknown. |
+| Slivers | No suppression in the first version: correctness comes first, and the thick plane already absorbs near-plane vertices. A fragment whose area is below 1 % of its face's area is counted and reported (`SLIVER`). The score does not penalise slivers. Measured with `greedy` in full mode: 92 slivers from 293 cuts on foliage_cluster, 1403 from 4335 on DTrees. |
+| T-junctions | A cut vertex that lies inside an edge of a polygon which has no corner there is a T-vertex. This happens when a neighbour across a shared edge is not cut at the same point (it was peeled into a before or after list, or is opaque in partial mode), and far more often between two fragments of one face, when only one of them is cut again along their common edge. Counted and reported (`T_JUNCTION`), not repaired. Measured with `greedy` in full mode: 362 on foliage_cluster, 5252 on DTrees, 7 on mixed. Visual impact in the engine is unknown. |
 | Coplanar faces | Same facing: no constraint, input order kept. Opposite facing: never both visible. |
 | Interpenetrating faces | They appear as 2-cycles and are cut. |
 | Degenerate input | Fewer than 3 distinct vertices, near-zero area, non-planar beyond `planar_tol` (8.1), non-convex, NaN: reported with polygon ids, no build. |

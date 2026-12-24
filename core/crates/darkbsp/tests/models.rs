@@ -494,3 +494,50 @@ fn free_planes_keep_every_model_correct_and_cut_no_more() {
         }
     }
 }
+
+// ---- slivers and T-junctions (core.md section 8) ----
+
+/// A floor quad in z = 0, and a card standing in the plane y = `y` that cuts it in two.
+/// The card comes first, so on a tie its plane is the one chosen and the floor is cut.
+fn card_and_floor(y: f32) -> Vec<Vec<[f32; 3]>> {
+    vec![
+        vec![[0.5, y, -1.0], [1.5, y, -1.0], [1.5, y, 1.0], [0.5, y, 1.0]],
+        vec![[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [2.0, 2.0, 0.0], [0.0, 2.0, 0.0]],
+    ]
+}
+
+fn warning_polys(out: &Output, code: &str) -> Option<Vec<u64>> {
+    let w = out.report["warnings"].as_array().unwrap().iter().find(|w| w["code"] == code)?;
+    Some(w["polys"].as_array().unwrap().iter().map(|p| p.as_u64().unwrap()).collect())
+}
+
+#[test]
+fn a_fragment_far_smaller_than_its_face_is_counted_as_a_sliver() {
+    let o = opts(Mode::Full, StrategyName::Greedy);
+    let out = run(&OwnedMesh::from_polygons(&card_and_floor(0.01), &[]), &o);
+    assert_eq!((count(&out, "cuts"), count(&out, "slivers")), (1, 1));
+    assert_eq!(warning_polys(&out, "SLIVER"), Some(vec![1]));
+
+    let out = run(&OwnedMesh::from_polygons(&card_and_floor(1.0), &[]), &o);
+    assert_eq!((count(&out, "cuts"), count(&out, "slivers")), (1, 0));
+    assert_eq!(warning_polys(&out, "SLIVER"), None);
+}
+
+#[test]
+fn a_cut_that_ends_on_an_edge_of_an_uncut_neighbour_is_counted_as_a_t_junction() {
+    // an opaque wall stands on the floor's edge x = 2; in partial mode it is never cut
+    let mut polys = card_and_floor(1.0);
+    polys.push(vec![[2.0, 0.0, 0.0], [2.0, 2.0, 0.0], [2.0, 2.0, 2.0], [2.0, 0.0, 2.0]]);
+    let m = OwnedMesh::from_polygons(&polys, &[FLAG_TRANSLUCENT, FLAG_TRANSLUCENT, 0]);
+    let out = run(&m, &opts(Mode::Partial, StrategyName::Greedy));
+    assert_eq!((count(&out, "cuts"), count(&out, "t_junctions")), (1, 1));
+    assert_eq!(warning_polys(&out, "T_JUNCTION"), Some(vec![2]));
+
+    // when nothing is peeled off, the driver cuts the card instead; its new vertices lie on
+    // no other polygon's edge
+    let mut o = opts(Mode::Full, StrategyName::Greedy);
+    o.traversal.own_lists = darkbsp::OwnLists::Untrusted;
+    let out = run(&m, &o);
+    assert_eq!((count(&out, "cuts"), count(&out, "t_junctions")), (1, 0), "{}", out.report["counts"]);
+    assert_eq!(warning_polys(&out, "T_JUNCTION"), None);
+}

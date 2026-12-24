@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use crate::geom::{Geo, Poly, PolyId};
+use crate::geom::{Geo, Poly, PolyId, V3, dot, len, sub};
 use crate::strategy::{BaselineOld, BaselineQbsp, Env, Greedy, Lookahead, NoSort, Restarts, Stats, Strategy, Tree};
 use crate::{Depth, FLAG_TRANSLUCENT, FLAG_UNTEXTURED, InputError, MAX_TIME_BUDGET_MS, Mesh, Mode, Options, Output, OwnLists, StrategyName, VERSION, emit, validate};
 
@@ -42,6 +42,70 @@ fn pick(o: &Options, deadline: Instant) -> Box<dyn Strategy> {
         StrategyName::BaselineOld => Box::new(BaselineOld),
         StrategyName::BaselineQbsp => Box::new(BaselineQbsp),
     }
+}
+
+/// A fragment below this share of its face's area counts as a sliver (core.md section 8).
+const SLIVER_SHARE: f64 = 0.01;
+
+/// What the cuts left behind (core.md section 8), each as (count, input polygons):
+/// fragments far smaller than their face, and new vertices that lie inside an edge of a
+/// polygon which has no corner there (T-vertices).
+fn defects(m: &Mesh, out: &Output, eps: &[f64]) -> [(u64, Vec<u32>); 2] {
+    let v_in = m.vertices.len();
+    let pos = |v: u32| -> V3 { if (v as usize) < v_in { m.vertices[v as usize] } else { out.new_vertices[v as usize - v_in] }.map(|x| x as f64) };
+    let points = |q: usize| -> Vec<V3> { out.loop_vertex[out.poly_loop_start[q] as usize..out.poly_loop_start[q + 1] as usize].iter().map(|&v| pos(v)).collect() };
+    let area = |pts: &[V3]| {
+        let mut n = [0.0f64; 3];
+        for i in 0..pts.len() {
+            let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+            for k in 0..3 {
+                n[k] += (a[(k + 1) % 3] - b[(k + 1) % 3]) * (a[(k + 2) % 3] + b[(k + 2) % 3]);
+            }
+        }
+        0.5 * len(&n)
+    };
+    let (mut slivers, mut tees) = ((0, Vec::new()), (0, Vec::new()));
+    if out.new_vertices.is_empty() {
+        return [slivers, tees];
+    }
+    let pts: Vec<Vec<V3>> = (0..out.poly_source.len()).map(points).collect();
+    let mut whole = vec![0.0f64; m.poly_flags.len()];
+    for (q, &s) in out.poly_source.iter().enumerate() {
+        whole[s as usize] += area(&pts[q]);
+    }
+    for (q, &s) in out.poly_source.iter().enumerate() {
+        if area(&pts[q]) < SLIVER_SHARE * whole[s as usize] {
+            slivers.0 += 1;
+            slivers.1.push(s);
+        }
+    }
+    // shortcut: every new vertex against every polygon of its subobject (bounding box first),
+    // about a second at 5000 cuts; use a grid if models get larger
+    let boxes: Vec<(V3, V3)> = pts.iter().map(|p| p.iter().fold(([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]), |(lo, hi), x| ([0, 1, 2].map(|k| lo[k].min(x[k])), [0, 1, 2].map(|k| hi[k].max(x[k]))))).collect();
+    for (k, nv) in out.new_vertices.iter().enumerate() {
+        let (v, sub_id) = (nv.map(|x| x as f64), out.new_vert_subobject[k]);
+        let e = eps[sub_id as usize];
+        for (q, p) in pts.iter().enumerate() {
+            let (lo, hi) = &boxes[q];
+            if m.poly_subobject[out.poly_source[q] as usize] != sub_id || (0..3).any(|k| v[k] < lo[k] - e || v[k] > hi[k] + e) {
+                continue;
+            }
+            for i in 0..p.len() {
+                let (ab, av) = (sub(&p[(i + 1) % p.len()], &p[i]), sub(&v, &p[i]));
+                let (l, along) = (len(&ab), dot(&av, &ab) / len(&ab));
+                // strictly inside the edge, and on its line
+                if along > e && along < l - e && dot(&av, &av) - along * along <= e * e {
+                    tees.0 += 1;
+                    tees.1.push(out.poly_source[q]);
+                }
+            }
+        }
+    }
+    for list in [&mut slivers.1, &mut tees.1] {
+        list.sort();
+        list.dedup();
+    }
+    [slivers, tees]
 }
 
 /// One complete build with one strategy.
@@ -98,20 +162,20 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
             "warnings": warnings, "errors": errors,
         })
     };
-    let counts = |polys_out: u64, cuts: u64, verts_new: u64, nodes: [u64; 4], depth: (u64, f64), stats: &Stats| {
+    let counts = |polys_out: u64, cuts: u64, verts_new: u64, nodes: [u64; 4], depth: (u64, f64), stats: &Stats, defects: [u64; 2]| {
         json!({
             "polys_in": p_count, "polys_out": polys_out, "cuts": cuts, "verts_new": verts_new,
             "split_nodes": nodes[0], "fork_nodes": nodes[1], "raw_nodes": nodes[2], "call_nodes": nodes[3],
             "depth_max": depth.0, "depth_mean": depth.1,
             "conflict_edges": stats.conflict_edges, "cyclic_sccs": stats.cyclic_sccs,
-            "slivers": 0, "t_junctions": 0, "max_off_plane": val.max_dev,
+            "slivers": defects[0], "t_junctions": defects[1], "max_off_plane": val.max_dev,
         })
     };
     if !errors.is_empty() {
         // no build, every array empty (core.md 3.3)
         let budgets = json!({ "pgon_bytes": input_bytes, "pgon_limit": o.pgon_limit, "node_bytes": 0,
             "node_limit": o.node_limit, "verts": v_count, "vert_limit": 65535, "fits": false });
-        let report = base(false, false, budgets, counts(0, 0, 0, [0; 4], (0, 0.0), &Stats::default()), json!([]),
+        let report = base(false, false, budgets, counts(0, 0, 0, [0; 4], (0, 0.0), &Stats::default(), [0; 2]), json!([]),
                           json!({ "validate": t_validate, "total": ms(t0) }), Value::Null, warnings, errors);
         return Ok(Output { report, ..Default::default() });
     }
@@ -180,6 +244,13 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     if e.node_bytes > o.node_limit as u64 {
         errors.push(entry("NODE_BUDGET", &[], format!("{}/{} bytes", e.node_bytes, o.node_limit)));
     }
+    let [slivers, tees] = defects(m, &out, &val.eps);
+    if slivers.0 > 0 {
+        warnings.push(entry("SLIVER", &slivers.1, format!("{} fragment(s) below {SLIVER_SHARE} of their face's area", slivers.0)));
+    }
+    if tees.0 > 0 {
+        warnings.push(entry("T_JUNCTION", &tees.1, format!("{} cut vertex(es) inside an edge of a polygon that has no corner there", tees.0)));
+    }
     if polys_out > 65535 {
         errors.push(entry("TOO_MANY_POLYS", &[], format!("{polys_out} polygons")));
     }
@@ -204,7 +275,7 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
         ok,
         true,
         budgets,
-        counts(polys_out, geo.cuts as u64, out.new_vertices.len() as u64, [n_type(1) - forks, forks, n_type(0), n_type(2)], (depth_max, depth_mean), &stats),
+        counts(polys_out, geo.cuts as u64, out.new_vertices.len() as u64, [n_type(1) - forks, forks, n_type(0), n_type(2)], (depth_max, depth_mean), &stats, [slivers.0, tees.0]),
         Value::Array(per_sub),
         json!({ "validate": t_validate, "build": t_build, "emit": t_emit, "total": ms(t0) }),
         json!({ "uncuttable": geo.uncuttable, "unresolved": stats.unresolved, "cuts_touching": stats.cuts_touching,
