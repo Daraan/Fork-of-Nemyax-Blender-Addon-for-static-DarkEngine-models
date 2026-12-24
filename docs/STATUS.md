@@ -280,6 +280,13 @@ this).
 - Test package v2 attached (`dark_bin_testpkg_2026-12-24_v2.zip`): adds `*.free.bin` exports and the plugin
   with the option. All 48 full + free files pass `order_check` (hard 0) via bin2json.
 
+### Free planes without -0.0 (2026-12-24; core/bsp 9704026, merged)
+- `add_free_planes` adds +0.0 to the plane values; test on bottles_in_crate; core.md 3.3 and 5.3 updated
+  (free planes supported, default is the user's open decision).
+- **Verified by me on the merge**: core cargo 15+35+9+5, wheel, test_darkbsp, test_encode, test_greedy;
+  Blender 4.5.18 + 5.3.1 test_greedy and test_operator 0 failed. All exit 0. Zip not rebuilt.
+- Test package v2 predates this: its `*.free.bin` files may carry an extra -0.0 normal entry.
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
@@ -294,5 +301,5 @@ this).
 | B2 | done | none | `docs/research/algorithms.md` |
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
 | A  | done (S0 session, stopped) | cleanup/a 580a6d8 | merged into task branch |
-| C  | done/idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 4456968 | 4456968 merged; working: core.md free-plane doc fix |
+| C  | done/idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 9704026 | 9704026 merged; idle |
 | D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper 91758d0 | 91758d0 merged; idle, waiting for -0.0 decision |
