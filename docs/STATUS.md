@@ -196,6 +196,31 @@ this).
   nested_glass_boxes.bsp entries 5 and 6) exist only because of the sign bit.
 - Not verified: DromEd drawing of DBL, bright and TRANSP; splits through DBL copies (fake core).
 
+### C M0 + M1 (2026-12-24; core/bsp cdd8efe, merged into the task branch)
+- The user gave the go-ahead in C's session. Commits: ecdf0b7 M0 stub package, dbde81c order_check
+  certificate, a6f8e17 Rust crate (kernel, conflict graph, `none` + `greedy`, emit, report) and
+  `bench/`, cdd8efe PyO3 binding `darkbsp._native` + `core/build_wheel.sh`.
+- **Verified by me** (2026-12-24, C's worktree at cdd8efe): `cargo test` in tools/order_check 12
+  passed; `cargo test --release` in core 12 + 16 passed; `bash core/build_wheel.sh` builds
+  `darkbsp-0.1.0-cp311-abi3-win_amd64.whl`; `core/tests/test_darkbsp.py` on uv 3.11: 30 OK native,
+  30 OK (7 skipped) with `--stub`. All exit 0.
+- **Verified by me on the merged task branch** with `_native.pyd` copied into `core/python/darkbsp/`
+  (git-ignored): regression 51/51, binreader 47/47, json 11/11, test_features and test_encode pass
+  (fake), test_encode with darkbsp native in place of the fake 0 failed; Blender 4.5.18 and 5.3.1
+  `tests/wrapper/test_operator.py` with `core/python` on sys.path: backend native, 0 failed, exit 0.
+  Those operator runs use strategy `none`; greedy with cuts through the operator is not tested.
+- C's numbers (unverified by me), faces old `bsp` fixture -> greedy, full mode, 0 certificate
+  violations under H0: nested_glass_boxes 24 -> 12, crossing_planes 3 -> 3, cyclic_quads 6 -> 5,
+  mixed 27 -> 21 (partial 18), foliage_cluster 374 -> 343, dtrees_3b_lod 5515 -> 5184 (still over
+  both budgets: 189030 polygon bytes, 66240 node bytes). DTrees in partial mode: 849 faces, no cut,
+  29721 bytes, fits (leaf material counts as opaque).
+- C's findings: greedy gains only 8 % on dense foliage; conservative conflict test plus split planes
+  limited to face planes force cuts between leaf cards that never touch. Levers: free separating
+  planes, lookahead, restarts (M5). `none` skips the self-check (`self_check` null), to go into core.md
+  3.3. SLIVER / T_JUNCTION not implemented (counts 0). Not done: baselines, lookahead, restarts,
+  auto, raster check, checker CLI, bench generators, zip with wheel.
+- C paused on a usage limit; resumes with lookahead and restarts.
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
@@ -210,5 +235,5 @@ this).
 | B2 | done | none | `docs/research/algorithms.md` |
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
 | A  | done (S0 session, stopped) | cleanup/a 580a6d8 | merged into task branch |
-| C  | blocked: its auto-mode check wants the user's go-ahead in C's own session | core/bsp dbeda19 | M0 files written, not run or committed |
-| D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper becca6c | merged as a9a871e; switch fake to C's stub at M0 |
+| C  | paused (usage limit), session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp cdd8efe | M0+M1 merged; next lookahead/restarts |
+| D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper 3f69c79 | merged as 3891037; -0.0 demo sent to user; next: greedy end-to-end test |
