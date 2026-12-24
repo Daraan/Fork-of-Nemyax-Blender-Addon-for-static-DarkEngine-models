@@ -15,6 +15,10 @@ It is the test-model schema (`tests/models/README.md`, `dark-bin-test-model/1`) 
 that only Blender computes. The BSP core reads and writes this shape: it may reorder and cut
 polygons, add vertices, and must keep the derived fields (`normal`, `normals`) filled.
 
+`addon/dark_bin/testmodel.py` (`to_ir`) builds an IR from a test model without Blender (Newell
+face normals, averaged vertex normals, bbox through the parent matrices). Its output matches the
+Blender fixtures in structure but not byte for byte (`tests/test_json_models.py`).
+
 ## Shape
 
 ```jsonc
@@ -59,7 +63,7 @@ polygons, add vertices, and must keep the derived fields (`normal`, `normals`) f
 | `vertices` | per subobject | the same, but *not* deduplicated: one entry per Blender vertex. The writer merges equal coordinates (packed float32 bytes) into one `.bin` vertex; lights still depend on each Blender vertex's own normal. |
 | `matrix` | local to parent | the matrix main wrote: `origin_shift @ matrix_world` for root children, `matrix_local` deeper. The root's matrix is ignored (main writes zeros). |
 | `motion` | `none` allowed on a child | a child without a Limit Rotation / Limit Location constraint is `rotate` with limits 0 (main's rule). |
-| `materials` | `transparent`, `alpha` | adds `emission`; `transparent` is `alpha < 1`. |
+| `materials` | `transparent`, `alpha` | adds `emission`; `transparent` is `0 < alpha < 1` (main treats alpha 0 as opaque). |
 | `bbox`, `use_trans`, `use_illum`, `joint` | absent | added. |
 
 Polygon order is the draw order inside a subobject's node (main writes one raw, call or split
