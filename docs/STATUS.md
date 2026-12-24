@@ -413,6 +413,9 @@ this).
   doors (sizes), feat (order, same size).
 - core.md free-plane sources fixed by C (74f2a6c, docs only, merged).
 
+- **User decision (2026-12-24):** exporter warns (does not refuse) when the file name without extension is
+  longer than 15 characters. D briefed.
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
@@ -428,4 +431,4 @@ this).
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
 | A  | done (S0 session, stopped) | cleanup/a 580a6d8 | merged into task branch |
 | C  | idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 6f6ab31 | merged |
-| D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper 19f5a46 | merged; idle |
+| D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper 19f5a46 | working: file-name length warning |
