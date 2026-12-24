@@ -387,6 +387,20 @@ this).
   same file sizes as v5, 48 full/free files pass order_check; README has the forest checklist and the
   feat known issue.
 
+### Child-subobject order fix (2026-12-24; core/bsp 6f6ab31, merged)
+- Children ordered as uncuttable items inside the parent's tree (call with after-lists, free planes between
+  children), swept hulls for joints when the optional buffers are passed; warnings SUBOBJECT_MOTION and
+  SUBOBJECT_UNORDERED; `params.child_order = 0` = legacy layout; `none` and baselines unchanged. Checkers
+  follow calls ("across subobjects N").
+- **Verified by me on the merge**: core cargo 95 passed, order_check 26, wheel, test_darkbsp, test_roundtrip,
+  regression 51/51, binreader 47/47, json 11/11, test_features, test_encode, test_greedy, bench check;
+  Blender 4.5.18 + 5.3.1 regression, test_greedy, test_operator 0 failed. All exit 0.
+- New checker on v6 feat_f.bin: hard 2, across 2 (catches the DromEd bug). Fresh export (operator, greedy,
+  full and free): features 0 / 0; subobjects and subobjects_joints 21 across, all door vs knob (the knob
+  pokes through the door face in A's model, so unavoidable; SUBOBJECT_UNORDERED).
+- D briefed to pass `subobj_basis` / `subobj_motion` / `subobj_range` and show the new warnings. Then
+  package v7 for the user.
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
@@ -401,5 +415,5 @@ this).
 | B2 | done | none | `docs/research/algorithms.md` |
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
 | A  | done (S0 session, stopped) | cleanup/a 580a6d8 | merged into task branch |
-| C  | working: child-subobject order fix, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 9542cc6 | merged up to 9542cc6 |
-| D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper 1c96e9f | 1c96e9f merged; idle |
+| C  | idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 6f6ab31 | merged |
+| D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper 1c96e9f | working: pass child joints to the core |
