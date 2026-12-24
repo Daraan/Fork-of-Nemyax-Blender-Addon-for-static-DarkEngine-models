@@ -722,6 +722,24 @@ emitted geometry.
 - A cube in any order has none. `crossing_planes` uncut in one list has some.
 - On random soups: certificate pass implies zero raster errors outside the epsilon band.
 
+### 6.3a The tool, as built
+
+- `tools/order_check/src/main.rs`: `order_check MODEL.json [--sweep] [--d-sign -1]
+  [--front-first] [--list-reverse] [--zbuffer-opaque] [--epsilon X] [--verbose]`. Exit code 0 if
+  the order is correct under the chosen traversal model, 1 if not, 2 on a bad file. `--sweep`
+  prints all eight combinations of plane sign, child order and list order.
+- `MODEL.json` is "order-check-model/1": `vertices`, `polygons` (`verts`, `plane`,
+  `translucent`), `nodes` (`type`, `a`, `b`, `plane`, `list`, `before`; an all-zero plane on a
+  split node marks a fork) and `subobj_node`.
+- `tools/order_check/bin2json.py MODEL.bin [OUT.json]` writes that JSON from a `.bin` through the
+  add-on's reader. It marks every polygon translucent and recognises a fork as a split node
+  whose `behind` child is a subobject node.
+- `tools/order_check/test_roundtrip.py` is step 2 of 6.4: core result → wrapper encoder → bytes
+  → reader → tool. It passes for `greedy` on six test models, the one with child subobjects
+  included.
+- Not built: the raster check of 6.2. Reading `own_lists` variants from a file is not in the
+  sweep either; the tool always reads a node's lists as before-children-after.
+
 ### 6.4 Split nodes without an oracle
 
 The old exporter never writes a real split node, so no reference bytes exist for them. The plan:
