@@ -376,6 +376,12 @@ this).
   behind the middle card and overlaps it. order_check passed the file, so cross-subobject pairs seem
   unchecked. C briefed to confirm, fix (split around the child's swept volume), and extend the certificate
   and ray check. User has not yet said which face.
+- C confirmed (2026-12-24): a child's call hangs on the parent leaf containing its anchor, before = all
+  leaf polygons, after empty; certificate and ray check never compare across subobjects. Fix in progress:
+  child = uncuttable point cloud (swept hull for joints) ordered by the conflict driver, call nodes with
+  after-lists, forced cut-free free planes between children; checkers get children in rest pose.
+  I approved optional Mesh fields `subobj_basis` f32[9S], `subobj_motion` u8[S], `subobj_range` f32[2S]
+  (absent = identity, no motion). D passes them from the IR after C lands.
 - Stock textures from the user: Blkglas (lantern glass), Book4, leaves1 (alpha channel). Package v6 attached
   (`dark_bin_testpkg_2026-12-24_v6.zip`): v5 with glass = Blkglas, flame/ghost = Book4, leaf/card = leaves1;
   same file sizes as v5, 48 full/free files pass order_check; README has the forest checklist and the
