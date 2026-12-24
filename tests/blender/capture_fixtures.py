@@ -2,8 +2,9 @@
 
     blender -b --factory-startup --python-exit-code 1 --python tests/blender/capture_fixtures.py -- <out_dir>
 
-Writes <out_dir>/<case>.<sorting>.bin. A case the exporter rejects writes no file and prints
-"REJECT". See tests/fixtures/README.md.
+Writes <out_dir>/<case>.<sorting>.bin and <out_dir>/expected.txt, one line per case and sorting:
+"<case>.<sorting> <bytes>" or "<case>.<sorting> REJECT" (the exporter refused it, no .bin).
+See tests/fixtures/README.md.
 """
 
 import importlib.util
@@ -27,18 +28,23 @@ def main():
     out_dir = sys.argv[sys.argv.index("--") + 1]
     os.makedirs(out_dir, exist_ok=True)
     exporter = load_exporter()
-    for name, setup in cases.cases():
+    expected = []
+    for name, setup, overrides in cases.cases():
         for sorting in cases.SORTINGS:
             setup()
             path = os.path.join(out_dir, f"{name}.{sorting}.bin")
             try:
-                msg, result = exporter.do_export(path, cases.options(sorting))
+                msg, result = exporter.do_export(path, cases.options(sorting, overrides))
             except Exception as e:  # main raises struct.error outside its try block
                 msg, result = f"{type(e).__name__}: {e}", {"CANCELLED"}
             if result == {"FINISHED"}:
                 print(f"WROTE {name}.{sorting}.bin {os.path.getsize(path)}")
+                expected.append(f"{name}.{sorting} {os.path.getsize(path)}")
             else:
                 print(f"REJECT {name}.{sorting} {msg.strip()}")
+                expected.append(f"{name}.{sorting} REJECT")
+    with open(os.path.join(out_dir, "expected.txt"), "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(expected) + "\n")
 
 
 main()
