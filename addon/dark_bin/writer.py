@@ -12,6 +12,10 @@ import struct
 from struct import pack
 
 MOTION_TYPES = {"none": 0, "rotate": 1, "slide": 2}
+# mds_pgon type bits (docs/format_structs.md): primitive 3 = texture map, 0x18 = lit by vertex
+# normals. main always wrote 0x1B; the WIP branch's "bright" materials drop the lit bits.
+PGON_TMAP = 0x03
+PGON_LIT = 0x18
 
 
 class BinLimitError(ValueError):
@@ -129,6 +133,52 @@ def _tree(subs):
     return children, prev_sibling
 
 
+# --- IR transforms --------------------------------------------------------------------------
+
+# WIP branch normal fix: face normal components -0.0 -> 0.0. Changes 30 existing fixtures
+# (sign bits; nested_glass_boxes.bsp also merges two normals). Off until the user decides; the
+# one line to flip. The double-sided copies never produce -0.0 either way.
+FIX_ZERO_NORMALS = False
+
+
+def fix_zero_normals(ir):
+    """The IR with -0.0 face normal components replaced by 0.0."""
+    return dict(ir, subobjects=[
+        dict(s, polygons=[dict(p, normal=[0.0 + c for c in p["normal"]]) for p in s["polygons"]])
+        for s in ir["subobjects"]])
+
+
+def double_sided(ir, face_ids=None):
+    """Copy every polygon whose material has "double_sided" (Blender custom property DBL):
+    reversed corners, opposite face normal, negated light normals ("ln"), same UV per corner.
+    The copy follows its original. Done on the IR, so the BSP core sees the copies.
+    Returns (ir, face_ids) with face_ids (one entry per polygon, optional) extended alike."""
+    dbl = {i for i, m in enumerate(ir["materials"]) if m.get("double_sided")}
+    if not dbl:
+        return ir, face_ids
+    subs, ids, k = [], [] if face_ids is not None else None, 0
+    for sub in ir["subobjects"]:
+        polys = []
+        for p in sub["polygons"]:
+            polys.append(p)
+            if ids is not None:
+                ids.append(face_ids[k])
+            k += 1
+            if p["mat"] not in dbl:
+                continue
+            ln = p.get("ln") or [sub["normals"][i] for i in p["v"]]
+            # 0.0 - c, not -c: no -0.0 components (they would be new normal entries)
+            polys.append({"v": p["v"][::-1], "mat": p["mat"], "uv": p["uv"][::-1],
+                          "normal": [0.0 - c for c in p["normal"]],
+                          "ln": [[0.0 - c for c in n] for n in ln[::-1]]})
+            if "d" in p:
+                polys[-1]["d"] = 0.0 - p["d"]
+            if ids is not None:
+                ids.append(ids[-1])
+        subs.append(dict(sub, polygons=polys))
+    return dict(ir, subobjects=subs), ids
+
+
 # --- per-subobject geometry chunks -----------------------------------------------------------
 
 class _Offsets:
@@ -136,9 +186,10 @@ class _Offsets:
         self.v = self.uv = self.lt = self.n = self.f = 0
 
 
-def _encode_geometry(sub, offs):
+def _encode_geometry(sub, offs, bright_mats=frozenset()):
     """Vertex, UV, light, normal and polygon bytes of one subobject. Index numbering is main's:
-    first occurrence over vertex order (vertices) or polygon/corner order (the rest)."""
+    first occurrence over vertex order (vertices) or polygon/corner order (the rest).
+    Polygons of a material in bright_mats are written unlit (type without PGON_LIT)."""
     vertices = sub["vertices"]
     vnormals = sub["normals"]
     polys = sub["polygons"]
@@ -176,6 +227,7 @@ def _encode_geometry(sub, offs):
     records = []
     for fi, (p, lts) in enumerate(zip(polys, corner_lt)):
         tx = p["mat"]
+        ptype = PGON_TMAP | (0 if tx in bright_mats else PGON_LIT)
         n_idx = offs.n + n_index[pack("<3f", *p["normal"])]
         # "d": optional plane constant (BSP fragments keep their source polygon's plane)
         d = p["d"] if "d" in p else find_d(p["normal"], [vertices[i] for i in p["v"]])
@@ -183,7 +235,7 @@ def _encode_geometry(sub, offs):
         vs = b"".join(pack("<H", v_bin[p["v"][c]]) for c in corners)
         ls = b"".join(pack("<H", offs.lt + lts[c]) for c in corners)
         us = b"".join(pack("<H", offs.uv + uv_index[tuple(p["uv"][c])]) for c in corners)
-        records.append(pack("<HHBBHf", offs.f + fi, tx, 27, len(p["v"]), n_idx, d)
+        records.append(pack("<HHBBHf", offs.f + fi, tx, ptype, len(p["v"]), n_idx, d)
                        + vs + ls + us + pack("B", tx))
 
     geo = {
@@ -350,7 +402,8 @@ def _build_bin(ir, encode_nodes=None):
     subs = ir["subobjects"]
     children, prev_sibling = _tree(subs)
     offs = _Offsets()
-    geos = [_encode_geometry(s, offs) for s in subs]
+    bright = frozenset(i for i, m in enumerate(ir["materials"]) if m.get("bright"))
+    geos = [_encode_geometry(s, offs, bright) for s in subs]
     records = [g["records"] for g in geos]
     if encode_nodes is None:
         nodes_bs, node_offs = _encode_nodes(subs, children, records)

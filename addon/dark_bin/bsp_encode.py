@@ -7,7 +7,7 @@ Input: the IR the Result was built from (docs/model_ir.md) and the Result as a d
 - apply_result: the IR with each subobject's polygons replaced by the output polygons in
   polygon-chunk order. Cut vertices are appended to their owner subobject. Fragments keep their
   source polygon's material, normal and plane d (bit for bit). UVs and light normals per corner
-  come from the corner derivation table (core.md 3.3); a derived light normal is normalised once
+  (the polygon's "ln", else its vertex normals) come from the corner derivation table (core.md 3.3); a derived light normal is normalised once
   at the end (face normal if shorter than 1e-6). A cut vertex shared by corners with different
   normals still gets one light entry per normal, because lights are per corner ("ln").
 - the node chunk is packed from the node table (core.md 3.3, docs/format_structs.md "Nodes");
@@ -67,7 +67,7 @@ def apply_result(ir, res):
     uv_c, ln_c = [], []
     for s, p in polys:
         uv_c += [list(uv) for uv in p["uv"]]
-        ln_c += [list(subs_in[s]["normals"][v]) for v in p["v"]]
+        ln_c += [list(n) for n in p.get("ln") or (subs_in[s]["normals"][v] for v in p["v"])]
     L = len(uv_c)
     cs, ct = res["corner_src"], res["corner_t"]
     for k, t in enumerate(ct):

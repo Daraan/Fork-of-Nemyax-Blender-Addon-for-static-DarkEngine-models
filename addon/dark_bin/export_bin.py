@@ -551,39 +551,73 @@ def rate(f, c):
 ### Intermediate model
 ###
 
-def material_ir(m, use_node_image):
-    """Name, alpha and emission of a material, read as main read them."""
-    principled = m.node_tree.nodes.get('Principled BSDF') if m.node_tree else None
-    if principled is None:
-        # main crashed here; use the Principled defaults instead
-        return {"name": m.name, "alpha": 1.0, "emission": 0.0, "transparent": False}
-    shaders = principled.inputs
-    name = m.name
-    if use_node_image:
-        image_name = None
-        input_links = shaders["Base Color"].links
-        if len(input_links):
-            inputNode = input_links[0].from_node
-            if inputNode.bl_idname == 'ShaderNodeTexImage' and inputNode.image:
-                image_name = inputNode.image.name
-        if image_name:
-            name = image_name
-        else:
-            print("No image node or image found for", m.name)
-    # Blender 4.0+: 'Emission Color' and 'Emission Strength' (2.83: 'Emission', strength 1)
-    emission_in = shaders['Emission Color']
-    # Use emission node if present else use Value = max(R, G, B) as emission
-    if emission_in.is_linked:
-        inputNode = emission_in.links[0].from_node
-        # Rerouted via ShaderToRGB?
-        if inputNode.bl_idname == 'ShaderNodeShaderToRGB':
-            inputNode = inputNode.inputs['Shader'].links[0].from_node
-        emission = inputNode.inputs['Strength'].default_value
+def _surface_shader(m):
+    """The Principled BSDF (by name, as main), else the shader linked to the material output."""
+    if m.node_tree is None:
+        return None
+    shader = m.node_tree.nodes.get('Principled BSDF')
+    if shader is None:
+        out = m.node_tree.get_output_node('ALL')
+        links = out.inputs[0].links if out else ()
+        shader = links[0].from_node if links else None
+    return shader
+
+
+def _flag(m, key):
+    """Custom property switch as the WIP branch reads it (key present); a value of 0 switches
+    it off again."""
+    return key in m and bool(m[key])
+
+
+def material_ir(m, options):
+    """Name, alpha, emission and flags of a material. Principled values as main read them;
+    without a Principled-like shader (no 'Emission Color' input) the NewDark Toolkit custom
+    properties TRANSP and ILLUM, as the WIP branch did (option 'custom_props')."""
+    shader = _surface_shader(m)
+    shaders = shader.inputs if shader is not None else None
+    if shaders is None or 'Emission Color' not in shaders:
+        if options.get('custom_props', True):
+            alpha, emission = float(m.get('TRANSP', 1.0)), float(m.get('ILLUM', 0.0))
+        else:  # main crashed here; the Principled defaults
+            alpha, emission = 1.0, 0.0
+        ir = {"name": m.name, "alpha": alpha, "emission": emission,
+              "transparent": 0.0 < alpha < 1.0}
     else:
-        emission = max(emission_in.default_value[:-1]) * shaders['Emission Strength'].default_value
-    # Alpha = 1 is fully visible, as is alpha = 0! Low values are more transparent.
-    alpha = shaders["Alpha"].default_value
-    return {"name": name, "alpha": alpha, "emission": emission, "transparent": 0.0 < alpha < 1.0}
+        name = m.name
+        if options['node_texture'] and 'Base Color' in shaders:
+            image_name = None
+            input_links = shaders["Base Color"].links
+            if len(input_links):
+                inputNode = input_links[0].from_node
+                if inputNode.bl_idname == 'ShaderNodeTexImage' and inputNode.image:
+                    image_name = inputNode.image.name
+            if image_name:
+                name = image_name
+            else:
+                print("No image node or image found for", m.name)
+        # Blender 4.0+: 'Emission Color' and 'Emission Strength' (2.83: 'Emission', strength 1)
+        emission_in = shaders['Emission Color']
+        # Use emission node if present else use Value = max(R, G, B) as emission
+        if emission_in.is_linked:
+            inputNode = emission_in.links[0].from_node
+            # Rerouted via ShaderToRGB? (the WIP importer builds Emission -> ShaderToRGB)
+            if inputNode.bl_idname == 'ShaderNodeShaderToRGB' and inputNode.inputs['Shader'].links:
+                inputNode = inputNode.inputs['Shader'].links[0].from_node
+            if 'Strength' in inputNode.inputs:
+                emission = inputNode.inputs['Strength'].default_value
+            else:  # 4.x: a colour (e.g. a texture) is linked; the strength is its own socket
+                emission = shaders['Emission Strength'].default_value
+        else:
+            emission = max(emission_in.default_value[:-1]) * shaders['Emission Strength'].default_value
+        # Alpha = 1 is fully visible, as is alpha = 0! Low values are more transparent.
+        alpha = shaders["Alpha"].default_value
+        ir = {"name": name, "alpha": alpha, "emission": emission, "transparent": 0.0 < alpha < 1.0}
+    # WIP branch material switches; the keys are only present when true (docs/model_ir.md)
+    if options.get('double_sided', True) and _flag(m, 'DBL'):
+        ir["double_sided"] = True
+    if options.get('bright_faces', True) and _flag(m, 'bright'):
+        ir["bright"] = True
+    return ir
 
 
 def subobject_ir(sub):
@@ -633,12 +667,18 @@ def extract_ir(options, face_ids=None, triangulate=()):
         "use_trans": bool(options['clear']),
         "use_illum": bool(options['bright']),
         "bbox": {"min": list(bbox[min]), "max": list(bbox[max])},
-        "materials": [material_ir(m, options['node_texture']) for m in materials],
+        "materials": [material_ir(m, options) for m in materials],
         "subobjects": [subobject_ir(s) for s in subs],
     }
     ir["subobjects"][0]["matrix"] = [[float(i == j) for j in range(4)] for i in range(4)]
     for s in subs:
         s.mesh.free()
+    if options.get('fix_zero_normals', writer.FIX_ZERO_NORMALS):
+        ir = writer.fix_zero_normals(ir)
+    # before any BSP build, so the tree contains the copies; face_ids follow the copies
+    ir, ids = writer.double_sided(ir, face_ids)
+    if face_ids is not None:
+        face_ids[:] = ids
     return ir, None
 
 
