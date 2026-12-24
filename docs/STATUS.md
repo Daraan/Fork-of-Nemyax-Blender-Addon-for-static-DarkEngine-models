@@ -173,6 +173,15 @@ this).
   (`auto` = greedy). lookahead/restarts/qbsp only if the benchmark needs them. The old exporter
   baseline is A's fixture column `bsp`, not a port.
 
+### User decisions (2026-12-24, in my session)
+1. "Approve the design; C can go ahead." Gate 3 passed. C is implementing (M0 first).
+2. "Plan to build all": every strategy (none, greedy, lookahead, restarts, auto, baseline_qbsp,
+   baseline_old port). The "simple first" proposal is rejected.
+3. WIP output features: "all". D ports polygon type flags, DBL double-sided, bright,
+   TRANSP/ILLUM fallback and normal fixes. Models that use none of them must stay byte-identical;
+   a normal fix that changes existing fixtures goes back to the user. C was told about coplanar
+   opposite-facing duplicates from DBL.
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
@@ -186,6 +195,6 @@ this).
 | B1 | done | none | `docs/research/format.md` |
 | B2 | done | none | `docs/research/algorithms.md` |
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
-| A  | done (S0 session, idle) | cleanup/a 580a6d8 | merged into task branch |
-| C  | idle, design refined (07e30db) | core/bsp | waits for user design approval |
+| A  | done (S0 session, stopped) | cleanup/a 580a6d8 | merged into task branch |
+| C  | implementing (user approved 2026-12-24) | core/bsp | M0 stub, M1, checker, greedy+none, bench, rest |
 | D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper becca6c | merged as a9a871e; switch fake to C's stub at M0 |
