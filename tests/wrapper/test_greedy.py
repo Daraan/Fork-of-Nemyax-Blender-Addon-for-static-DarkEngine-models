@@ -8,7 +8,8 @@ binreader. Plain Python takes the stored IRs (tests/fixtures/ir/*.none); Blender
 from the scenes (tests/blender/cases.py). Cases: cyclic_quads, mixed, foliage_cluster,
 dbl_cross (crossing_planes with its material double-sided: a cut crosses a DBL pair) and
 ln_fallback (crossing_planes with opposite light normals on the cut edges, so a derived light
-normal is zero and falls back to the face normal).
+normal is zero and falls back to the face normal) and clones (crossing_planes as the root and as
+two identical child subobjects: every subobject cut, equal local positions in each).
 
 Checked: report ok, cuts made, both budgets respected and equal to the written chunks; polygon
 and vertex counts equal `counts` / `budgets`; every fragment has its source's normal vector and
@@ -171,6 +172,21 @@ def main():
     res, rep, m, fallbacks = run("ln_fallback", ir)
     check(len(fallbacks) >= 1, f"ln_fallback: zero light normal fell back to the face normal "
                                f"({len(fallbacks)} corners)")
+
+    # cloned children: the same local cut in three subobjects must give each its own vertices
+    ir = ir_for("crossing_planes")
+    root = ir["subobjects"][0]
+    for k in (1, 2):
+        m4 = [[float(i == j) for j in range(4)] for i in range(4)]
+        m4[0][3] = 5.0 * k
+        ir["subobjects"].append(dict(root, name=f"clone{k}", parent=0, matrix=m4,
+                                     motion={"type": "rotate", "min": 0.0, "max": 0.0}))
+    try:
+        res, rep, m, _ = run("clones", ir)
+        check(sorted(res["new_vert_subobject"]) == [0, 0, 1, 1, 2, 2],
+              f"clones: 2 cut vertices per subobject {list(res['new_vert_subobject'])}")
+    except bsp_encode.EncodeError as e:
+        check(False, f"clones: encode refused the Result: {e}")
 
     print(f"test_greedy ({where}): {len(failures)} failed")
     if failures:
