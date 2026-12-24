@@ -186,7 +186,7 @@ this).
 - Switches, default on: `bright_faces` (type 0x03 for materials with a truthy `bright`),
   `double_sided` (DBL copies made in the IR before any sort or build, in every subobject),
   `custom_props` (TRANSP/ILLUM when the material has no Principled shader). The -0.0 fix
-  (`writer.FIX_ZERO_NORMALS`) is off and waiting for the user (I recommend on).
+  (`writer.FIX_ZERO_NORMALS`) was off at the time; turned on 2026-12-24, see below.
 - The new `features`/`features_off` fixtures come from our own exporter (identical in 4.5.18 and
   5.3.1). No existing .bin fixture changed.
 - **Verified by me** on 3f69c79: plain Python regression 51/51, binreader 47/47, json 11/11,
@@ -307,6 +307,16 @@ this).
 - **User decision (2026-12-24, in D's session):** implement the -0.0 fix, with a TODO for the user to check
   the files for differences. D is working on it.
 
+### -0.0 fix on (2026-12-24; addon/wrapper c58971d, merged)
+- `writer.FIX_ZERO_NORMALS = True`, with a `TODO(user)` at the flag: compare fix on/off in DromEd, then
+  remove the TODO. Fixtures unchanged: `tests/blender/cases.py` OPTIONS pins `fix_zero_normals: False`, so
+  fixture comparisons still use the old exporter's bytes (D's choice instead of recapturing).
+- **Verified by me on the merge**: regression 51/51, binreader 47/47, json 11/11, test_features, test_encode,
+  test_greedy; Blender 4.5.18 + 5.3.1 regression 51/51, test_greedy and test_operator 0 failed. All exit 0.
+  Zip + `--installed` per D's report, not re-run by me.
+- Test package v2 predates this: its plugin has the fix off by default and its `.bin` files were exported
+  with the fix off.
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
@@ -322,4 +332,4 @@ this).
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
 | A  | done (S0 session, stopped) | cleanup/a 580a6d8 | merged into task branch |
 | C  | done/idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 40417f1 | 40417f1 merged; idle, waiting for the user in its session |
-| D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper 91758d0 | 2976707 (= task branch); working: -0.0 fix (user decision) |
+| D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper c58971d | c58971d merged; idle |
