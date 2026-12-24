@@ -309,7 +309,7 @@ unverified (risk 4). The checker treats a fork as carrying no order (6.1).
               "slivers": 0, "t_junctions": 2, "max_off_plane": 0.0 },
   "per_subobject": [ { "budgets": ..., "counts": ... } ],
   "timing_ms": { "validate": 0.1, "conflicts": 0.4, "build": 1.2, "emit": 0.1, "check": 0.3 },
-  "self_check": { "relative_to": "H0", "hard": 0, "epsilon_band": 0 },   // null: not run (off, stub, not built)
+  "self_check": { "relative_to": "H0", "hard": 0, "epsilon_band": 0 },   // null: not run (off, stub, not built, strategy "none")
   "warnings": [ { "code": "T_JUNCTION", "polys": [3, 9], "msg": "..." } ],
   "errors":   [ { "code": "NOT_CONVEX", "polys": [12], "msg": "..." } ]
 }
@@ -333,7 +333,7 @@ as a fatal error, or as a plain message if it is a warning.
 | `NODE_BUDGET` | Node bytes over `node_limit`. | true | none |
 | `TOO_MANY_POLYS` | More than 65535 output polygons. | true | none |
 | `TOO_MANY_VERTS` | More than 65535 vertices. | true | none |
-| `SELF_CHECK_FAILED` | The certificate found hard violations. `polys` = the polygons in the violating pairs. | true | none |
+| `SELF_CHECK_FAILED` | The certificate found hard violations. `polys` = the polygons in the violating pairs. Never raised for `strategy = "none"`: that strategy keeps the input order by request, so its result is not certified and `self_check` is null. | true | none |
 
 | Warning code | Meaning |
 |---|---|
@@ -342,8 +342,8 @@ as a fatal error, or as a plain message if it is a warning.
 | `DEPTH_MODE_MISMATCH` | `traversal.depth` was set by hand and disagrees with `mode` (section 2). |
 | `TIME_BUDGET_CLAMPED` | `time_budget_ms` was above 120000 and was clamped. |
 | `OFF_PLANE` | These faces are warped by more than ε but within `planar_tol`; they were kept (8.1). |
-| `T_JUNCTION` | Cuts left T-vertices on these polygons (section 8). |
-| `SLIVER` | These polygons have fragments below the area threshold (section 8). |
+| `T_JUNCTION` | Cuts left T-vertices on these polygons (section 8). Not computed yet: `counts.t_junctions` is always 0. |
+| `SLIVER` | These polygons have fragments below the area threshold (section 8). Not computed yet: `counts.slivers` is always 0. |
 | `EPSILON_BAND` | The certificate found violations only inside the thick plane. |
 
 With `built` false every array of this section has length 0, the report still carries `errors`,
@@ -680,7 +680,9 @@ For every pair of polygons in one subobject, the lowest common node gives their 
 A pass proves the order correct for every viewpoint, under the traversal model and the occ()
 model. Violations are listed as pairs, in two classes: *hard* (violated by more than the band)
 and *epsilon band* (inside the thick plane). The band is ε for flat faces and w of section 8.1
-for warped ones, with dev measured by the checker itself. Cost: milliseconds to a fraction of a second at 5000
+for warped ones, with dev measured by the checker itself: the largest off-plane distance over
+all polygons that store the same plane, so the fragments of one warped face share the dev of
+the whole face, as in the builder. Cost: milliseconds to a fraction of a second at 5000
 polygons. The wheel includes it and the binding layer runs it on every export (`self_check`,
 section 4).
 
