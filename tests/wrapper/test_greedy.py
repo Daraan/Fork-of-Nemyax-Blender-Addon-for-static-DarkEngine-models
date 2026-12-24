@@ -25,6 +25,7 @@ import gzip
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -65,10 +66,13 @@ def ir_for(name, double_sided=False, path=None):
         sys.path[:0] = [os.path.join(REPO, "tests", "blender"), os.path.join(REPO, "addon")]
         import load_model
         from dark_bin import export_bin
-        load_model.build_scene(path or os.path.join(REPO, "tests", "models", name + ".json"))
+        import cases
+        if path:
+            load_model.build_scene(path)
+        else:  # tests/models/<name>.json or a case such as subobjects_joints
+            next(setup for n, setup, _ in cases.cases() if n == name)()
         if double_sided:
             bpy.data.materials[0]["DBL"] = 1
-        import cases
         ir, msg = export_bin.extract_ir(cases.options("none"))
         assert ir is not None, msg
         return json.loads(json.dumps(ir))
@@ -84,8 +88,9 @@ def unpack_light(v):
     return [((v >> s) & 0x3FF) - (1024 if (v >> s) & 0x200 else 0) for s in (22, 12, 2)]
 
 
-def run(name, ir, free_planes=False, cuts=None, sweep_planes=0):
-    """`cuts`: the exact cut count expected; None = at least one."""
+def run(name, ir, free_planes=False, cuts=None, sweep_planes=0, across=0):
+    """`cuts`: the exact cut count expected; None = at least one. `across`: order_check
+    violations expected, all between subobjects (SUBOBJECT_UNORDERED)."""
     tag = f"{name}:"
     res, rep = bsp_adapter.build(ir, strategy="greedy", free_planes=free_planes,
                                  sweep_planes=sweep_planes)
@@ -136,6 +141,7 @@ def run(name, ir, free_planes=False, cuts=None, sweep_planes=0):
           f"{tag} {len(lns)} light normals finite, unit length")
     worst = max(abs(math.hypot(*unpack_light(lt[2])) / 256 - 1) for lt in m["lights"])
     check(worst < 0.01, f"{tag} packed light normals unit within 1% (worst {worst:.4f})")
+    order_check(tag, data, across)
     return res, rep, m, fallbacks
 
 
@@ -170,11 +176,12 @@ ORDER_CHECK = os.path.join(REPO, "tools", "order_check", "target", "release",
                            "order_check" + (".exe" if os.name == "nt" else ""))
 
 
-def order_check(tag, data):
-    """tools/order_check on the written file, as tools/order_check/test_roundtrip.py does."""
+def order_check(tag, data, across=0):
+    """tools/order_check on the written file, as tools/order_check/test_roundtrip.py does; it
+    follows calls into the children with the file's transforms. Returns its across count."""
     if not os.path.exists(ORDER_CHECK):
         print(f"SKIP {tag} order_check not built (cargo build --release in tools/order_check)")
-        return
+        return None
     sys.path.insert(0, os.path.join(REPO, "tools", "order_check"))
     import bin2json
     with tempfile.TemporaryDirectory() as d:
@@ -182,8 +189,17 @@ def order_check(tag, data):
         with open(path, "w", encoding="utf-8") as f:
             json.dump(bin2json.convert(data), f)
         p = subprocess.run([ORDER_CHECK, path], capture_output=True, text=True)
-    check(p.returncode == 0 and "hard 0" in p.stdout and "structure 0" in p.stdout,
-          f"{tag} order_check exit {p.returncode}: {p.stdout.strip().splitlines()[-1:]}")
+    line = next((ln for ln in p.stdout.splitlines() if " : hard " in ln), "")
+    got = dict(re.findall(r"(hard|structure|across subobjects) (\d+)", line))
+    if "across subobjects" not in got:
+        check(False, f"{tag} order_check summary line missing (exit {p.returncode}): {p.stdout[-200:]}")
+        return None
+    want = {"hard": str(across), "structure": "0", "across subobjects": str(across)}
+    if across is not None:
+        # order_check exits 1 on any violation
+        check(p.returncode == (1 if across else 0) and got == want,
+              f"{tag} order_check exit {p.returncode}: {line.strip()}")
+    return int(got["across subobjects"])
 
 
 def free_plane_nodes(res):
@@ -232,7 +248,6 @@ def check_free_planes(ir):
         sizes[free] = len(data)
         nodes, _ = check_free_nodes(tag, ir, res, m)
         check(bool(nodes) == free, f"{tag} {len(nodes)} free-plane split nodes")
-        order_check(tag, data)
     print(f"bottles_in_crate bytes: {sizes[False]} without free planes, {sizes[True]} with")
 
     # malformed planes are refused
@@ -257,7 +272,6 @@ def check_free_planes(ir):
     res, rep, m, _ = run("free_clones", ir, free_planes=True, cuts=0)
     _, owners = check_free_nodes("free_clones:", ir, res, m)
     check(sorted(set(owners)) == [0, 1, 2], f"free_clones: free split nodes in every subobject {owners}")
-    order_check("free_clones:", bsp_encode.encode(ir, res))
 
 
 def check_sweep_planes(bottles):
@@ -269,7 +283,110 @@ def check_sweep_planes(bottles):
         nodes, _ = check_free_nodes(tag + ":", ir, res, m)
         check(bool(nodes) and rep["counts"]["cuts"] < base,
               f"{tag}: {len(nodes)} plane nodes, cuts {rep['counts']['cuts']} < {base} at level 0")
-        order_check(tag + ":", bsp_encode.encode(ir, res))
+
+
+def without_joints():
+    """Context for a build as before: mesh_buffers without subobj_basis / _motion / _range."""
+    full = bsp_adapter.mesh_buffers
+
+    def strip(ir, flag):
+        b = full(ir, flag)
+        for k in ("subobj_basis", "subobj_motion", "subobj_range"):
+            del b[k]
+        return b
+
+    class Ctx:
+        def __enter__(self):
+            bsp_adapter.mesh_buffers = strip
+
+        def __exit__(self, *exc):
+            bsp_adapter.mesh_buffers = full
+    return Ctx()
+
+
+# Child turned 90 degrees about z: its quad lies behind the root's one-sided quad (y = 0, facing
+# +y), so it must be drawn first. Unturned it would lie in front, where the old layout (child
+# after the parent's faces) is right; only the passed rotation gives the right order.
+ROTATED_CHILD = {
+    "schema": "dark-bin-test-model/1", "name": "rotated_child",
+    "materials": [{"name": "stone", "transparent": False, "alpha": 1.0}],
+    "subobjects": [
+        {"name": "root", "parent": None, "matrix": [[float(i == j) for j in range(4)] for i in range(4)],
+         "motion": {"type": "none", "min": 0.0, "max": 0.0}, "vhots": [],
+         "vertices": [[-2, 0, -1], [-2, 0, 1], [2, 0, 1], [2, 0, -1]],
+         "polygons": [{"v": [0, 1, 2, 3], "mat": 0, "uv": [[0, 0], [0, 1], [1, 1], [1, 0]]}]},
+        {"name": "turned", "parent": 0,
+         "matrix": [[0.0, -1.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+         "motion": {"type": "none", "min": 0.0, "max": 0.0}, "vhots": [],
+         "vertices": [[-0.75, 0.5, -0.5], [-0.75, 1, -0.5], [-0.75, 1, 0.5], [-0.75, 0.5, 0.5]],
+         "polygons": [{"v": [0, 1, 2, 3], "mat": 0, "uv": [[0, 0], [1, 0], [1, 1], [0, 1]]}]},
+    ],
+}
+
+
+def check_children():
+    """Child subobjects ordered inside the parent's tree, with the joints from the IR
+    (core.md 5.4 "Order of a child subobject"); order_check follows the calls."""
+    def warned(rep, code):
+        return next((w["names"] for w in rep["warnings"] if w["code"] == code), [])
+
+    def calls_with_after(res):
+        ls = res["node_list_start"]
+        return [i for i, t in enumerate(res["node_type"])
+                if t == 2 and res["node_before"][i] < ls[i + 1] - ls[i]]
+
+    # features: the flap was drawn after all root faces; now a root face follows its call
+    ir = ir_for("features")
+    res, rep, _, _ = run("children_features", ir, cuts=0)
+    check(bool(calls_with_after(res)), f"children_features: flap not last (calls with an after-list "
+                                       f"{calls_with_after(res)})")
+
+    # subobjects: arm and lever sweep into the base; the knob runs through the door (21 left)
+    for name in ("subobjects", "subobjects_joints"):
+        check_subobjects(name, warned)
+    check_rotated_child(calls_with_after)
+
+
+def check_subobjects(name, warned):
+    ir = ir_for(name)
+    names = [s["name"] for s in ir["subobjects"]]
+    res, rep, m, _ = run(f"children_{name}", ir, cuts=0, across=21)
+    # free-plane splits between children come with free_planes / sweep_planes off
+    nodes, owners = check_free_nodes(f"children_{name}:", ir, res, m)
+    check(bool(nodes), f"children_{name}: {len(nodes)} free-plane splits with the options off (subobjects {owners})")
+    check((warned(rep, "SUBOBJECT_MOTION"), warned(rep, "SUBOBJECT_UNORDERED")) == ([names[1], names[6]], [names[5]]),
+          f"children_{name}: SUBOBJECT_MOTION {warned(rep, 'SUBOBJECT_MOTION')}, "
+          f"SUBOBJECT_UNORDERED {warned(rep, 'SUBOBJECT_UNORDERED')}")
+    report = "\n".join(bsp_adapter.report_lines(rep))
+    check(f"(subobjects {names[1]}, {names[6]})" in report and f"(subobjects {names[5]})" in report,
+          f"children_{name}: report names the subobjects")
+    with without_joints():
+        res0, rep0 = bsp_adapter.build(ir, strategy="greedy")
+    check(not warned(rep0, "SUBOBJECT_MOTION") and warned(rep0, "SUBOBJECT_UNORDERED") == [names[5]],
+          f"children_{name} without joints: no SUBOBJECT_MOTION, knob still unordered")
+    print(f"{name} greedy: with joints node bytes {rep['budgets']['node_bytes']}, counts "
+          f"{ {k: rep['counts'][k] for k in ('split_nodes', 'fork_nodes', 'call_nodes')} }; without joints "
+          f"node bytes {rep0['budgets']['node_bytes']}, order_check across "
+          f"{order_check(name + ' without joints:', bsp_encode.encode(ir, res0), None)}")
+
+
+
+def check_rotated_child(calls_with_after):
+    """A turned child: right only with the rotation passed."""
+    if IN_BLENDER:
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "rotated_child.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(ROTATED_CHILD, f)
+            ir = ir_for("rotated_child", path=path)
+    else:
+        ir = testmodel.to_ir(json.loads(json.dumps(ROTATED_CHILD)))
+    res, rep, _, _ = run("rotated_child", ir, cuts=0)
+    check(bool(calls_with_after(res)), "rotated_child: the root face follows the turned child")
+    with without_joints():
+        res0, _ = bsp_adapter.build(ir, strategy="greedy")
+    across = order_check("rotated_child without joints:", bsp_encode.encode(ir, res0), None)
+    check(across is None or across > 0, f"rotated_child without joints: order_check across {across} > 0")
 
 
 def main():
@@ -311,6 +428,7 @@ def main():
     bottles = os.path.join(REPO, "bench", "models", "bottles_in_crate.json")
     check_free_planes(ir_for("bottles_in_crate", path=bottles))
     check_sweep_planes(ir_for("bottles_in_crate", path=bottles))
+    check_children()
 
     print(f"test_greedy ({where}): {len(failures)} failed")
     if failures:
