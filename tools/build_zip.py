@@ -47,7 +47,9 @@ def stub_wheel(pkg_dir, out_dir, version="0.0.0"):
     dist = f"{name}-{version}.dist-info"
     files = {}
     for path in sorted(glob.glob(os.path.join(pkg_dir, "**", "*"), recursive=True)):
-        if os.path.isfile(path) and "__pycache__" not in path:
+        # skip the native module core/build_wheel.sh copies in: a none-any wheel stays pure Python
+        if (os.path.isfile(path) and "__pycache__" not in path
+                and not os.path.basename(path).startswith("_native")):
             with open(path, "rb") as f:
                 files[f"{name}/" + os.path.relpath(path, pkg_dir).replace(os.sep, "/")] = f.read()
     files[f"{dist}/METADATA"] = f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n".encode()
