@@ -266,6 +266,20 @@ this).
   -0.0 demo, README with DromEd checks. Built by a throwaway script, not in the repo. All 49 `.bin` read
   back with binreader.
 
+### Free split planes in the wrapper (2026-12-24; addon/wrapper 91758d0, merged as ec754e8)
+- Encoder adds free-plane normals to the owning subobject's normal table (byte-wise de-dup), refuses bad
+  planes; export option "Free split planes", default `bsp_adapter.DEFAULT_FREE_PLANES = False` (user undecided).
+- **Verified by me on ec754e8**: regression 51/51, binreader 47/47, json 11/11, test_features, test_encode,
+  test_greedy (order_check built, not skipped), test_roundtrip; Blender 4.5.18 + 5.3.1 test_greedy,
+  test_operator, regression 0 failed; zip installs, `--installed` 0 failed in both. All exit 0.
+- bottles_in_crate (greedy, full, Blender IR): 5609 B / 4 cuts without, 5053 B / 0 cuts with (also in my
+  package export).
+- -0.0 note: free-plane normals can be (-0,1,-0); `fix_zero_normals` only rewrites face normals, so they
+  get their own entry either way. C asked to emit +0.0 for free-plane normals if cheap, and to fix stale
+  core.md text.
+- Test package v2 attached (`dark_bin_testpkg_2026-12-24_v2.zip`): adds `*.free.bin` exports and the plugin
+  with the option. All 48 full + free files pass `order_check` (hard 0) via bin2json.
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
@@ -280,5 +294,5 @@ this).
 | B2 | done | none | `docs/research/algorithms.md` |
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
 | A  | done (S0 session, stopped) | cleanup/a 580a6d8 | merged into task branch |
-| C  | done/idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 4456968 | 4456968 merged; idle |
-| D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper b1fec65 | b1fec65 merged; working: free-plane encoder support |
+| C  | done/idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 4456968 | 4456968 merged; working: core.md free-plane doc fix |
+| D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper 91758d0 | 91758d0 merged; idle, waiting for -0.0 decision |
