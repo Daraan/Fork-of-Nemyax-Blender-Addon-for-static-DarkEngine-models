@@ -312,7 +312,7 @@ equal bits (one light entry on a smooth edge, not two).
 | `node_offset` | u32[N] | Byte offset in the node chunk |
 | `node_a`, `node_b` | i32[N] | split: node indices for the `node_behind` and `node_front` fields, already mapped by the traversal model (fork nodes: not mapped, see below). call: `node_a` = callee. subobj: `node_a` = subobject index. Unused = −1. |
 | `node_plane` | f32[4·N] | split: normal and the d to write (sign applied). Fork node: all four 0.0. Other types: 0.0. |
-| `node_plane_poly` | i32[N] | split: input polygon whose stored normal index Python reuses. −1 with an all-zero `node_plane` = fork node. −1 with a non-zero plane = free plane, Python adds a normal entry; produced only with `params.free_planes = 1` (5.3), which is off by default. The wrapper's encoder accepts it: the normal goes into that subobject's normal table, de-duplicated byte-wise. Its zero components are always +0.0. Other types: −1. |
+| `node_plane_poly` | i32[N] | split: input polygon whose stored normal index Python reuses. −1 with an all-zero `node_plane` = fork node. −1 with a non-zero plane = free plane, Python adds a normal entry. Three sources: `params.free_planes = 1` and `params.sweep_planes` ≥ 1 (5.3, both off by default), and the ordering of child subobjects (5.4), which uses such planes with both options off. So any model with a child subobject can hold one. The wrapper's encoder accepts it: the normal goes into that subobject's normal table, de-duplicated byte-wise. Its zero components are always +0.0. Other types: −1. |
 | `node_sphere` | f32[4·N] | Copied from `subobj_sphere` |
 | `node_list_start` | u32[N+1] | Range of this node's polygon list in `node_list` |
 | `node_list` | u32[…] | Output polygon ids, in the order to write them |
@@ -728,6 +728,10 @@ reuses its stored normal. They are written like free planes (`node_plane_poly = 
 plane, no negative zeros), so the wrapper needs nothing new. A fixed direction costs one normal
 entry per subobject that uses it. The pair-based free planes and the sweep find different planes
 and add up.
+
+Both options off does not mean no free plane in the result: where a child subobject is on a
+cycle, the same sweep runs regardless, at level 2 and also along the normals of the child's
+faces (5.4).
 
 Negative zero: the cross product, and the flip that orients the plane, give components of −0.0,
 for example (−0, 1, −0) next to a polygon's (0, 1, 0). Byte-wise de-duplication would store both.
