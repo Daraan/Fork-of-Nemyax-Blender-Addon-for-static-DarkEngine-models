@@ -122,7 +122,7 @@ this).
 1. The user can provide stock models (explained: they settle the traversal model without DromEd).
    Keep them outside the repo (game assets).
 2. DromEd probes: later.
-3. **Target: NewDark only.** `partial` can become the default once the z-buffer is confirmed.
+3. **Target: NewDark only.** (`partial` was to become the default once the z-buffer was confirmed; the 2026-12-24 DromEd probe showed no depth test inside an object, so full stays the default.)
 4. Export may take 1-2 min on large models. A search budget of 5 s or more is fine.
 5. Assume flat planar faces for now. A cheap wrapper-side repair is OK as an opt-out option.
 6. Coplanar pre-merge stays with the user in Blender.
@@ -365,7 +365,7 @@ this).
   Also confirms list order = draw order (first drawn first, later paints over), as H0 assumes.
 - Consequence: DTrees (full: ~5100 faces, ~144 kB vs 65.5 kB; C's lower-bound estimate 62.7-78.5 kB) does
   not fit one model with any strategy; it needs a simpler or split model.
-- **User decision (2026-12-24):** keep Partial as a weaker option, default stays full. D relabels it in
+- **User decision (2026-12-24):** keep Partial as a weaker option, default stays full. D relabelled it (8d0e6aa, merged; test_operator 4.5.18 + 5.3.1, test_features, test_encode, test_greedy, regression 51/51 verified by me) in
   the dialog; C updates core.md and the `DEFAULT_MODE` comment.
 
 ## Open questions
