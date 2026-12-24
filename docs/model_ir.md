@@ -52,7 +52,9 @@ Blender fixtures in structure but not byte for byte (`tests/test_json_models.py`
          "normal": [x, y, z],           // face normal
          "ln": [[x, y, z], ...],        // optional: light normal per corner (else the vertex's)
          "d": 0.0}                      // optional: plane constant (else derived, see below)
-      ]
+      ],
+      "plane_normals": [[x, y, z], ...]  // optional: normals of free BSP split planes (bsp_encode),
+                                         // added after the polygons' normals, same de-duplication
     }
   ]
 }

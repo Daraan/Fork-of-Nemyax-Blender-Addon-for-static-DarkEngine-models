@@ -12,6 +12,8 @@ Input: the IR the Result was built from (docs/model_ir.md) and the Result as a d
   normals still gets one light entry per normal, because lights are per corner ("ln").
 - the node chunk is packed from the node table (core.md 3.3, docs/format_structs.md "Nodes");
   the writer's own polygon offsets must equal `poly_offset`, node offsets `node_offset`.
+  A free split plane (`node_plane_poly` -1, non-zero normal; `params.free_planes`) gets a normal
+  entry in its subobject's range, de-duplicated like polygon normals (writer "plane_normals").
 """
 
 import math
@@ -118,7 +120,30 @@ def apply_result(ir, res):
     return dict(ir, subobjects=subs)
 
 
-def _node_encoder(ir, res):
+def _free_planes(res):
+    """{split node: (subobject, normal)} of the free-plane split nodes. Refuses malformed planes.
+    The node chunk is one block per subobject, led by its subobj node (core.md 3.3)."""
+    plane, pp = res["node_plane"], res["node_plane_poly"]
+    free, s = {}, -1
+    for i, (t, a) in enumerate(zip(res["node_type"], res["node_a"])):
+        if t == 4:
+            s = a
+        if t != 1:
+            continue
+        pl = plane[4 * i:4 * i + 4]
+        _check(all(math.isfinite(x) for x in pl), f"node {i}: non-finite split plane {pl}")
+        _check(pp[i] >= -1, f"node {i}: plane polygon {pp[i]}")
+        if pp[i] >= 0:
+            _check(any(pl[:3]), f"node {i}: zero normal on polygon {pp[i]}'s plane")
+        elif any(pl[:3]):
+            _check(s >= 0, f"node {i}: split node before any subobj node")
+            free[i] = (s, pl[:3])
+        else:  # fork node: all four zero
+            _check(not pl[3], f"node {i}: zero normal with d {pl[3]}")
+    return free
+
+
+def _node_encoder(ir, res, free):
     polys, _ = _input_tables(ir)
     t_, off_, a_, b_ = res["node_type"], res["node_offset"], res["node_a"], res["node_b"]
     plane, pp, sph = res["node_plane"], res["node_plane_poly"], res["node_sphere"]
@@ -126,10 +151,10 @@ def _node_encoder(ir, res):
 
     def split_plane(i, geos):
         n, d = plane[4 * i:4 * i + 3], plane[4 * i + 3]
-        if pp[i] < 0:
-            # fork node (core.md 3.3 "Fork nodes"): normal index 0, d 0.0. Free planes
-            # (-1 with a non-zero plane) are not produced in version 1.
-            _check(not any(plane[4 * i:4 * i + 4]), f"node {i}: free split planes not supported")
+        if i in free:
+            s, n = free[i]
+            return geos[s]["n_off"] + geos[s]["n_index"][pack("<3f", *n)], d
+        if pp[i] < 0:  # fork node (core.md 3.3 "Fork nodes"): normal index 0, d 0.0
             return 0, 0.0
         s, p = polys[pp[i]]
         key = pack("<3f", *p["normal"])
@@ -172,6 +197,10 @@ def encode(ir, res):
     """The .bin bytes for an IR and the darkbsp Result built from it. Raises
     writer.BinLimitError (over a limit) or EncodeError (inconsistent Result)."""
     try:
-        return writer.build_bin(apply_result(ir, res), _node_encoder(ir, res))
+        free = _free_planes(res)
+        out = apply_result(ir, res)
+        for s, n in free.values():
+            out["subobjects"][s].setdefault("plane_normals", []).append(n)
+        return writer.build_bin(out, _node_encoder(ir, res, free))
     except (IndexError, KeyError) as e:  # an id in the Result points outside the IR or its tables
         raise EncodeError(f"Result does not fit the IR: {e!r}") from e

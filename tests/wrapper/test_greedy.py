@@ -8,8 +8,11 @@ binreader. Plain Python takes the stored IRs (tests/fixtures/ir/*.none); Blender
 from the scenes (tests/blender/cases.py). Cases: cyclic_quads, mixed, foliage_cluster,
 dbl_cross (crossing_planes with its material double-sided: a cut crosses a DBL pair) and
 ln_fallback (crossing_planes with opposite light normals on the cut edges, so a derived light
-normal is zero and falls back to the face normal) and clones (crossing_planes as the root and as
-two identical child subobjects: every subobject cut, equal local positions in each).
+normal is zero and falls back to the face normal), clones (crossing_planes as the root and as
+two identical child subobjects: every subobject cut, equal local positions in each) and
+free_planes (bench/models/bottles_in_crate with and without `free_planes`; plain Python converts
+the model JSON itself, flat light normals; the written file goes through tools/order_check if
+that is built).
 
 Checked: report ok, cuts made, both budgets respected and equal to the written chunks; polygon
 and vertex counts equal `counts` / `budgets`; every fragment has its source's normal vector and
@@ -21,7 +24,9 @@ import gzip
 import json
 import math
 import os
+import subprocess
 import sys
+import tempfile
 from struct import pack
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -48,13 +53,37 @@ def check(cond, msg):
         failures.append(msg)
 
 
-def ir_for(name, double_sided=False):
-    """The IR of a model as the exporter makes it (DBL copies included)."""
+def model_ir(m):
+    """IR of a dark-bin-test-model/1 dict without Blender: Newell face normals rounded to f32,
+    light normals = face normal per corner."""
+    def normal(pts):
+        n = [sum((a[j] - b[j]) * (a[k] + b[k]) for a, b in zip(pts, pts[1:] + pts[:1]))
+             for j, k in ((1, 2), (2, 0), (0, 1))]
+        return [writer._f32(c / math.hypot(*n)) for c in n]
+    subs = []
+    for part in m["subobjects"]:
+        vs = part["vertices"]
+        polys = [dict(p, normal=normal([vs[i] for i in p["v"]])) for p in part["polygons"]]
+        subs.append(dict(part, joint=-1, normals=[[0.0, 0.0, 1.0]] * len(vs),
+                         polygons=[dict(p, ln=[p["normal"]] * len(p["v"])) for p in polys]))
+    vs = [v for part in m["subobjects"] for v in part["vertices"]]
+    return {"schema": "dark-bin-ir/1", "use_trans": True, "use_illum": True,
+            "bbox": {"min": [min(v[k] for v in vs) for k in range(3)],
+                     "max": [max(v[k] for v in vs) for k in range(3)]},
+            "materials": [dict(mat, emission=0.0) for mat in m["materials"]], "subobjects": subs}
+
+
+def ir_for(name, double_sided=False, path=None):
+    """The IR of a model as the exporter makes it (DBL copies included). `path`: a model JSON
+    outside tests/models (plain Python converts it with model_ir)."""
+    if path and not IN_BLENDER:
+        with open(path, encoding="utf-8") as f:
+            return model_ir(json.load(f))
     if IN_BLENDER:
         sys.path[:0] = [os.path.join(REPO, "tests", "blender"), os.path.join(REPO, "addon")]
         import load_model
         from dark_bin import export_bin
-        load_model.build_scene(os.path.join(REPO, "tests", "models", name + ".json"))
+        load_model.build_scene(path or os.path.join(REPO, "tests", "models", name + ".json"))
         if double_sided:
             bpy.data.materials[0]["DBL"] = 1
         import cases
@@ -73,13 +102,15 @@ def unpack_light(v):
     return [((v >> s) & 0x3FF) - (1024 if (v >> s) & 0x200 else 0) for s in (22, 12, 2)]
 
 
-def run(name, ir):
+def run(name, ir, free_planes=False, cuts=None):
+    """`cuts`: the exact cut count expected; None = at least one."""
     tag = f"{name}:"
-    res, rep = bsp_adapter.build(ir, strategy="greedy")
+    res, rep = bsp_adapter.build(ir, strategy="greedy", free_planes=free_planes)
     c, b = rep["counts"], rep["budgets"]
     check(rep["ok"] and rep["strategy_used"] == "greedy" and not rep["errors"],
           f"{tag} built ok with greedy ({[e['code'] for e in rep['errors']]})")
-    check(c["cuts"] > 0, f"{tag} cuts made ({c['cuts']})")
+    check(c["cuts"] > 0 if cuts is None else c["cuts"] == cuts,
+          f"{tag} cuts {c['cuts']} (expected {'> 0' if cuts is None else cuts})")
     check(b["fits"] and b["pgon_bytes"] <= b["pgon_limit"] and b["node_bytes"] <= b["node_limit"],
           f"{tag} budgets respected (polygon {b['pgon_bytes']}, node {b['node_bytes']})")
 
@@ -152,6 +183,69 @@ def check_dbl(name, ir, res, rep, m):
           f"(fragments {cut}, cuts {rep['counts']['cuts']}, new vertices {rep['counts']['verts_new']})")
 
 
+ORDER_CHECK = os.path.join(REPO, "tools", "order_check", "target", "release",
+                           "order_check" + (".exe" if os.name == "nt" else ""))
+
+
+def order_check(tag, data):
+    """tools/order_check on the written file, as tools/order_check/test_roundtrip.py does."""
+    if not os.path.exists(ORDER_CHECK):
+        print(f"SKIP {tag} order_check not built (cargo build --release in tools/order_check)")
+        return
+    sys.path.insert(0, os.path.join(REPO, "tools", "order_check"))
+    import bin2json
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "model.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(bin2json.convert(data), f)
+        p = subprocess.run([ORDER_CHECK, path], capture_output=True, text=True)
+    check(p.returncode == 0 and "hard 0" in p.stdout and "structure 0" in p.stdout,
+          f"{tag} order_check exit {p.returncode}: {p.stdout.strip().splitlines()[-1:]}")
+
+
+def free_plane_nodes(res):
+    return [i for i, (t, pp) in enumerate(zip(res["node_type"], res["node_plane_poly"]))
+            if t == 1 and pp == -1 and any(res["node_plane"][4 * i:4 * i + 3])]
+
+
+def check_free_planes(ir):
+    """bottles_in_crate: 4 cuts without free planes, 0 with (C's numbers, bench/models/README.md).
+    A free split node's normal entry is in its subobject's range and reads back bit for bit."""
+    sizes = {}
+    for free, cuts in ((False, 4), (True, 0)):
+        tag = "free_planes:" if free else "no_free_planes:"
+        res, rep, m, _ = run(tag[:-1], ir, free_planes=free, cuts=cuts)
+        data = bsp_encode.encode(ir, res)
+        sizes[free] = len(data)
+        nodes = free_plane_nodes(res)
+        check(bool(nodes) == free, f"{tag} {len(nodes)} free-plane split nodes")
+        by_off = {n["offset"]: n for n in m["nodes"]}
+        sub = m["subobjects"][0]  # one subobject
+        bad = []
+        for i in nodes:
+            n, pl = by_off[res["node_offset"][i]], res["node_plane"][4 * i:4 * i + 4]
+            if not (sub["norm_start"] <= n["norm"] < sub["norm_start"] + sub["norm_num"]
+                    and pack("<3f", *m["normals"][n["norm"]]) == pack("<3f", *pl[:3])
+                    and pack("<f", n["d"]) == pack("<f", pl[3])):
+                bad.append(i)
+        check(not bad, f"{tag} free split nodes read back with the core's plane (bad: {bad})")
+        order_check(tag, data)
+    print(f"bottles_in_crate bytes: {sizes[False]} without free planes, {sizes[True]} with")
+
+    # malformed planes are refused
+    for what, edit in (("non-finite plane", lambda r, i: r["node_plane"].__setitem__(4 * i, math.nan)),
+                       ("zero normal on a polygon plane", lambda r, i: (
+                           r["node_plane_poly"].__setitem__(i, 0),
+                           r["node_plane"].__setitem__(slice(4 * i, 4 * i + 3), [0.0] * 3)))):
+        r = {k: list(v) for k, v in res.items()}
+        edit(r, nodes[0])
+        try:
+            bsp_encode.encode(ir, r)
+            check(False, f"free_planes: {what} accepted")
+        except bsp_encode.EncodeError as e:
+            check(True, f"free_planes: {what} refused ({e})")
+
+
 def main():
     if darkbsp.BACKEND != "native":
         print("FAIL native darkbsp missing: build it with `bash core/build_wheel.sh`")
@@ -187,6 +281,9 @@ def main():
               f"clones: 2 cut vertices per subobject {list(res['new_vert_subobject'])}")
     except bsp_encode.EncodeError as e:
         check(False, f"clones: encode refused the Result: {e}")
+
+    check_free_planes(ir_for("bottles_in_crate",
+                             path=os.path.join(REPO, "bench", "models", "bottles_in_crate.json")))
 
     print(f"test_greedy ({where}): {len(failures)} failed")
     if failures:

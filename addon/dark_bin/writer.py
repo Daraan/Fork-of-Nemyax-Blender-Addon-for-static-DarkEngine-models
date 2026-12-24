@@ -223,6 +223,9 @@ def _encode_geometry(sub, offs, bright_mats=frozenset()):
     n_index = {}
     for p in polys:
         n_index.setdefault(pack("<3f", *p["normal"]), len(n_index))
+    # "plane_normals": optional normals of free BSP split planes (bsp_encode), after the polygons'
+    for n in sub.get("plane_normals", ()):
+        n_index.setdefault(pack("<3f", *n), len(n_index))
 
     records = []
     for fi, (p, lts) in enumerate(zip(polys, corner_lt)):
