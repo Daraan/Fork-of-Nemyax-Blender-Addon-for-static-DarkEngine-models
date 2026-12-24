@@ -1,7 +1,10 @@
 # C: Rust BSP core — design (gate 3)
 
 Status: design, 2026-12-24. Nothing here is implemented. Implementation starts after the user
-approves this document and session A is merged.
+approves this document and session A is merged. The user's answers to the open questions are
+worked in (section 11).
+
+Target: **NewDark only.** The original software renderer is out of scope.
 
 Inputs: `docs/research/format.md` (B1), `docs/research/algorithms.md` (B2), `docs/STATUS.md`,
 `spike/wheel_smoke/`, the old exporter (`io_scene_dark_bin.py` on `main`), and session A's test
@@ -22,7 +25,7 @@ settle the model (section 6.4).
 
 Contents: 1 overview · 2 engine traversal model · 3 interface · 4 crate layout and tests ·
 5 algorithms and approaches · 6 checker · 7 benchmark · 8 robustness · 9 milestones · 10 risks ·
-11 open questions · 12 unverified.
+11 decisions · 12 unverified.
 
 ---
 
@@ -38,7 +41,9 @@ Blender mesh ──foreach_get──▶ flat buffers ──▶ darkbsp.build() �
   flags and subobject ids, and the subobject hierarchy. It returns the complete node chunk as a
   table, the polygon list in file order with split fragments, new vertices, and a report.
 - Python stays the writer of bytes. It packs the fields the core hands over and interpolates
-  UVs, lights and normals for split fragments from a derivation table.
+  UVs, lights and normals for split fragments from a derivation table. **That Python code —
+  encoding real split nodes and interpolating fragment attributes — is owned by the wrapper
+  session D, not by the core.** The core's side of the contract is sections 3.2 to 3.4.
 - The core does not know Blender, materials, UVs or the file's other chunks.
 - A separate checker (`tools/order_check`) reads the emitted node list and verifies the draw order.
   It shares no code with the builder.
@@ -65,7 +70,7 @@ One config object, used by the builder's emission step and by the checker. Defau
 | `on_plane` | `facing_child`, `node_before`, `node_after` | Where polygons lying on a split plane go. `facing_child` is safe under back-face culling (5.2). The others exist to mimic LGS files once we can read some. | stock files |
 | `empty_child` | `raw0`, `offset0`, `offsetFFFF` | How a split node with one empty side is encoded. The builder never produces one (5.2); the reader and checker need it for stock files. | stock files; DromEd test 4 |
 | `backface_cull` | `true`, `false` | Polygons are single-sided (`format.md` 2.6). | — |
-| `depth` | `painter`, `zbuffer_opaque` | Which pairs are order-sensitive (below). | DromEd tests 1, 2, 7 |
+| `depth` | `auto`, `painter`, `zbuffer_opaque` | Which pairs are order-sensitive (below). `auto` follows `Options.mode`: `painter` for full, `zbuffer_opaque` for partial. | DromEd tests 1, 2, 7 |
 
 Order-sensitive pairs, for a nearer fragment N and a farther fragment F on the same ray:
 
@@ -75,8 +80,14 @@ Order-sensitive pairs, for a nearer fragment N and a farther fragment F on the s
 | `zbuffer_opaque` | N is translucent and is drawn before F. Opaque N never matters: the depth test resolves it. Whether translucent polygons write depth changes how the error looks, not which pairs are errors. |
 
 `Options.mode` (what the builder does) and `Traversal.depth` (what the checker counts) are separate
-on purpose: one can build in partial mode and check under `painter` to see what the software
-renderer would show. `build()` warns when they disagree.
+fields, and `depth = "auto"` keeps them in step. Setting `depth` by hand is for experiments, for
+example checking a partial-mode tree under `painter` to see what breaks if the z-buffer assumption
+is wrong. `build()` warns when the two disagree.
+
+`painter` is not there for the software renderer, which is out of scope. It is the strict model
+that full mode is checked against, and full mode is needed in NewDark too: while the z-buffer is
+unconfirmed, and for objects with the `Transparency (alpha)` property, where every polygon blends
+(`format.md` section 5).
 
 Each model has a `name`. Reports and benchmark rows carry the name and the full field values.
 
@@ -126,15 +137,17 @@ class Traversal:             # section 2; defaults = preset "H0"
     on_plane: str = "facing_child"
     empty_child: str = "raw0"
     backface_cull: bool = True
-    depth: str = "painter"
+    depth: str = "auto"      # | "painter" | "zbuffer_opaque"; auto follows Options.mode
+
+DEFAULT_MODE = "full"        # the one line to change to "partial" once the z-buffer is confirmed
 
 @dataclass(frozen=True, slots=True)
 class Options:
-    mode: str = "full"       # "full" | "partial"
+    mode: str = DEFAULT_MODE # "full" | "partial"
     strategy: str = "auto"   # "auto" | "none" | "greedy" | "lookahead" | "restarts"
                              # | "baseline_old" | "baseline_qbsp"
     seed: int = 0
-    time_budget_ms: int = 5000
+    time_budget_ms: int = 5000   # cap for the search, 0 to 120000 (5.3)
     threads: int = 0         # 0 = all cores
     epsilon: float = 0.0     # 0 = automatic (section 8)
     pgon_limit: int = 65535
@@ -276,8 +289,12 @@ list entries are `poly_offset[id]`.
 - **Not an input:** material (looked up through `poly_source`), UVs, normals. Double-sided faces
   are duplicated by Python before the call; the format has no double-sided flag. The two copies are
   coplanar and opposite-facing, the same planes cut both, and they share cut vertices.
-- **Input must be convex and planar.** The wrapper repairs offenders with Blender operators before
-  calling again. The core only detects them.
+- **Input must be flat, planar and convex.** That is the assumption for now. The core only
+  reports violations, with polygon ids. The wrapper may do a cheap repair with Blender operators
+  and call again; that repair is the wrapper's, and the user can switch it off.
+- **Default mode in one place.** `DEFAULT_MODE` in `_types.py` is the only default for `mode`. The
+  Rust `Options` has no default for it; the CLI and the benchmark always pass a mode. With
+  `depth = "auto"`, changing that one line switches builder and checker together.
 - **Mapping from A's schema** (`dark-bin-test-model/1`): concatenate the subobjects' vertex arrays
   and offset the indices; `FLAG_TRANSLUCENT` = `materials[mat].transparent`; `subobj_anchor` = the
   translation of `matrix`; `subobj_sphere` = the bounding-box sphere the old exporter writes. UVs
@@ -462,15 +479,24 @@ Reproducibility: restart i uses a seed derived from (`seed`, i), so results do n
 thread count. The restart count is fixed by `params`; the time budget is only a cap. If the cap
 cuts a run short, `restarts_done` in the report says so.
 
+Time budget: `time_budget_ms` caps the search of `restarts` and `auto`. Default 5000. Accepted
+range 0 to 120000; an export of one to two minutes on a large model is acceptable to the user.
+Larger values are clamped with a warning. 0 means greedy only. The budget is spent only when the
+greedy result is over a limit (`auto`) or when `restarts` is asked for by name; a model that fits
+exports in well under a second.
+
 Deliberately not in the first round, added only when the benchmark shows a need: beam search,
 simulated annealing, the unsplit pass, free separating planes (the output format already allows
-them through `node_plane_poly = −1`), a tighter occlusion test with projection overlap, coplanar
-pre-merge, T-junction repair.
+them through `node_plane_poly = −1`), a tighter occlusion test with projection overlap,
+T-junction repair. Coplanar pre-merge is out of the first version by the user's decision: it stays
+with the user in Blender.
 
 ### 5.4 Modes and hierarchy
 
-- **Full mode.** Every polygon is order-sensitive. Correct for a painter's renderer and for a
-  z-buffered one. The default.
+- **Full mode.** Every polygon is order-sensitive. Correct whether or not the engine z-buffers
+  opaque polygons. The default until the z-buffer is confirmed (DromEd tests 1 and 2 of
+  `format.md`); then `partial` becomes the default by changing `DEFAULT_MODE`. Full mode stays for
+  objects whose every polygon blends.
 - **Partial mode.** Opaque polygons are not ordered and never cut. The tree covers translucent
   polygons only, and the opaque ones are drawn before it:
 
@@ -573,10 +599,22 @@ The old exporter never writes a real split node, so no reference bytes exist for
    near-zero errors across many files is the engine's convention; wrong ones give many errors.
    Independently, a split node's d compared with the d of a polygon using the same normal index
    gives the d sign with no rendering at all. The same files show where BSP.exe puts on-plane
-   polygons and how it encodes an empty child. This needs files from the user's own Thief 2
-   install; they are used locally and not committed.
-4. **DromEd probes** for whatever remains. Because the model is a parameter, the same two-quad
-   model can be exported once per variant; the user reports which one renders correctly.
+   polygons and how it encodes an empty child. The user can provide such files later. They are
+   game assets and stay **outside the repository**: `order_check` and `bench` take a directory
+   path as an argument, nothing is copied into the tree, and results that are committed hold
+   only aggregate numbers.
+4. **DromEd probes** for whatever remains; the user can run them later. Because the model is a
+   parameter, the same small model is exported once per variant and the user reports which one
+   renders correctly. The probe list:
+
+   | Probe | Settles |
+   |---|---|
+   | Two translucent quads, one per child of a split node, exported for each `plane_d_sign` × `eye_front_first` | split traversal and d sign (`format.md` test 3) |
+   | Two overlapping opaque quads in the "wrong" order in one raw node | z-buffer for opaque polygons (test 1); this is what unlocks `partial` as default |
+   | A translucent quad listed before, then after, an opaque quad behind it | `list_order`, and whether opaque-first is enough (test 2) |
+   | A split node with polygons in `pgons_before`, then in `pgons_after`, that are only correct in that position | `own_lists` |
+   | A split node with one child an empty raw node | `empty_child` (test 4) |
+   | The first three again with the object's `Transparency (alpha)` property set | whether full mode is needed for such objects (test 7) |
 
 Until step 3 or 4 has happened, every "0 errors" in this project means "0 errors under H0".
 
@@ -627,7 +665,9 @@ Until step 3 or 4 has happened, every "0 errors" in this project means "0 errors
 | M7 | Round trip through A's reader; traversal sweep | File-level check equals core-level check. With stock files: a table of error rates per traversal variant. |
 
 The checker (M2) comes before the strategies (M3) so that each strategy is checked from its first
-run. M7 depends on A's reader and on the Python writer learning to encode split nodes.
+run. M7 depends on A's reader and on session D's writer: encoding real split nodes and
+interpolating fragment attributes from the derivation table are D's work, not part of these
+milestones. The stock-file half of M7 waits for the user's files and does not block the rest.
 
 ---
 
@@ -638,7 +678,8 @@ run. M7 depends on A's reader and on the Python writer learning to encode split 
 2. **Before/after lists with real planes were never exercised** by the old exporter (it writes
    after = 0 everywhere, and its split nodes carry a dummy plane). If they misbehave,
    `own_lists = "before_only"` or `"untrusted"` works but costs cuts.
-3. **Partial mode rests on an unconfirmed z-buffer.** Hence `full` as default.
+3. **Partial mode rests on an unconfirmed z-buffer.** Hence `full` as default for now. With
+   NewDark as the only target the hypothesis is likely true, and the switch is one line.
 4. **Order across subobjects** is positional and static. A subobject with translucent polygons and
    a moving child, or the reverse, can render wrong in some poses. The checker works per subobject
    and does not cover this.
@@ -658,26 +699,30 @@ run. M7 depends on A's reader and on the Python writer learning to encode split 
 
 ---
 
-## 11. Open questions for the user
+## 11. Decisions (user answers, 2026-12-24)
 
-1. Can you supply stock Thief 2 models (the `.bin` files in `obj.crf`)? This is the cheapest way to
-   settle the traversal model, and needs no DromEd work.
-2. Can you run a handful of small probe models in DromEd and say which variant renders correctly?
-3. Is NewDark the only target? If so, `partial` can become the default once the z-buffer is
-   confirmed. If the original software renderer matters, `full` stays.
-4. Is a multi-threaded search of up to 5 seconds acceptable during export when the greedy result is
-   over budget?
-5. Non-convex and non-planar faces: the core reports them, the wrapper repairs them with Blender
-   operators and calls again. Agreed?
-6. Coplanar pre-merge (turning triangle pairs into quads and n-gons to save bytes): leave it to
-   the user in Blender for now?
+| # | Question | Answer | Where it lands |
+|---|---|---|---|
+| 1 | Stock Thief 2 `.bin` files? | Can be provided later. They stay outside the repository; tools take a path. | 6.4 step 3, M7 |
+| 2 | DromEd probes? | Possible later. | 6.4 step 4 (probe list) |
+| 3 | NewDark only? | Yes. The software renderer is out of scope. `full` stays the default until the z-buffer is confirmed, then `partial`. | header, section 2, 3.2 `DEFAULT_MODE`, 5.4 |
+| 4 | Search time during export? | One to two minutes on large models is acceptable. Default 5 s stays; up to 120000 ms allowed. | 3.2, 5.3 |
+| 5 | Non-convex / non-planar faces? | Assume flat, planar, convex faces. The core only reports; the wrapper may repair cheaply, with an opt-out. | 3.4 |
+| 6 | Coplanar pre-merge? | Stays with the user in Blender. Out of the first version. | 5.3, risk 6 |
+
+Also decided: the Python writer's support for real split nodes, and the interpolation of fragment
+attributes from the derivation table, belong to the wrapper session D (section 1, section 9).
+
+Nothing in the design existed only for the software renderer, so nothing is removed: `full` mode
+and the `painter` check model are still needed in NewDark (section 2). No question is open on the
+core's side. What remains open is listed in section 12.
 
 ---
 
 ## 12. Unverified
 
 - Every field of the traversal model (section 2), and therefore every "correct" in this document.
-- The z-buffer hypothesis behind partial mode.
+- The z-buffer hypothesis behind partial mode. NewDark-only makes it likely, not confirmed.
 - The attach rule for child subobjects (5.4) and whether a `subobj` node may be the callee of a
   `call` node inside a deeper tree. The old exporter only calls it from the root.
 - That a split node draws `pgons_before` before its children when it has a real plane and real
