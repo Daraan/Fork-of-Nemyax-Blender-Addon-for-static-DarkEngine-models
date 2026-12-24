@@ -287,6 +287,19 @@ this).
   Blender 4.5.18 + 5.3.1 test_greedy and test_operator 0 failed. All exit 0. Zip not rebuilt.
 - Test package v2 predates this: its `*.free.bin` files may carry an extra -0.0 normal entry.
 
+### Census of further cut savings (2026-12-24; core/bsp 40417f1, merged; requested by the user in C's session)
+- Measure-only: `params.census = 1` adds `internal.census`; off by default. core.md 7.3 has the table.
+  C's numbers (unverified): pairwise-correct trees 2-64 % fewer cuts depending on model; extra plane
+  candidates (parallel offsets, 13 fixed directions) up to 38 % on DTrees as an upper estimate; fork-per-cycle
+  0 (dropped); vertex-cover bound proves 10 of 11 simple-model minimums.
+- **Verified by me on the merge**: core cargo 28+5+35+9+5, wheel, test_darkbsp, regression 51/51, test_encode,
+  test_greedy, test_roundtrip, bench check; Blender 4.5.18 + 5.3.1 test_greedy and test_operator 0 failed.
+  Re-export of all 73 package files: 71 byte-identical to v2; the 2 that differ are `*.free.bin`, each
+  12 bytes smaller (one -0.0 normal entry, from 9704026). So the census changes no output.
+- Next (waiting for the user's word in C's session): build pairwise-correct trees and extra planes as
+  opt-in. Orchestrator concern: pairwise-correct trees need the certificate in `tools/order_check` changed,
+  so the ray check becomes the only unchanged independent judge for them.
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
@@ -301,5 +314,5 @@ this).
 | B2 | done | none | `docs/research/algorithms.md` |
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
 | A  | done (S0 session, stopped) | cleanup/a 580a6d8 | merged into task branch |
-| C  | done/idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 9704026 | 9704026 merged; idle |
+| C  | done/idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 40417f1 | 40417f1 merged; idle, waiting for the user in its session |
 | D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper 91758d0 | 91758d0 merged; idle, waiting for -0.0 decision |
