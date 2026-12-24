@@ -300,6 +300,13 @@ this).
   opt-in. Orchestrator concern: pairwise-correct trees need the certificate in `tools/order_check` changed,
   so the ray check becomes the only unchanged independent judge for them.
 
+### Doc ownership hiccup (2026-12-24)
+- D edited core.md at the user's request (3bedc4e); it was superseded by C's 9704026 and stale on -0.0.
+  Not merged; D reverted it (69e0b2f) and merged the task branch (2976707, tree identical to 4067a23).
+  D's one missing sentence (EncodeError cases for malformed planes) is queued for C.
+- **User decision (2026-12-24, in D's session):** implement the -0.0 fix, with a TODO for the user to check
+  the files for differences. D is working on it.
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
@@ -315,4 +322,4 @@ this).
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
 | A  | done (S0 session, stopped) | cleanup/a 580a6d8 | merged into task branch |
 | C  | done/idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 40417f1 | 40417f1 merged; idle, waiting for the user in its session |
-| D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper 91758d0 | 91758d0 merged; idle, waiting for -0.0 decision |
+| D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper 91758d0 | 2976707 (= task branch); working: -0.0 fix (user decision) |
