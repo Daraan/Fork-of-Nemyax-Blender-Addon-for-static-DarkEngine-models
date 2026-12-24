@@ -5,7 +5,7 @@
 
 Default: registers addon/dark_bin from the repo. --installed: uses the installed extension
 (bl_ext.user_default.dark_bin, see tests/README.md) and checks that its operators are registered.
-`darkbsp` is the test fake (tests/wrapper/fake_darkbsp.py) unless the extension brought one, so
+`darkbsp` is the extension's (--installed) or core/python's (native if built, else the stub), so
 "tree" export with strategy "none" must equal the `.none.bin` fixtures byte for byte.
 The features cases cover the WIP material switches (DBL copies go through the core; operator
 switches off); material_ir is checked on linked-emission and custom-property materials. Also: report fields, over-budget refusal, non-planar repair (on / off), face selection by
@@ -23,7 +23,6 @@ import bpy
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(REPO, "tests", "blender"))
-sys.path.insert(0, HERE)
 import cases  # noqa: E402
 import load_model  # noqa: E402
 
@@ -42,8 +41,9 @@ export_bin = dark_bin.export_bin
 try:
     import darkbsp
 except ImportError:
-    import fake_darkbsp as darkbsp  # shortcut: replace with core/python/darkbsp when M0 lands
-    sys.modules["darkbsp"] = darkbsp
+    assert not INSTALLED, "the installed extension brought no darkbsp"
+    sys.path.insert(0, os.path.join(REPO, "core", "python"))
+    import darkbsp
 print(f"[op] blender {bpy.app.version_string}, darkbsp backend {darkbsp.BACKEND} from {darkbsp.__file__}")
 
 failures = []
