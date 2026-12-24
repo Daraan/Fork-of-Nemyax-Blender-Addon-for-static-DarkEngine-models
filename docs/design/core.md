@@ -158,7 +158,7 @@ class Options:
     node_limit: int = 65535
     self_check: bool = True  # run the static certificate (6.1) on the result
     traversal: Traversal = Traversal()
-    params: Mapping[str, float] = field(default_factory=dict)   # strategy weights, k, restart count
+    params: Mapping[str, float] = field(default_factory=dict)   # restarts, top_k, temperature, lookahead_width, lookahead_depth (5.3)
 
 def build(mesh: Mesh, options: Options = Options()) -> Result: ...
 def version() -> str: ...
@@ -262,7 +262,7 @@ equal bits (one light entry on a smooth edge, not two).
 | `node_offset` | u32[N] | Byte offset in the node chunk |
 | `node_a`, `node_b` | i32[N] | split: node indices for the `node_behind` and `node_front` fields, already mapped by the traversal model (fork nodes: not mapped, see below). call: `node_a` = callee. subobj: `node_a` = subobject index. Unused = −1. |
 | `node_plane` | f32[4·N] | split: normal and the d to write (sign applied). Fork node: all four 0.0. Other types: 0.0. |
-| `node_plane_poly` | i32[N] | split: input polygon whose stored normal index Python reuses. −1 with an all-zero `node_plane` = fork node. −1 with a non-zero plane = free plane, Python adds a normal entry; not produced in the first version, the writer may reject it. Other types: −1. |
+| `node_plane_poly` | i32[N] | split: input polygon whose stored normal index Python reuses. −1 with an all-zero `node_plane` = fork node. −1 with a non-zero plane = free plane, Python adds a normal entry; produced only with `params.free_planes = 1` (5.3), which is off by default, and the writer may reject it. Other types: −1. |
 | `node_sphere` | f32[4·N] | Copied from `subobj_sphere` |
 | `node_list_start` | u32[N+1] | Range of this node's polygon list in `node_list` |
 | `node_list` | u32[…] | Output polygon ids, in the order to write them |
@@ -309,7 +309,7 @@ unverified (risk 4). The checker treats a fork as carrying no order (6.1).
               "slivers": 0, "t_junctions": 2, "max_off_plane": 0.0 },
   "per_subobject": [ { "budgets": ..., "counts": ... } ],
   "timing_ms": { "validate": 0.1, "conflicts": 0.4, "build": 1.2, "emit": 0.1, "check": 0.3 },
-  "self_check": { "relative_to": "H0", "hard": 0, "epsilon_band": 0 },   // null: not run (off, stub, not built)
+  "self_check": { "relative_to": "H0", "hard": 0, "epsilon_band": 0 },   // null: not run (off, stub, not built, strategy "none")
   "warnings": [ { "code": "T_JUNCTION", "polys": [3, 9], "msg": "..." } ],
   "errors":   [ { "code": "NOT_CONVEX", "polys": [12], "msg": "..." } ]
 }
@@ -333,17 +333,18 @@ as a fatal error, or as a plain message if it is a warning.
 | `NODE_BUDGET` | Node bytes over `node_limit`. | true | none |
 | `TOO_MANY_POLYS` | More than 65535 output polygons. | true | none |
 | `TOO_MANY_VERTS` | More than 65535 vertices. | true | none |
-| `SELF_CHECK_FAILED` | The certificate found hard violations. `polys` = the polygons in the violating pairs. | true | none |
+| `SELF_CHECK_FAILED` | The certificate found hard violations. `polys` = the polygons in the violating pairs. Never raised for `strategy = "none"`: that strategy keeps the input order by request, so its result is not certified and `self_check` is null. | true | none |
 
 | Warning code | Meaning |
 |---|---|
 | `STUB_BACKEND` | The pure-Python stub answered, not the native core. |
-| `STRATEGY_FALLBACK` | The requested strategy is not available and another was used: the stub uses `none`; the first native version uses `greedy` for the strategies it does not have yet (5.3). |
+| `STRATEGY_FALLBACK` | The requested strategy is not available and another was used: the stub uses `none`. The native core has every strategy and does not raise it. |
 | `DEPTH_MODE_MISMATCH` | `traversal.depth` was set by hand and disagrees with `mode` (section 2). |
 | `TIME_BUDGET_CLAMPED` | `time_budget_ms` was above 120000 and was clamped. |
+| `TIME_BUDGET_REACHED` | `lookahead` ran out of `time_budget_ms`; the rest of the tree was built with greedy picks (5.3). |
 | `OFF_PLANE` | These faces are warped by more than ε but within `planar_tol`; they were kept (8.1). |
-| `T_JUNCTION` | Cuts left T-vertices on these polygons (section 8). |
-| `SLIVER` | These polygons have fragments below the area threshold (section 8). |
+| `T_JUNCTION` | Cuts left T-vertices on these polygons (section 8): `polys` are the polygons that have a cut vertex inside one of their edges. `counts.t_junctions` counts the (vertex, edge) cases. |
+| `SLIVER` | These polygons have fragments below 1 % of the face's area (section 8). `counts.slivers` counts the fragments. |
 | `EPSILON_BAND` | The certificate found violations only inside the thick plane. |
 
 With `built` false every array of this section has length 0, the report still carries `errors`,
@@ -535,7 +536,11 @@ For the polygon set M of one tree node:
    depends on fewer unknowns.
 4. Candidate planes: the planes of polygons in cyclic SCCs, deduplicated. For each, classify the
    middle into negative, positive, on-plane and straddling. Drop candidates that leave one side
-   empty.
+   empty. If every one of them has to cut something, the plane of any other polygon of M is a
+   candidate too, provided it cuts nothing and has part of the middle on each side: the top of a
+   pot under crossing leaf cards, a plate between two groups of panes. That polygon may itself be
+   in the before or after list; only its plane is used. (Found with the simple models of 7.2:
+   without this rule `greedy` cut the potted plant 20 times instead of 4.)
 5. The strategy picks a candidate (5.3). Straddlers are cut. On-plane polygons go to the child
    they face (`on_plane = "facing_child"`) and are handled there like any other polygon.
 6. Recurse into both sides.
@@ -548,7 +553,8 @@ back-face culled. The split node needs no own polygon list for it, which avoids 
 Termination: the chosen polygon A sits in a cycle, so some polygon has a vertex behind A's plane
 and the negative side is not empty. A itself goes to the positive side, where it has no in-edges
 left and can never be in a cycle again. Each split removes at least one plane from the cyclic set
-on both sides. No empty child is ever produced.
+on both sides. No empty child is ever produced. A clean plane of another polygon (step 4) cuts nothing and has
+part of the middle on each side, so both children are strictly smaller than the middle.
 
 Cost model, used by every score. Per straddler with n vertices cut into n₁ and n₂:
 `13 + 6·(n₁ + n₂ − n)` polygon bytes (25 to 37; 4 instead of 6 if untextured) plus 2 node bytes.
@@ -568,9 +574,10 @@ fitting the limits.
 
 **All strategies are built** (the user, 2026-12-24: "Plan to build all"). Build order: `none` and
 `greedy` first, then the benchmark, then `baseline_old`, `baseline_qbsp`, `lookahead`, `restarts`
-and the full `auto`. While a strategy is not built yet, a request for it falls back to `greedy`
-with a `STRATEGY_FALLBACK` warning. The old exporter's real output is also in A's fixtures (column
-`bsp` of `tests/fixtures/README.md`); the port of `baseline_old` is checked against those numbers.
+and the full `auto`. All of them are in the native core now, so only the stub still raises
+`STRATEGY_FALLBACK`. The old exporter's real output is also in A's fixtures (column `bsp` of
+`tests/fixtures/README.md`); the port of `baseline_old` writes the same number of faces on the four
+test models that need cuts (374, 27, 6 and 24).
 
 **Double-sided faces** arrive as two coplanar polygons with opposite normals (the wrapper
 duplicates them). They cause no conflict edge and no cut between each other: each is on the
@@ -581,33 +588,46 @@ Each is a `Strategy`. The three D-family ones differ only in how step 5 picks th
 
 | Name | What it does | Why it is in the set |
 |---|---|---|
-| `greedy` (D+A) | Takes a cut-free separating plane if one exists. Otherwise the candidate whose cuts add the fewest file bytes (cost model of 5.2). Ties go to the plane that breaks more conflict edges, which means fewer splits later, then to the better balance. Sliver fragments are penalised. Deterministic. | The cheapest correct tree, in the order of the objective. Fast enough to be the default. |
-| `lookahead` (D+B) | Same score, but each of the top 8 candidates is rated by its own cost plus the best greedy cost in both children. Deterministic. | Measures whether greedy's short sight costs bytes on real models. |
-| `restarts` (D+C) | Picks among the top k with probability ∝ exp(−score / T). Runs many seeded builds in parallel, keeps the best. Restart 0 is plain greedy, so it is never worse. | The only approach that turns time into bytes. This is what rescues a model that greedy puts over the limit. |
-| `baseline_old` | Port of the old exporter: `rate()` plane choice, cut every straddler, assign by centroid sign, flatten to **one static list** (`io_scene_dark_bin.py:1684-1765`). | What users have today. Expected to show ordering errors on any cyclic model. |
+| `greedy` (D+A) | Takes a cut-free separating plane if one exists. Otherwise the candidate whose cuts add the fewest file bytes (cost model of 5.2). Ties go to the plane that breaks more conflict edges, which means fewer splits later, then to the better balance. Deterministic. | The cheapest correct tree, in the order of the objective. Fast enough to be the default. |
+| `lookahead` (D+B) | Same score, but each plane of a shortlist is rated by its own cut bytes plus the cut bytes greedy then spends in both children, down to the leaves (a greedy rollout). The shortlist is greedy's own pick and the next cheapest planes, 8 in all (`params.lookahead_width`). Greedy's pick is rated first, so the tree never costs more cut bytes than greedy's. `params.lookahead_depth` limits the rollout to that many levels; limits of 0 and 1 were worse than greedy on the foliage model. It obeys `time_budget_ms`: the deadline is checked before each candidate is rated; after it, the node takes the best candidate rated so far (greedy's pick if none), so the rest of the tree is greedy. Deterministic unless the cap is reached; then the result depends on machine speed. Costs roughly the width times the tree depth times greedy's time. | Measures whether greedy's short sight costs bytes on real models. |
+| `restarts` (D+C) | Each build picks among greedy's choice and the next cheapest planes, k = 4 in all (`params.top_k`), with probability ∝ exp(−extra cut bytes / T), T = 40 bytes (`params.temperature`). Runs 64 seeded builds per subobject (`params.restarts`) in parallel and keeps the best. Restart 0 is plain greedy, so it is never worse. A subobject whose set needs no plane is not searched. | The only approach that turns time into bytes. This is what rescues a model that greedy puts over the limit. |
+| `baseline_old` | Port of the old exporter: `rate()` plane choice, cut every straddler, assign by centroid sign, flatten to **one static list** (`io_scene_dark_bin.py:1684-1765`). It keeps the old tolerance: a vertex within 0.05 units of the plane counts as on it. | What users have today. It fails the certificate on every test model that needs a tree, so with `self_check` on its result is `ok: false`. |
 | `baseline_qbsp` | Classic autopartition with no conflict stop and no before/after peeling: it keeps splitting while any polygon plane has polygons on both sides, with the score `5·facing − 5·splits − abs(front − back)` (qbsp3). It uses the driver's partition rules (on-plane polygons to the facing child, one-sided candidates dropped). When no candidate is left, no polygon has a vertex behind another's plane, so the rest is a list. It never emits an empty child either. | The textbook reference. Shows what the conflict stop saves. |
 | `none` | Input order, one list per subobject. | Stub parity, byte oracle against the old exporter. |
-| `auto` | `greedy`. If the result is over a budget, `restarts` until `time_budget_ms`. | Shipping default. |
+| `auto` | `greedy`. If the result is over a budget that the input itself fits, `restarts` until `time_budget_ms`; the better of the two results is kept and `strategy_used` names it. | Shipping default. |
 
 Results are compared lexicographically: certificate violations, bytes over budget, polygon bytes
 (the new faces), new vertices, node bytes (the splits), maximum depth. That is the priority list
-of this project and the objective above.
+of this project and the objective above. Inside `restarts` the comparison is per subobject and
+before emission, so it uses what is known there: sets left with a cycle, straddlers that could
+not be cut, polygon bytes, new vertices, split nodes, depth, and last the restart index.
 
 Reproducibility: restart i uses a seed derived from (`seed`, i), so results do not depend on the
 thread count. The restart count is fixed by `params`; the time budget is only a cap. If the cap
-cuts a run short, `restarts_done` in the report says so.
+cuts a run short, `restarts_done` in the report says so: it is the number of builds finished on
+the subobject that got the fewest, restart 0 included, and 0 if no search ran. No restart is
+started after the deadline, but one that has started is finished.
 
-Time budget: `time_budget_ms` caps the search of `restarts` and `auto`. Default 5000. Accepted
-range 0 to 120000; an export of one to two minutes on a large model is acceptable to the user.
-Larger values are clamped with a warning. 0 means greedy only. The budget is spent only when the
-greedy result is over a limit (`auto`) or when `restarts` is asked for by name; a model that fits
-exports in well under a second.
+Time budget: `time_budget_ms` caps `lookahead` and the search of `restarts` and `auto`. Default
+5000. Accepted range 0 to 120000; an export of one to two minutes on a large model is acceptable to
+the user. Larger values are clamped with a warning. 0 means greedy only (it makes `lookahead` equal
+to greedy). The budget is spent only when the greedy result is over a limit (`auto`) or when
+`restarts` or `lookahead` is asked for by name; with `auto`, a model that fits exports in well under
+a second.
 
 Deliberately not in the first round, added only when the benchmark shows a need: beam search,
-simulated annealing, the unsplit pass, free separating planes (the output format already allows
-them through `node_plane_poly = −1`), a tighter occlusion test with projection overlap,
+simulated annealing, the unsplit pass, a tighter occlusion test with projection overlap,
 T-junction repair. Coplanar pre-merge is out of the first version by the user's decision: it stays
 with the user in Blender.
+
+**Free separating planes** (opt-in, `params.free_planes = 1`, off by default). Two faces that
+straddle each other's plane form a cycle that no polygon plane resolves without a cut, even if
+the faces do not touch. Where every polygon plane of a node has to cut something, the driver then
+also tries planes that pass between such a pair (normal = an edge of one crossed with an edge of
+the other, halfway in the gap) and keeps those that cut nothing. Such a split node has
+`node_plane_poly = −1` and a non-zero plane (3.3); the wrapper's encoder does not accept that yet,
+which is why the option is off. Measured gain: 2 to 4 % fewer cuts (section 7.1). Free planes that
+cut something were tried and dropped: greedy and lookahead both got worse with them.
 
 ### 5.4 Modes and hierarchy
 
@@ -680,7 +700,9 @@ For every pair of polygons in one subobject, the lowest common node gives their 
 A pass proves the order correct for every viewpoint, under the traversal model and the occ()
 model. Violations are listed as pairs, in two classes: *hard* (violated by more than the band)
 and *epsilon band* (inside the thick plane). The band is ε for flat faces and w of section 8.1
-for warped ones, with dev measured by the checker itself. Cost: milliseconds to a fraction of a second at 5000
+for warped ones, with dev measured by the checker itself: the largest off-plane distance over
+all polygons that store the same plane, so the fragments of one warped face share the dev of
+the whole face, as in the builder. Cost: milliseconds to a fraction of a second at 5000
 polygons. The wheel includes it and the binding layer runs it on every export (`self_check`,
 section 4).
 
@@ -706,6 +728,36 @@ emitted geometry.
   `plane_d_sign`. Each must turn a clean result into errors.
 - A cube in any order has none. `crossing_planes` uncut in one list has some.
 - On random soups: certificate pass implies zero raster errors outside the epsilon band.
+
+### 6.3a The tool, as built
+
+- `tools/order_check/src/main.rs`: `order_check MODEL.json [--sweep] [--d-sign -1]
+  [--front-first] [--list-reverse] [--zbuffer-opaque] [--epsilon X] [--rays] [--verbose]`. Exit
+  code 0 if the order is correct under the chosen traversal model, 1 if not, 2 on a bad file.
+  `--sweep` prints all eight combinations of plane sign, child order and list order. `--rays`
+  adds the raster check.
+- `MODEL.json` is "order-check-model/1": `vertices`, `polygons` (`verts`, `plane`,
+  `translucent`), `nodes` (`type`, `a`, `b`, `plane`, `list`, `before`; an all-zero plane on a
+  split node marks a fork) and `subobj_node`.
+- `tools/order_check/bin2json.py MODEL.bin [OUT.json]` writes that JSON from a `.bin` through the
+  add-on's reader. It marks every polygon translucent and recognises a fork as a split node
+  whose `behind` child is a subobject node.
+- `tools/order_check/test_roundtrip.py` is step 2 of 6.4: core result → wrapper encoder → bytes
+  → reader → tool. It passes for `greedy` on six test models, the one with child subobjects
+  included.
+- The raster check of 6.2 is `raster()` in `src/raster.rs`, in a smaller form than planned: eye
+  points on a Fibonacci sphere at 1.3 and 2.5 bounding radii (none inside the model, none per
+  split plane), a grid of rays instead of a rasteriser, no image output. For each ray it compares
+  the replayed draw order with the real depth order of the polygons hit. Hits within a small
+  margin of a polygon's outline are ignored; without that, one grazing ray along the shared edge
+  of two warped faces of DTrees was reported, a case the certificate counts as band, not hard.
+- Certificate against rays (6.3), in `core/crates/darkbsp/tests/random.rs`: 36 trees the
+  certificate accepts (9 models, 4 strategy variants, free planes included) show no ray error;
+  unsorted lists and the old exporter's flat list show errors; a partial-mode tree is clean
+  under the z-buffer model and wrong when read as a painter. The bench table has a
+  `ray errors` column; DTrees with `greedy` has 0.
+- Reading `own_lists` variants from a file is not in the sweep; the tool always reads a node's
+  lists as before-children-after.
 
 ### 6.4 Split nodes without an oracle
 
@@ -757,6 +809,91 @@ Until step 3 or 4 has happened, every "0 errors" in this project means "0 errors
 - Output: `results.jsonl` and a `summary.md` table per run, in a git-ignored directory. One
   command runs everything.
 
+### 7.1 Measured, 2026-12-24
+
+Full mode, traversal model H0, this machine. Commands (from `bench/`):
+`cargo run --release -- --strategies none,greedy,lookahead,restarts,baseline_qbsp,baseline_old,auto ../tests/models`,
+and for DTrees (the unpacked `tests/fixtures/ir/dtrees_3b_lod.none.json.gz`) the same with
+`--time 60000`; lookahead on DTrees was run once, separately. Every tree strategy has 0 hard
+certificate violations on every model; `none` and `baseline_old` fail it wherever a tree is needed.
+
+Faces written (input → output); the old exporter's own files are the column `bsp` of
+`tests/fixtures/README.md`:
+
+| Model | in | old exporter | `baseline_old` | `baseline_qbsp` | `greedy` | `restarts` | `lookahead` | lower bound |
+|---|---|---|---|---|---|---|---|---|
+| nested_glass_boxes | 12 | 24 | 24 | 12 | 12 | 12 | 12 | 12 |
+| crossing_planes | 2 | 3 | 3 | 4 | 3 | 3 | 3 | 3 |
+| cyclic_quads | 3 | 6 | 6 | 7 | 5 | 5 | 5 | 3 |
+| mixed | 17 | 27 | 27 | 32 | 21 | 21 | 21 | 21 |
+| foliage_cluster | 50 | 374 | 374 | 786 | 343 | 337 | 296 | 182 |
+| dtrees_3b_lod | 849 | 5515 | 5478 | 7638 | 5184 | 5019 | 3964 | 2168 |
+
+Build time on DTrees: `greedy` 2 s, `restarts` 26 s (64 builds), `baseline_qbsp` 0.3 s,
+`lookahead` 6 minutes. On foliage_cluster: 0.01 s, 0.14 s, 0.04 s and 0.6 s.
+The DTrees `lookahead` figures (3964 faces, 6 minutes) were measured before `lookahead` had a time
+cap and can no longer be reproduced, because `time_budget_ms` is clamped to 120000.
+
+- **Lower bound** = faces in + `internal.min_cuts`: two faces that really touch cannot be ordered
+  until one of them is cut along the line their planes share, and one cut of a face serves only
+  the partners that meet it on that line (both sides of a double-sided face, all cards crossing
+  on one axis). The bound counts touching pairs of which no two can share a cut. It is not
+  tight. Its first version counted per partner plane, not per line, and was too high for cards
+  that cross on a common axis; the simple models showed that.
+- **DTrees does not fit in full mode with any strategy**: the best result (`lookahead`) is 144 kB of polygons
+  against the limit of 65.5 kB. The bound alone leaves it open (29.7 kB of input plus 1319 cuts at
+  the smallest possible 25 bytes is 62.7 kB), but a real cut through two edges costs 37 bytes,
+  which gives 78.5 kB. In partial mode it needs no cut and fits (849 faces, 29.7 kB), because
+  its leaf material counts as opaque.
+- **Where the cuts come from** (`internal.cuts_touching`): with `greedy`, 196 of 293 cuts on
+  foliage_cluster and 1977 of 4335 on DTrees are cuts where the face that gave the plane really
+  touches the face it cut. The rest, 33 % and 54 %, are cuts by the infinite plane of a face
+  that is somewhere else. Of the pairs of faces that straddle each other's plane, 117 of 249
+  (foliage) and 5035 of 7438 (DTrees) do not touch.
+- **Free separating planes** (5.3) remove few of those: foliage_cluster 343 → 336 faces with
+  `greedy` and 296 → 286 with `lookahead`; DTrees 5184 → 5087 with `greedy`. A plane that cuts
+  nothing rarely exists inside a dense cluster.
+- **Lookahead is the lever that works**: 14 % fewer faces than `greedy` on foliage_cluster, 24 %
+  on DTrees. `restarts` with the default 64 builds gains 2 to 3 %.
+- `baseline_old` writes the same face counts as the old exporter on the four small models and
+  5478 against 5515 on DTrees; the old exporter's result depended on set order (fixtures README).
+
+Later changes: with the candidate rule of 5.2 step 4, `greedy` on DTrees writes 5168 faces and
+`restarts` 5053; the small models above are unchanged. With its time cap at the maximum of two
+minutes, `lookahead` on DTrees wrote 5104 faces (measured before that rule).
+
+### 7.2 Simple models, 2026-12-24
+
+The user's judgement on DTrees: it has many intersecting and noisy planes, is very hard to
+optimise and likely cannot be made correct within the limits. It stays in the benchmark as a
+stress case; the builder is judged by simpler models. `bench/models/` holds eleven clean objects
+with few, deliberate intersections, each with a reasoned perfect result
+(`bench/models/README.md`; the reasoning is not verified beyond what the builder reaches).
+`core/crates/darkbsp/tests/simple.rs` holds these numbers as tests.
+
+Cuts in full mode (`cargo run --release -- --strategies greedy,lookahead --modes full models`
+from `bench/`; every result has 0 certificate violations and 0 ray errors):
+
+| Model | faces | reasoned minimum | `greedy` | `lookahead` | lower bound |
+|---|---|---|---|---|---|
+| window | 26 | 0 | 0 | 0 | 0 |
+| glass_table | 38 | 0 | 0 | 0 | 0 |
+| bottles_in_crate | 62 | 0 | 4 (0 with `free_planes`) | 4 (0 with `free_planes`) | 0 |
+| lantern | 48 | 2 | 2 | 2 | 2 |
+| banners | 10 | 2 | 2 | 2 | 2 |
+| potted_plant | 16 | 4 | 4 | 4 | 2 |
+| twin_doors | 74 | 4 | 4 | 4 | 4 |
+| tree_tiers | 20 | 8 | 8 | 8 | 8 |
+| fence | 12 | 10 | 10 | 10 | 10 |
+| chandelier | 68 | 12 | 12 | 12 | 12 |
+| shrub | 24 | 22 | 26 | 22 | 22 |
+
+- `greedy` reaches the reasoned minimum on nine of the eleven. Before the candidate rule of 5.2
+  step 4 it needed 20 cuts on potted_plant and 8 on bottles_in_crate.
+- bottles_in_crate is the case for free separating planes (5.3): no face plane passes between
+  the separate bottles without cutting one, a free plane does. In partial mode it needs no cut.
+- shrub (twelve cards, eleven crossings) needs `lookahead` to reach the minimum.
+
 ---
 
 ## 8. Robustness
@@ -767,8 +904,8 @@ Until step 3 or 4 has happened, every "0 errors" in this project means "0 errors
 | Input precision | Blender stores coordinates as 32-bit floats, about 7 significant digits. The core reads exactly those values and computes in f64, so its own rounding is far below the input's. What is left is the input: ε covers f32 rounding, `planar_tol` covers faces that are warped in the model itself (8.1). |
 | Plane drift | Planes are fixed once per input polygon. Fragments inherit them. |
 | Cracks at cuts | Canonical edge direction and a shared vertex pool (3.4). |
-| Slivers | No suppression in the first version: correctness comes first, and the thick plane already absorbs near-plane vertices. Fragments below an area threshold are counted and penalised in the score. |
-| T-junctions | A cut that ends on an edge shared with an uncut neighbour leaves a T-vertex. Counted and reported, not repaired. Visual impact in the engine is unknown. |
+| Slivers | No suppression in the first version: correctness comes first, and the thick plane already absorbs near-plane vertices. A fragment whose area is below 1 % of its face's area is counted and reported (`SLIVER`). The score does not penalise slivers. Measured with `greedy` in full mode: 92 slivers from 293 cuts on foliage_cluster, 1403 from 4335 on DTrees. |
+| T-junctions | A cut vertex that lies inside an edge of a polygon which has no corner there is a T-vertex. This happens when a neighbour across a shared edge is not cut at the same point (it was peeled into a before or after list, or is opaque in partial mode), and far more often between two fragments of one face, when only one of them is cut again along their common edge. Counted and reported (`T_JUNCTION`), not repaired. Measured with `greedy` in full mode: 362 on foliage_cluster, 5252 on DTrees, 7 on mixed. Visual impact in the engine is unknown. |
 | Coplanar faces | Same facing: no constraint, input order kept. Opposite facing: never both visible. |
 | Interpenetrating faces | They appear as 2-cycles and are cut. |
 | Degenerate input | Fewer than 3 distinct vertices, near-zero area, non-planar beyond `planar_tol` (8.1), non-convex, NaN: reported with polygon ids, no build. |

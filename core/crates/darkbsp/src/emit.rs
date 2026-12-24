@@ -122,12 +122,14 @@ impl Emitter<'_> {
                 let (n, p) = (self.tree(neg, Vec::new(), depth + 1), self.tree(pos, Vec::new(), depth + 1));
                 // the negative side is drawn first when the eye is in front of the plane
                 let (a, b) = if self.t.eye_front_first == EyeFrontFirst::Behind { (n, p) } else { (p, n) };
-                let pl = self.planes[*plane as usize];
+                // a free plane has no polygon to take the normal from (core.md 3.3)
+                let poly_plane = (*plane as usize) < self.planes.len();
+                let pl = if poly_plane { self.planes[*plane as usize] } else { self.geo.planes[*plane as usize].map(|x| x as f32) };
                 let r = &mut self.rows[i];
                 r.a = Ref::Row(a);
                 r.b = Ref::Row(b);
                 r.plane = [pl[0], pl[1], pl[2], pl[3] * self.t.plane_d_sign as f32];
-                r.plane_poly = *plane as i32;
+                r.plane_poly = if poly_plane { *plane as i32 } else { -1 };
                 self.e.sub_splits[self.sub] += 1;
                 i
             }

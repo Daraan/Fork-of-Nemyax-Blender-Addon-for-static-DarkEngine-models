@@ -53,6 +53,7 @@ pub struct CutPlan {
 type PoolKey = (u32, [u32; 3], [u32; 3], [u64; 4]);
 
 /// All geometry of one build: input polygons, fragments, new vertices, derived corners.
+#[derive(Clone)]
 pub struct Geo {
     /// Positions of all vertices, input then new, as the f32 values that get written.
     pub pos: Vec<V3>,
@@ -110,7 +111,11 @@ impl Geo {
 
     /// Per vertex: +1 in front of the plane, -1 behind, 0 on it.
     pub fn signs(&self, plane_src: u32, poly: &Poly, eps: f64) -> Vec<i8> {
-        let (pl, w) = (&self.planes[plane_src as usize], self.band(plane_src, poly.src, eps));
+        self.signs_at(&self.planes[plane_src as usize], self.band(plane_src, poly.src, eps), poly)
+    }
+
+    /// `signs` against any plane, with half-width `w`.
+    pub fn signs_at(&self, pl: &[f64; 4], w: f64, poly: &Poly) -> Vec<i8> {
         poly.verts
             .iter()
             .map(|&v| {
@@ -246,6 +251,64 @@ impl Geo {
         Some((f, f + 1))
     }
 
+    /// Whether two faces that straddle each other's plane really meet: both cross the line the
+    /// two planes share, and the stretches they cover on it overlap by more than `eps`. If
+    /// not, only the infinite planes cross and a plane between the two faces would cut neither.
+    pub fn touches(&self, a: &Poly, b: &Poly, eps: f64) -> bool {
+        let (pa, pb) = (&self.planes[a.src as usize], &self.planes[b.src as usize]);
+        let dir = [pa[1] * pb[2] - pa[2] * pb[1], pa[2] * pb[0] - pa[0] * pb[2], pa[0] * pb[1] - pa[1] * pb[0]];
+        if len(&dir) < 1e-12 {
+            return false;
+        }
+        // the stretch of the shared line that a polygon's outline covers where it crosses `pl`
+        let span = |poly: &Poly, pl: &[f64; 4]| {
+            let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+            for i in 0..poly.verts.len() {
+                let (p, q) = (self.pos[poly.verts[i] as usize], self.pos[poly.verts[(i + 1) % poly.verts.len()] as usize]);
+                let (dp, dq) = (dist(pl, &p), dist(pl, &q));
+                if dp == 0.0 || dp * dq < 0.0 {
+                    let t = if dp == 0.0 { 0.0 } else { dp / (dp - dq) };
+                    let x = dot(&dir, &[0, 1, 2].map(|k| p[k] + t * (q[k] - p[k])));
+                    (lo, hi) = (lo.min(x), hi.max(x));
+                }
+            }
+            (lo, hi)
+        };
+        let ((a0, a1), (b0, b1)) = (span(a, pb), span(b, pa));
+        a1.min(b1) - a0.max(b0) > eps * len(&dir)
+    }
+
+    /// Adds a split plane that is no polygon's plane (a free plane) and returns its id. Ids
+    /// below the number of input polygons are polygon planes.
+    pub fn add_plane(&mut self, pl: [f64; 4]) -> u32 {
+        self.planes.push(pl);
+        self.dev.push(0.0);
+        (self.planes.len() - 1) as u32
+    }
+
+    /// A point to roll back to: everything cut or added after it can be undone.
+    pub fn mark(&self) -> [usize; 6] {
+        [self.polys.len(), self.new_vertices.len(), self.corner_src.len(), self.cuts, self.uncuttable, self.planes.len()]
+    }
+
+    /// Undoes every cut made since `mark`.
+    pub fn rollback(&mut self, mark: [usize; 6]) {
+        let [polys, verts, corners, cuts, uncuttable, planes] = mark;
+        self.planes.truncate(planes);
+        self.dev.truncate(planes);
+        self.polys.truncate(polys);
+        self.new_vertices.truncate(verts);
+        self.new_vert_src.truncate(verts);
+        self.new_vert_t.truncate(verts);
+        self.new_vert_subobject.truncate(verts);
+        self.pos.truncate(self.n_in_verts + verts);
+        self.corner_src.truncate(corners);
+        self.corner_t.truncate(corners);
+        let limit = (self.n_in_verts + verts) as u32;
+        self.pool.retain(|_, v| *v < limit);
+        (self.cuts, self.uncuttable) = (cuts, uncuttable);
+    }
+
     /// Sign of the polygon's centroid against the plane; the fallback side for a straddler
     /// that cannot be cut.
     pub fn centroid_side(&self, plane_src: u32, poly: &Poly) -> f64 {
@@ -283,6 +346,29 @@ mod tests {
         assert_eq!(g.corner_src.len(), 2);
         assert_eq!(g.polys[f as usize].corners.iter().filter(|&&c| c >= 8).count(), 2);
         assert_eq!(Geo::cut_plan(&[-1, -1, 1, 1]), Some(CutPlan { front: 4, back: 4, crossings: 2 }));
+    }
+
+    #[test]
+    fn a_rolled_back_cut_leaves_no_trace_and_can_be_made_again() {
+        let mut g = geo(&QUAD);
+        let mark = g.mark();
+        let first = g.cut(0, 1, 1e-6, 0).unwrap();
+        let verts = g.new_vertices.clone();
+        g.rollback(mark);
+        assert_eq!((g.polys.len(), g.pos.len(), g.new_vertices.len(), g.corner_src.len(), g.cuts), (2, 8, 0, 0, 0));
+        assert_eq!((g.cut(0, 1, 1e-6, 0).unwrap(), &g.new_vertices), (first, &verts));
+    }
+
+    #[test]
+    fn two_faces_touch_only_if_they_meet_on_the_line_their_planes_share() {
+        // polygon 0 is z = 0 with |x|, |y| <= 9; QUAD stands in y = 0 and crosses it
+        let g = geo(&QUAD);
+        assert!(g.touches(&g.polys[0], &g.polys[1], 1e-6));
+        assert!(g.touches(&g.polys[1], &g.polys[0], 1e-6));
+        // the same quad far outside polygon 0: each still straddles the other's plane
+        let far: Vec<V3> = QUAD.iter().map(|p| [p[0] + 20.0, p[1], p[2]]).collect();
+        let g = geo(&far);
+        assert_eq!((g.classify(0, &g.polys[1], 1e-6), g.touches(&g.polys[0], &g.polys[1], 1e-6)), (FRONT | BACK, false));
     }
 
     #[test]

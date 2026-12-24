@@ -4,14 +4,18 @@
 //! Objective, in this order: correct draw order, fit the limits, the smallest final file
 //! (fewest new faces from cuts), then fewer split nodes, then a balanced tree.
 
+use std::cmp::Reverse;
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
 
 use crate::conflict::Graph;
-use crate::geom::{BACK, FRONT, Geo, PolyId, dot};
+use crate::geom::{BACK, FRONT, Geo, PolyId, V3, dot, len, sub};
 use crate::{FLAG_UNTEXTURED, OwnLists};
 
-/// Semantic tree of one subobject. `neg`/`pos` are the two sides of the plane of input
-/// polygon `plane`; `before`/`after` are drawn before and after both subtrees.
+/// Semantic tree of one subobject. `neg`/`pos` are the two sides of plane `plane` of the
+/// kernel: the plane of that input polygon, or a free plane (`Geo::add_plane`) if the id is
+/// not below the number of input polygons; `before`/`after` are drawn before and after both subtrees.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Tree {
     List(Vec<PolyId>),
@@ -25,6 +29,36 @@ pub struct Stats {
     pub cyclic_sccs: usize,
     /// Tree nodes where no plane could separate a cycle; the list there may be mis-ordered.
     pub unresolved: usize,
+    /// Builds the search finished on the subobject that got the fewest, restart 0 included;
+    /// 0 if no subobject needed a search.
+    pub restarts_done: usize,
+    /// Cuts where the face that gave the plane really touches the face it cut. The rest were
+    /// cut by the infinite plane only.
+    pub cuts_touching: usize,
+    /// Pairs of faces of a subobject's whole set that straddle each other's plane (a forced
+    /// conflict cycle of two), and how many of those really touch.
+    pub mutual_pairs: usize,
+    pub mutual_touching: usize,
+    /// Cuts that every correct tree needs at least. Two faces that touch cannot be ordered
+    /// until one is cut along the line their planes share, and one cut of a face serves only
+    /// the partners that meet it on that line. Counted over touching pairs of which no two
+    /// share such a (face, line) cut.
+    pub min_cuts: usize,
+    /// `lookahead` reached its deadline and picked the remaining planes as greedy does.
+    pub time_up: bool,
+}
+
+impl Stats {
+    fn add(&mut self, o: &Stats) {
+        self.conflict_edges += o.conflict_edges;
+        self.cyclic_sccs += o.cyclic_sccs;
+        self.unresolved += o.unresolved;
+        self.cuts_touching += o.cuts_touching;
+        self.mutual_pairs += o.mutual_pairs;
+        self.mutual_touching += o.mutual_touching;
+        self.min_cuts += o.min_cuts;
+        self.time_up |= o.time_up;
+    }
 }
 
 /// Shared services of a build: the geometry kernel and the settings every strategy obeys.
@@ -35,6 +69,8 @@ pub struct Env<'a> {
     pub eps: f64,
     pub subobject: u32,
     pub own_lists: OwnLists,
+    /// Also try split planes that are no polygon's plane and cut nothing (`params.free_planes`).
+    pub free_planes: bool,
     pub stats: &'a mut Stats,
 }
 
@@ -54,22 +90,206 @@ pub struct Candidate {
     pub cuts: u32,
     pub neg: u32,
     pub pos: u32,
+    /// Polygons on the plane that face the way it does, the candidate's own included.
+    pub facing: u32,
+    /// Set for a free plane: no polygon lies on it by construction and `member` is past the set.
+    pub free: Option<Free>,
 }
 
-/// What a plane picker sees at one tree node.
+/// A split plane that is no polygon's plane, found between two faces that do not touch.
+#[derive(Clone, Debug)]
+pub struct Free {
+    pub plane: [f64; 4],
+    /// Per set member: -1 / +1 for the side it goes to.
+    pub side: Vec<i8>,
+}
+
+/// Pairs of faces per node that free planes are derived from, and free planes kept per node.
+const FREE_PAIRS: usize = 512;
+const FREE_KEEP: usize = 8;
+
+/// One tree node's polygon set, analysed: what a plane picker sees.
 pub struct Node<'a> {
     pub set: &'a [PolyId],
-    pub graph: &'a Graph,
+    pub graph: Graph,
     /// Per set member: on a conflict cycle.
-    pub cyclic: &'a [bool],
+    pub cyclic: Vec<bool>,
+    pub sccs: usize,
+    /// Members drawn before and after both subtrees; they need no plane.
+    pub before: Vec<usize>,
+    pub after: Vec<usize>,
     /// Set members the plane has to partition (the cyclic middle).
-    pub middle: &'a [usize],
-    pub candidates: &'a [Candidate],
+    pub middle: Vec<usize>,
+    pub candidates: Vec<Candidate>,
 }
 
-impl Node<'_> {
+impl<'a> Node<'a> {
+    /// `stop`: the conflict-driven rules (stop when acyclic, peel before and after, planes of
+    /// cyclic polygons only). Without it every polygon plane is a candidate and nothing is
+    /// peeled: the classic BSP.
+    pub fn new(set: &'a [PolyId], env: &Env<'_>, stop: bool) -> Node<'a> {
+        let graph = Graph::new(env.geo, set, env.eps);
+        let (cyclic, sccs) = graph.cyclic();
+        let mut node = Node { set, graph, cyclic, sccs, before: Vec::new(), after: Vec::new(), middle: Vec::new(), candidates: Vec::new() };
+        if stop && sccs == 0 {
+            return node;
+        }
+        // Peel: what can be drawn before every cycle, and what after every cycle, needs no plane.
+        let from_cycle = node.graph.reach(&node.cyclic, true);
+        let to_cycle = node.graph.reach(&node.cyclic, false);
+        for i in 0..set.len() {
+            if stop && !from_cycle[i] && env.own_lists != OwnLists::Untrusted {
+                node.before.push(i);
+            } else if stop && from_cycle[i] && !to_cycle[i] && env.own_lists == OwnLists::BeforeChildrenAfter {
+                node.after.push(i);
+            } else {
+                node.middle.push(i);
+            }
+        }
+        // Candidate planes, one per distinct plane: first the planes of polygons on a cycle
+        // (all polygon planes without `stop`). `clean`: only a plane that cuts nothing.
+        let (g, mut seen) = (&node.graph, HashSet::new());
+        let mut rate = |c: usize, clean: bool| -> Option<Candidate> {
+            let src = env.geo.polys[set[c] as usize].src;
+            if !seen.insert(env.geo.planes[src as usize].map(f64::to_bits)) {
+                return None;
+            }
+            let mut cand = Candidate { member: c, cut_bytes: 0, cuts: 0, neg: 0, pos: 0, facing: 0, free: None };
+            for &m in &node.middle {
+                match g.cls[c * g.n + m] {
+                    x if x == FRONT => cand.pos += 1,
+                    x if x == BACK => cand.neg += 1,
+                    0 => {
+                        if facing(env.geo, set[c], set[m]) > 0 {
+                            cand.pos += 1;
+                            cand.facing += 1;
+                        } else {
+                            cand.neg += 1;
+                        }
+                    }
+                    _ if clean => return None,
+                    _ => {
+                        let poly = &env.geo.polys[set[m] as usize];
+                        let signs = env.geo.signs(src, poly, env.eps);
+                        cand.cut_bytes += match Geo::cut_plan(&signs) {
+                            Some(plan) => cut_bytes(poly.verts.len(), &plan, env.flags[poly.src as usize] & FLAG_UNTEXTURED != 0),
+                            None => UNCUTTABLE,
+                        };
+                        cand.cuts += 1;
+                        cand.neg += 1;
+                        cand.pos += 1;
+                    }
+                }
+            }
+            (cand.neg > 0 && cand.pos > 0).then_some(cand)
+        };
+        let mut on_cycle = vec![false; set.len()];
+        for &c in node.middle.iter().filter(|&&i| !stop || node.cyclic[i]) {
+            on_cycle[c] = true;
+            node.candidates.extend(rate(c, false));
+        }
+        // Where every such plane has to cut something, the plane of any other polygon of the set
+        // will do if it cuts nothing and has part of the middle on each side: an opaque face
+        // between two groups of cards, a wall between two bottles. That polygon may itself be
+        // peeled off into the before or after list; only its plane is used.
+        if stop && node.candidates.iter().all(|c| c.cut_bytes > 0) {
+            let clean: Vec<Candidate> = (0..set.len()).filter(|&c| !on_cycle[c]).filter_map(|c| rate(c, true)).collect();
+            node.candidates.extend(clean);
+        }
+        // free planes only where every polygon plane has to cut something
+        if stop && env.free_planes && node.candidates.iter().all(|c| c.cut_bytes > 0) {
+            node.add_free_planes(env);
+        }
+        node
+    }
+
+    /// Adds planes that cut nothing and pass between two faces on a cycle which straddle each
+    /// other's plane without touching. (Free planes that cut something were tried too: greedy
+    /// and lookahead both got worse with them on the foliage model and on DTrees.) Such a pair is a forced cycle for polygon planes, and
+    /// a plane between two convex faces that do not meet always exists: its normal is the
+    /// cross product of an edge of one and an edge of the other.
+    fn add_free_planes(&mut self, env: &Env<'_>) {
+        let (g, set, geo, both) = (&self.graph, self.set, &*env.geo, FRONT | BACK);
+        let cyc: Vec<usize> = self.middle.iter().copied().filter(|&i| self.cyclic[i]).collect();
+        let mut pairs = Vec::new();
+        for (k, &i) in cyc.iter().enumerate() {
+            for &j in &cyc[k + 1..] {
+                if g.cls[i * g.n + j] == both && g.cls[j * g.n + i] == both && !geo.touches(&geo.polys[set[i] as usize], &geo.polys[set[j] as usize], env.eps) {
+                    pairs.push((i, j));
+                }
+            }
+        }
+        let points = |i: usize| geo.polys[set[i] as usize].verts.iter().map(|&v| geo.pos[v as usize]).collect::<Vec<V3>>();
+        let span = |pts: &[V3], axis: &V3| pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(dot(axis, p)), hi.max(dot(axis, p))));
+        let (mut seen, mut found) = (HashSet::new(), Vec::new());
+        for &(i, j) in pairs.iter().step_by(pairs.len().div_ceil(FREE_PAIRS).max(1)) {
+            let (a, b) = (points(i), points(j));
+            let gap = 4.0 * geo.band(geo.polys[set[i] as usize].src, geo.polys[set[j] as usize].src, env.eps);
+            for ea in 0..a.len() {
+                for eb in 0..b.len() {
+                    let (u, v) = (sub(&a[(ea + 1) % a.len()], &a[ea]), sub(&b[(eb + 1) % b.len()], &b[eb]));
+                    let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+                    if len(&n) < 1e-12 {
+                        continue;
+                    }
+                    let n = n.map(|x| x / len(&n));
+                    let ((a0, a1), (b0, b1)) = (span(&a, &n), span(&b, &n));
+                    // a on the negative side, b on the positive side, the plane halfway between
+                    let (n, d) = if b0 - a1 > gap {
+                        (n, -(a1 + b0) / 2.0)
+                    } else if a0 - b1 > gap {
+                        (n.map(|x| -x), (b1 + a0) / 2.0)
+                    } else {
+                        continue;
+                    };
+                    // the f32 values that get written are the plane
+                    let plane = [n[0], n[1], n[2], d].map(|x| (x as f32) as f64);
+                    if !seen.insert(plane.map(f64::to_bits)) {
+                        continue;
+                    }
+                    let mut cand = Candidate { member: 0, cut_bytes: 0, cuts: 0, neg: 0, pos: 0, facing: 0, free: None };
+                    let mut side = vec![0i8; set.len()];
+                    let mut cuts = false;
+                    for &m in &self.middle {
+                        let poly = &geo.polys[set[m] as usize];
+                        let signs = geo.signs_at(&plane, env.eps + geo.dev[poly.src as usize], poly);
+                        side[m] = match (signs.contains(&1), signs.contains(&-1)) {
+                            (true, true) => {
+                                cuts = true;
+                                break;
+                            }
+                            (true, false) => 1,
+                            (false, true) => -1,
+                            // lies in the plane: to the side it faces, as for polygon planes
+                            (false, false) => {
+                                let pl = &geo.planes[poly.src as usize];
+                                if dot(&[plane[0], plane[1], plane[2]], &[pl[0], pl[1], pl[2]]) >= 0.0 { 1 } else { -1 }
+                            }
+                        };
+                        cand.neg += (side[m] < 0) as u32;
+                        cand.pos += (side[m] > 0) as u32;
+                    }
+                    // a whole face on each side, so both children are smaller than this set
+                    if !cuts && side[i] == -1 && side[j] == 1 {
+                        cand.free = Some(Free { plane, side });
+                        found.push(cand);
+                    }
+                }
+            }
+        }
+        found.sort_by_key(|c| c.neg.abs_diff(c.pos));
+        found.truncate(FREE_KEEP);
+        for (k, mut cand) in found.into_iter().enumerate() {
+            cand.member = set.len() + k;
+            self.candidates.push(cand);
+        }
+    }
+
     /// -1 / +1: the side a middle member goes to; 0: it straddles and would be cut.
     pub fn side(&self, geo: &Geo, cand: &Candidate, member: usize) -> i8 {
+        if let Some(free) = &cand.free {
+            return free.side[member];
+        }
         let n = self.graph.n;
         match self.graph.cls[cand.member * n + member] {
             c if c == FRONT => 1,
@@ -83,7 +303,7 @@ impl Node<'_> {
     /// cycles are left for later splits.
     pub fn edges_broken(&self, geo: &Geo, cand: &Candidate) -> usize {
         let mut side = vec![0i8; self.graph.n];
-        for &m in self.middle {
+        for &m in &self.middle {
             side[m] = self.side(geo, cand, m);
         }
         self.middle
@@ -91,6 +311,39 @@ impl Node<'_> {
             .filter(|&&i| self.cyclic[i] && side[i] != 0)
             .map(|&i| self.graph.succ[i].iter().filter(|&&j| self.cyclic[j as usize] && side[j as usize] == -side[i]).count())
             .sum()
+    }
+
+    /// The given members as polygon ids in a valid draw order (ties by source, then id).
+    pub fn order(&self, geo: &Geo, members: &[usize]) -> Vec<PolyId> {
+        let key = |i: usize| (geo.polys[self.set[i] as usize].src, self.set[i]);
+        self.graph.topo(members, key).into_iter().map(|i| self.set[i]).collect()
+    }
+
+    /// Splits the middle by the candidate's plane, cutting the straddlers: the plane's id in
+    /// the kernel, the negative side and the positive side.
+    pub fn partition(&self, cand: &Candidate, env: &mut Env<'_>) -> (u32, Vec<PolyId>, Vec<PolyId>) {
+        let set = self.set;
+        let plane = match &cand.free {
+            Some(free) => env.geo.add_plane(free.plane),
+            None => env.geo.polys[set[cand.member] as usize].src,
+        };
+        let (mut neg, mut pos) = (Vec::new(), Vec::new());
+        for &m in &self.middle {
+            match self.side(env.geo, cand, m) {
+                1 => pos.push(set[m]),
+                -1 => neg.push(set[m]),
+                _ => match env.geo.cut(plane, set[m], env.eps, env.subobject) {
+                    Some((f, b)) => {
+                        pos.push(f);
+                        neg.push(b);
+                    }
+                    None => {
+                        if env.geo.centroid_side(plane, &env.geo.polys[set[m] as usize]) >= 0.0 { pos.push(set[m]) } else { neg.push(set[m]) }
+                    }
+                },
+            }
+        }
+        (plane, neg, pos)
     }
 }
 
@@ -111,108 +364,71 @@ fn cut_bytes(corners: usize, plan: &crate::geom::CutPlan, untextured: bool) -> u
 /// Penalty for a straddler that cannot be cut cleanly: never pick such a plane if avoidable.
 const UNCUTTABLE: u64 = 1 << 40;
 
-/// The conflict-driven driver. `pick` chooses among the candidate planes of a node.
-pub fn conflict_driven(set: Vec<PolyId>, env: &mut Env<'_>, top: bool, pick: &mut dyn FnMut(&Node, &Geo) -> usize) -> Tree {
-    let g = Graph::new(env.geo, &set, env.eps);
-    let (cyclic, sccs) = g.cyclic();
+/// Chooses among the candidate planes of a node; returns an index into `node.candidates`.
+pub type Pick<'p> = &'p mut dyn FnMut(&Node, &mut Env<'_>) -> usize;
+
+/// The driver all tree strategies share. `stop` selects the conflict-driven rules of
+/// `Node::new`; `pick` chooses the plane.
+pub fn conflict_driven(set: Vec<PolyId>, env: &mut Env<'_>, top: bool, stop: bool, pick: Pick) -> Tree {
+    let node = Node::new(&set, env, stop);
     if top {
-        env.stats.conflict_edges += g.edges;
-        env.stats.cyclic_sccs += sccs;
-    }
-    let keys: Vec<(u32, u32)> = set.iter().map(|&p| (env.geo.polys[p as usize].src, p)).collect();
-    let key = |i: usize| keys[i];
-    let ids = |order: Vec<usize>| order.into_iter().map(|i| set[i]).collect::<Vec<PolyId>>();
-    let all: Vec<usize> = (0..set.len()).collect();
-    if sccs == 0 {
-        return Tree::List(ids(g.topo(&all, key)));
-    }
-
-    // Peel: what can be drawn before every cycle, and what after every cycle, needs no plane.
-    let from_cycle = g.reach(&cyclic, true);
-    let to_cycle = g.reach(&cyclic, false);
-    let (mut before, mut after, mut middle) = (Vec::new(), Vec::new(), Vec::new());
-    for i in all {
-        let peel_before = !from_cycle[i] && env.own_lists != OwnLists::Untrusted;
-        let peel_after = from_cycle[i] && !to_cycle[i] && env.own_lists == OwnLists::BeforeChildrenAfter;
-        if peel_before {
-            before.push(i);
-        } else if peel_after {
-            after.push(i);
-        } else {
-            middle.push(i);
-        }
-    }
-
-    // Candidate planes: the planes of polygons on a cycle, one per distinct plane.
-    let mut seen = HashSet::new();
-    let mut candidates = Vec::new();
-    for &c in middle.iter().filter(|&&i| cyclic[i]) {
-        let src = env.geo.polys[set[c] as usize].src;
-        if !seen.insert(env.geo.planes[src as usize].map(f64::to_bits)) {
-            continue;
-        }
-        let mut cand = Candidate { member: c, cut_bytes: 0, cuts: 0, neg: 0, pos: 0 };
-        for &m in &middle {
-            match g.cls[c * g.n + m] {
-                x if x == FRONT => cand.pos += 1,
-                x if x == BACK => cand.neg += 1,
-                0 => {
-                    if facing(env.geo, set[c], set[m]) > 0 { cand.pos += 1 } else { cand.neg += 1 }
-                }
-                _ => {
-                    let poly = &env.geo.polys[set[m] as usize];
-                    let signs = env.geo.signs(src, poly, env.eps);
-                    cand.cut_bytes += match Geo::cut_plan(&signs) {
-                        Some(plan) => cut_bytes(poly.verts.len(), &plan, env.flags[poly.src as usize] & FLAG_UNTEXTURED != 0),
-                        None => UNCUTTABLE,
-                    };
-                    cand.cuts += 1;
-                    cand.neg += 1;
-                    cand.pos += 1;
+        env.stats.conflict_edges += node.graph.edges;
+        env.stats.cyclic_sccs += node.sccs;
+        let (g, both) = (&node.graph, FRONT | BACK);
+        // The line the planes of two polygons share: a direction and the point nearest the
+        // origin. One cut of a face along a line serves every partner that meets it on that
+        // line: both sides of a double-sided face, and all cards that cross on one axis.
+        let line = |a: PolyId, b: PolyId| -> (V3, V3) {
+            let (pa, pb) = (env.geo.planes[env.geo.polys[a as usize].src as usize], env.geo.planes[env.geo.polys[b as usize].src as usize]);
+            let (na, nb) = ([pa[0], pa[1], pa[2]], [pb[0], pb[1], pb[2]]);
+            let cross = |u: &V3, v: &V3| [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+            let d = cross(&na, &nb);
+            let (x, y, l2) = (cross(&nb, &d), cross(&d, &na), dot(&d, &d));
+            (d.map(|c| c / l2.sqrt()), [0, 1, 2].map(|k| (-pa[3] * x[k] - pb[3] * y[k]) / l2))
+        };
+        let same = |p: &(V3, V3), q: &(V3, V3)| (dot(&p.0, &q.0).abs() - 1.0).abs() < 1e-9 && len(&sub(&p.1, &q.1)) < 64.0 * env.eps;
+        let mut used: Vec<Vec<(V3, V3)>> = vec![Vec::new(); g.n];
+        for i in 0..g.n {
+            for j in i + 1..g.n {
+                if g.cls[i * g.n + j] == both && g.cls[j * g.n + i] == both {
+                    env.stats.mutual_pairs += 1;
+                    if env.geo.touches(&env.geo.polys[set[i] as usize], &env.geo.polys[set[j] as usize], env.eps) {
+                        env.stats.mutual_touching += 1;
+                        let l = line(set[i], set[j]);
+                        if !used[i].iter().chain(&used[j]).any(|k| same(k, &l)) {
+                            used[i].push(l);
+                            used[j].push(l);
+                            env.stats.min_cuts += 1;
+                        }
+                    }
                 }
             }
         }
-        if cand.neg > 0 && cand.pos > 0 {
-            candidates.push(cand);
-        }
     }
-    let unresolved = |env: &mut Env<'_>| {
-        // no plane separates this set: keep it as one list and say so
-        env.stats.unresolved += 1;
-        Tree::List(ids(g.topo(&(0..set.len()).collect::<Vec<_>>(), key)))
-    };
-    if candidates.is_empty() {
-        return unresolved(env);
+    let all: Vec<usize> = (0..set.len()).collect();
+    if node.candidates.is_empty() {
+        // acyclic, or no plane separates this set: one list; say so if a cycle is left in it
+        env.stats.unresolved += (node.sccs > 0) as usize;
+        return Tree::List(node.order(env.geo, &all));
     }
-    let node = Node { set: &set, graph: &g, cyclic: &cyclic, middle: &middle, candidates: &candidates };
-    let chosen = &candidates[pick(&node, env.geo)];
-    let plane = env.geo.polys[set[chosen.member] as usize].src;
-
-    let (mut neg, mut pos) = (Vec::new(), Vec::new());
-    for &m in &middle {
-        match node.side(env.geo, chosen, m) {
-            1 => pos.push(set[m]),
-            -1 => neg.push(set[m]),
-            _ => match env.geo.cut(plane, set[m], env.eps, env.subobject) {
-                Some((f, b)) => {
-                    pos.push(f);
-                    neg.push(b);
-                }
-                None => {
-                    if env.geo.centroid_side(plane, &env.geo.polys[set[m] as usize]) >= 0.0 { pos.push(set[m]) } else { neg.push(set[m]) }
-                }
-            },
-        }
+    let chosen = pick(&node, env);
+    let cand = &node.candidates[chosen];
+    for &m in node.middle.iter().filter(|&&m| cand.free.is_none() && node.side(env.geo, cand, m) == 0) {
+        let face = &env.geo.polys[set[cand.member] as usize];
+        // the whole input face that gave the plane: arena entry `src`
+        env.stats.cuts_touching += env.geo.touches(&env.geo.polys[face.src as usize], &env.geo.polys[set[m] as usize], env.eps) as usize;
     }
+    let (plane, neg, pos) = node.partition(cand, env);
     if neg.is_empty() || pos.is_empty() {
-        return unresolved(env);
+        env.stats.unresolved += 1;
+        return Tree::List(node.order(env.geo, &all));
     }
-    let (before, after) = (ids(g.topo(&before, key)), ids(g.topo(&after, key)));
-    drop(g);
+    let (before, after) = (node.order(env.geo, &node.before), node.order(env.geo, &node.after));
+    drop(node);
     Tree::Split {
         plane,
-        neg: Box::new(conflict_driven(neg, env, false, pick)),
-        pos: Box::new(conflict_driven(pos, env, false, pick)),
+        neg: Box::new(conflict_driven(neg, env, false, stop, pick)),
+        pos: Box::new(conflict_driven(pos, env, false, stop, pick)),
         before,
         after,
     }
@@ -238,14 +454,14 @@ pub struct Greedy;
 /// Among the cheapest planes, only this many are compared by edges broken (it costs O(edges)).
 const TIE_LIMIT: usize = 32;
 
-pub fn greedy_pick(node: &Node, geo: &Geo) -> usize {
+pub fn greedy_pick(node: &Node, env: &mut Env<'_>) -> usize {
     let best = node.candidates.iter().map(|c| c.cut_bytes).min().unwrap();
     node.candidates
         .iter()
         .enumerate()
         .filter(|(_, c)| c.cut_bytes == best)
         .take(TIE_LIMIT)
-        .min_by_key(|(_, c)| (std::cmp::Reverse(node.edges_broken(geo, c)), c.neg.abs_diff(c.pos), c.member))
+        .min_by_key(|(_, c)| (Reverse(node.edges_broken(env.geo, c)), c.neg.abs_diff(c.pos), c.member))
         .map(|(i, _)| i)
         .unwrap()
 }
@@ -255,6 +471,313 @@ impl Strategy for Greedy {
         "greedy"
     }
     fn build(&self, set: Vec<PolyId>, env: &mut Env<'_>) -> Tree {
-        conflict_driven(set, env, true, &mut greedy_pick)
+        conflict_driven(set, env, true, true, &mut greedy_pick)
+    }
+}
+
+/// Greedy's own pick first, then the next cheapest planes: at most `k` candidate indices.
+fn shortlist(node: &Node, env: &mut Env<'_>, k: usize) -> Vec<usize> {
+    let first = greedy_pick(node, env);
+    let mut rest: Vec<usize> = (0..node.candidates.len()).filter(|&i| i != first).collect();
+    rest.sort_by_key(|&i| {
+        let c = &node.candidates[i];
+        (c.cut_bytes, c.neg.abs_diff(c.pos), c.member)
+    });
+    rest.truncate(k.max(1) - 1);
+    rest.insert(0, first);
+    rest
+}
+
+/// D+B: each plane of the shortlist is rated by its own cut bytes plus the cut bytes greedy
+/// then needs in both children, `depth` levels down (default: to the leaves, a full greedy
+/// rollout). Greedy's own pick is rated first, so the tree never costs more cut bytes than
+/// greedy's. Deterministic unless the deadline is reached.
+pub struct Lookahead {
+    pub width: usize,
+    pub depth: usize,
+    /// No candidate is rated after this; a rollout that has started is finished.
+    pub deadline: Instant,
+}
+
+/// Cut bytes greedy spends on `set` within `depth` further levels. Cuts stay in `env.geo`;
+/// the caller rolls them back.
+fn greedy_cost(set: &[PolyId], env: &mut Env<'_>, depth: usize) -> u64 {
+    let node = Node::new(set, env, true);
+    if node.candidates.is_empty() {
+        return if node.sccs > 0 { UNCUTTABLE } else { 0 };
+    }
+    let cand = &node.candidates[greedy_pick(&node, env)];
+    if depth == 0 {
+        return cand.cut_bytes;
+    }
+    let (_, neg, pos) = node.partition(cand, env);
+    let own = cand.cut_bytes;
+    drop(node);
+    own + greedy_cost(&neg, env, depth - 1) + greedy_cost(&pos, env, depth - 1)
+}
+
+impl Strategy for Lookahead {
+    fn name(&self) -> &'static str {
+        "lookahead"
+    }
+    fn build(&self, set: Vec<PolyId>, env: &mut Env<'_>) -> Tree {
+        conflict_driven(set, env, true, true, &mut |node, env| {
+            // the shortlist starts with greedy's pick, and only a strictly lower cost replaces it
+            let list = shortlist(node, env, self.width);
+            let (mut best, mut best_cost) = (list[0], u64::MAX);
+            for &i in &list {
+                if Instant::now() >= self.deadline {
+                    env.stats.time_up = true;
+                    break;
+                }
+                let cand = &node.candidates[i];
+                let mark = env.geo.mark();
+                let (_, neg, pos) = node.partition(cand, env);
+                let cost = cand.cut_bytes + greedy_cost(&neg, env, self.depth) + greedy_cost(&pos, env, self.depth);
+                env.geo.rollback(mark);
+                if cost < best_cost {
+                    (best, best_cost) = (i, cost);
+                }
+            }
+            best
+        })
+    }
+}
+
+/// splitmix64: small, seedable, the same on every platform.
+pub struct Rng(pub u64);
+
+impl Rng {
+    pub fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+    /// Uniform in [0, 1).
+    pub fn unit(&mut self) -> f64 {
+        (self.next() >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+/// Polygon bytes, split nodes and depth of a tree.
+fn tree_cost(tree: &Tree, geo: &Geo, flags: &[u8]) -> (u64, u64, u64) {
+    let bytes = |list: &[PolyId]| -> u64 {
+        list.iter()
+            .map(|&p| {
+                let poly = &geo.polys[p as usize];
+                13 + if flags[poly.src as usize] & FLAG_UNTEXTURED != 0 { 4 } else { 6 } * poly.verts.len() as u64
+            })
+            .sum()
+    };
+    match tree {
+        Tree::List(list) => (bytes(list), 0, 0),
+        Tree::Split { neg, pos, before, after, .. } => {
+            let (a, b) = (tree_cost(neg, geo, flags), tree_cost(pos, geo, flags));
+            (a.0 + b.0 + bytes(before) + bytes(after), a.1 + b.1 + 1, a.2.max(b.2) + 1)
+        }
+    }
+}
+
+/// D+C: seeded random builds, the best one kept. Restart 0 is plain greedy, so the result is
+/// never worse than greedy's. Restart i depends only on (seed, subobject, i), not on threads.
+pub struct Restarts {
+    /// Builds per subobject, restart 0 included.
+    pub count: usize,
+    /// Planes a random build chooses among at each node.
+    pub top_k: usize,
+    /// Bytes of extra cut cost that make a plane e times less likely.
+    pub temperature: f64,
+    pub seed: u64,
+    pub threads: usize,
+    /// No restart is started after this.
+    pub deadline: Instant,
+}
+
+/// One finished build. `key` orders builds as core.md 5.3 compares results: unresolved,
+/// uncuttable, polygon bytes, new vertices, split nodes, depth, then the restart index.
+struct Run {
+    key: (usize, usize, u64, usize, u64, u64, usize),
+    geo: Geo,
+    stats: Stats,
+    tree: Tree,
+}
+
+impl Restarts {
+    fn sample(&self, node: &Node, env: &mut Env<'_>, rng: &mut Rng) -> usize {
+        let list = shortlist(node, env, self.top_k);
+        let best = node.candidates[list[0]].cut_bytes;
+        let weight: Vec<f64> = list.iter().map(|&i| (-((node.candidates[i].cut_bytes - best) as f64) / self.temperature).exp()).collect();
+        let mut x = rng.unit() * weight.iter().sum::<f64>();
+        for (k, w) in weight.iter().enumerate() {
+            x -= w;
+            if x < 0.0 {
+                return list[k];
+            }
+        }
+        list[0]
+    }
+}
+
+impl Strategy for Restarts {
+    fn name(&self) -> &'static str {
+        "restarts"
+    }
+    fn build(&self, set: Vec<PolyId>, env: &mut Env<'_>) -> Tree {
+        let (flags, eps, subobject, own_lists, free_planes) = (env.flags, env.eps, env.subobject, env.own_lists, env.free_planes);
+        let (best, done) = {
+            let base: &Geo = env.geo;
+            let one = |i: usize| {
+                let (mut geo, mut stats) = (base.clone(), Stats::default());
+                let mut e = Env { geo: &mut geo, flags, eps, subobject, own_lists, free_planes, stats: &mut stats };
+                let tree = if i == 0 {
+                    conflict_driven(set.clone(), &mut e, true, true, &mut greedy_pick)
+                } else {
+                    let mut rng = Rng(self.seed ^ (subobject as u64) << 40 ^ i as u64);
+                    rng.next();
+                    conflict_driven(set.clone(), &mut e, true, true, &mut |node, e| self.sample(node, e, &mut rng))
+                };
+                let (bytes, splits, depth) = tree_cost(&tree, &geo, flags);
+                Run { key: (stats.unresolved, geo.uncuttable, bytes, geo.new_vertices.len(), splits, depth, i), geo, stats, tree }
+            };
+            let (mut best, mut done) = (one(0), 1);
+            // a set that needs no plane has nothing to search
+            if matches!(best.tree, Tree::Split { .. }) {
+                let next = AtomicUsize::new(1);
+                let worker = || {
+                    let (mut best, mut n): (Option<Run>, usize) = (None, 0);
+                    while Instant::now() < self.deadline {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        if i >= self.count {
+                            break;
+                        }
+                        let run = one(i);
+                        n += 1;
+                        if best.as_ref().is_none_or(|b| run.key < b.key) {
+                            best = Some(run);
+                        }
+                    }
+                    (best, n)
+                };
+                let threads = if self.threads > 0 { self.threads } else { std::thread::available_parallelism().map_or(1, |n| n.get()) };
+                let results: Vec<(Option<Run>, usize)> = std::thread::scope(|s| {
+                    let handles: Vec<_> = (0..threads.min(self.count.saturating_sub(1)))
+                        .map(|_| std::thread::Builder::new().stack_size(64 << 20).spawn_scoped(s, &worker).expect("spawn restart thread"))
+                        .collect();
+                    handles.into_iter().map(|h| h.join().expect("restart thread panicked")).collect()
+                });
+                for (run, n) in results {
+                    done += n;
+                    if let Some(run) = run.filter(|r| r.key < best.key) {
+                        best = run;
+                    }
+                }
+            } else {
+                done = 0;
+            }
+            (best, done)
+        };
+        *env.geo = best.geo;
+        env.stats.add(&best.stats);
+        if done > 0 {
+            env.stats.restarts_done = if env.stats.restarts_done == 0 { done } else { env.stats.restarts_done.min(done) };
+        }
+        best.tree
+    }
+}
+
+/// The textbook BSP (qbsp3's plane score): splits while any polygon plane has polygons on both
+/// sides, with no conflict stop and no peeling. Shows what the conflict stop saves.
+pub struct BaselineQbsp;
+
+impl Strategy for BaselineQbsp {
+    fn name(&self) -> &'static str {
+        "baseline_qbsp"
+    }
+    fn build(&self, set: Vec<PolyId>, env: &mut Env<'_>) -> Tree {
+        conflict_driven(set, env, true, false, &mut |node, _| {
+            let score = |c: &Candidate| 5 * c.facing as i64 - 5 * c.cuts as i64 - (c.neg as i64 - c.pos as i64).abs();
+            (0..node.candidates.len()).min_by_key(|&i| (Reverse(score(&node.candidates[i])), node.candidates[i].member)).unwrap()
+        })
+    }
+}
+
+/// Port of the old exporter's BSP sort (`io_scene_dark_bin.py`, `do_bsp`, `slash`, `rate`,
+/// `walk`): every face becomes a plane in turn, everything left is cut by it and assigned by
+/// centroid, and the tree is flattened to one static list. What users have today.
+pub struct BaselineOld;
+
+/// `bisect_plane(dist=0.05)` of the old exporter: vertices this close count as on the plane.
+const OLD_DIST: f64 = 0.05;
+
+fn centroid(geo: &Geo, p: PolyId) -> V3 {
+    let verts = &geo.polys[p as usize].verts;
+    let mut c = [0.0; 3];
+    for &v in verts {
+        for k in 0..3 {
+            c[k] += geo.pos[v as usize][k] / verts.len() as f64;
+        }
+    }
+    c
+}
+
+fn area(geo: &Geo, p: PolyId) -> f64 {
+    let verts = &geo.polys[p as usize].verts;
+    let mut n = [0.0f64; 3];
+    for i in 0..verts.len() {
+        let (a, b) = (geo.pos[verts[i] as usize], geo.pos[verts[(i + 1) % verts.len()] as usize]);
+        for k in 0..3 {
+            n[k] += (a[(k + 1) % 3] - b[(k + 1) % 3]) * (a[(k + 2) % 3] + b[(k + 2) % 3]);
+        }
+    }
+    0.5 * dot(&n, &n).sqrt()
+}
+
+/// One node of the old tree. Post-order (behind, front, self) into two lists, as `walk` does.
+fn old_node(mut group: Vec<PolyId>, front_child: bool, env: &mut Env<'_>, lists: &mut [Vec<PolyId>; 2]) {
+    if group.is_empty() {
+        return;
+    }
+    let cents: Vec<V3> = group.iter().map(|&p| centroid(env.geo, p)).collect();
+    let mut c = [0.0; 3];
+    for cent in &cents {
+        for k in 0..3 {
+            c[k] += cent[k] / cents.len() as f64;
+        }
+    }
+    // rate(): the face lying furthest behind the group's centre along its own normal; ties
+    // by the larger area, then by list order
+    let rate = |i: usize| {
+        let pl = &env.geo.planes[env.geo.polys[group[i] as usize].src as usize];
+        (dot(&[pl[0], pl[1], pl[2]], &crate::geom::sub(&cents[i], &c)), -area(env.geo, group[i]))
+    };
+    let best = (0..group.len()).min_by(|&a, &b| rate(a).partial_cmp(&rate(b)).unwrap()).unwrap();
+    let face = group.remove(best);
+    let plane = env.geo.polys[face as usize].src;
+    let (mut behind, mut front) = (Vec::new(), Vec::new());
+    for p in group {
+        let parts = match env.geo.cut(plane, p, OLD_DIST, env.subobject) {
+            Some((f, b)) => vec![f, b],
+            None => vec![p],
+        };
+        for part in parts {
+            if env.geo.centroid_side(plane, &env.geo.polys[part as usize]) >= 0.0 { front.push(part) } else { behind.push(part) }
+        }
+    }
+    old_node(behind, false, env, lists);
+    old_node(front, true, env, lists);
+    lists[front_child as usize].push(face);
+}
+
+impl Strategy for BaselineOld {
+    fn name(&self) -> &'static str {
+        "baseline_old"
+    }
+    fn build(&self, set: Vec<PolyId>, env: &mut Env<'_>) -> Tree {
+        let mut lists = [Vec::new(), Vec::new()];
+        old_node(set, true, env, &mut lists);
+        let [behind, front] = lists;
+        Tree::List(front.into_iter().rev().chain(behind.into_iter().rev()).collect())
     }
 }

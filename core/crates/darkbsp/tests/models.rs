@@ -1,64 +1,11 @@
 //! Expectation tests on session A's models (`tests/models/*.json`) and on small hand-made
 //! ones. Every built tree is checked by the independent certificate (`order_check`).
 
+mod common;
+
+use common::*;
 use darkbsp::model_json::OwnedMesh;
 use darkbsp::{FLAG_TRANSLUCENT, Mode, Options, Output, StrategyName, build};
-use order_check::{Model, Traversal as CheckTraversal, Verdict, certify};
-
-fn model(name: &str) -> OwnedMesh {
-    let path = format!("{}/../../../tests/models/{name}.json", env!("CARGO_MANIFEST_DIR"));
-    OwnedMesh::load(path).expect("test model")
-}
-
-fn opts(mode: Mode, strategy: StrategyName) -> Options {
-    Options::new(mode, strategy)
-}
-
-fn run(m: &OwnedMesh, o: &Options) -> Output {
-    build(&m.as_mesh(), o).expect("well-formed input")
-}
-
-fn count(out: &Output, key: &str) -> u64 {
-    out.report["counts"][key].as_u64().unwrap_or_else(|| panic!("counts.{key} in {}", out.report))
-}
-
-fn check(m: &OwnedMesh, out: &Output, o: &Options) -> Verdict {
-    assert_eq!(out.report["built"], true, "{}", out.report);
-    let vertices: Vec<[f32; 3]> = m.vertices.iter().chain(&out.new_vertices).copied().collect();
-    let poly_plane: Vec<[f32; 4]> = out.poly_source.iter().map(|&s| out.input_planes[s as usize]).collect();
-    let translucent: Vec<bool> =
-        out.poly_source.iter().map(|&s| m.poly_flags[s as usize] & FLAG_TRANSLUCENT != 0).collect();
-    let t = &o.traversal;
-    certify(
-        &Model {
-            vertices: &vertices,
-            poly_loop_start: &out.poly_loop_start,
-            loop_vertex: &out.loop_vertex,
-            poly_plane: &poly_plane,
-            poly_translucent: &translucent,
-            node_type: &out.node_type,
-            node_a: &out.node_a,
-            node_b: &out.node_b,
-            node_plane: &out.node_plane,
-            node_list_start: &out.node_list_start,
-            node_list: &out.node_list,
-            node_before: &out.node_before,
-            subobj_node: &out.subobj_node,
-        },
-        &CheckTraversal {
-            plane_d_sign: t.plane_d_sign,
-            eye_front_first_behind: t.eye_front_first == darkbsp::EyeFrontFirst::Behind,
-            list_reverse: t.list_order == darkbsp::ListOrder::Reverse,
-            zbuffer_opaque: t.zbuffer_opaque(o.mode),
-            epsilon: o.epsilon,
-        },
-    )
-}
-
-fn assert_clean(m: &OwnedMesh, out: &Output, o: &Options) {
-    let v = check(m, out, o);
-    assert!(v.ok(), "{} hard, first {:?}, structure {:?}", v.hard_total, &v.hard[..v.hard.len().min(5)], v.structure);
-}
 
 fn area(pts: &[[f64; 3]]) -> f64 {
     let mut n = [0.0f64; 3];
@@ -298,4 +245,282 @@ fn big_model_builds_within_the_budget_and_in_reasonable_time() {
     assert_eq!(out.report["ok"], true, "{}", out.report["errors"]);
     assert_clean(&m, &out, &o);
     assert!(t.elapsed().as_secs() < 60, "took {:?}", t.elapsed());
+}
+
+// ---- the other strategies (core.md 5.3) ----
+
+const CUT_MODELS: [&str; 6] = ["crossing_planes", "cyclic_quads", "foliage_cluster", "mixed", "nested_glass_boxes", "subobjects"];
+
+fn pgon_bytes(out: &Output) -> u64 {
+    out.report["budgets"]["pgon_bytes"].as_u64().unwrap()
+}
+
+fn has_warning(out: &Output, code: &str) -> bool {
+    out.report["warnings"].as_array().unwrap().iter().any(|w| w["code"] == code)
+}
+
+fn same_arrays(mut a: Output, mut b: Output) -> bool {
+    a.report = serde_json::Value::Null;
+    b.report = serde_json::Value::Null;
+    a == b
+}
+
+#[test]
+fn every_tree_strategy_runs_under_its_own_name_and_is_clean() {
+    for (strategy, used) in [(StrategyName::Lookahead, "lookahead"), (StrategyName::Restarts, "restarts"),
+                             (StrategyName::BaselineQbsp, "baseline_qbsp"), (StrategyName::Auto, "greedy")] {
+        for name in CUT_MODELS {
+            let (m, mut o) = (model(name), opts(Mode::Full, strategy));
+            o.params.insert("restarts".into(), 8.0);
+            o.time_budget_ms = 120_000;
+            let out = run(&m, &o);
+            assert_eq!(out.report["strategy_used"], used, "{name}");
+            assert!(!has_warning(&out, "STRATEGY_FALLBACK"), "{name} {used}");
+            assert_clean(&m, &out, &o);
+            assert_eq!(out.report["ok"], true, "{name} {used}: {}", out.report["errors"]);
+        }
+    }
+}
+
+#[test]
+fn lookahead_with_no_time_budget_is_plain_greedy_and_says_so() {
+    let (m, mut o) = (model("foliage_cluster"), opts(Mode::Full, StrategyName::Lookahead));
+    o.time_budget_ms = 0;
+    let l = run(&m, &o);
+    assert_eq!(l.report["strategy_used"], "lookahead");
+    assert!(has_warning(&l, "TIME_BUDGET_REACHED"), "{}", l.report["warnings"]);
+    assert!(same_arrays(l, run(&m, &opts(Mode::Full, StrategyName::Greedy))));
+}
+
+#[test]
+fn lookahead_within_its_time_budget_beats_greedy_and_has_no_warning() {
+    let (m, mut o) = (model("foliage_cluster"), opts(Mode::Full, StrategyName::Lookahead));
+    o.time_budget_ms = 120_000;
+    let (g, l) = (run(&m, &opts(Mode::Full, StrategyName::Greedy)), run(&m, &o));
+    assert!(!has_warning(&l, "TIME_BUDGET_REACHED"));
+    assert!(pgon_bytes(&l) < pgon_bytes(&g), "lookahead {} greedy {}", pgon_bytes(&l), pgon_bytes(&g));
+}
+
+#[test]
+fn a_model_that_needs_no_split_never_reaches_the_time_budget() {
+    let (m, mut o) = (model("nested_glass_boxes"), opts(Mode::Full, StrategyName::Lookahead));
+    o.time_budget_ms = 0;
+    assert!(!has_warning(&run(&m, &o), "TIME_BUDGET_REACHED"));
+}
+
+#[test]
+fn greedy_never_reports_a_reached_time_budget() {
+    let (m, mut o) = (model("foliage_cluster"), opts(Mode::Full, StrategyName::Greedy));
+    o.time_budget_ms = 0;
+    assert!(!has_warning(&run(&m, &o), "TIME_BUDGET_REACHED"));
+}
+
+#[test]
+fn lookahead_never_writes_more_polygon_bytes_than_greedy_on_the_models() {
+    for name in CUT_MODELS {
+        let (m, mut o) = (model(name), opts(Mode::Full, StrategyName::Lookahead));
+        o.time_budget_ms = 120_000;
+        let (g, l) = (run(&m, &opts(Mode::Full, StrategyName::Greedy)), run(&m, &o));
+        assert!(pgon_bytes(&l) <= pgon_bytes(&g), "{name}: lookahead {} greedy {}", pgon_bytes(&l), pgon_bytes(&g));
+    }
+}
+
+#[test]
+fn restarts_are_never_worse_than_greedy() {
+    for name in CUT_MODELS {
+        let (m, mut o) = (model(name), opts(Mode::Full, StrategyName::Restarts));
+        o.params.insert("restarts".into(), 16.0);
+        o.time_budget_ms = 120_000;
+        let (g, r) = (run(&m, &opts(Mode::Full, StrategyName::Greedy)), run(&m, &o));
+        assert!(pgon_bytes(&r) <= pgon_bytes(&g), "{name}: restarts {} greedy {}", pgon_bytes(&r), pgon_bytes(&g));
+    }
+}
+
+#[test]
+fn restarts_with_a_fixed_seed_do_not_depend_on_the_thread_count() {
+    let (m, mut o) = (model("foliage_cluster"), opts(Mode::Full, StrategyName::Restarts));
+    o.params.insert("restarts".into(), 12.0);
+    o.time_budget_ms = 120_000;
+    o.seed = 7;
+    o.threads = 1;
+    let a = run(&m, &o);
+    o.threads = 4;
+    let b = run(&m, &o);
+    assert_eq!(a.report["restarts_done"], 12);
+    assert_eq!(b.report["restarts_done"], 12);
+    assert!(same_arrays(a, b));
+}
+
+#[test]
+fn restarts_with_no_time_budget_are_plain_greedy() {
+    let (m, mut o) = (model("foliage_cluster"), opts(Mode::Full, StrategyName::Restarts));
+    o.time_budget_ms = 0;
+    let r = run(&m, &o);
+    assert_eq!(r.report["restarts_done"], 1);
+    assert!(same_arrays(r, run(&m, &opts(Mode::Full, StrategyName::Greedy))));
+}
+
+#[test]
+fn greedy_never_writes_more_polygon_bytes_than_the_classic_bsp() {
+    for name in CUT_MODELS {
+        let m = model(name);
+        let (g, q) = (run(&m, &opts(Mode::Full, StrategyName::Greedy)), run(&m, &opts(Mode::Full, StrategyName::BaselineQbsp)));
+        assert!(pgon_bytes(&g) <= pgon_bytes(&q), "{name}: greedy {} qbsp {}", pgon_bytes(&g), pgon_bytes(&q));
+    }
+}
+
+#[test]
+fn the_classic_bsp_splits_where_greedy_stops() {
+    // nested boxes have no conflict cycle: greedy writes one list, the classic BSP a tree
+    let (m, o) = (model("nested_glass_boxes"), opts(Mode::Full, StrategyName::BaselineQbsp));
+    let out = run(&m, &o);
+    assert!(count(&out, "split_nodes") > 0);
+    assert_clean(&m, &out, &o);
+}
+
+#[test]
+fn the_old_exporter_port_cuts_like_the_old_exporter_and_writes_one_flat_list() {
+    // old exporter: 12 -> 24 polygons on the nested boxes, with no need (tests/fixtures/README.md)
+    let (m, o) = (model("nested_glass_boxes"), opts(Mode::Full, StrategyName::BaselineOld));
+    let out = run(&m, &o);
+    assert_eq!(out.report["strategy_used"], "baseline_old");
+    assert_eq!((count(&out, "polys_out"), count(&out, "split_nodes")), (24, 0));
+    // every face is still covered and nothing is lost
+    let mut src: Vec<u32> = out.poly_source.clone();
+    src.sort();
+    src.dedup();
+    assert_eq!(src.len(), 12);
+    // a cube needs nothing even there
+    let out = run(&model("cube_opaque"), &o);
+    assert_eq!((count(&out, "polys_out"), count(&out, "cuts")), (6, 0));
+}
+
+#[test]
+fn auto_searches_only_when_greedy_is_over_a_budget() {
+    let m = model("foliage_cluster");
+    let greedy = run(&m, &opts(Mode::Full, StrategyName::Greedy));
+    let mut o = opts(Mode::Full, StrategyName::Auto);
+    o.params.insert("restarts".into(), 8.0);
+    let fits = run(&m, &o);
+    assert_eq!((&fits.report["strategy_used"], &fits.report["restarts_done"]), (&serde_json::json!("greedy"), &serde_json::json!(0)));
+
+    o.pgon_limit = pgon_bytes(&greedy) as u32 - 1;
+    let tight = run(&m, &o);
+    assert_eq!(tight.report["restarts_done"], 8, "{}", tight.report);
+    assert!(pgon_bytes(&tight) <= pgon_bytes(&greedy));
+    assert_clean(&m, &tight, &o);
+
+    // over the limit before any cut: no search can help, so none is run
+    o.pgon_limit = 100;
+    assert_eq!(run(&m, &o).report["restarts_done"], 0);
+}
+
+#[test]
+fn the_report_gives_a_lower_bound_on_the_cuts_any_tree_needs() {
+    let bound = |m: &OwnedMesh| run(m, &opts(Mode::Full, StrategyName::Greedy)).report["internal"]["min_cuts"].as_u64().unwrap();
+    assert_eq!(bound(&model("crossing_planes")), 1);
+    assert_eq!(bound(&model("nested_glass_boxes")), 0);
+    // two double-sided quads that cross: four touching pairs, but one cut plane serves both
+    // sides of a quad's partner, so two cuts are enough and two are needed
+    let x = [[-2.0, 0.0, -2.0], [2.0, 0.0, -2.0], [2.0, 0.0, 2.0], [-2.0, 0.0, 2.0f32]];
+    let y = [[0.0, -2.0, -2.0], [0.0, 2.0, -2.0], [0.0, 2.0, 2.0], [0.0, -2.0, 2.0f32]];
+    let rev = |q: &[[f32; 3]; 4]| q.iter().rev().copied().collect::<Vec<_>>();
+    assert_eq!(bound(&OwnedMesh::from_polygons(&[x.to_vec(), rev(&x), y.to_vec(), rev(&y)], &[])), 2);
+    // no strategy gets below it
+    for name in CUT_MODELS {
+        let m = model(name);
+        for s in [StrategyName::Greedy, StrategyName::Lookahead] {
+            let mut o = opts(Mode::Full, s);
+            o.time_budget_ms = 120_000;
+            let out = run(&m, &o);
+            assert!(count(&out, "cuts") >= out.report["internal"]["min_cuts"].as_u64().unwrap(), "{name}");
+        }
+    }
+}
+
+// ---- free separating planes (opt-in, params.free_planes) ----
+
+fn free(strategy: StrategyName) -> Options {
+    let mut o = opts(Mode::Full, strategy);
+    o.params.insert("free_planes".into(), 1.0);
+    o
+}
+
+#[test]
+fn a_free_plane_separates_two_faces_that_only_cross_each_others_planes() {
+    // a lies in z = 0, b stands in y = 0 beside it: each straddles the other's plane, they do not touch
+    let a = vec![[-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [1.0, 1.0, 0.0], [-1.0, 1.0, 0.0f32]];
+    let b = vec![[3.0, 0.0, -1.0], [5.0, 0.0, -1.0], [5.0, 0.0, 1.0], [3.0, 0.0, 1.0f32]];
+    let m = OwnedMesh::from_polygons(&[a, b], &[]);
+    let o = opts(Mode::Full, StrategyName::Greedy);
+    let with_face_planes = run(&m, &o);
+    assert_eq!((count(&with_face_planes, "cuts"), count(&with_face_planes, "split_nodes")), (1, 1));
+    assert!(with_face_planes.node_plane_poly.iter().zip(&with_face_planes.node_type).all(|(&p, &t)| t != 1 || p >= 0));
+
+    let o = free(StrategyName::Greedy);
+    let out = run(&m, &o);
+    assert_eq!((count(&out, "cuts"), count(&out, "split_nodes"), count(&out, "polys_out")), (0, 1, 2));
+    let i = out.node_type.iter().position(|&t| t == 1).unwrap();
+    assert!(out.node_plane_poly[i] == -1 && out.node_plane[i] != [0.0; 4]);
+    assert_clean(&m, &out, &o);
+}
+
+#[test]
+fn free_planes_keep_every_model_correct_and_cut_no_more() {
+    for name in CUT_MODELS {
+        let m = model(name);
+        for s in [StrategyName::Greedy, StrategyName::Lookahead] {
+            let (mut o, mut p) = (free(s), opts(Mode::Full, s));
+            (o.time_budget_ms, p.time_budget_ms) = (120_000, 120_000);
+            let plain = run(&m, &p);
+            let out = run(&m, &o);
+            assert_clean(&m, &out, &o);
+            assert_eq!(out.report["ok"], true, "{name}: {}", out.report["errors"]);
+            assert!(count(&out, "cuts") <= count(&plain, "cuts"), "{name} {s:?}: {} cuts, {} without free planes", count(&out, "cuts"), count(&plain, "cuts"));
+        }
+    }
+}
+
+// ---- slivers and T-junctions (core.md section 8) ----
+
+/// A floor quad in z = 0, and a card standing in the plane y = `y` that cuts it in two.
+/// The card comes first, so on a tie its plane is the one chosen and the floor is cut.
+fn card_and_floor(y: f32) -> Vec<Vec<[f32; 3]>> {
+    vec![
+        vec![[0.5, y, -1.0], [1.5, y, -1.0], [1.5, y, 1.0], [0.5, y, 1.0]],
+        vec![[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [2.0, 2.0, 0.0], [0.0, 2.0, 0.0]],
+    ]
+}
+
+fn warning_polys(out: &Output, code: &str) -> Option<Vec<u64>> {
+    let w = out.report["warnings"].as_array().unwrap().iter().find(|w| w["code"] == code)?;
+    Some(w["polys"].as_array().unwrap().iter().map(|p| p.as_u64().unwrap()).collect())
+}
+
+#[test]
+fn a_fragment_far_smaller_than_its_face_is_counted_as_a_sliver() {
+    let o = opts(Mode::Full, StrategyName::Greedy);
+    let out = run(&OwnedMesh::from_polygons(&card_and_floor(0.01), &[]), &o);
+    assert_eq!((count(&out, "cuts"), count(&out, "slivers")), (1, 1));
+    assert_eq!(warning_polys(&out, "SLIVER"), Some(vec![1]));
+
+    let out = run(&OwnedMesh::from_polygons(&card_and_floor(1.0), &[]), &o);
+    assert_eq!((count(&out, "cuts"), count(&out, "slivers")), (1, 0));
+    assert_eq!(warning_polys(&out, "SLIVER"), None);
+}
+
+#[test]
+fn a_cut_that_ends_on_an_edge_of_an_uncut_neighbour_is_counted_as_a_t_junction() {
+    // an opaque wall stands on the floor's edge x = 2; in partial mode it is never cut
+    let mut polys = card_and_floor(1.0);
+    polys.push(vec![[2.0, 0.0, 0.0], [2.0, 2.0, 0.0], [2.0, 2.0, 2.0], [2.0, 0.0, 2.0]]);
+    let m = OwnedMesh::from_polygons(&polys, &[FLAG_TRANSLUCENT, FLAG_TRANSLUCENT, 0]);
+    let out = run(&m, &opts(Mode::Partial, StrategyName::Greedy));
+    assert_eq!((count(&out, "cuts"), count(&out, "t_junctions")), (1, 1));
+    assert_eq!(warning_polys(&out, "T_JUNCTION"), Some(vec![2]));
+
+    // without the wall the same cut ends on no other polygon's edge
+    let out = run(&OwnedMesh::from_polygons(&card_and_floor(1.0), &[]), &opts(Mode::Full, StrategyName::Greedy));
+    assert_eq!((count(&out, "cuts"), count(&out, "t_junctions")), (1, 0), "{}", out.report["counts"]);
+    assert_eq!(warning_polys(&out, "T_JUNCTION"), None);
 }
