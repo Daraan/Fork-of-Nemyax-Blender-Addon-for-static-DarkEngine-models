@@ -156,6 +156,24 @@ result, path = export("concave", bsp_repair=False)
 check("CANCELLED" in result and ("NOT_CONVEX", [0]) in report()["items"],
       f"concave hexagon, no repair: NOT_CONVEX {report()['items']}")
 
+# warped quads in child subobjects (gen2 "arm", gen3 "arma"), whose meshes are not combined with
+# the root's: the repair must work there too, and the triangles must carry their own planes
+def bent_children():
+    objs = load_model.build_scene(os.path.join(cases.MODELS_DIR, "subobjects.json"))
+    for o in objs[1:3]:
+        o.data.vertices[0].co *= 0.7
+
+
+by_name["bent_children"] = (bent_children, {})
+result, path = export("bent_children", bsp_repair=False)
+check("CANCELLED" in result and any(c == "NOT_PLANAR" for c, _ in report()["items"]),
+      f"bent children, no repair: NOT_PLANAR {report()['items']}")
+# strict tolerance: the triangles must carry their own planes, not the warped quad's
+result, path = export("bent_children", bsp_planar_tol=0.0)
+s = report()
+check(result == {"FINISHED"} and any(c == "REPAIRED" for c, _ in s["items"]),
+      f"bent children repaired (planar_tol 0): {result} {s['lines'][-2:]}")
+
 # degenerate quad (two corners at one position): not repairable, refused once, selectable
 def degenerate():
     load_model.clear_scene()

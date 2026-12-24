@@ -148,6 +148,8 @@ def _node_encoder(ir, res):
             if t == 4:
                 out += pack("<BH", 4, a_[i])
                 continue
+            kids = (a_[i], b_[i]) if t == 1 else (a_[i],) if t == 2 else ()
+            _check(all(0 <= j < len(t_) for j in kids), f"node {i}: child {kids} is not a node")
             sphere = pack("<4f", *sph[4 * i:4 * i + 4])
             ids = lst[ls[i]:ls[i + 1]]
             addrs = pack(f"<{len(ids)}H", *(offs[q] for q in ids))
@@ -169,4 +171,7 @@ def _node_encoder(ir, res):
 def encode(ir, res):
     """The .bin bytes for an IR and the darkbsp Result built from it. Raises
     writer.BinLimitError (over a limit) or EncodeError (inconsistent Result)."""
-    return writer.build_bin(apply_result(ir, res), _node_encoder(ir, res))
+    try:
+        return writer.build_bin(apply_result(ir, res), _node_encoder(ir, res))
+    except (IndexError, KeyError) as e:  # an id in the Result points outside the IR or its tables
+        raise EncodeError(f"Result does not fit the IR: {e!r}") from e

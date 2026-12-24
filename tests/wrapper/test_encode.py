@@ -187,7 +187,9 @@ def split_roundtrip():
     for field, value, what in [("poly_offset", [0, 37, 74, 111, 149], "wrong polygon offset"),
                                ("node_offset", [0, 3, 36, 57, 90, 112], "wrong node offset"),
                                ("corner_src", [4, 5, 6, 7, 5, 6, 13, 16], "corner not in topological order"),
-                               ("node_plane", [0] * 4 + [0, 1, 0, 0] + [0] * 16, "plane normal mismatch")]:
+                               ("node_plane", [0] * 4 + [0, 1, 0, 0] + [0] * 16, "plane normal mismatch"),
+                               ("node_a", [0, -1, -1, 4, -1, -1], "split child -1"),
+                               ("poly_source", [0, 1, 1, 1, 9], "polygon source out of range")]:
         try:
             bsp_encode.encode(ir, dict(res, **{field: value}))
             check(False, f"split: rejects {what}")
