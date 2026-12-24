@@ -1,7 +1,7 @@
 //! Benchmark (core.md section 7): model x strategy x mode, each result checked by the
 //! independent certificate.
 //!
-//!     cargo run --release -- [--strategies a,b] [--modes full,partial] [--out DIR] MODEL.json|DIR ...
+//!     cargo run --release -- [--strategies a,b] [--modes full,partial] [--out DIR] MODEL.json|DIR|gen:soup:N:SEED|gen:cards:N:SEED|gen:ring:N ...
 //!
 //! Models are session A's test models or IR dumps (`tests/fixtures/ir/*.json.gz`, unpacked).
 //! Writes `results.jsonl` and `summary.md` to --out (default `bench/out`, git-ignored) and
@@ -72,20 +72,28 @@ fn main() {
         }
     }
     if models.is_empty() {
-        eprintln!("usage: bench [--strategies a,b] [--modes full,partial] [--seed N] [--time MS] [--param name=value]... [--out DIR] MODEL.json|DIR ...");
+        eprintln!("usage: bench [--strategies a,b] [--modes full,partial] [--seed N] [--time MS] [--param name=value]... [--out DIR] MODEL.json|DIR|gen:soup:N:SEED|gen:cards:N:SEED|gen:ring:N ...");
         std::process::exit(2);
     }
     let mut jsonl = String::new();
     let mut md = String::from(
         "| model | mode | strategy | faces in | faces out | cuts | new verts | pgon bytes | node bytes | splits | depth | hard | band | ok | ms | cuts touching | pairs straddling each other | of those touching | cuts needed at least |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");
     for path in &models {
-        let name = path.file_stem().unwrap().to_string_lossy().replace(".none", "");
-        let mesh = match OwnedMesh::load(path) {
-            Ok(m) => m,
-            Err(e) => {
-                eprintln!("skip {e}");
-                continue;
-            }
+        // "gen:soup:N:SEED", "gen:cards:N:SEED" and "gen:ring:N" are generated, not read
+        let spec = path.to_string_lossy().to_string();
+        let part: Vec<&str> = spec.split(':').collect();
+        let num = |i: usize| part.get(i).and_then(|x| x.parse::<u64>().ok()).unwrap_or(0);
+        let (name, mesh) = match (part[0], part.get(1).copied()) {
+            ("gen", Some("soup")) => (spec.replace(':', "_"), darkbsp::generate::soup(num(2) as usize, num(3))),
+            ("gen", Some("cards")) => (spec.replace(':', "_"), darkbsp::generate::cards(num(2) as usize, num(3))),
+            ("gen", Some("ring")) => (spec.replace(':', "_"), darkbsp::generate::ring(num(2) as usize)),
+            _ => match OwnedMesh::load(path) {
+                Ok(m) => (path.file_stem().unwrap().to_string_lossy().replace(".none", ""), m),
+                Err(e) => {
+                    eprintln!("skip {e}");
+                    continue;
+                }
+            },
         };
         for mode in &modes {
             for strategy in &strategies {

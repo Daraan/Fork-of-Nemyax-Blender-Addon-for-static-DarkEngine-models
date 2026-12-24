@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 mod conflict;
 mod emit;
+pub mod generate;
 pub mod geom;
 pub mod model_json;
 mod report;
