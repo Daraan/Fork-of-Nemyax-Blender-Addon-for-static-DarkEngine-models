@@ -30,6 +30,9 @@ MAX_BUDGET_S = 120.0
 # test decides; the wrapper runs no planarity test of its own.
 DEFAULT_PLANAR_TOL = 0.01
 MAX_PLANAR_TOL = 0.1
+# params.free_planes (core.md 5.3): also split on planes that are no polygon's plane and cut
+# nothing. Default open with the user (2026-12-24).
+DEFAULT_FREE_PLANES = False
 RESULT_FIELDS = (
     "new_vertices", "new_vert_src", "new_vert_t", "new_vert_subobject",
     "poly_loop_start", "loop_vertex", "loop_corner", "poly_source", "poly_offset",
@@ -96,7 +99,7 @@ def mesh_buffers(ir, flag_translucent):
 
 
 def build(ir, mode=None, strategy="auto", time_budget_s=5.0, preset="H0",
-          planar_tol=DEFAULT_PLANAR_TOL):
+          planar_tol=DEFAULT_PLANAR_TOL, free_planes=DEFAULT_FREE_PLANES):
     """Run darkbsp.build on the IR. Returns (result as a dict of lists, report dict).
     Raises ImportError if darkbsp is missing."""
     bsp = load()
@@ -105,7 +108,8 @@ def build(ir, mode=None, strategy="auto", time_budget_s=5.0, preset="H0",
     budget = min(max(float(time_budget_s), 0.0), MAX_BUDGET_S)
     options = bsp.Options(mode=mode or bsp.DEFAULT_MODE, strategy=strategy,
                           time_budget_ms=round(budget * 1000), planar_tol=float(planar_tol),
-                          traversal=bsp.Traversal(name=preset, **PRESETS[preset]))
+                          traversal=bsp.Traversal(name=preset, **PRESETS[preset]),
+                          params={"free_planes": 1.0} if free_planes else {})
     mesh = bsp.Mesh(**mesh_buffers(ir, bsp.FLAG_TRANSLUCENT))
     t0 = time.perf_counter()
     res = bsp.build(mesh, options)
@@ -114,6 +118,7 @@ def build(ir, mode=None, strategy="auto", time_budget_s=5.0, preset="H0",
     report = dict(res.report)
     report.setdefault("backend", bsp.BACKEND)
     report["wall_ms"] = wall_ms
+    report["free_planes"] = bool(free_planes)
     return out, report
 
 
@@ -150,7 +155,8 @@ def report_lines(report, summary=None):
         lines.append("not built: fix the errors below")
     if "wall_ms" in report:
         lines.append(f"runtime: {report['wall_ms']:.0f} ms (strategy {report.get('strategy_used', '?')},"
-                     f" mode {report.get('mode', '?')}, traversal {report.get('traversal', {}).get('name', '?')})")
+                     f" mode {report.get('mode', '?')}, traversal {report.get('traversal', {}).get('name', '?')}"
+                     + (", free split planes" if report.get("free_planes") else "") + ")")
     for kind in ("errors", "warnings"):
         for e in report.get(kind, []):
             polys = e.get("polys", [])

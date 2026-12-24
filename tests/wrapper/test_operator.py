@@ -88,6 +88,15 @@ for name in ("cube_opaque", "mixed", "crossing_planes", "nested_glass_boxes", "s
                                   "node bytes: ", "faces: ", "vertices: ", "cuts: ", "tree depth: ",
                                   "runtime: ")), f"{name}: report fields: {lines}")
 
+# 1b. "Free split planes" reaches the core: bottles_in_crate needs no cut with it (4 without)
+load_model.build_scene(os.path.join(REPO, "bench", "models", "bottles_in_crate.json"))
+for free, cuts in ((False, 4), (True, 0)):
+    bpy.ops.export_scene.dark_bin(filepath=os.path.join(out_dir, f"bottles_{free}.bin"),
+                                  **dict(cases.options("tree"), bsp_strategy="greedy", bsp_free_planes=free))
+    text = "\n".join(report()["lines"])
+    check(f"cuts: {cuts}," in text and ("free split planes" in text) == free,
+          f"bottles_in_crate free planes {free}: {report()['lines'][3:]}")
+
 # 2. legacy sort still reports
 by_name["cube_opaque"][0]()
 bpy.ops.export_scene.dark_bin(filepath=os.path.join(out_dir, "legacy.bin"), **cases.options("vgs"))

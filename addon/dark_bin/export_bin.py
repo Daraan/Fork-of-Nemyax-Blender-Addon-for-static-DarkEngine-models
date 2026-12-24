@@ -722,7 +722,7 @@ def _export_tree(file_path, options):
     ir_options = dict(options, sorting='none')  # the tree replaces every legacy sort
     args = (None if options['bsp_mode'] == 'default' else options['bsp_mode'],
             options['bsp_strategy'], options['bsp_time_budget'], options['bsp_traversal'],
-            options['bsp_planar_tol'])
+            options['bsp_planar_tol'], options['bsp_free_planes'])
     face_ids = []
     ir, msg = extract_ir(ir_options, face_ids)
     if ir is None:

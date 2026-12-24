@@ -147,6 +147,11 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         precision=3, step=0.1,
         description="Allowed warp of a face: off-plane distance / face diameter (0 = strict)."
                     " Warped faces within it are kept as they are")
+    bsp_free_planes: BoolProperty(
+        name="Free split planes",
+        default=bsp_adapter.DEFAULT_FREE_PLANES,
+        description="Also split on planes between faces that are no face's plane, where that"
+                    " avoids a cut")
     use_origin: EnumProperty(
         name="Origin",
         items=(
@@ -180,7 +185,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             box.label(text=f"darkbsp backend: {bsp.BACKEND}" if bsp else "darkbsp missing",
                       icon='NONE' if bsp and bsp.BACKEND == "native" else 'ERROR')
             for prop in ('bsp_mode', 'bsp_strategy', 'bsp_time_budget', 'bsp_traversal', 'bsp_repair',
-                         'bsp_planar_tol'):
+                         'bsp_planar_tol', 'bsp_free_planes'):
                 box.prop(self, prop)
         layout.separator()
         layout.label(text="-- Objects to be exported --")
@@ -204,7 +209,8 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             'bsp_time_budget': self.bsp_time_budget,
             'bsp_traversal': self.bsp_traversal,
             'bsp_repair': self.bsp_repair,
-            'bsp_planar_tol': self.bsp_planar_tol}
+            'bsp_planar_tol': self.bsp_planar_tol,
+            'bsp_free_planes': self.bsp_free_planes}
         msg, result = export_bin.do_export(self.filepath, options)
         lines = export_bin.LAST_REPORT["lines"]
         for line in lines:
