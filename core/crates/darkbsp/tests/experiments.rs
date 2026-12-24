@@ -1,7 +1,6 @@
-//! The opt-in experiments of core.md 7.3: `params.keep_whole` (a face that crosses a split
-//! plane stays whole where no pair is drawn wrongly for it) and `params.sweep_planes` (planes
-//! that cut nothing along the normals of the node's faces and 13 fixed directions). Every
-//! tree must pass the certificate and the ray check, which knows nothing of either rule.
+//! The opt-in experiment of core.md 7.3 that stayed: `params.sweep_planes`, planes that cut
+//! nothing along 13 fixed directions (level 2: also along the normals of the node's faces).
+//! Every tree must pass the certificate and the ray check.
 
 mod common;
 
@@ -41,35 +40,12 @@ fn clusters() -> Vec<(String, OwnedMesh)> {
 }
 
 #[test]
-fn both_experiments_are_off_by_default() {
+fn sweep_planes_are_off_by_default() {
     let m = model("foliage_cluster");
     let (plain, o) = built(&m, StrategyName::Greedy, &[]);
-    assert_eq!(plain.report["internal"]["kept_whole"], 0);
-    // every face of an ordinary tree lies on its own child's side
-    assert_eq!(check(&m, &plain, &o).overhang, 0);
     let mut zero = o.clone();
-    zero.params.insert("keep_whole".into(), 0.0);
     zero.params.insert("sweep_planes".into(), 0.0);
     assert_eq!((&run(&m, &zero).node_list, &run(&m, &zero).loop_vertex), (&plain.node_list, &plain.loop_vertex));
-}
-
-#[test]
-fn faces_kept_whole_pass_both_checks_and_save_cuts() {
-    for s in [StrategyName::Greedy, StrategyName::Lookahead] {
-        let (mut before, mut after) = (0, 0);
-        for (name, m) in clusters() {
-            let (plain, kept) = (cuts(&name, &m, s, &[]), cuts(&name, &m, s, &["keep_whole"]));
-            println!("{s:?} {name}: {plain} -> {kept}");
-            before += plain;
-            after += kept;
-        }
-        assert!(after < before, "{s:?}: {before} -> {after}");
-    }
-    // a face really is left across a plane, and the certificate sees it
-    let m = model("foliage_cluster");
-    let (out, o) = built(&m, StrategyName::Greedy, &["keep_whole"]);
-    assert!(out.report["internal"]["kept_whole"].as_u64().unwrap() > 0);
-    assert!(check(&m, &out, &o).overhang > 0);
 }
 
 #[test]
@@ -93,13 +69,28 @@ fn sweep_planes_pass_both_checks_and_save_cuts() {
 }
 
 #[test]
-fn both_experiments_together_pass_both_checks_and_respect_the_lower_bound() {
+fn sweep_planes_with_free_planes_pass_both_checks_and_respect_the_lower_bound() {
     for (name, m) in clusters() {
         for s in [StrategyName::Greedy, StrategyName::Lookahead] {
-            let n = cuts(&name, &m, s, &["keep_whole", "sweep_planes", "free_planes", "census"]);
-            let (out, _) = built(&m, s, &["keep_whole", "sweep_planes", "free_planes", "census"]);
+            let n = cuts(&name, &m, s, &["sweep_planes", "free_planes", "census"]);
+            let (out, _) = built(&m, s, &["sweep_planes", "free_planes", "census"]);
             let bound = out.report["internal"]["census"]["cover_lower"].as_u64().unwrap();
             assert!(bound <= n, "{name} {s:?}: bound {bound}, cuts {n}");
         }
     }
+}
+
+#[test]
+fn level_two_also_sweeps_along_the_normals_of_the_faces() {
+    let m = generate::soup(80, 1);
+    let run_at = |level: f64| {
+        let mut o = opts(Mode::Full, StrategyName::Greedy);
+        o.params.insert("sweep_planes".into(), level);
+        let out = run(&m, &o);
+        assert_clean(&m, &out, &o);
+        assert_eq!(rays(&m, &out, &o).error_pixels, 0);
+        count(&out, "cuts")
+    };
+    let (plain, one, two) = (run_at(0.0), run_at(1.0), run_at(2.0));
+    assert!(two < plain && one < plain && two != one, "{plain} {one} {two}");
 }

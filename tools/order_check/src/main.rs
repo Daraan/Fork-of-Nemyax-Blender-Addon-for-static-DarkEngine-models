@@ -10,7 +10,7 @@
 //! file built by the original tools, the combination with (near) zero violations is the
 //! engine's convention.
 
-use order_check::{Model, Traversal, certify, raster};
+use order_check::{Model, NO_POLY, Traversal, certify, raster};
 use serde_json::Value;
 
 #[derive(Default)]
@@ -137,19 +137,23 @@ fn main() {
             String::new()
         };
         println!(
-            "d_sign {:+}  {}  list {}  {} : hard {}  band {}  overhang {}  structure {}{seen}",
+            "d_sign {:+}  {}  list {}  {} : hard {}  band {}  structure {}{seen}",
             t.plane_d_sign,
             if t.eye_front_first_behind { "behind-first" } else { "front-first" },
             if t.list_reverse { "reverse" } else { "forward" },
             if t.zbuffer_opaque { "zbuffer-opaque" } else { "painter" },
-            v.hard_total, v.band, v.overhang, v.structure.len()
+            v.hard_total, v.band, v.structure.len()
         );
         if verbose {
             for s in &v.structure {
                 println!("    structure: {s}");
             }
             for &(i, j) in v.hard.iter().take(20) {
-                println!("    polygon {i} is drawn before polygon {j} but can hide it");
+                if j == NO_POLY {
+                    println!("    polygon {i} is on the wrong side of a split plane");
+                } else {
+                    println!("    polygon {i} is drawn before polygon {j} but can hide it");
+                }
             }
         }
     }

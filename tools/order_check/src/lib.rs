@@ -4,21 +4,15 @@
 //! the emitted order is correct for every eye position: the static certificate. It shares no
 //! code with the builder (`darkbsp`) and must never depend on it.
 //!
-//! A draw order is right if it is right for every pair of polygons. Two polygons in the two
-//! children of a split are drawn in an order that depends on the side the eye is on, so the
-//! pair is wrong only if the one drawn first can hide the other from an eye on that side. If
-//! each lies on its own child's side that cannot happen. A polygon that reaches over the plane
-//! is counted (`Verdict::overhang`) and tested pair by pair.
-//!
 //! Every result is relative to the traversal model it was checked against. Zero violations
 //! under a guessed model prove nothing about the engine.
 
+/// Marks a containment violation: the polygon is on the wrong side of a split plane.
 use std::collections::HashMap;
 
 mod raster;
 pub use raster::{RasterVerdict, raster};
 
-/// Was the partner of a polygon on the wrong side of a split plane; no longer produced.
 pub const NO_POLY: u32 = u32::MAX;
 /// At most this many violating pairs are kept in `Verdict::hard`; `hard_total` counts all.
 pub const MAX_LISTED: usize = 1000;
@@ -72,13 +66,10 @@ impl Traversal {
 
 #[derive(Debug, Default)]
 pub struct Verdict {
-    /// (i, j): i is drawn before j but can hide it, by more than the band.
+    /// (i, j): i is drawn before j but can hide it. (p, NO_POLY): p is on the wrong side of a
+    /// split plane. Violated by more than the band.
     pub hard: Vec<(u32, u32)>,
     pub hard_total: usize,
-    /// Polygons that reach over a split plane to the other child's side by more than the
-    /// band. Not wrong by itself (`hard` says whether a pair is), but a tree whose every
-    /// polygon lies in its node's cell has none.
-    pub overhang: usize,
     /// Violations beyond eps that the warp of the faces involved explains (core.md 8.1).
     pub band: usize,
     /// Broken structure: bad indices, a node reached twice, polygons in no list or in two.
@@ -105,8 +96,6 @@ struct Check<'a> {
     plane_dev: HashMap<[u32; 4], f64>,
     seen_node: Vec<bool>,
     seen_poly: Vec<u32>,
-    /// Scratch flags per polygon: reaches over the split plane being checked.
-    over: Vec<bool>,
     eps: f64,
     out: Verdict,
 }
@@ -159,59 +148,15 @@ impl<'a> Check<'a> {
         }
     }
 
-    /// Flags the polygons of `polys` that do not lie on side `side` (-1 back, +1 front) of `pl`.
-    fn overhanging(&mut self, polys: &[u32], pl: &[f64; 4], plane_dev: f64, side: f64) {
+    /// Every polygon of `polys` must lie on side `side` (-1 back, +1 front) of `pl`.
+    fn contained(&mut self, polys: &[u32], pl: &[f64; 4], plane_dev: f64, side: f64) {
         for &p in polys {
             let out = self.verts(p).iter().map(|&v| -side * dist(pl, &self.pos[v as usize])).fold(f64::MIN, f64::max);
             if out > self.eps + plane_dev + self.dev[p as usize] {
-                self.over[p as usize] = true;
-                self.out.overhang += 1;
+                self.hard(p, NO_POLY);
             } else if out > self.eps {
                 self.out.band += 1;
             }
-        }
-    }
-
-    /// Range of `side * distance to pl` over the part of polygon `p` that lies beyond `margin`
-    /// on one side of plane `clip` (`sign` +1: in front). None if it has no such part.
-    fn range(&self, p: u32, clip: &[f64; 4], margin: f64, sign: f64, pl: &[f64; 4], side: f64) -> Option<(f64, f64)> {
-        let pts: Vec<[f64; 3]> = self.verts(p).iter().map(|&v| self.pos[v as usize]).collect();
-        let k: Vec<f64> = pts.iter().map(|q| sign * dist(clip, q) - margin).collect();
-        let (mut lo, mut hi) = (f64::MAX, f64::MIN);
-        for i in 0..pts.len() {
-            let j = (i + 1) % pts.len();
-            if k[i] > 0.0 {
-                let s = side * dist(pl, &pts[i]);
-                (lo, hi) = (lo.min(s), hi.max(s));
-            }
-            if (k[i] > 0.0) != (k[j] > 0.0) {
-                let t = k[i] / (k[i] - k[j]);
-                let s = side * dist(pl, &[0, 1, 2].map(|c| pts[i][c] + t * (pts[j][c] - pts[i][c])));
-                (lo, hi) = (lo.min(s), hi.max(s));
-            }
-        }
-        (lo <= hi).then_some((lo, hi))
-    }
-
-    /// i is drawn before j whenever the eye is on side `side` of `pl`: wrong if i can hide j
-    /// from such an eye. The eye sees both from the front, so it lies on a ray from a point b
-    /// of j behind i's plane through a point a of i in front of j's plane, beyond a. It is on
-    /// the side for a short ray if a is, and for a long one if a lies further that way than b.
-    fn pair_from(&mut self, i: u32, j: u32, pl: &[f64; 4], plane_dev: f64, side: f64) {
-        if self.t.zbuffer_opaque && !self.m.poly_translucent[i as usize] {
-            return;
-        }
-        let (pi, pj) = (self.plane[i as usize], self.plane[j as usize]);
-        let can = |margin: f64, tol: f64| -> bool {
-            match (self.range(i, &pj, margin, 1.0, pl, side), self.range(j, &pi, margin, -1.0, pl, side)) {
-                (Some(a), Some(b)) => a.1 > tol || a.1 - b.0 > tol,
-                _ => false,
-            }
-        };
-        if can(self.eps + self.dev[i as usize] + self.dev[j as usize], self.eps + plane_dev) {
-            self.hard(i, j);
-        } else if can(self.eps, self.eps) {
-            self.out.band += 1;
         }
     }
 
@@ -302,23 +247,8 @@ impl<'a> Check<'a> {
                 // the plane is as warped as the polygons that store it
                 let all: Vec<u32> = back.iter().chain(&front).chain(&before).chain(&after).copied().collect();
                 let plane_dev = self.plane_dev.get(&[f[0], f[1], f[2], d_geo].map(f32::to_bits)).copied().unwrap_or(0.0);
-                // the eye in front draws `back` first, the eye behind draws `front` first; only
-                // a polygon that reaches over the plane can be drawn wrongly against the other child
-                self.overhanging(&back, &pl, plane_dev, -1.0);
-                self.overhanging(&front, &pl, plane_dev, 1.0);
-                if back.iter().chain(&front).any(|&p| self.over[p as usize]) {
-                    for &x in &back {
-                        for &y in &front {
-                            if self.over[x as usize] || self.over[y as usize] {
-                                self.pair_from(x, y, &pl, plane_dev, 1.0);
-                                self.pair_from(y, x, &pl, plane_dev, -1.0);
-                            }
-                        }
-                    }
-                    for &p in back.iter().chain(&front) {
-                        self.over[p as usize] = false;
-                    }
-                }
+                self.contained(&back, &pl, plane_dev, -1.0);
+                self.contained(&front, &pl, plane_dev, 1.0);
                 self.within(&before);
                 self.within(&after);
                 self.cross(&before, &back);
@@ -415,7 +345,7 @@ pub fn certify(m: &Model, t: &Traversal) -> Verdict {
         *e = e.max(own[p]);
     }
     let dev = (0..q).map(|p| plane_dev[&m.poly_plane[p].map(f32::to_bits)]).collect();
-    let check = Check { m, t, pos, plane, dev, plane_dev, seen_node: vec![false; n], seen_poly: vec![0; q], over: vec![false; q], eps: 0.0, out };
+    let check = Check { m, t, pos, plane, dev, plane_dev, seen_node: vec![false; n], seen_poly: vec![0; q], eps: 0.0, out };
     // deep trees recurse deeply: run on a thread with a large stack
     std::thread::scope(|s| {
         std::thread::Builder::new()

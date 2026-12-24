@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
-use crate::census::{self, Census, Face};
+use crate::census::{self, Census};
 use crate::conflict::Graph;
 use crate::geom::{BACK, FRONT, Geo, Poly, PolyId, V3, dot, len, sub};
 use crate::{FLAG_UNTEXTURED, OwnLists};
@@ -47,8 +47,6 @@ pub struct Stats {
     pub min_cuts: usize,
     /// `lookahead` reached its deadline and picked the remaining planes as greedy does.
     pub time_up: bool,
-    /// Faces that crossed a split plane and were left whole (`params.keep_whole`).
-    pub kept_whole: usize,
     /// Measure-only counters (`params.census`).
     pub census: Census,
 }
@@ -63,7 +61,6 @@ impl Stats {
         self.mutual_touching += o.mutual_touching;
         self.min_cuts += o.min_cuts;
         self.time_up |= o.time_up;
-        self.kept_whole += o.kept_whole;
         self.census.add(&o.census);
     }
 }
@@ -81,10 +78,6 @@ pub struct Env<'a> {
     /// Also try such planes along the normals of the node's faces and 13 fixed directions,
     /// at the offset that cuts nothing (`params.sweep_planes`).
     pub sweep_planes: u8,
-    /// Leave a face that crosses the split plane whole in one child where no pair is drawn
-    /// wrongly for it (`params.keep_whole`); the tree is then right pair by pair, but a face
-    /// may reach out of its node's cell.
-    pub keep_whole: bool,
     pub stats: &'a mut Stats,
 }
 
@@ -192,7 +185,7 @@ impl<'a> Node<'a> {
                         let poly = &env.geo.polys[set[m] as usize];
                         let signs = env.geo.signs(src, poly, env.eps);
                         cand.cut_bytes += match Geo::cut_plan(&signs) {
-                            Some(plan) => cut_bytes_of(poly.verts.len(), &plan, env.flags[poly.src as usize] & FLAG_UNTEXTURED != 0),
+                            Some(plan) => cut_bytes(poly.verts.len(), &plan, env.flags[poly.src as usize] & FLAG_UNTEXTURED != 0),
                             None => UNCUTTABLE,
                         };
                         cand.cuts += 1;
@@ -386,106 +379,32 @@ impl<'a> Node<'a> {
         self.graph.topo(members, key).into_iter().map(|i| self.set[i]).collect()
     }
 
-    /// For every member of the middle (in its order): -1 / +1 if it straddles the candidate's
-    /// plane but may go whole to that child, else 0 (`params.keep_whole`).
-    ///
-    /// A straddler fits a child if no face of the other child is drawn wrongly against it
-    /// (`census::pair_ok`). The other child holds the faces on its side, the straddlers
-    /// already kept there, and of every other straddler the half a cut would leave there;
-    /// a straddler decided later is tested against this one whole, so each pair is covered.
-    /// Where both children fit, the one in which the face is in fewer cycles of two with
-    /// whole faces wins, then the smaller one. If a child would get no whole face, nothing
-    /// is kept: the split would not shrink both sets.
-    fn kept_whole(&self, cand: &Candidate, sides: &[i8], env: &Env<'_>) -> Vec<i8> {
-        let (geo, set, g) = (&*env.geo, self.set, &self.graph);
-        let h = geo.planes[geo.polys[set[cand.member] as usize].src as usize];
-        let faces: Vec<Face> = self.middle.iter().map(|&m| Face::of(geo, &geo.polys[set[m] as usize])).collect();
-        let halves: Vec<[Option<Face>; 2]> = (0..faces.len()).map(|k| if sides[k] == 0 { [faces[k].half(&h, -1.0), faces[k].half(&h, 1.0)] } else { [None, None] }).collect();
-        let mut keep = vec![0i8; faces.len()];
-        let mut whole = [sides.iter().filter(|&&s| s < 0).count(), sides.iter().filter(|&&s| s > 0).count()];
-        let both = FRONT | BACK;
-        for k in (0..faces.len()).filter(|&k| sides[k] == 0) {
-            let fits = |to: i8| {
-                (0..faces.len()).filter(|&j| j != k).all(|j| {
-                    let other = match (sides[j], keep[j]) {
-                        (s, _) if s == -to => Some(&faces[j]),
-                        (0, kept) if kept == -to => Some(&faces[j]),
-                        (0, 0) => halves[j][(to < 0) as usize].as_ref(),
-                        _ => None,
-                    };
-                    other.is_none_or(|o| if to < 0 { census::pair_ok(&faces[k], o, &h, env.eps) } else { census::pair_ok(o, &faces[k], &h, env.eps) })
-                })
-            };
-            // cycles of two with the whole faces of a child: each needs a split there
-            let cycles = |to: i8| {
-                let (a, n) = (self.middle[k], g.n);
-                (0..faces.len()).filter(|&j| sides[j] == to || (sides[j] == 0 && keep[j] == to)).filter(|&j| g.cls[a * n + self.middle[j]] == both && g.cls[self.middle[j] * n + a] == both).count()
-            };
-            keep[k] = match (fits(-1), fits(1)) {
-                (true, true) => if (cycles(-1), whole[0]) <= (cycles(1), whole[1]) { -1 } else { 1 },
-                (true, false) => -1,
-                (false, true) => 1,
-                _ => 0,
-            };
-            whole[0] += (keep[k] < 0) as usize;
-            whole[1] += (keep[k] > 0) as usize;
-        }
-        if whole[0] == 0 || whole[1] == 0 {
-            keep.fill(0);
-        }
-        keep
-    }
-
-    /// Splits the middle by the candidate's plane, cutting the straddlers (or keeping them
-    /// whole, see `kept_whole`).
-    pub fn partition(&self, cand: &Candidate, env: &mut Env<'_>) -> Parts {
+    /// Splits the middle by the candidate's plane, cutting the straddlers: the plane's id in
+    /// the kernel, the negative side and the positive side.
+    pub fn partition(&self, cand: &Candidate, env: &mut Env<'_>) -> (u32, Vec<PolyId>, Vec<PolyId>) {
         let set = self.set;
         let plane = match &cand.free {
             Some(free) => env.geo.add_plane(free.plane),
             None => env.geo.polys[set[cand.member] as usize].src,
         };
-        let sides: Vec<i8> = self.middle.iter().map(|&m| self.side(env.geo, cand, m)).collect();
-        let keep = if env.keep_whole && cand.cuts > 0 { self.kept_whole(cand, &sides, env) } else { Vec::new() };
-        let kept = keep.iter().filter(|&&k| k != 0).count();
-        // with nothing kept the cost is the candidate's own; else that of the cuts still made
-        let mut cut_bytes = if kept == 0 { cand.cut_bytes } else { 0 };
         let (mut neg, mut pos) = (Vec::new(), Vec::new());
-        for (k, &m) in self.middle.iter().enumerate() {
-            match sides[k] + keep.get(k).copied().unwrap_or(0) {
+        for &m in &self.middle {
+            match self.side(env.geo, cand, m) {
                 1 => pos.push(set[m]),
                 -1 => neg.push(set[m]),
-                _ => {
-                    if kept > 0 {
-                        let poly = &env.geo.polys[set[m] as usize];
-                        cut_bytes += match Geo::cut_plan(&env.geo.signs(plane, poly, env.eps)) {
-                            Some(plan) => cut_bytes_of(poly.verts.len(), &plan, env.flags[poly.src as usize] & FLAG_UNTEXTURED != 0),
-                            None => UNCUTTABLE,
-                        };
-                    }
-                    match env.geo.cut(plane, set[m], env.eps, env.subobject) {
+                _ => match env.geo.cut(plane, set[m], env.eps, env.subobject) {
                     Some((f, b)) => {
                         pos.push(f);
                         neg.push(b);
                     }
-                        None => {
-                            if env.geo.centroid_side(plane, &env.geo.polys[set[m] as usize]) >= 0.0 { pos.push(set[m]) } else { neg.push(set[m]) }
-                        }
+                    None => {
+                        if env.geo.centroid_side(plane, &env.geo.polys[set[m] as usize]) >= 0.0 { pos.push(set[m]) } else { neg.push(set[m]) }
                     }
-                }
+                },
             }
         }
-        Parts { plane, neg, pos, cut_bytes, kept }
+        (plane, neg, pos)
     }
-}
-
-/// What a split did to a node's middle: the plane's id in the kernel, the two sides, the
-/// file bytes its cuts cost and how many straddlers stayed whole.
-pub struct Parts {
-    pub plane: u32,
-    pub neg: Vec<PolyId>,
-    pub pos: Vec<PolyId>,
-    pub cut_bytes: u64,
-    pub kept: usize,
 }
 
 /// The child an on-plane polygon goes to: the one it faces (core.md 5.2).
@@ -497,7 +416,7 @@ fn facing(geo: &Geo, plane_poly: PolyId, poly: PolyId) -> i8 {
 
 /// File bytes one cut adds: the two fragment records minus the original, one more node list
 /// entry, and about 28 bytes per edge crossed for the new vertex, UV and light entry.
-fn cut_bytes_of(corners: usize, plan: &crate::geom::CutPlan, untextured: bool) -> u64 {
+fn cut_bytes(corners: usize, plan: &crate::geom::CutPlan, untextured: bool) -> u64 {
     let per_corner = if untextured { 4 } else { 6 };
     (13 + per_corner * (plan.front + plan.back - corners) + 2 + 28 * plan.crossings) as u64
 }
@@ -590,9 +509,8 @@ pub fn conflict_driven(set: Vec<PolyId>, env: &mut Env<'_>, top: bool, stop: boo
         env.stats.cuts_touching += env.geo.touches(&env.geo.polys[face.src as usize], &env.geo.polys[set[m] as usize], env.eps) as usize;
     }
     let t = Instant::now();
-    let Parts { plane, neg, pos, kept, .. } = node.partition(cand, env);
+    let (plane, neg, pos) = node.partition(cand, env);
     env.stats.census.seconds[3] += t.elapsed().as_secs_f64();
-    env.stats.kept_whole += kept;
     if neg.is_empty() || pos.is_empty() {
         env.stats.unresolved += 1;
         return Tree::List(node.order(env.geo, &all));
@@ -618,8 +536,6 @@ fn census_node(node: &Node, cand: &Candidate, env: &mut Env<'_>) {
 fn census_of(node: &Node, cand: &Candidate, env: &Env<'_>, c: &mut Census) {
     let (geo, set) = (&*env.geo, node.set);
     let poly = |m: usize| -> &Poly { &geo.polys[set[m] as usize] };
-    let face = |m: usize| Face::of(geo, poly(m));
-    let on_side = |s: i8| -> Vec<Face> { node.middle.iter().filter(|&&m| node.side(geo, cand, m) == s).map(|&m| face(m)).collect() };
     let cut: Vec<usize> = node.middle.iter().copied().filter(|&m| node.side(geo, cand, m) == 0).collect();
     c.split_nodes += 1;
     c.multi_group_nodes += (node.sccs > 1) as usize;
@@ -629,29 +545,7 @@ fn census_of(node: &Node, cand: &Candidate, env: &Env<'_>, c: &mut Census) {
     c.cutting_nodes += 1;
     c.cuts += cut.len();
     // only a polygon plane cuts: free planes are kept only if they cut nothing
-    let h = geo.planes[poly(cand.member).src as usize];
     c.cuts_other_group += cut.iter().filter(|&&m| node.group[m] != node.group[cand.member]).count();
-
-    let (neg, pos, across): (Vec<Face>, Vec<Face>, Vec<Face>) = (on_side(-1), on_side(1), cut.iter().map(|&m| face(m)).collect());
-    for (k, q) in across.iter().enumerate() {
-        let (neg, pos): (Vec<&Face>, Vec<&Face>) = (neg.iter().collect(), pos.iter().collect());
-        if census::stays_whole(q, &neg, &pos, &h, env.eps) {
-            c.whole_loose += 1;
-            let others = across.iter().enumerate().filter(|&(j, _)| j != k).map(|(_, f)| f);
-            let (neg, pos): (Vec<&Face>, Vec<&Face>) = (neg.iter().copied().chain(others.clone()).collect(), pos.iter().copied().chain(others).collect());
-            c.whole_strict += census::stays_whole(q, &neg, &pos, &h, env.eps) as usize;
-        }
-    }
-
-    let left = |cand: &Candidate| -> usize {
-        let sides: Vec<i8> = node.middle.iter().map(|&m| node.side(geo, cand, m)).collect();
-        cand.cuts as usize - node.kept_whole(cand, &sides, env).iter().filter(|&&k| k != 0).count()
-    };
-    c.whole_kept += cut.len() - left(cand);
-    if node.middle.len() <= 200 {
-        let least = node.candidates.iter().filter(|x| x.free.is_none() && x.cuts > 0).map(left).min().unwrap_or(0);
-        c.whole_best += cut.len().saturating_sub(least);
-    }
 
     let best = |dirs: Vec<V3>| -> Option<usize> {
         dirs.iter()
@@ -768,9 +662,10 @@ fn greedy_cost(set: &[PolyId], env: &mut Env<'_>, depth: usize) -> u64 {
     if depth == 0 {
         return cand.cut_bytes;
     }
-    let parts = node.partition(cand, env);
+    let (_, neg, pos) = node.partition(cand, env);
+    let own = cand.cut_bytes;
     drop(node);
-    parts.cut_bytes + greedy_cost(&parts.neg, env, depth - 1) + greedy_cost(&parts.pos, env, depth - 1)
+    own + greedy_cost(&neg, env, depth - 1) + greedy_cost(&pos, env, depth - 1)
 }
 
 impl Strategy for Lookahead {
@@ -790,8 +685,8 @@ impl Strategy for Lookahead {
                 }
                 let cand = &node.candidates[i];
                 let mark = env.geo.mark();
-                let parts = node.partition(cand, env);
-                let cost = parts.cut_bytes + greedy_cost(&parts.neg, env, self.depth) + greedy_cost(&parts.pos, env, self.depth);
+                let (_, neg, pos) = node.partition(cand, env);
+                let cost = cand.cut_bytes + greedy_cost(&neg, env, self.depth) + greedy_cost(&pos, env, self.depth);
                 env.geo.rollback(mark);
                 if cost < best_cost {
                     (best, best_cost) = (i, cost);
@@ -891,12 +786,12 @@ impl Strategy for Restarts {
         "restarts"
     }
     fn build(&self, set: Vec<PolyId>, env: &mut Env<'_>) -> Tree {
-        let (flags, eps, subobject, own_lists, free_planes, sweep_planes, keep_whole) = (env.flags, env.eps, env.subobject, env.own_lists, env.free_planes, env.sweep_planes, env.keep_whole);
+        let (flags, eps, subobject, own_lists, free_planes, sweep_planes) = (env.flags, env.eps, env.subobject, env.own_lists, env.free_planes, env.sweep_planes);
         let (best, done) = {
             let base: &Geo = env.geo;
             let one = |i: usize| {
                 let (mut geo, mut stats) = (base.clone(), Stats::default());
-                let mut e = Env { geo: &mut geo, flags, eps, subobject, own_lists, free_planes, sweep_planes, keep_whole, stats: &mut stats };
+                let mut e = Env { geo: &mut geo, flags, eps, subobject, own_lists, free_planes, sweep_planes, stats: &mut stats };
                 let tree = if i == 0 {
                     conflict_driven(set.clone(), &mut e, true, true, &mut greedy_pick)
                 } else {
