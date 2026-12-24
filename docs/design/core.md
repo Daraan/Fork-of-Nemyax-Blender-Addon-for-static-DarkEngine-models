@@ -158,7 +158,7 @@ class Options:
     node_limit: int = 65535
     self_check: bool = True  # run the static certificate (6.1) on the result
     traversal: Traversal = Traversal()
-    params: Mapping[str, float] = field(default_factory=dict)   # strategy weights, k, restart count
+    params: Mapping[str, float] = field(default_factory=dict)   # restarts, top_k, temperature, lookahead_width, lookahead_depth (5.3)
 
 def build(mesh: Mesh, options: Options = Options()) -> Result: ...
 def version() -> str: ...
@@ -338,7 +338,7 @@ as a fatal error, or as a plain message if it is a warning.
 | Warning code | Meaning |
 |---|---|
 | `STUB_BACKEND` | The pure-Python stub answered, not the native core. |
-| `STRATEGY_FALLBACK` | The requested strategy is not available and another was used: the stub uses `none`; the first native version uses `greedy` for the strategies it does not have yet (5.3). |
+| `STRATEGY_FALLBACK` | The requested strategy is not available and another was used: the stub uses `none`. The native core has every strategy and does not raise it. |
 | `DEPTH_MODE_MISMATCH` | `traversal.depth` was set by hand and disagrees with `mode` (section 2). |
 | `TIME_BUDGET_CLAMPED` | `time_budget_ms` was above 120000 and was clamped. |
 | `OFF_PLANE` | These faces are warped by more than ε but within `planar_tol`; they were kept (8.1). |
@@ -568,9 +568,10 @@ fitting the limits.
 
 **All strategies are built** (the user, 2026-12-24: "Plan to build all"). Build order: `none` and
 `greedy` first, then the benchmark, then `baseline_old`, `baseline_qbsp`, `lookahead`, `restarts`
-and the full `auto`. While a strategy is not built yet, a request for it falls back to `greedy`
-with a `STRATEGY_FALLBACK` warning. The old exporter's real output is also in A's fixtures (column
-`bsp` of `tests/fixtures/README.md`); the port of `baseline_old` is checked against those numbers.
+and the full `auto`. All of them are in the native core now, so only the stub still raises
+`STRATEGY_FALLBACK`. The old exporter's real output is also in A's fixtures (column `bsp` of
+`tests/fixtures/README.md`); the port of `baseline_old` writes the same number of faces on the four
+test models that need cuts (374, 27, 6 and 24).
 
 **Double-sided faces** arrive as two coplanar polygons with opposite normals (the wrapper
 duplicates them). They cause no conflict edge and no cut between each other: each is on the
@@ -582,20 +583,24 @@ Each is a `Strategy`. The three D-family ones differ only in how step 5 picks th
 | Name | What it does | Why it is in the set |
 |---|---|---|
 | `greedy` (D+A) | Takes a cut-free separating plane if one exists. Otherwise the candidate whose cuts add the fewest file bytes (cost model of 5.2). Ties go to the plane that breaks more conflict edges, which means fewer splits later, then to the better balance. Sliver fragments are penalised. Deterministic. | The cheapest correct tree, in the order of the objective. Fast enough to be the default. |
-| `lookahead` (D+B) | Same score, but each of the top 8 candidates is rated by its own cost plus the best greedy cost in both children. Deterministic. | Measures whether greedy's short sight costs bytes on real models. |
-| `restarts` (D+C) | Picks among the top k with probability ∝ exp(−score / T). Runs many seeded builds in parallel, keeps the best. Restart 0 is plain greedy, so it is never worse. | The only approach that turns time into bytes. This is what rescues a model that greedy puts over the limit. |
-| `baseline_old` | Port of the old exporter: `rate()` plane choice, cut every straddler, assign by centroid sign, flatten to **one static list** (`io_scene_dark_bin.py:1684-1765`). | What users have today. Expected to show ordering errors on any cyclic model. |
+| `lookahead` (D+B) | Same score, but each plane of a shortlist is rated by its own cut bytes plus the cut bytes greedy then spends in both children, down to the leaves (a greedy rollout). The shortlist is greedy's own pick and the next cheapest planes, 8 in all (`params.lookahead_width`). Greedy's pick is always rated, so the tree never costs more cut bytes than greedy's. `params.lookahead_depth` limits the rollout to that many levels; limits of 0 and 1 were worse than greedy on the foliage model. Deterministic. Costs roughly the width times the tree depth times greedy's time. | Measures whether greedy's short sight costs bytes on real models. |
+| `restarts` (D+C) | Each build picks among greedy's choice and the next cheapest planes, k = 4 in all (`params.top_k`), with probability ∝ exp(−extra cut bytes / T), T = 40 bytes (`params.temperature`). Runs 64 seeded builds per subobject (`params.restarts`) in parallel and keeps the best. Restart 0 is plain greedy, so it is never worse. A subobject whose set needs no plane is not searched. | The only approach that turns time into bytes. This is what rescues a model that greedy puts over the limit. |
+| `baseline_old` | Port of the old exporter: `rate()` plane choice, cut every straddler, assign by centroid sign, flatten to **one static list** (`io_scene_dark_bin.py:1684-1765`). It keeps the old tolerance: a vertex within 0.05 units of the plane counts as on it. | What users have today. It fails the certificate on every test model that needs a tree, so with `self_check` on its result is `ok: false`. |
 | `baseline_qbsp` | Classic autopartition with no conflict stop and no before/after peeling: it keeps splitting while any polygon plane has polygons on both sides, with the score `5·facing − 5·splits − abs(front − back)` (qbsp3). It uses the driver's partition rules (on-plane polygons to the facing child, one-sided candidates dropped). When no candidate is left, no polygon has a vertex behind another's plane, so the rest is a list. It never emits an empty child either. | The textbook reference. Shows what the conflict stop saves. |
 | `none` | Input order, one list per subobject. | Stub parity, byte oracle against the old exporter. |
-| `auto` | `greedy`. If the result is over a budget, `restarts` until `time_budget_ms`. | Shipping default. |
+| `auto` | `greedy`. If the result is over a budget that the input itself fits, `restarts` until `time_budget_ms`; the better of the two results is kept and `strategy_used` names it. | Shipping default. |
 
 Results are compared lexicographically: certificate violations, bytes over budget, polygon bytes
 (the new faces), new vertices, node bytes (the splits), maximum depth. That is the priority list
-of this project and the objective above.
+of this project and the objective above. Inside `restarts` the comparison is per subobject and
+before emission, so it uses what is known there: sets left with a cycle, straddlers that could
+not be cut, polygon bytes, new vertices, split nodes, depth, and last the restart index.
 
 Reproducibility: restart i uses a seed derived from (`seed`, i), so results do not depend on the
 thread count. The restart count is fixed by `params`; the time budget is only a cap. If the cap
-cuts a run short, `restarts_done` in the report says so.
+cuts a run short, `restarts_done` in the report says so: it is the number of builds finished on
+the subobject that got the fewest, restart 0 included, and 0 if no search ran. No restart is
+started after the deadline, but one that has started is finished.
 
 Time budget: `time_budget_ms` caps the search of `restarts` and `auto`. Default 5000. Accepted
 range 0 to 120000; an export of one to two minutes on a large model is acceptable to the user.

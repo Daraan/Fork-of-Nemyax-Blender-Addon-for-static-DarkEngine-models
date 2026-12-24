@@ -245,6 +245,33 @@ impl Geo {
         Some((f, f + 1))
     }
 
+    /// Whether two faces that straddle each other's plane really meet: both cross the line the
+    /// two planes share, and the stretches they cover on it overlap by more than `eps`. If
+    /// not, only the infinite planes cross and a plane between the two faces would cut neither.
+    pub fn touches(&self, a: &Poly, b: &Poly, eps: f64) -> bool {
+        let (pa, pb) = (&self.planes[a.src as usize], &self.planes[b.src as usize]);
+        let dir = [pa[1] * pb[2] - pa[2] * pb[1], pa[2] * pb[0] - pa[0] * pb[2], pa[0] * pb[1] - pa[1] * pb[0]];
+        if len(&dir) < 1e-12 {
+            return false;
+        }
+        // the stretch of the shared line that a polygon's outline covers where it crosses `pl`
+        let span = |poly: &Poly, pl: &[f64; 4]| {
+            let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+            for i in 0..poly.verts.len() {
+                let (p, q) = (self.pos[poly.verts[i] as usize], self.pos[poly.verts[(i + 1) % poly.verts.len()] as usize]);
+                let (dp, dq) = (dist(pl, &p), dist(pl, &q));
+                if dp == 0.0 || dp * dq < 0.0 {
+                    let t = if dp == 0.0 { 0.0 } else { dp / (dp - dq) };
+                    let x = dot(&dir, &[0, 1, 2].map(|k| p[k] + t * (q[k] - p[k])));
+                    (lo, hi) = (lo.min(x), hi.max(x));
+                }
+            }
+            (lo, hi)
+        };
+        let ((a0, a1), (b0, b1)) = (span(a, pb), span(b, pa));
+        a1.min(b1) - a0.max(b0) > eps * len(&dir)
+    }
+
     /// A point to roll back to: everything cut after it can be undone.
     pub fn mark(&self) -> [usize; 5] {
         [self.polys.len(), self.new_vertices.len(), self.corner_src.len(), self.cuts, self.uncuttable]
@@ -314,6 +341,18 @@ mod tests {
         g.rollback(mark);
         assert_eq!((g.polys.len(), g.pos.len(), g.new_vertices.len(), g.corner_src.len(), g.cuts), (2, 8, 0, 0, 0));
         assert_eq!((g.cut(0, 1, 1e-6, 0).unwrap(), &g.new_vertices), (first, &verts));
+    }
+
+    #[test]
+    fn two_faces_touch_only_if_they_meet_on_the_line_their_planes_share() {
+        // polygon 0 is z = 0 with |x|, |y| <= 9; QUAD stands in y = 0 and crosses it
+        let g = geo(&QUAD);
+        assert!(g.touches(&g.polys[0], &g.polys[1], 1e-6));
+        assert!(g.touches(&g.polys[1], &g.polys[0], 1e-6));
+        // the same quad far outside polygon 0: each still straddles the other's plane
+        let far: Vec<V3> = QUAD.iter().map(|p| [p[0] + 20.0, p[1], p[2]]).collect();
+        let g = geo(&far);
+        assert_eq!((g.classify(0, &g.polys[1], 1e-6), g.touches(&g.polys[0], &g.polys[1], 1e-6)), (FRONT | BACK, false));
     }
 
     #[test]

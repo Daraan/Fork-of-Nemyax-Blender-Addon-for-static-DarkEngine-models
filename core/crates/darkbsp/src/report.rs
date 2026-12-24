@@ -206,7 +206,8 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
         counts(polys_out, geo.cuts as u64, out.new_vertices.len() as u64, [n_type(1) - forks, forks, n_type(0), n_type(2)], (depth_max, depth_mean), &stats),
         Value::Array(per_sub),
         json!({ "validate": t_validate, "build": t_build, "emit": t_emit, "total": ms(t0) }),
-        json!({ "uncuttable": geo.uncuttable, "unresolved": stats.unresolved }),
+        json!({ "uncuttable": geo.uncuttable, "unresolved": stats.unresolved, "cuts_touching": stats.cuts_touching,
+                "mutual_pairs": stats.mutual_pairs, "mutual_touching": stats.mutual_touching }),
         warnings,
         errors,
     );

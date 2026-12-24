@@ -77,7 +77,7 @@ fn main() {
     }
     let mut jsonl = String::new();
     let mut md = String::from(
-        "| model | mode | strategy | faces in | faces out | cuts | new verts | pgon bytes | node bytes | splits | depth | hard | band | ok | ms |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");
+        "| model | mode | strategy | faces in | faces out | cuts | new verts | pgon bytes | node bytes | splits | depth | hard | band | ok | ms | cuts touching | pairs straddling each other | of those touching |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");
     for path in &models {
         let name = path.file_stem().unwrap().to_string_lossy().replace(".none", "");
         let mesh = match OwnedMesh::load(path) {
@@ -106,9 +106,10 @@ fn main() {
                 let (c, b) = (&r["counts"], &r["budgets"]);
                 let codes: Vec<&str> = r["errors"].as_array().unwrap().iter().filter_map(|e| e["code"].as_str()).collect();
                 let ok = if r["ok"] == true && hard == 0 && structure == 0 { "yes".to_string() } else { format!("NO {}", codes.join(",")) };
-                writeln!(md, "| {name} | {mode} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {hard} | {band} | {ok} | {ms:.0} |",
+                writeln!(md, "| {name} | {mode} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {hard} | {band} | {ok} | {ms:.0} | {} | {} | {} |",
                     strategy, c["polys_in"], c["polys_out"], c["cuts"], c["verts_new"],
-                    b["pgon_bytes"], b["node_bytes"], c["split_nodes"], c["depth_max"]).unwrap();
+                    b["pgon_bytes"], b["node_bytes"], c["split_nodes"], c["depth_max"],
+                    r["internal"]["cuts_touching"], r["internal"]["mutual_pairs"], r["internal"]["mutual_touching"]).unwrap();
                 let row: Value = json!({ "model": name, "mode": mode, "strategy": strategy, "traversal": r["traversal"],
                     "counts": c, "budgets": b, "internal": r["internal"], "errors": codes,
                     "strategy_used": r["strategy_used"], "restarts_done": r["restarts_done"], "seed": seed, "time_budget_ms": time_ms, "params": params,

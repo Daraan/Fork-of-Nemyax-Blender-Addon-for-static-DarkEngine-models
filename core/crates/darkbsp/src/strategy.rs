@@ -31,6 +31,24 @@ pub struct Stats {
     /// Builds the search finished on the subobject that got the fewest, restart 0 included;
     /// 0 if no subobject needed a search.
     pub restarts_done: usize,
+    /// Cuts where the face that gave the plane really touches the face it cut. The rest were
+    /// cut by the infinite plane only.
+    pub cuts_touching: usize,
+    /// Pairs of faces of a subobject's whole set that straddle each other's plane (a forced
+    /// conflict cycle of two), and how many of those really touch.
+    pub mutual_pairs: usize,
+    pub mutual_touching: usize,
+}
+
+impl Stats {
+    fn add(&mut self, o: &Stats) {
+        self.conflict_edges += o.conflict_edges;
+        self.cyclic_sccs += o.cyclic_sccs;
+        self.unresolved += o.unresolved;
+        self.cuts_touching += o.cuts_touching;
+        self.mutual_pairs += o.mutual_pairs;
+        self.mutual_touching += o.mutual_touching;
+    }
 }
 
 /// Shared services of a build: the geometry kernel and the settings every strategy obeys.
@@ -224,6 +242,15 @@ pub fn conflict_driven(set: Vec<PolyId>, env: &mut Env<'_>, top: bool, stop: boo
     if top {
         env.stats.conflict_edges += node.graph.edges;
         env.stats.cyclic_sccs += node.sccs;
+        let (g, both) = (&node.graph, FRONT | BACK);
+        for i in 0..g.n {
+            for j in i + 1..g.n {
+                if g.cls[i * g.n + j] == both && g.cls[j * g.n + i] == both {
+                    env.stats.mutual_pairs += 1;
+                    env.stats.mutual_touching += env.geo.touches(&env.geo.polys[set[i] as usize], &env.geo.polys[set[j] as usize], env.eps) as usize;
+                }
+            }
+        }
     }
     let all: Vec<usize> = (0..set.len()).collect();
     if node.candidates.is_empty() {
@@ -234,6 +261,10 @@ pub fn conflict_driven(set: Vec<PolyId>, env: &mut Env<'_>, top: bool, stop: boo
     let chosen = pick(&node, env);
     let cand = &node.candidates[chosen];
     let plane = env.geo.polys[set[cand.member] as usize].src;
+    for &m in node.middle.iter().filter(|&&m| node.side(env.geo, cand, m) == 0) {
+        // input polygon `plane` is arena entry `plane`
+        env.stats.cuts_touching += env.geo.touches(&env.geo.polys[plane as usize], &env.geo.polys[set[m] as usize], env.eps) as usize;
+    }
     let (neg, pos) = node.partition(cand, env);
     if neg.is_empty() || pos.is_empty() {
         env.stats.unresolved += 1;
@@ -487,9 +518,7 @@ impl Strategy for Restarts {
             (best, done)
         };
         *env.geo = best.geo;
-        env.stats.conflict_edges += best.stats.conflict_edges;
-        env.stats.cyclic_sccs += best.stats.cyclic_sccs;
-        env.stats.unresolved += best.stats.unresolved;
+        env.stats.add(&best.stats);
         if done > 0 {
             env.stats.restarts_done = if env.stats.restarts_done == 0 { done } else { env.stats.restarts_done.min(done) };
         }
