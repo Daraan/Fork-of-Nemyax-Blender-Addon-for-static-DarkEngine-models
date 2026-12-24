@@ -15,11 +15,22 @@ Updated: 2026-12-24
 - Test models: the user has none. Generate synthetic models; recover `DTrees292.blend` from
   `e22311f`.
 
-## Paused (2026-12-24)
-The user paused the plan. Running agents (WIP review, B1, B2, S0) finish. Nothing new starts
-until the user resumes. Their results are reviewed and recorded here only.
+## Resumed (2026-12-24)
+The user said "continue" after the pause. S0's session is reused for A (the user asked for
+this).
 
 ## Results
+### S0 smoke test (done 2026-12-24; merged into the task branch as c869264, local only)
+- The extension zip with a PyO3 abi3-py311 wheel installs headless (`extension install-file -e`)
+  and imports in Blender 4.5.18 (py3.11, NumPy 1.26.4) and 5.3.1 (py3.13, NumPy 2.3.4). The buffer
+  protocol works with array.array, bytes and NumPy (including non-contiguous arrays).
+- Toolchain: rustup stable 1.100.1, host x86_64-pc-windows-gnu (no MSVC), maturin 1.17, PyO3 0.30.1.
+  **Build workaround:** `PYO3_USE_RAW_DYLIB=0` plus `PYO3_CROSS_LIB_DIR=<uv py3.11>\libs`. The
+  `.pyd` depends only on python3.dll and system DLLs.
+- Blender: `C:\Users\DanielSperber\tools\blender\README.txt`. Isolate runs with
+  `BLENDER_USER_RESOURCES`.
+- Unverified: GUI "Install from Disk" (the zip is attached to the task for the user), MSVC
+  builds, Linux and macOS.
 ### WIP review (done 2026-12-24; static reading, nothing run in Blender)
 - Verdict: **cherry-pick, do not merge** `origin/Developement---No-PIL`. Keep the ref as an archive.
 - WIP is broken in every sort mode. Example: `super().counter += 1` in `Nodes.py:198` breaks any
@@ -73,7 +84,9 @@ until the user resumes. Their results are reviewed and recorded here only.
   across moving subobjects.
 
 ## Open questions
-- Reference exporter (main or WIP) depends on the WIP review.
+- Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
+- Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
+- Target NewDark only?
 - Scope of the old features (import, GIF, vhots, subobjects): unanswered. Default: keep export
   of static and subobject models; import is nice to have for verifying round trips.
 
@@ -83,7 +96,7 @@ until the user resumes. Their results are reviewed and recorded here only.
 | WIP review | done | none | cherry-pick, do not merge |
 | B1 | done | none | `docs/research/format.md` |
 | B2 | done | none | `docs/research/algorithms.md` |
-| S0 | running (sibling) | spike/wheel-smoke | Rust, portable Blender 4.5 and 5.3, wheel, zip, headless install |
-| A  | waiting | cleanup/a | needs the WIP decision, Blender (S0) and a synthetic model generator |
-| C  | not started | core/bsp | design after B1 and B2; implementation after A is merged and gate 3 |
+| S0 | done | spike/wheel-smoke | merged; the same session now runs A |
+| A  | running (S0 session) | cleanup/a | port main to 4.5/5.3 extension layout, fixtures, synthetic models, bpy-free reader |
+| C  | design running (Fable 5.2, high, plan) | core/bsp | stops at gate 3; implementation after A is merged |
 | D  | not started | addon/wrapper | after gate 3 |
