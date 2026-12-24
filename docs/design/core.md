@@ -2,13 +2,16 @@
 
 Status: design, 2026-12-24. Nothing here is implemented. Implementation starts after the user
 approves this document and session A is merged. The user's answers to the open questions are
-worked in (section 11).
+worked in (section 11). Session D's contract questions are answered in 3.3 and 3.4 (fork nodes,
+report codes, fragment normals, polygon order).
 
 Target: **NewDark only.** The original software renderer is out of scope.
 
 Inputs: `docs/research/format.md` (B1), `docs/research/algorithms.md` (B2), `docs/STATUS.md`,
-`spike/wheel_smoke/`, the old exporter (`io_scene_dark_bin.py` on `main`), and session A's test
-model schema (`cleanup/a:tests/models/README.md`, `dark-bin-test-model/1`).
+`spike/wheel_smoke/`, the old exporter (`io_scene_dark_bin.py` on `main`), and session A's work
+at `cleanup/a` 580a6d8: the test model schema (`tests/models/README.md`,
+`dark-bin-test-model/1`), the IR (`docs/model_ir.md`, `dark-bin-ir/1`), the writer
+(`addon/dark_bin/writer.py`) and the fixture byte totals (`tests/fixtures/README.md`).
 
 Priorities, in this order, decide every trade-off below:
 
@@ -122,7 +125,7 @@ class Mesh:
     loop_vertex: Buffer      # u32[L]   vertex index per corner; counter-clockwise = front (Blender convention)
     poly_flags: Buffer       # u8[P]    FLAG_* bits
     poly_subobject: Buffer   # u32[P]
-    subobj_parent: Buffer    # i32[S]   -1 = root; a parent comes before its children
+    subobj_parent: Buffer    # i32[S]   -1 = root; IR order (depth-first). The core checks parent < child
     subobj_sphere: Buffer    # f32[4S]  centre + radius; copied into every node of that subobject
     subobj_anchor: Buffer    # f32[3S]  joint origin in the parent's space; where the child attaches
     poly_planes: Buffer | None = None   # f32[4P] (nx, ny, nz, d) with n·p + d = 0, the values Python will write
@@ -192,7 +195,18 @@ All arrays are `memoryview`s (`'f'`, `'I'`, `'i'`, `'B'`).
 | `new_vert_t` | f32[Vn] | position = a + t·(b − a) |
 | `new_vert_subobject` | u32[Vn] | Owner, so Python can place the vertex in that subobject's range (`format.md` 2.3). |
 
-**Polygons**, in polygon-chunk order.
+`new_vert_src` is for positions and debugging only. **Do not interpolate attributes with it.** The
+vertex pool merges by position (3.4), so one new vertex can be shared by polygons whose input
+vertices are different Blender vertices with different normals; `new_vert_src` then names only one
+of those edges. Attributes go through the corner table below.
+
+**Polygons**, in polygon-chunk order. Guaranteed:
+
+- Records are grouped by subobject, in ascending subobject index, whatever the input order was.
+  The writer's per-subobject vertex, light and normal ranges can rely on it.
+- Inside a subobject, records are in the order their ids first appear when walking that
+  subobject's nodes in node-chunk order. For `strategy = "none"` that is the input order.
+- Every output polygon is in exactly one node list, exactly once.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -223,15 +237,31 @@ chord, which is inside the source polygon, not on a source edge. "Source edge + 
 express that; a chain of lerps can. Both fragments that share a cut vertex get the same derivation,
 so there is no UV seam.
 
+A derived corner's (a, b) is ordered like its vertex's edge: position(a) before position(b) in
+lexicographic order, and `corner_t` is the same f32 as that vertex's `new_vert_t`. Two polygons
+that meet at a cut on a shared edge therefore compute the same expression, and equal inputs give
+equal bits (one light entry on a smooth edge, not two).
+
+**Normals of fragments** (the writer is D's; this is the intended use of the tables):
+
+- *Face normal and plane.* A fragment writes the normal index **and the d** of `poly_source`.
+  It must not recompute d from its own centroid, as `writer.py`'s `find_d` does per record: the
+  bits would differ from the source polygon's, and split nodes reuse exactly those values.
+- *Vertex normals (light entries).* Per corner. An input corner uses its input vertex's normal
+  unchanged. A derived corner is the lerp chain over `corner_src` / `corner_t`, not normalised on
+  the way, normalised once at the end. If the result is shorter than about 1e-6, use the source
+  polygon's face normal. Because the IR stores normals per vertex, a new vertex that ends up with
+  two different normals needs two IR vertices; the writer merges equal coordinates again.
+
 **Nodes**, in node-chunk order. One row per node.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `node_type` | u8[N] | 0 raw, 1 split, 2 call, 4 subobj |
 | `node_offset` | u32[N] | Byte offset in the node chunk |
-| `node_a`, `node_b` | i32[N] | split: node indices for the `node_behind` and `node_front` fields, already mapped by the traversal model. call: `node_a` = callee. subobj: `node_a` = subobject index. Unused = −1. |
-| `node_plane` | f32[4·N] | split: normal and the d to write (sign applied) |
-| `node_plane_poly` | i32[N] | split: input polygon whose stored normal index Python reuses. −1 = Python adds a normal entry (not produced in the first version). |
+| `node_a`, `node_b` | i32[N] | split: node indices for the `node_behind` and `node_front` fields, already mapped by the traversal model (fork nodes: not mapped, see below). call: `node_a` = callee. subobj: `node_a` = subobject index. Unused = −1. |
+| `node_plane` | f32[4·N] | split: normal and the d to write (sign applied). Fork node: all four 0.0. Other types: 0.0. |
+| `node_plane_poly` | i32[N] | split: input polygon whose stored normal index Python reuses. −1 with an all-zero `node_plane` = fork node. −1 with a non-zero plane = free plane, Python adds a normal entry; not produced in the first version, the writer may reject it. Other types: −1. |
 | `node_sphere` | f32[4·N] | Copied from `subobj_sphere` |
 | `node_list_start` | u32[N+1] | Range of this node's polygon list in `node_list` |
 | `node_list` | u32[…] | Output polygon ids, in the order to write them |
@@ -241,11 +271,31 @@ so there is no UV seam.
 Python encodes a node with one `struct.pack` per row; child offsets are `node_offset[node_a]`,
 list entries are `poly_offset[id]`.
 
+**Fork nodes.** The legacy chain that reaches two or more child subobjects is built by the core
+(and by the stub), not by Python. It is the layout of `writer.py:_encode_nodes`:
+
+- A fork is `node_type` 1 with `node_plane_poly = −1` and `node_plane` all zero. Python writes
+  **normal index 0 and d 0.0**. A zero normal can never be a real plane, so this stays unambiguous
+  when free planes are added.
+- k children give k − 1 fork nodes in a row. The first carries the whole polygon list with
+  `node_before` = list length (after = 0); the others have empty lists.
+- `node_a` (the `node_behind` field) = the `subobj` node of child i. `node_b` (the `node_front`
+  field) = the next fork node, or the last child's `subobj` node on the last fork.
+- Fork rows bypass the traversal model: no d sign (−0.0 would be different bytes), no child swap.
+  This keeps `strategy = "none"` byte-identical to A's fixtures.
+- `counts.split_nodes` counts real splits only; forks are `counts.fork_nodes`.
+
+The engine does not see a null plane there. It sees the plane of whatever normal has index 0,
+through the subobject's origin, so the draw order of sibling subobjects probably depends on the
+eye's side of an arbitrary plane. That is the old exporter's behaviour, kept for byte parity, and
+unverified (risk 4). The checker treats a fork as carrying no order (6.1).
+
 **Report** (`Result.report`, a dict):
 
 ```jsonc
 {
   "ok": true,                       // false: do not write a file
+  "built": true,                    // false: no build was done, all Result arrays are empty
   "backend": "native", "version": "0.1.0",
   "mode": "full", "strategy_used": "greedy", "seed": 0, "restarts_done": 0,
   "traversal": { "name": "H0", ... },          // full echo
@@ -253,24 +303,58 @@ list entries are `poly_offset[id]`.
                "node_bytes": 214,  "node_limit": 65535,
                "verts": 208, "vert_limit": 65535, "fits": true },
   "counts": { "polys_in": 50, "polys_out": 52, "cuts": 2, "verts_new": 4,
-              "split_nodes": 3, "raw_nodes": 4, "call_nodes": 0,
+              "split_nodes": 3, "fork_nodes": 0, "raw_nodes": 4, "call_nodes": 0,
               "depth_max": 3, "depth_mean": 2.1, "conflict_edges": 17, "cyclic_sccs": 1,
               "slivers": 0, "t_junctions": 2 },
   "per_subobject": [ { "budgets": ..., "counts": ... } ],
   "timing_ms": { "validate": 0.1, "conflicts": 0.4, "build": 1.2, "emit": 0.1, "check": 0.3 },
-  "self_check": { "relative_to": "H0", "hard": 0, "epsilon_band": 0 },
+  "self_check": { "relative_to": "H0", "hard": 0, "epsilon_band": 0 },   // null: not run (off, stub, not built)
   "warnings": [ { "code": "T_JUNCTION", "polys": [3, 9], "msg": "..." } ],
   "errors":   [ { "code": "NOT_CONVEX", "polys": [12], "msg": "..." } ]
 }
 ```
 
+**Codes.** This is the complete list for version 1. `polys` always holds **input** polygon ids
+(fragments are mapped back through `poly_source`) and may be empty. One entry per code, with all
+affected polygons. Any error sets `ok` to false. A wrapper should treat a code it does not know
+as a fatal error, or as a plain message if it is a warning.
+
+| Error code | Meaning | `built` | Wrapper repair |
+|---|---|---|---|
+| `NOT_CONVEX` | Polygon is not convex beyond ε. | false | triangulate |
+| `NOT_PLANAR` | Vertices are off the polygon's own best plane beyond ε. | false | triangulate |
+| `DEGENERATE` | Fewer than 3 corners, fewer than 3 distinct positions, two consecutive corners at one position, or near-zero area. | false | not by triangulation: dissolve or delete the face. Triangulating a non-convex face can itself produce zero-area triangles, so this code can appear on the second call. |
+| `NON_FINITE` | NaN or infinity in vertices, planes, spheres or anchors. `polys` lists the polygons that touch them. | false | none |
+| `PLANE_MISMATCH` | `poly_planes` entry disagrees with a planar polygon's vertices: not unit length, facing against the winding, or off by more than ε. A wrapper bug. | false | none |
+| `TOO_MANY_CORNERS` | A polygon has more than 255 corners. On an input polygon: not built. On a fragment (a cut can add one corner): built. | either | none |
+| `MODE_UNSUPPORTED` | `mode = "partial"` with `own_lists = "untrusted"` (5.4). | false | none |
+| `PGON_BUDGET` | Polygon bytes over `pgon_limit`. `msg` says if the input was already over before any cut. | true | none |
+| `NODE_BUDGET` | Node bytes over `node_limit`. | true | none |
+| `TOO_MANY_POLYS` | More than 65535 output polygons. | true | none |
+| `TOO_MANY_VERTS` | More than 65535 vertices. | true | none |
+| `SELF_CHECK_FAILED` | The certificate found hard violations. `polys` = the polygons in the violating pairs. | true | none |
+
+| Warning code | Meaning |
+|---|---|
+| `STUB_BACKEND` | The pure-Python stub answered, not the native core. |
+| `STRATEGY_FALLBACK` | The stub was asked for a strategy other than `none` and used `none`. |
+| `DEPTH_MODE_MISMATCH` | `traversal.depth` was set by hand and disagrees with `mode` (section 2). |
+| `TIME_BUDGET_CLAMPED` | `time_budget_ms` was above 120000 and was clamped. |
+| `T_JUNCTION` | Cuts left T-vertices on these polygons (section 8). |
+| `SLIVER` | These polygons have fragments below the area threshold (section 8). |
+| `EPSILON_BAND` | The certificate found violations only inside the thick plane. |
+
+With `built` false every array of this section has length 0, the report still carries `errors`,
+and all geometry errors of the whole model are listed in that one call, not only the first.
+
 ### 3.4 Rules of the interface
 
-- **Errors.** Malformed buffers (wrong length, wrong item size, index out of range) raise
-  `ValueError`. Everything else is reported: bad geometry (non-convex, non-planar, degenerate,
-  NaN), an exceeded budget, a failed self-check. Then `ok` is false and `errors[]` lists polygon
-  ids, so the wrapper can select the faces. An over-budget result is still returned in full, so
-  the user sees by how much it misses.
+- **Errors.** Malformed input raises `ValueError`: wrong buffer length or item size, an index out
+  of range, a parent that does not come before its child, an unknown option value. Everything
+  else is reported with the codes of 3.3: bad geometry (non-convex, non-planar, degenerate, NaN),
+  an exceeded budget, a failed self-check. Then `ok` is false and `errors[]` lists input polygon
+  ids, so the wrapper can select the faces. An over-budget result is still returned in full
+  (`built` true), so the user sees by how much it misses.
 - **Budgets.** Polygon bytes = Σ record sizes ≤ `pgon_limit`. Node bytes = Σ node sizes ≤
   `node_limit`. Both are the conservative totals from `format.md` section 1. Record size is
   13 + 6n, or 13 + 4n with `FLAG_UNTEXTURED`. Node sizes: raw 19 + 2n, split 31 + 2n, call 23 + 2n,
@@ -295,10 +379,14 @@ list entries are `poly_offset[id]`.
 - **Default mode in one place.** `DEFAULT_MODE` in `_types.py` is the only default for `mode`. The
   Rust `Options` has no default for it; the CLI and the benchmark always pass a mode. With
   `depth = "auto"`, changing that one line switches builder and checker together.
-- **Mapping from A's schema** (`dark-bin-test-model/1`): concatenate the subobjects' vertex arrays
-  and offset the indices; `FLAG_TRANSLUCENT` = `materials[mat].transparent`; `subobj_anchor` = the
-  translation of `matrix`; `subobj_sphere` = the bounding-box sphere the old exporter writes. UVs
-  are not passed. The loader lives in the `darkbsp` crate.
+- **Mapping from A's IR** (`dark-bin-ir/1`, `docs/model_ir.md`; the test-model schema maps the
+  same way): concatenate the subobjects' vertex arrays and offset the indices;
+  `FLAG_TRANSLUCENT` = `materials[mat].transparent`; `subobj_anchor` = the translation of
+  `matrix`; `subobj_sphere` = the bounding-box sphere the writer computes; `poly_planes` = the
+  polygon's `normal` and the d the writer's `find_d` gives. UVs and vertex normals are not passed.
+  The wrapper (D) does this mapping and turns the `Result` back into an IR; the core itself
+  takes and returns flat buffers only. A loader for the test-model JSON lives in the `darkbsp`
+  crate for tests and the benchmark.
 
 ### 3.5 Pure Rust API (crate `darkbsp`)
 
@@ -392,8 +480,8 @@ Tests:
 
 | Kind | What |
 |---|---|
-| Unit (lib) | Classification and cutting (n₁ + n₂ = n + 2, shared vertices, inherited planes); the occlusion relation on the cases of `algorithms.md` section 2; SCC and stable topological order; record and node sizes against `format.md`; budget arithmetic. |
-| Expectation | A's models (`tests/models/*.json`, read-only for me): byte totals equal A's README table; `big_under` fits, `big_over_total` and `big_over_offset` do not; cube gives 0 cuts and 0 split nodes; `crossing_planes` gives at least one cut; every model has zero certificate violations under H0. |
+| Unit (lib) | Classification and cutting (n₁ + n₂ between n + 2 and n + 4, shared vertices, inherited planes); the occlusion relation on the cases of `algorithms.md` section 2; SCC and stable topological order; record and node sizes against `format.md`; budget arithmetic. |
+| Expectation | A's models (`tests/models/*.json`, read-only for me): polygon-chunk byte totals equal the `none` column of `tests/fixtures/README.md`; `big_under` fits, `big_over_total` and `big_over_offset` do not; cube gives 0 cuts and 0 split nodes; `crossing_planes` gives at least one cut; every model has zero certificate violations under H0. |
 | Property (`proptest`) | Random polygon soups: the independent certificate passes; fragment areas sum to the source area; fragments are convex and lie on the source plane; every input polygon is covered; offsets recomputed from scratch match; the same seed gives identical bytes; degenerate input returns an error and never panics. |
 | Differential | All strategies on one model must pass the certificate. Certificate pass must imply zero raster errors outside the epsilon band. |
 | Python boundary | stdlib `unittest` under Python 3.11 and headless Blender 4.5 / 5.3: malformed buffers raise `ValueError`; stub and native `none` agree. |
@@ -512,10 +600,11 @@ with the user in Blender.
   `own_lists = "untrusted"` partial mode is refused with an error; use full mode then.
 - **Legacy layout** (`strategy = "none"`, and any subobject whose tree is a single list): exactly
   what `io_scene_dark_bin.py:776-831` writes. Per subobject, in index order: `subobj`, then a raw
-  node (no children), a `call` node (one child) or the dummy-split chain (two or more).
+  node (no children), a `call` node (one child) or the chain of fork nodes (two or more; their
+  rows in the node table are defined in 3.3). The core builds all of these, Python none.
 - **Children under a real tree.** A child subobject is attached at the leaf of the parent's tree
   whose region contains `subobj_anchor`. That leaf becomes `call(before = leaf list, callee =
-  child's subobj node)`. Several children at one leaf keep the dummy-split chain. With no split
+  child's subobj node)`. Several children at one leaf keep the fork chain (3.3). With no split
   nodes this reduces to the legacy layout. The order between a parent's polygons and a moving child
   is therefore positional and fixed at export. This is unverified (risk 4).
 
@@ -531,7 +620,9 @@ with the user in Blender.
 | before / after | `node_before` and the list split |
 
 Then it lays out the nodes (subobject blocks in index order, each tree in depth-first order),
-orders the polygon records, computes all byte offsets and fills the budgets.
+orders the polygon records (grouped by subobject in index order, then by first appearance in
+that subobject's node lists; the guarantees of 3.3), computes all byte offsets and fills the
+budgets. Fork nodes are emitted literally and do not pass through the table above.
 
 ---
 
@@ -553,6 +644,8 @@ For every pair of polygons in one subobject, the lowest common node gives their 
 - **Split relation** (i and j under different children of a split node): required: every polygon
   under a child lies on that child's side of the emitted plane. Then a ray from an eye on one side
   can never meet the far child's polygons before the near child's.
+- **Fork nodes** (3.3) carry no order. Their children are other subobjects, which the certificate
+  does not compare; the fork's own list is checked as a before-list.
 
 A pass proves the order correct for every viewpoint, under the traversal model and the occ()
 model. Violations are listed as pairs, in two classes: *hard* (violated by more than ε) and
@@ -655,7 +748,7 @@ Until step 3 or 4 has happened, every "0 errors" in this project means "0 errors
 
 | # | Content | Done when |
 |---|---|---|
-| M0 | Interface freeze: dataclasses, `.pyi`, pure-Python stub | Stub passes the budget tests on A's models (byte totals of A's README, fit flags). D can import it. |
+| M0 | Interface freeze: dataclasses, `.pyi`, pure-Python stub | Stub passes the budget tests on A's models (polygon-chunk byte totals of `tests/fixtures/README.md`, column `none`; fit flags). D can import it. |
 | M1 | Workspace, geometry kernel, emission, native `none`, wheel | Native `none` returns the same buffers as the stub on all A models. The wheel builds with the spike's workaround and imports under Python 3.11. Kernel property tests pass. |
 | M2 | `order_check`: certificate, traversal simulator, rasteriser, CLI | Mutation tests are caught; cube passes; uncut `crossing_planes` fails. |
 | M3 | `baseline_old`, `baseline_qbsp`, `greedy`; full and partial mode | On A's models: zero violations under H0, the expected cut counts, `greedy` never above `baseline_qbsp` in bytes, no opaque polygon cut in partial mode. |
@@ -682,7 +775,8 @@ milestones. The stock-file half of M7 waits for the user's files and does not bl
    NewDark as the only target the hypothesis is likely true, and the switch is one line.
 4. **Order across subobjects** is positional and static. A subobject with translucent polygons and
    a moving child, or the reverse, can render wrong in some poses. The checker works per subobject
-   and does not cover this.
+   and does not cover this. Sibling subobjects hang on fork nodes whose plane is "normal index 0,
+   d 0" (3.3), so their mutual order probably follows an arbitrary plane.
 5. **The occlusion test is conservative.** It may report cycles that no viewpoint realises and so
    cut more than needed. The benchmark will show whether a tighter test is worth adding.
 6. **Budget.** A model over roughly 1770 quads does not fit, whatever the tree. The report says
@@ -733,8 +827,14 @@ core's side. What remains open is listed in section 12.
   pre-merge is added later it comes back as an optional field.
 - The soundness arguments for `facing_child`, for termination and for the certificate are my own
   reasoning. They are not taken from a source and are not yet tested.
-- `docs/model_ir.md` and the bpy-free reader from session A do not exist yet. The checker's input
-  schema and the loader mapping in 3.4 are aligned with `tests/models/README.md` only.
+- Session A's `docs/model_ir.md`, writer and bpy-free reader exist (`cleanup/a` 580a6d8). I read
+  the IR doc, the fixture README and the writer's geometry and node code; the reader
+  (`binreader.py`) I have not read, so the checker's input schema is not yet aligned with its
+  output. `model_ir.md` says the core "reads and writes this shape"; in this design the core
+  takes flat buffers and the wrapper maps the IR (3.4).
+- The fork plane: the engine evaluates normal index 0 with d 0 there, so the order of sibling
+  subobjects may depend on the view. Not tested.
+- The rule for fragment vertex normals (3.3) is a choice, not something the format prescribes.
 - maturin with `manifest-path` into a workspace crate plus `python-source`: read in the docs, not
   built. `rayon` in the windows-gnu wheel: not built.
 - That cargo-fuzz does not work on windows-gnu: from memory.
