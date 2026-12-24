@@ -195,7 +195,46 @@ def split_roundtrip():
             check(True, f"split: rejects {what}")
 
 
+def child_split_roundtrip():
+    """Same polygons, but B and C (and every cut) live in child subobject 1, whose tree is
+    split(C) under a call node at the root: cut vertices in a child's range, a normal index
+    with n_off > 0, the grouping check, call -> subobj -> split."""
+    ir = split_ir()
+    root = ir["subobjects"][0]
+    child = dict(root, name="child", parent=0, vertices=root["vertices"][4:], normals=root["normals"][4:],
+                 polygons=[dict(p, v=[i - 4 for i in p["v"]]) for p in root["polygons"][1:]])
+    ir["subobjects"] = [dict(root, vertices=root["vertices"][:4], normals=root["normals"][:4],
+                             polygons=root["polygons"][:1]), child]
+    r = {k: getattr(split_result(), k).tolist() for k in bsp_adapter.RESULT_FIELDS}
+    lists = [[], [0], [], [4], [1, 2], [3]]
+    r.update(new_vert_subobject=[1] * 4,
+             node_type=[4, 2, 4, 1, 0, 0], node_offset=[0, 3, 28, 31, 64, 87],
+             node_a=[0, 2, 1, 4, -1, -1], node_b=[-1, -1, -1, 5, -1, -1],
+             node_plane=[0] * 12 + [0, 0, 1, -0.5] + [0] * 8, node_plane_poly=[-1, -1, -1, 2, -1, -1],
+             node_list_start=[0, 0, 1, 1, 2, 4, 5], node_list=[i for lst in lists for i in lst],
+             node_before=[0, 1, 0, 0, 2, 1], subobj_node=[0, 2])
+    data = bsp_encode.encode(ir, r)
+    m = binreader.read_bin(data)
+    nodes = m["nodes"]
+    check([n["type"] for n in nodes] == [4, 2, 4, 1, 0, 0] and nodes[1]["call"] == 28
+          and [s["node_start"] for s in m["subobjects"]] == [0, 28], "child: call -> subobj -> split layout")
+    pc = m["polygons"][4]
+    check(nodes[3]["norm"] == pc["norm"] == 2 and m["normals"][2] == [0, 0, 1], "child: normal index with n_off 1")
+    s1 = m["subobjects"][1]
+    lo, hi = s1["point_start"], s1["point_start"] + s1["point_num"]
+    check((lo, s1["point_num"]) == (4, 12) and all(lo <= v < hi for p in m["polygons"][1:] for v in p["verts"]),
+          "child: cut vertices in the child's vertex range")
+    got_uv = [m["uvs"][i] for i in reversed(m["polygons"][2]["uvs"])]
+    check(got_uv == [[0.25, 0.0], [1.0, 0.0], [1.0, 0.75], [0.25, 0.75]], f"child: q2 UVs {got_uv}")
+    try:
+        bsp_encode.encode(ir, dict(r, poly_source=[1, 0, 1, 1, 2]))
+        check(False, "child: rejects a polygon chunk not grouped by subobject")
+    except bsp_encode.EncodeError:
+        check(True, "child: rejects a polygon chunk not grouped by subobject")
+
+
 parity()
 split_roundtrip()
+child_split_roundtrip()
 print(f"test_encode: {len(failures)} failed")
 sys.exit(1 if failures else 0)

@@ -654,6 +654,7 @@ def _set_report(report, data=None, face_ids=()):
 
 
 def do_export(file_path, options):
+    LAST_REPORT.update(lines=[], items=[], face_ids=[])
     if options['sorting'] == 'tree':
         return _export_tree(file_path, options)
     ir, msg = extract_ir(options)
@@ -672,7 +673,6 @@ def do_export(file_path, options):
 
 def _export_tree(file_path, options):
     """Sort with the darkbsp core (bsp_adapter), repair bad faces if allowed, write the tree."""
-    LAST_REPORT.update(lines=[], items=[], face_ids=[])
     if bsp_adapter.load() is None:
         LAST_REPORT["lines"] = ["backend: darkbsp missing (extension built without the core)"]
         return ("darkbsp is missing: this build has no BSP core. Export cancelled.", {'CANCELLED'})

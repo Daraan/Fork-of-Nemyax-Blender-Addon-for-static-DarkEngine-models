@@ -142,6 +142,23 @@ selected = sorted(f.index for f in bm.faces if f.select)
 bpy.ops.object.mode_set(mode="OBJECT")
 check(selected == bent, f"select_polys selects faces {selected}")
 
+# planar but concave L-shaped hexagon: NOT_CONVEX, repaired into 4 triangles
+def concave():
+    load_model.clear_scene()
+    me = bpy.data.meshes.new("L")
+    me.from_pydata([(0, 0, 0), (2, 0, 0), (2, 1, 0), (1, 1, 0), (1, 2, 0), (0, 2, 0)], [],
+                   [(0, 1, 2, 3, 4, 5)])
+    bpy.context.collection.objects.link(bpy.data.objects.new("L", me))
+
+
+by_name["concave"] = (concave, {})
+result, path = export("concave")
+check(result == {"FINISHED"} and any(c == "REPAIRED" and len(p) == 4 for c, p in report()["items"]),
+      f"concave hexagon repaired into 4 triangles: {report()['items']}")
+result, path = export("concave", bsp_repair=False)
+check("CANCELLED" in result and ("NOT_CONVEX", [0]) in report()["items"],
+      f"concave hexagon, no repair: NOT_CONVEX {report()['items']}")
+
 # 5. darkbsp missing: clean refusal
 saved = sys.modules.get("darkbsp")
 sys.modules["darkbsp"] = None  # import darkbsp -> ImportError
