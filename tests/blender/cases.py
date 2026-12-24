@@ -1,0 +1,78 @@
+"""Export cases shared by capture_fixtures.py and test_regression.py (run inside Blender)."""
+
+import glob
+import os
+
+import bpy
+
+import load_model
+
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+MODELS_DIR = os.path.join(REPO, "tests", "models")
+FIXTURES_DIR = os.path.join(REPO, "tests", "fixtures")
+SORTINGS = ("vgs", "none", "bsp")
+# The exporter's UI defaults, except export_filter: "all" because each case empties the scene.
+OPTIONS = {"clear": True, "bright": True, "use_origin": "Center", "export_filter": "all",
+           "node_texture": True}
+
+# Real model: one small tree from DTrees292.blend (leaves + trunk LODs of tree "3b").
+DTREES_KEEP = {"3bLeavesLod2", "3bTrunkLod"}
+
+
+def _json(name):
+    return os.path.join(MODELS_DIR, name + ".json")
+
+
+def _dtrees():
+    bpy.ops.wm.open_mainfile(filepath=os.path.join(MODELS_DIR, "DTrees292.blend"))
+    for o in list(bpy.data.objects):
+        if o.name not in DTREES_KEEP:
+            bpy.data.objects.remove(o)
+    # Two materials have no node tree in 4.5 (main's exporter crashes on that); 5.x converts
+    # them on load. Give them the default Principled tree so both versions see the same input.
+    for m in bpy.data.materials:
+        if m.node_tree is None:
+            m.use_nodes = True
+
+
+def _mixed_vgroups():
+    """mixed.json plus vertex groups, so the "vgs" sort has something to sort by.
+    Expected order: floor (a_floor), panes (b_glass), cube top (c_top), other cube faces."""
+    (obj,) = load_model.build_scene(_json("mixed"))
+    for name, verts in [("a_floor", range(0, 16)), ("b_glass", range(24, 32)),
+                        ("c_top", range(20, 24))]:
+        obj.vertex_groups.new(name=name).add(list(verts), 1.0, "REPLACE")
+
+
+def _subobjects_joints():
+    """subobjects.json with children named the @sNN<name> way (joint ids from the name)."""
+    objs = load_model.build_scene(_json("subobjects"))
+    for i, o in enumerate(objs[1:], start=1):
+        o.name = f"@s{7 - i:02d}{o.name}"  # reversed numbers, so id order != name order
+
+
+def _subobjects_moved():
+    """subobjects.json with the root moved off the world origin (for the origin options)."""
+    objs = load_model.build_scene(_json("subobjects"))
+    objs[0].location = (1.0, 2.0, 0.5)
+    bpy.context.view_layer.update()
+
+
+def cases():
+    """[(name, setup, option overrides)]: setup() builds the scene to export."""
+    result = []
+    for path in sorted(glob.glob(os.path.join(MODELS_DIR, "*.json"))):
+        name = os.path.splitext(os.path.basename(path))[0]
+        result.append((name, lambda p=path: load_model.build_scene(p), {}))
+    result += [
+        ("dtrees_3b_lod", _dtrees, {}),
+        ("mixed_vgroups", _mixed_vgroups, {}),
+        ("subobjects_joints", _subobjects_joints, {}),
+        ("subobjects_world", _subobjects_moved, {"use_origin": "World"}),
+        ("subobjects_custom", _subobjects_moved, {"use_origin": "Custom"}),
+    ]
+    return result
+
+
+def options(sorting, overrides=None):
+    return dict(OPTIONS, sorting=sorting, **(overrides or {}))

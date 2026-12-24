@@ -1,0 +1,35 @@
+{
+  "schema": "dark-bin-test-model/1",
+  "name": "cyclic_quads",
+  "description": "Three transparent quads overlapping cyclically (A over B over C over A) when seen from above. No order without a cut.",
+  "info": {"polygons": 3, "polygon_bytes": 111},
+  "materials": [{"name": "glass", "transparent": true, "alpha": 0.5}],
+  "subobjects": [
+    {
+      "name": "cycle",
+      "parent": null,
+      "matrix": [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+      "motion": {"type": "none", "min": 0.0, "max": 0.0},
+      "vhots": [],
+      "vertices": [
+        [-3.0, -1.25, -0.9],
+        [3.0, -1.25, 0.9],
+        [3.0, -0.75, 0.9],
+        [-3.0, -0.75, -0.9],
+        [2.5825, -1.9731, -0.9],
+        [-0.4175, 3.2231, 0.9],
+        [-0.8505, 2.9731, 0.9],
+        [2.1495, -2.2231, -0.9],
+        [0.4175, 3.2231, -0.9],
+        [-2.5825, -1.9731, 0.9],
+        [-2.1495, -2.2231, 0.9],
+        [0.8505, 2.9731, -0.9]
+      ],
+      "polygons": [
+        {"v": [0, 1, 2, 3], "mat": 0, "uv": [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]},
+        {"v": [4, 5, 6, 7], "mat": 0, "uv": [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]},
+        {"v": [8, 9, 10, 11], "mat": 0, "uv": [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]}
+      ]
+    }
+  ]
+}

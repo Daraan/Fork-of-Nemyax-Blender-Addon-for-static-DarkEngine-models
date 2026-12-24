@@ -1,0 +1,623 @@
+"""Blender side of the exporter: scene -> intermediate model (docs/model_ir.md).
+
+The scene handling, the legacy face sorts ("vgs" by vertex group, "bsp" with bisect_plane) and
+every value read from Blender come from main's exporter (io_scene_dark_bin.py 0.5.7), with the
+fixes listed in tests/fixtures/README.md. The bytes are written by the bpy-free writer.py.
+"""
+
+import re
+
+import bmesh
+import bpy
+import mathutils as mu
+
+from . import writer
+
+# Joints have to be named @_##Name the second character
+re_joint = re.compile(r"@\D*(?P<number>\d+)(?P<name>.*)", re.IGNORECASE)
+
+MOTION_NAMES = {0: "none", 1: "rotate", 2: "slide"}
+
+
+class Subobject(object):
+    def __init__(self,
+        name,
+        mesh,
+        matrix,
+        motion_type,
+        motion_min,
+        motion_max,
+        vhots):
+        self.name        = name
+        self.mesh        = mesh
+        self.matrix      = matrix
+        self.motion_type = motion_type
+        self.min         = motion_min
+        self.max         = motion_max
+        self.parent      = None
+        self.children    = []
+        self.index       = 0
+        self.joint_id    = -1
+        self.next        = None
+        self.call        = None
+        self.vhots       = vhots
+    def get_root(self):
+        par = self.parent
+        if par:
+            return par.get_root()
+        return self
+    def list_subtree(self):
+        result = [self]
+        for c in self.children:
+            result.extend(c.list_subtree())
+        return result
+    def set_parent(self, new_par):
+        self.parent = new_par
+        # EXPERIMENTAL
+        # Back to the old method append method. Don't forget to change in Model class
+        if (True):
+            if new_par.children:
+                self.next = new_par.children[-1]
+            #new_par.children.insert(0, self) # old
+            new_par.children.append(self)
+            if len(new_par.children) > 1: # "splits" instead of "call"
+                new_par.call = None
+            else: # no "splits"
+                new_par.call = new_par.children[-1]
+        else:
+            if new_par.children:
+                self.next = new_par.children[0]
+            new_par.children.insert(0, self) # old
+            if len(new_par.children) > 1: # "splits" instead of "call"
+                new_par.call = None
+            else: # no "splits"
+                new_par.call = new_par.children[0]
+        # Reindex entire tree
+        flat_tree = self.get_root().list_subtree()
+        for s, i in zip(flat_tree, range(len(flat_tree))):
+            s.index = i
+
+
+def strip_wires(bm):
+    [bm.verts.remove(v) for v in bm.verts if v.is_wire or not v.link_faces]
+    [bm.edges.remove(e) for e in bm.edges if not e.link_faces[:]]
+    [bm.faces.remove(f) for f in bm.faces if len(f.edges) < 3]
+    for seq in [bm.verts, bm.faces, bm.edges]: seq.index_update()
+    for seq in [bm.verts, bm.faces, bm.edges]: seq.ensure_lookup_table()
+    return bm
+
+
+def deep_count(deepList):
+    return sum([len(i) for i in deepList])
+
+
+def find_common_bbox(ms, bms):
+    xs = set()
+    ys = set()
+    zs = set()
+    for pair in zip(ms, bms):
+        matrix, bm = pair
+        coords = [matrix @ v.co for v in bm.verts]
+        [xs.add(c[0]) for c in coords]
+        [ys.add(c[1]) for c in coords]
+        [zs.add(c[2]) for c in coords]
+    return {min:(min(xs),min(ys),min(zs)),max:(max(xs),max(ys),max(zs))}
+
+
+def find_d(n, vs):
+    nx, ny, nz = n
+    count = len(vs)
+    vx = sum([v[0] for v in vs]) / count
+    vy = sum([v[1] for v in vs]) / count
+    vz = sum([v[2] for v in vs]) / count
+    return -(nx*vx+ny*vy+nz*vz)
+
+
+def calc_center(pts):
+    n = len(pts)
+    x = sum([pt[0] for pt in pts]) / n
+    y = sum([pt[1] for pt in pts]) / n
+    z = sum([pt[2] for pt in pts]) / n
+    return mu.Vector((x,y,z))
+
+
+def get_mesh(obj, materials): # and tweak materials
+    mat_slot_lookup = {}
+    for i in range(len(obj.material_slots)):
+        maybe_mat = obj.material_slots[i].material
+        if maybe_mat and (maybe_mat in materials):
+            mat_slot_lookup[i] = materials.index(maybe_mat)
+    bm = bmesh.new()
+    #bm.from_object(obj, bpy.context.scene)
+    # Old code gave depsgraph wanted error just inserted not sure what this is about.
+    bm.from_object(obj, bpy.context.evaluated_depsgraph_get())
+
+    strip_wires(bm) # goodbye, box tweak hack
+    uvs = bm.loops.layers.uv.verify()
+    for f in bm.faces:
+        orig_mat = f.material_index
+        if orig_mat in mat_slot_lookup.keys():
+            f.material_index = mat_slot_lookup[orig_mat]
+            for c in f.loops:
+                c[uvs].uv[1] = 1.0 - c[uvs].uv[1]
+    return bm
+
+
+def append_bmesh(bm1, bm2, matrix):
+    bm2.transform(matrix)
+    uvs = bm1.loops.layers.uv.verify()
+    uvs_orig = bm2.loops.layers.uv.verify()
+    ord = bm1.faces.layers.int.verify()
+    ord_orig = bm2.faces.layers.int.verify()
+    vs_so_far = len(bm1.verts)
+    for v in bm2.verts:
+        bm1.verts.new(v.co)
+        bm1.verts.index_update()
+    for f in bm2.faces:
+        try:
+            bm1.verts.ensure_lookup_table()
+            bm1.faces.ensure_lookup_table()
+            nf = bm1.faces.new(
+                [bm1.verts[vs_so_far+v.index] for v in f.verts])
+            nf[ord] = f[ord_orig]
+        except ValueError:
+            continue
+        for i in range(len(f.loops)):
+            nf.loops[i][uvs].uv = f.loops[i][uvs_orig].uv
+            nf.material_index = f.material_index
+        bm1.faces.index_update()
+    bm2.free()
+    bm1.normal_update()
+
+
+def combine_meshes(bms, matrices):
+    result = bmesh.new()
+    for bm, mtx in zip(bms, matrices):
+        append_bmesh(result, bm, mtx)
+    return result
+
+
+def get_motion(obj):
+    if not obj:
+        mot_type = 0
+        min = max = 0.0
+    else:
+        types = ('LIMIT_ROTATION','LIMIT_LOCATION')
+        limits = [c for c in obj.constraints if
+            c.type in types]
+        if limits:
+            c = limits.pop()
+            mot_type = types.index(c.type) + 1
+            min = c.min_x
+            max = c.max_x
+        else:
+            mot_type = 1
+            min = max = 0.0
+    return (mot_type,min,max)
+
+
+def categorize_objs(objs):
+    custom_bboxes = [o for o in objs if o.name.lower().startswith("bbox")]
+    bbox = None
+    if custom_bboxes:
+        bo = custom_bboxes[0]
+        bm = bo.matrix_world
+        bmin = bm @ mu.Vector(bo.bound_box[0])
+        bmax = bm @ mu.Vector(bo.bound_box[6])
+        bbox = {min:tuple(bmin),max:tuple(bmax)}
+    for b in custom_bboxes:
+        objs.remove(b)
+        
+    root = [o for o in objs if o.data.polygons and not (o.parent in objs)]
+    gen2 = [o for o in objs if o.data.polygons and o.parent in root]
+    gen3_plus = [o for o in objs if
+        o.data.polygons and
+        o.parent in objs and
+        not (o.parent in root)]
+    return (bbox,root,gen2,gen3_plus)
+
+
+def shift_box(box_data, matrix):
+    return {
+        min:tuple(matrix @ mu.Vector(box_data[min])),
+        max:tuple(matrix @ mu.Vector(box_data[max]))}
+
+
+def tag_vhots(generations):
+    ids = {}
+    id_fix = 0
+    for gen in generations:
+        for l in gen:
+            # l is vhot name and position
+            for vhn, _ in l:
+                # NEW vhot01 shall be the same as vhot01.001 when you copy an object and not 1001
+                id_s = re.search(r"\d+", vhn)
+                #id_s = "".join(re.findall("\d", vhn))
+                if id_s:
+                    id = int(id_s[0]) % (2**32-1)
+                    if id in ids.values():
+                        print("Warning: " + vhn + " with ID", id ,"already used by another VHot. Rename! Giving it ID", id_fix, "instead.")
+                        ids[vhn] = id_fix
+                    else:
+                        ids[vhn] = id
+                else:
+                    ids[vhn] = id_fix
+                while id_fix in ids.values():
+                    id_fix += 1
+    # This renames the vhot to its number.
+    for gen in generations:
+        for l in gen:
+            for i in range(len(l)):
+                if l[i]:
+                    name, pos = l[i]
+                    l[i] = (ids[name], pos)
+    return generations
+
+
+def prep_vg_based_ordering(objs, bms):
+    lookup1 = {}
+    for o, oi in zip(objs, range(len(objs))):
+        for vg in o.vertex_groups:
+            n = vg.name
+            lookup1[(oi,vg.index)] = n
+    names = list(set(lookup1.values()))
+    names.sort()
+    lookup2 = dict(zip(names, range(1, len(names) + 1)))
+    for bm, bmi in zip(bms, range(len(bms))):
+        ord = bm.faces.layers.int.verify()
+        dfm = bm.verts.layers.deform.verify()
+        for f in bm.faces:
+            shared = set(f.verts[0][dfm].keys())
+            for v in f.verts[1:]:
+                shared &= set(v[dfm].keys())
+            if shared:
+                a = sorted(shared)[0]
+                if (bmi,a) in lookup1:
+                    mark = lookup2[lookup1[(bmi,a)]]
+                    f[ord] = mark
+
+
+def prep_subs(all_objs, materials, use_origin, sorting):
+    bbox, root, gen2, gen3_plus = categorize_objs(all_objs)
+    # Sort
+    # Ordering by their @s__XX name in case of some extreme sub joints are wanted.
+    # @s04bb can have child @s03cc. This fixes a index not found error in the gen3 as its not ordered by 03 < 04.
+    gen3_plus.sort(key=lambda kv: (kv.name.casefold() if kv.name[0] != "@" else re_joint.match(kv.name)['name']))
+    # Doing for gen2 as well as it would be consistent, root meshes get combined and are sorted by name already.
+    gen2.sort(key=lambda kv: (kv.name.casefold() if kv.name[0] != "@" else re_joint.match(kv.name)['name']))
+    
+    root_meshes = [get_mesh(o, materials) for o in root]
+    gen2_meshes = [get_mesh(o, materials) for o in gen2]
+    gen3_plus_meshes = [get_mesh(o, materials) for o in gen3_plus]
+    if sorting == 'vgs':
+        prep_vg_based_ordering(root, root_meshes)
+        for a, b in zip(gen2, gen2_meshes):
+            prep_vg_based_ordering([a], [b])
+            do_groups(b)
+        for a, b in zip(gen3_plus, gen3_plus_meshes):
+            prep_vg_based_ordering([a], [b])
+            do_groups(b)
+    # Use object's position in blender as model origin
+    if not use_origin == 'Custom':
+        root_mesh = combine_meshes(root_meshes, [o.matrix_world for o in root])
+    else:
+        root_mesh = combine_meshes(root_meshes, [o.matrix_local for o in root])
+    if sorting == 'vgs':
+        do_groups(root_mesh)
+    
+    # Use custom or calced bbox
+    real_bbox = find_common_bbox(
+        [mu.Matrix.Identity(4)] +
+        [o.matrix_world for o in gen2] +
+        [o.matrix_world for o in gen3_plus],
+        [root_mesh] + gen2_meshes + gen3_plus_meshes)
+    if not bbox:
+        bbox = real_bbox
+    # Origin shift
+    if use_origin == 'World':
+        origin_shift = mu.Matrix.Identity(4)
+    elif use_origin == 'Center':
+        origin_shift = mu.Matrix.Translation(
+            (mu.Vector(real_bbox[max]) + mu.Vector(real_bbox[min])) * -0.5)
+    else: #use_origin == 'Custom'
+        origin_shift =  mu.Matrix.Translation(-root[0].matrix_local.translation)
+    
+    root_mesh.transform(origin_shift)
+    bbox = shift_box(bbox, origin_shift)
+    
+    if sorting == 'bsp':
+        for el in gen2_meshes + gen3_plus_meshes + [root_mesh]:
+            do_bsp(el)
+    
+    vhots = tag_vhots([
+        [[(e.name, origin_shift @ e.matrix_world.translation)
+            for e in o.children if e.type == 'EMPTY']
+                for o in root],
+        [[(e.name, e.matrix_local.translation)
+            for e in o.children if e.type == 'EMPTY']
+                for o in gen2],
+        [[(e.name, e.matrix_local.translation)
+            for e in o.children if e.type == 'EMPTY']
+                for o in gen3_plus]])
+    obj_lookup = {}
+    root_sub = Subobject(
+        root[0].name, root_mesh, mu.Matrix([[0]*4] * 4), 0, 0.0, 0.0, [])
+    for rvh in vhots[0]:
+        root_sub.vhots.extend(rvh)
+    for g2o, g2m, g2vh in zip(gen2, gen2_meshes, vhots[1]):
+        mtx = origin_shift @ g2o.matrix_world
+        m_type, m_min, m_max = get_motion(g2o)
+        sub = Subobject(g2o.name, g2m, mtx, m_type, m_min, m_max, g2vh)
+        sub.set_parent(root_sub)
+        obj_lookup[g2o] = sub
+    for g3po, g3pm, g3pvh in zip(gen3_plus, gen3_plus_meshes, vhots[2]):
+        mtx = g3po.matrix_local
+        m_type, m_min, m_max = get_motion(g3po)
+        sub = Subobject(g3po.name, g3pm, mtx, m_type, m_min, m_max, g3pvh)
+        sub.set_parent(obj_lookup[g3po.parent])
+        obj_lookup[g3po] = sub
+    return root_sub, bbox
+
+
+def gather_materials(objs):
+    """Materials used by the objects' polygons: first use over objects (name order), then
+    slot order. Empty slots are skipped (main crashed on them later)."""
+    ms = {}
+    for o in objs:
+        mat_indexes = set()
+        for f in o.data.polygons:
+            mat_indexes.add(f.material_index)
+        slots = o.material_slots
+        for mi in sorted(mat_indexes):
+            if mi < len(slots) and slots[mi].material:
+                ms[slots[mi].material] = None
+    return list(ms)
+
+
+def get_objs_toexport(export_filter):
+    # Also for draw layout
+    if (export_filter == 'visible'):
+        raw_objs = bpy.context.visible_objects
+    elif (export_filter == 'selected'):
+        raw_objs = bpy.context.selected_objects
+    elif (export_filter == 'collection'):
+        # all_objects will also give objects in child collections
+        raw_objs = bpy.context.collection.all_objects
+    elif (export_filter == 'all'):
+        raw_objs = bpy.data.objects
+    else:
+        return []
+
+    # Sort alphabetically. Depending on the filter the order is not constant by default!
+    # raw_objs = sorted(raw_objs, key=lambda kv: (kv.name.casefold() if kv.name[0] != "@" else kv.name[1:].casefold())) 
+    #raw_objs = sorted(raw_objs, key=lambda kv: (kv.name.casefold() if kv.name[0] != "@" else re.search(r"\d+(.*)", kv.name, flags=re.IGNORECASE)[1]))
+    raw_objs = sorted(raw_objs, key=lambda kv: (kv.name.casefold() if kv.name[0] != "@" else re_joint.match(kv.name)['name']))
+    return [o for o in raw_objs if o.type == 'MESH']
+
+
+def reorder_faces(bm, order):
+    bm0 = bm.copy()
+    bm.clear()
+    uvs = bm.loops.layers.uv.verify()
+    uvs_orig = bm0.loops.layers.uv.verify()
+    for v in bm0.verts:
+        bm.verts.new(v.co)
+        bm.verts.index_update()
+    bm0.faces.ensure_lookup_table()
+    bm0.verts.ensure_lookup_table()
+    bm.verts.ensure_lookup_table()
+    for fi in order:
+        f = bm0.faces[fi]
+        nf = bm.faces.new(
+            [bm.verts[v.index] for v in f.verts])
+        for i in range(len(f.loops)):
+            nf.loops[i][uvs].uv = f.loops[i][uvs_orig].uv
+            nf.material_index = f.material_index
+        bm.faces.index_update()
+    bm.normal_update()
+    bm0.free()
+
+
+def do_groups(bm):
+    ord = bm.faces.layers.int.verify()
+    lookup = {}
+    ordered = []
+    for f in bm.faces:
+        mark = f[ord]
+        if mark in lookup:
+            lookup[mark].append(f.index)
+        else:
+            lookup[mark] = [f.index]
+    for k in sorted(lookup):
+        if k > 0:
+            ordered.extend(lookup[k])
+    if 0 in lookup:
+        ordered.extend(lookup[0])
+    reorder_faces(bm, ordered)
+
+
+def walk(paths): # incremented indexes in keys, regular in values
+    path = (0,) # 0 is used for root (index 0 doesn't occur)
+    ps = []
+    ns = []
+    while paths:
+        v = paths[path] + 1
+        neg = path + (-v,) # negative for "is behind"
+        pos = path + (v,)  # positive for "is in front"
+        if neg in paths:
+            path = neg
+        elif pos in paths:
+            path = pos
+        else:
+            if path[-1] >= 0:
+                ps.append(paths.pop(path))
+            else:
+                ns.append(paths.pop(path))
+            path = path[:-1]
+    ps.reverse()
+    ns.reverse()
+    return ps + ns
+
+
+def do_bsp(bm):
+    all_fs = bm.faces[:]
+    # Dicts as insertion-ordered sets: BMFace hashes are pointers, so set order (which
+    # decides rate() ties and the bisect geom order) would change from run to run.
+    todo = [dict.fromkeys(all_fs)]
+    paths = dict(zip([f.index for f in all_fs], [(0,)] * len(all_fs)))
+    while todo:
+        fs = todo.pop(0)
+        f, plane_n, plane_xyz = split_plane(fs, bm)
+        idx = f.index + 1 # regular indexes in keys, incremented in values
+        fs_inner, fs_outer = slash(bm, fs, plane_xyz, plane_n, f, idx, paths)
+        if fs_inner:
+            todo.append(fs_inner)
+        if fs_outer:
+            todo.append(fs_outer)
+    paths_swapped = dict([(paths[i],i) for i in paths])
+    ordered = walk(paths_swapped)
+    return reorder_faces(bm, ordered)
+
+
+def slash(bm, fs, plane_xyz, plane_n, ref_f, idx, paths):
+    g = {} # insertion-ordered sets (see do_bsp)
+    par = paths[ref_f.index]
+    del fs[ref_f]
+    g.update(fs)
+    for f in fs:
+        for e in f.edges:
+            g[e] = None
+        for v in f.verts:
+            g[v] = None
+    fs_orig = set(bm.faces)
+    bmesh.ops.bisect_plane(
+        bm, geom=list(g), dist=0.05, plane_co=plane_xyz, plane_no=plane_n)
+    fs.update(dict.fromkeys(f for f in bm.faces if f not in fs_orig))
+    for f in fs:
+        paths[f.index] = par
+    fs_inner = {}
+    fs_outer = {}
+    for f in fs:
+        fi = f.index
+        a = plane_n.dot(f.calc_center_median() - plane_xyz)
+        if a >= 0: # play with equation
+            paths[fi] = paths[fi] + (idx,)
+            fs_outer[f] = None
+        else:
+            paths[fi] = paths[fi] + (-idx,)
+            fs_inner[f] = None
+    return fs_inner, fs_outer
+
+
+def split_plane(fs, bm):
+    rated = list(fs)
+    c = calc_center([f.calc_center_median() for f in fs])
+    rated.sort(key=lambda a: rate(a, c))
+    best_f = rated[0]
+    new_plane_n = best_f.normal
+    new_plane_d = find_d(new_plane_n, [v.co for v in best_f.verts])
+    plane_xyz = new_plane_n * -new_plane_d
+    return best_f, new_plane_n, plane_xyz
+
+
+def rate(f, c):
+    return (-find_d(f.normal, [(v.co - c) for v in f.verts]),-f.calc_area())
+
+
+###
+### Intermediate model
+###
+
+def material_ir(m, use_node_image):
+    """Name, alpha and emission of a material, read as main read them."""
+    principled = m.node_tree.nodes.get('Principled BSDF') if m.node_tree else None
+    if principled is None:
+        # main crashed here; use the Principled defaults instead
+        return {"name": m.name, "alpha": 1.0, "emission": 0.0, "transparent": False}
+    shaders = principled.inputs
+    name = m.name
+    if use_node_image:
+        image_name = None
+        input_links = shaders["Base Color"].links
+        if len(input_links):
+            inputNode = input_links[0].from_node
+            if inputNode.bl_idname == 'ShaderNodeTexImage' and inputNode.image:
+                image_name = inputNode.image.name
+        if image_name:
+            name = image_name
+        else:
+            print("No image node or image found for", m.name)
+    # Blender 4.0+: 'Emission Color' and 'Emission Strength' (2.83: 'Emission', strength 1)
+    emission_in = shaders['Emission Color']
+    # Use emission node if present else use Value = max(R, G, B) as emission
+    if emission_in.is_linked:
+        inputNode = emission_in.links[0].from_node
+        # Rerouted via ShaderToRGB?
+        if inputNode.bl_idname == 'ShaderNodeShaderToRGB':
+            inputNode = inputNode.inputs['Shader'].links[0].from_node
+        emission = inputNode.inputs['Strength'].default_value
+    else:
+        emission = max(emission_in.default_value[:-1]) * shaders['Emission Strength'].default_value
+    # Alpha = 1 is fully visible, as is alpha = 0! Low values are more transparent.
+    alpha = shaders["Alpha"].default_value
+    return {"name": name, "alpha": alpha, "emission": emission, "transparent": 0.0 < alpha < 1.0}
+
+
+def subobject_ir(sub):
+    bm = sub.mesh
+    bm.verts.index_update()
+    uv = bm.loops.layers.uv.active
+    isjoint = re_joint.match(sub.name)
+    return {
+        "name": sub.name,
+        "parent": sub.parent.index if sub.parent else None,
+        "matrix": [list(row) for row in sub.matrix],
+        "motion": {"type": MOTION_NAMES[sub.motion_type], "min": sub.min, "max": sub.max},
+        "joint": int(isjoint['number']) if isjoint else -1,
+        "vhots": [{"id": i, "pos": list(p)} for i, p in sub.vhots],
+        "vertices": [v.co[:] for v in bm.verts],
+        "normals": [v.normal[:] for v in bm.verts],
+        "polygons": [{"v": [l.vert.index for l in f.loops],
+                      "mat": f.material_index,
+                      "uv": [l[uv].uv[:] for l in f.loops],
+                      "normal": f.normal[:]} for f in bm.faces],
+    }
+
+
+def extract_ir(options):
+    """Build the intermediate model from the scene. Returns (ir, None) or (None, message)."""
+    objs = get_objs_toexport(options['export_filter'])
+    if not objs:
+        return None, "Nothing to export."
+    materials = gather_materials(objs)
+    root_sub, bbox = prep_subs(
+        objs,
+        materials,
+        options['use_origin'],
+        options['sorting'])
+    subs = root_sub.list_subtree()
+    ir = {
+        "schema": "dark-bin-ir/1",
+        "use_trans": bool(options['clear']),
+        "use_illum": bool(options['bright']),
+        "bbox": {"min": list(bbox[min]), "max": list(bbox[max])},
+        "materials": [material_ir(m, options['node_texture']) for m in materials],
+        "subobjects": [subobject_ir(s) for s in subs],
+    }
+    ir["subobjects"][0]["matrix"] = [[float(i == j) for j in range(4)] for i in range(4)]
+    for s in subs:
+        s.mesh.free()
+    return ir, None
+
+
+def do_export(file_path, options):
+    ir, msg = extract_ir(options)
+    if ir is None:
+        return (msg, {'CANCELLED'})
+    try:
+        bin_bytes = writer.build_bin(ir)
+    except writer.BinLimitError as e:
+        return ("The model has too many polygons. Export cancelled. (" + str(e) + ")", {'CANCELLED'})
+    with open(file_path, 'wb') as f:
+        f.write(bin_bytes)
+    return ("File \"" + file_path + "\" written successfully.", {'FINISHED'})

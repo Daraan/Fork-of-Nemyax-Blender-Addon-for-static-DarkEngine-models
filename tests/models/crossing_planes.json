@@ -1,0 +1,30 @@
+{
+  "schema": "dark-bin-test-model/1",
+  "name": "crossing_planes",
+  "description": "Two transparent quads crossing in an X through each other. Needs a cut.",
+  "info": {"polygons": 2, "polygon_bytes": 74},
+  "materials": [{"name": "glass", "transparent": true, "alpha": 0.5}],
+  "subobjects": [
+    {
+      "name": "cross",
+      "parent": null,
+      "matrix": [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+      "motion": {"type": "none", "min": 0.0, "max": 0.0},
+      "vhots": [],
+      "vertices": [
+        [-2.0, 0.0, -2.0],
+        [2.0, 0.0, -2.0],
+        [2.0, 0.0, 2.0],
+        [-2.0, 0.0, 2.0],
+        [0.0, -2.0, -2.0],
+        [0.0, 2.0, -2.0],
+        [0.0, 2.0, 2.0],
+        [0.0, -2.0, 2.0]
+      ],
+      "polygons": [
+        {"v": [0, 1, 2, 3], "mat": 0, "uv": [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]},
+        {"v": [4, 5, 6, 7], "mat": 0, "uv": [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]}
+      ]
+    }
+  ]
+}
