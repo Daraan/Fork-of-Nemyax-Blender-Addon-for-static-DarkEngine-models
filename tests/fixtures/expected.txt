@@ -43,3 +43,9 @@ subobjects_world.bsp 4582
 subobjects_custom.vgs 4582
 subobjects_custom.none 4582
 subobjects_custom.bsp 4582
+features.vgs 1375
+features.none 1375
+features.bsp 1470
+features_off.vgs 1209
+features_off.none 1209
+features_off.bsp 1304

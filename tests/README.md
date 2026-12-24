@@ -48,6 +48,7 @@ Until the core's stub (M0) lands, `darkbsp` is the test fake `wrapper/fake_darkb
 
 ```powershell
 python tests/wrapper/test_encode.py   # Result path == .none fixtures; hand-built split Result round trip
+python tests/wrapper/test_features.py # WIP material switches: DBL copies, bright type, TRANSP/ILLUM aux
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_operator.py   # repo add-on
 ```
 
@@ -83,6 +84,7 @@ $env:BLENDER_USER_RESOURCES = "$env:TEMP\dark_bin_install\4.5.18"
 | `blender/load_model.py` | JSON model -> Blender scene |
 | `blender/cases.py` | the export cases (models, DTrees tree, vertex-group / joint / origin variants) |
 | `blender/capture_fixtures.py` | fixtures from `fixtures/main_fixed/` |
+| `blender/capture_features.py` | `features*` fixtures from this repo's exporter (main lacks the features) |
 | `blender/test_extension.py` | operator smoke test of the installed extension |
 | `fixtures/` | `.bin` fixtures, `expected.txt`, IR dumps, the minimally fixed main exporter |
 | `test_regression.py` | byte regression (Blender or plain Python) |
@@ -90,4 +92,5 @@ $env:BLENDER_USER_RESOURCES = "$env:TEMP\dark_bin_install\4.5.18"
 | `test_json_models.py` | writer on the raw JSON models via `addon/dark_bin/testmodel.py` (structural) |
 | `wrapper/fake_darkbsp.py` | test-only darkbsp fake (replace with `core/python/darkbsp` at M0) |
 | `wrapper/test_encode.py` | Result encoder: fixture parity, split-node round trip (plain Python) |
+| `wrapper/test_features.py` | `features*` fixtures and the IR transforms, via binreader (plain Python) |
 | `wrapper/test_operator.py` | BSP-tree export operator, report, repair, selection (Blender) |

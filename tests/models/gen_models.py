@@ -17,6 +17,11 @@ IDENTITY = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0
 OPAQUE = {"name": "stone", "transparent": False, "alpha": 1.0}
 GLASS = {"name": "glass", "transparent": True, "alpha": 0.5}
 LEAF = {"name": "leaf", "transparent": True, "alpha": 0.8}
+# WIP branch material switches (custom properties, see README.md)
+CARD = {"name": "card", "transparent": True, "alpha": 0.8, "props": {"DBL": 1}}
+LAMP = {"name": "lamp", "transparent": False, "alpha": 1.0, "props": {"bright": 1}}
+GHOST = {"name": "ghost", "transparent": True, "alpha": 0.4, "principled": False,
+         "props": {"TRANSP": 0.4, "ILLUM": 0.6}}
 
 
 def r4(x):
@@ -199,6 +204,24 @@ def mixed():
                  [OPAQUE, GLASS], [sub("mixed", m)])
 
 
+def features():
+    """One polygon per WIP material switch, plus a double-sided quad in a child subobject."""
+    root = Mesh()
+    root.poly([(-3, -3, 0), (3, -3, 0), (3, 3, 0), (-3, 3, 0)], 0)          # floor, plain
+    root.poly([(-1, 0, 0.5), (1, 0, 0.5), (1, 0, 2.5), (-1, 0, 2.5)], 1)    # card, faces -Y
+    root.poly([(2, 2, 3), (2.5, 2, 3), (2.5, 2.5, 3), (2, 2.5, 3)], 2)      # lamp, faces +Z
+    root.poly([(-2, 1, 0.5), (-2, 2, 0.5), (-2, 2, 1.5), (-2, 1, 1.5)], 3)  # ghost, faces -X
+    flap = Mesh()
+    flap.poly([(0, -0.5, 0), (0, 0.5, 0), (0, 0.5, 1), (0, -0.5, 1)], 1)    # card, faces +X
+    return model("features",
+                 "WIP branch material switches: double-sided card (DBL) in the root and in a "
+                 "child, unlit lamp (bright), nodeless ghost material (TRANSP 0.4, ILLUM 0.6).",
+                 [OPAQUE, CARD, LAMP, GHOST],
+                 [sub("root", root),
+                  sub("flap", flap, parent=0, matrix=translate(2, -2, 0.5), motion="rotate",
+                      lo=0.0, hi=1.0)])
+
+
 def big(name, quads, description):
     """Opaque flat grid of 77x23 = 1771 quads (37 B each), plus extra loose quads."""
     m = Mesh()
@@ -217,6 +240,7 @@ MODELS = [
     foliage_cluster(),
     subobjects(),
     mixed(),
+    features(),
     big("big_under", 1771, "1771 opaque quads = 65527 polygon bytes, just under 65535."),
     big("big_over_total", 1772,
         "1772 quads = 65564 polygon bytes: over the 65535 total budget, but the last polygon "

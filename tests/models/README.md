@@ -22,6 +22,7 @@ git diff --exit-code tests/models
 | `foliage_cluster` | 50 | 1850 | 50 crossing alpha cards (random, seed 292) |
 | `subobjects` | 42 | 1554 | subobject tree (raw, call, split-2 and split-3 node paths), joints, vhots |
 | `mixed` | 17 | 629 | opaque floor and cube, two glass panes (one through the cube) |
+| `features` | 5 | 185 | WIP material switches: DBL card (root and child), bright lamp, nodeless TRANSP/ILLUM ghost |
 | `big_under` | 1771 | 65527 | just under the 65535 budget |
 | `big_over_total` | 1772 | 65564 | total over 65535, last polygon still starts at 65527 (u16 offsets fit) |
 | `big_over_offset` | 1773 | 65601 | last polygon starts at 65564, u16 node offset overflows |
@@ -37,7 +38,10 @@ Polygon bytes assume v4 textured records (`13 + 6n`) and that no polygon is drop
   "description": "free text",
   "info": {"polygons": 6, "polygon_bytes": 222},   // derived, for convenience only
   "materials": [
-    {"name": "stone", "transparent": false, "alpha": 1.0}
+    {"name": "stone", "transparent": false, "alpha": 1.0},
+    {"name": "ghost", "transparent": true, "alpha": 0.4,
+     "principled": false,                             // optional, default true
+     "props": {"TRANSP": 0.4, "ILLUM": 0.6}}          // optional custom properties
   ],
   "subobjects": [
     {
@@ -64,6 +68,9 @@ Rules:
 - `mat`: index into `materials`. `uv`: one pair per corner, same order as `v`.
 - `transparent` is the classification flag for the BSP core. `alpha` is what the Blender
   loader puts into the Principled BSDF "Alpha" input; transparent materials use alpha < 1.
+- `props` (optional): material custom properties, as the WIP branch / NewDark Toolkit use them:
+  `DBL` (double-sided), `bright` (unlit), `TRANSP` and `ILLUM` (alpha and illumination, read only
+  when there is no Principled BSDF). `"principled": false` removes the Principled BSDF node.
 - `motion` on a child without a joint: `none` adds no constraint (the main exporter then writes
   motion type 1, rotate, with limits 0).
 - Vertices are not shared between polygons except where a generator does it on purpose

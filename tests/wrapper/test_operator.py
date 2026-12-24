@@ -7,7 +7,8 @@ Default: registers addon/dark_bin from the repo. --installed: uses the installed
 (bl_ext.user_default.dark_bin, see tests/README.md) and checks that its operators are registered.
 `darkbsp` is the test fake (tests/wrapper/fake_darkbsp.py) unless the extension brought one, so
 "tree" export with strategy "none" must equal the `.none.bin` fixtures byte for byte.
-Also: report fields, over-budget refusal, non-planar repair (on / off), face selection by
+The features cases cover the WIP material switches (DBL copies go through the core; operator
+switches off). Also: report fields, over-budget refusal, non-planar repair (on / off), face selection by
 polygon id, and a clean refusal when darkbsp is missing.
 """
 
@@ -76,7 +77,7 @@ def report():
 
 # 1. tree path, strategy none == legacy fixtures; report filled
 for name in ("cube_opaque", "mixed", "crossing_planes", "nested_glass_boxes", "subobjects",
-             "subobjects_joints", "dtrees_3b_lod"):
+             "subobjects_joints", "dtrees_3b_lod", "features", "features_off"):
     result, path = export(name)
     with open(path, "rb") as f, open(os.path.join(cases.FIXTURES_DIR, name + ".none.bin"), "rb") as g:
         same = f.read() == g.read()

@@ -15,6 +15,11 @@ SORTINGS = ("vgs", "none", "bsp")
 OPTIONS = {"clear": True, "bright": True, "use_origin": "Center", "export_filter": "all",
            "node_texture": True}
 
+# Cases using the WIP branch features, which the main exporter does not have: their fixtures
+# come from this repo's exporter (capture_features.py), not from main_fixed (capture_fixtures.py).
+FEATURE_CASES = {"features", "features_off"}
+FEATURES_OFF = {"double_sided": False, "bright_faces": False, "custom_props": False}
+
 # Real model: one small tree from DTrees292.blend (leaves + trunk LODs of tree "3b").
 DTREES_KEEP = {"3bLeavesLod2", "3bTrunkLod"}
 
@@ -70,6 +75,7 @@ def cases():
         ("subobjects_joints", _subobjects_joints, {}),
         ("subobjects_world", _subobjects_moved, {"use_origin": "World"}),
         ("subobjects_custom", _subobjects_moved, {"use_origin": "Custom"}),
+        ("features_off", lambda: load_model.build_scene(_json("features")), FEATURES_OFF),
     ]
     return result
 

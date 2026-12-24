@@ -30,6 +30,8 @@ def main():
     exporter = load_exporter()
     expected = []
     for name, setup, overrides in cases.cases():
+        if name in cases.FEATURE_CASES:
+            continue  # main has no such features: capture_features.py
         for sorting in cases.SORTINGS:
             setup()
             path = os.path.join(out_dir, f"{name}.{sorting}.bin")
