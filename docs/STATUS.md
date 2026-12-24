@@ -250,8 +250,9 @@ this).
 - C's numbers (unverified): simple models greedy = reasoned minimum except shrub 26 vs 22 (lookahead 22)
   and bottles_in_crate 4 vs 0 (0 only with free planes). DTrees full mode does not fit with any strategy
   (greedy 5168 faces, lookahead at 2 min 5104); partial fits with no cut.
-- Open for the user: (2) `auto` uses lookahead instead of restarts when over budget? (3) keep free planes
-  (needs encoder support in D) or delete? Plus the -0.0 decision.
+- User decisions (2026-12-24, my session): `auto` uses lookahead when greedy is over budget (C briefed);
+  support free split planes ("afaik that is supported"; D briefed for encoder + operator option).
+  Free-plane default (on/off) undecided, `False` for now. -0.0: the user looks at the demo first.
 
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
@@ -267,5 +268,5 @@ this).
 | B2 | done | none | `docs/research/algorithms.md` |
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
 | A  | done (S0 session, stopped) | cleanup/a 580a6d8 | merged into task branch |
-| C  | done/idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp e634701 | merged; idle, waiting for decisions 2 and 3 |
-| D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper b1fec65 | b1fec65 merged; idle, waiting for the -0.0 decision |
+| C  | done/idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp e634701 | merged; working: auto uses lookahead |
+| D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper b1fec65 | b1fec65 merged; working: free-plane encoder support |
