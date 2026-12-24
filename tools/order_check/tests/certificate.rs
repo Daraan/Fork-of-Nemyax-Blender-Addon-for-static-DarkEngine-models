@@ -1,0 +1,189 @@
+//! Hand-built node tables: the certificate must accept correct orders and catch wrong ones.
+use order_check::{Model, Traversal, certify};
+
+/// Two parallel quads facing +z: A at z = 0, B at z = 1. B is nearer for every eye that sees
+/// both, so the only correct static order is A, B.
+struct Fixture {
+    vertices: Vec<[f32; 3]>,
+    poly_loop_start: Vec<u32>,
+    loop_vertex: Vec<u32>,
+    poly_plane: Vec<[f32; 4]>,
+    poly_translucent: Vec<bool>,
+    node_type: Vec<u8>,
+    node_a: Vec<i32>,
+    node_b: Vec<i32>,
+    node_plane: Vec<[f32; 4]>,
+    node_list_start: Vec<u32>,
+    node_list: Vec<u32>,
+    node_before: Vec<u32>,
+    subobj_node: Vec<u32>,
+}
+
+fn quad(z: f32) -> [[f32; 3]; 4] {
+    [[-1.0, -1.0, z], [1.0, -1.0, z], [1.0, 1.0, z], [-1.0, 1.0, z]]
+}
+
+impl Fixture {
+    fn base() -> Fixture {
+        let mut vertices = quad(0.0).to_vec();
+        vertices.extend(quad(1.0));
+        Fixture {
+            vertices,
+            poly_loop_start: vec![0, 4, 8],
+            loop_vertex: (0..8).collect(),
+            poly_plane: vec![[0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 1.0, -1.0]],
+            poly_translucent: vec![true, true],
+            node_type: vec![],
+            node_a: vec![],
+            node_b: vec![],
+            node_plane: vec![],
+            node_list_start: vec![0],
+            node_list: vec![],
+            node_before: vec![],
+            subobj_node: vec![0],
+        }
+    }
+    fn node(&mut self, ty: u8, a: i32, b: i32, plane: [f32; 4], list: &[u32], before: u32) {
+        self.node_type.push(ty);
+        self.node_a.push(a);
+        self.node_b.push(b);
+        self.node_plane.push(plane);
+        self.node_list.extend_from_slice(list);
+        self.node_list_start.push(self.node_list.len() as u32);
+        self.node_before.push(before);
+    }
+    /// subobj + one raw node with the given list
+    fn one_list(list: &[u32]) -> Fixture {
+        let mut f = Fixture::base();
+        f.node(4, 0, -1, [0.0; 4], &[], 0);
+        f.node(0, -1, -1, [0.0; 4], list, list.len() as u32);
+        f
+    }
+    /// subobj + split at z = 0.5 with `behind` and `front` as the polygons of the two children
+    fn split(behind: u32, front: u32, d_file: f32) -> Fixture {
+        let mut f = Fixture::base();
+        f.node(4, 0, -1, [0.0; 4], &[], 0);
+        f.node(1, 2, 3, [0.0, 0.0, 1.0, d_file], &[], 0);
+        f.node(0, -1, -1, [0.0; 4], &[behind], 1);
+        f.node(0, -1, -1, [0.0; 4], &[front], 1);
+        f
+    }
+    fn model(&self) -> Model<'_> {
+        Model {
+            vertices: &self.vertices,
+            poly_loop_start: &self.poly_loop_start,
+            loop_vertex: &self.loop_vertex,
+            poly_plane: &self.poly_plane,
+            poly_translucent: &self.poly_translucent,
+            node_type: &self.node_type,
+            node_a: &self.node_a,
+            node_b: &self.node_b,
+            node_plane: &self.node_plane,
+            node_list_start: &self.node_list_start,
+            node_list: &self.node_list,
+            node_before: &self.node_before,
+            subobj_node: &self.subobj_node,
+        }
+    }
+}
+
+#[test]
+fn list_far_then_near_is_clean() {
+    let v = certify(&Fixture::one_list(&[0, 1]).model(), &Traversal::h0());
+    assert_eq!((v.hard.len(), v.structure.len()), (0, 0), "{v:?}");
+}
+
+#[test]
+fn list_near_then_far_is_a_hard_violation() {
+    let v = certify(&Fixture::one_list(&[1, 0]).model(), &Traversal::h0());
+    assert_eq!(v.hard, vec![(1, 0)]);
+}
+
+#[test]
+fn reverse_list_order_flips_the_verdict() {
+    let t = Traversal { list_reverse: true, ..Traversal::h0() };
+    assert_eq!(certify(&Fixture::one_list(&[1, 0]).model(), &t).hard.len(), 0);
+    assert_eq!(certify(&Fixture::one_list(&[0, 1]).model(), &t).hard.len(), 1);
+}
+
+#[test]
+fn opaque_near_polygon_is_not_order_sensitive_under_zbuffer() {
+    let mut f = Fixture::one_list(&[1, 0]);
+    f.poly_translucent = vec![true, false]; // B (nearer, drawn first) is opaque
+    let t = Traversal { zbuffer_opaque: true, ..Traversal::h0() };
+    assert_eq!(certify(&f.model(), &t).hard.len(), 0);
+    assert_eq!(certify(&f.model(), &Traversal::h0()).hard.len(), 1);
+}
+
+#[test]
+fn split_with_each_polygon_on_its_side_is_clean() {
+    let v = certify(&Fixture::split(0, 1, -0.5).model(), &Traversal::h0());
+    assert_eq!((v.hard.len(), v.structure.len()), (0, 0), "{v:?}");
+}
+
+#[test]
+fn split_with_swapped_children_is_caught() {
+    let v = certify(&Fixture::split(1, 0, -0.5).model(), &Traversal::h0());
+    assert_eq!(v.hard.len(), 2, "{v:?}");
+}
+
+#[test]
+fn flipped_d_sign_is_caught() {
+    let t = Traversal { plane_d_sign: -1, ..Traversal::h0() };
+    assert!(!certify(&Fixture::split(0, 1, -0.5).model(), &t).hard.is_empty());
+    assert!(certify(&Fixture::split(0, 1, 0.5).model(), &t).hard.is_empty());
+}
+
+#[test]
+fn eye_front_first_front_swaps_the_roles_of_the_children() {
+    let t = Traversal { eye_front_first_behind: false, ..Traversal::h0() };
+    assert!(certify(&Fixture::split(1, 0, -0.5).model(), &t).hard.is_empty());
+    assert!(!certify(&Fixture::split(0, 1, -0.5).model(), &t).hard.is_empty());
+}
+
+#[test]
+fn before_list_polygon_that_hides_a_child_polygon_is_caught() {
+    // split node carries B (the nearer one) in pgons_before, A sits in a child
+    let mut f = Fixture::base();
+    f.vertices.extend(quad(-1.0)); // C at z = -1, so both children are non-empty
+    f.loop_vertex.extend(8..12);
+    f.poly_loop_start.push(12);
+    f.poly_plane.push([0.0, 0.0, 1.0, 1.0]);
+    f.poly_translucent.push(true);
+    f.node(4, 0, -1, [0.0; 4], &[], 0);
+    f.node(1, 2, 3, [0.0, 0.0, 1.0, 0.5], &[1], 1); // plane z = -0.5, before = [B]
+    f.node(0, -1, -1, [0.0; 4], &[2], 1);
+    f.node(0, -1, -1, [0.0; 4], &[0], 1);
+    let v = certify(&f.model(), &Traversal::h0());
+    assert!(v.hard.contains(&(1, 0)), "{v:?}");
+}
+
+#[test]
+fn fork_node_carries_no_order_and_missing_polygons_are_structure_errors() {
+    let mut f = Fixture::base();
+    f.node(4, 0, -1, [0.0; 4], &[], 0);
+    f.node(1, 0, 0, [0.0; 4], &[0], 1); // fork: zero plane; polygon 1 is in no list
+    let v = certify(&f.model(), &Traversal::h0());
+    assert_eq!(v.hard.len(), 0);
+    assert_eq!(v.structure.len(), 1, "{v:?}");
+}
+
+#[test]
+fn warp_inside_the_band_is_counted_as_band_not_hard() {
+    // A is warped by +-0.01 around its stored plane z = 0; B lies at z = 0.005 and is listed
+    // first. B's corners are "behind" A's high corners only inside A's warp band.
+    let mut f = Fixture::one_list(&[0, 1]);
+    f.vertices[0][2] = 0.01;
+    f.vertices[2][2] = 0.01;
+    f.vertices[1][2] = -0.01;
+    f.vertices[3][2] = -0.01;
+    for v in &mut f.vertices[4..8] {
+        v[2] = -0.005;
+    }
+    f.poly_plane[1] = [0.0, 0.0, 1.0, 0.005];
+    // A drawn first, then B. A can hide B only through its warp: B has vertices 0.005 behind
+    // A's plane (inside w = eps + 0.01) and A has vertices 0.015 in front of B's plane.
+    let v = certify(&f.model(), &Traversal::h0());
+    assert_eq!(v.hard.len(), 0, "{v:?}");
+    assert_eq!(v.band, 1, "{v:?}");
+}
