@@ -411,7 +411,7 @@ this).
   names, plugin from 6992df1 (installs, `--installed` 0 failed in both). order_check on 48 full/free files:
   40 clean, 8 = subobjects variants with the expected 21 knob/door pairs. Changed vs v6: subobjects family and
   doors (sizes), feat (order, same size).
-- Stale: core.md line ~315 says free planes only with `params.free_planes = 1` (D's note). Queue for C.
+- core.md free-plane sources fixed by C (74f2a6c, docs only, merged).
 
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
