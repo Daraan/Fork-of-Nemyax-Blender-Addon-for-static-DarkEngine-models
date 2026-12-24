@@ -145,6 +145,9 @@ def get_mesh(obj, materials, face_src=None, triangulate=()): # and tweak materia
         if triangulate:  # repair on this temporary copy, never on the user's mesh
             bad = [f for f in bm.faces if face_src[f[src]] in triangulate]
             bmesh.ops.triangulate(bm, faces=bad)
+            # triangulate already sets each triangle's face normal; this refreshes the vertex
+            # normals too, as append_bmesh does for the root (children are not re-normalised)
+            bm.normal_update()
 
     strip_wires(bm) # goodbye, box tweak hack
     uvs = bm.loops.layers.uv.verify()
