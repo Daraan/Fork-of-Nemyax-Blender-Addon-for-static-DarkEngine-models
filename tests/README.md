@@ -41,6 +41,31 @@ New-Item -ItemType Directory -Force addon/dist | Out-Null
 & $B45 --command extension install-file -r user_default -e addon/dist/dark_bin-0.6.0.zip
 ```
 
+## BSP-tree wrapper (`tests/wrapper/`)
+
+Until the core's stub (M0) lands, `darkbsp` is the test fake `wrapper/fake_darkbsp.py`
+(strategy `none` only, plus hand-built Results).
+
+```powershell
+python tests/wrapper/test_encode.py   # Result path == .none fixtures; hand-built split Result round trip
+& $B45 -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_operator.py   # repo add-on
+```
+
+Zip with the core inside, built and validated by `tools/build_zip.py` (`--wheels DIR` for the
+native wheel; without it a stub-only zip from `--stub-src`, default `core/python/darkbsp`; without
+either the zip has no darkbsp). Today, a stub-only zip from the fake:
+
+```powershell
+$stub = "$env:TEMP\dark_bin_fake_stub\darkbsp"; New-Item -ItemType Directory -Force $stub | Out-Null
+Copy-Item tests/wrapper/fake_darkbsp.py "$stub\__init__.py"
+python tools/build_zip.py --blender $B45 --blender $B53 --stub-src $stub --out "$env:TEMP\dark_bin_dist"
+# per version, in a fresh isolated folder:
+$env:BLENDER_USER_RESOURCES = "$env:TEMP\dark_bin_install\4.5.18"
+& $B45 --command extension install-file -r user_default -e "$env:TEMP\dark_bin_dist\dark_bin-0.6.0.zip"
+& $B45 -b --python-exit-code 1 --python tests/wrapper/test_operator.py -- --installed
+& $B45 -b --python-exit-code 1 --python tests/blender/test_extension.py
+```
+
 ## Regenerating data
 
 - Fixtures (only when deliberately changing the baseline; they come from the minimally fixed main
@@ -63,3 +88,6 @@ New-Item -ItemType Directory -Force addon/dist | Out-Null
 | `test_regression.py` | byte regression (Blender or plain Python) |
 | `test_binreader.py` | reader round trip and consistency |
 | `test_json_models.py` | writer on the raw JSON models via `addon/dark_bin/testmodel.py` (structural) |
+| `wrapper/fake_darkbsp.py` | test-only darkbsp fake (replace with `core/python/darkbsp` at M0) |
+| `wrapper/test_encode.py` | Result encoder: fixture parity, split-node round trip (plain Python) |
+| `wrapper/test_operator.py` | BSP-tree export operator, report, repair, selection (Blender) |

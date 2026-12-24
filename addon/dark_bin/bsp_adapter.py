@@ -1,0 +1,161 @@
+"""The one module that talks to the `darkbsp` core (docs/design/core.md section 3). bpy-free.
+
+The core's interface is not frozen yet; every name from it is used here and nowhere else.
+`darkbsp` comes from the wheel bundled in the extension (native, falling back to its own stub)
+or from the pure-Python stub wheel of a stub-only build (tools/build_zip.py). It is imported at
+call time, so the add-on registers and the legacy sorts work without it.
+"""
+
+import time
+from array import array
+from struct import unpack
+
+try:
+    from . import writer
+    from .bsp_encode import poly_plane_d
+except ImportError:  # plain-Python tests
+    import writer
+    from bsp_encode import poly_plane_d
+
+STRATEGIES = ("auto", "none", "greedy", "lookahead", "restarts", "baseline_old", "baseline_qbsp")
+# Traversal presets (core.md section 2). H0 is the core default; the own_lists variants are the
+# fallbacks core.md risk 2 names. Field values beyond these are the core's business.
+PRESETS = {
+    "H0": {},
+    "H0-before-only": {"own_lists": "before_only"},
+    "H0-untrusted": {"own_lists": "untrusted"},
+}
+MAX_BUDGET_S = 120.0
+# Options.planar_tol (core.md 8.1): allowed warp, off-plane distance / face diameter. The core's
+# test decides; the wrapper runs no planarity test of its own.
+DEFAULT_PLANAR_TOL = 0.01
+MAX_PLANAR_TOL = 0.1
+RESULT_FIELDS = (
+    "new_vertices", "new_vert_src", "new_vert_t", "new_vert_subobject",
+    "poly_loop_start", "loop_vertex", "loop_corner", "poly_source", "poly_offset",
+    "corner_src", "corner_t",
+    "node_type", "node_offset", "node_a", "node_b", "node_plane", "node_plane_poly",
+    "node_sphere", "node_list_start", "node_list", "node_before", "subobj_node")
+# report error codes the wrapper repairs by triangulating the faces (core.md 3.3 "Codes")
+REPAIRABLE = ("NOT_CONVEX", "NOT_PLANAR")
+HINTS = {
+    "NOT_CONVEX": "triangulate (Repair bad faces)",
+    "NOT_PLANAR": "triangulate (Repair bad faces), or raise Planarity tolerance",
+    "DEGENERATE": "dissolve or delete these faces; triangulating does not help",
+    "NON_FINITE": "NaN or infinite coordinates",
+    "PLANE_MISMATCH": "bug in the exporter, please report it",
+    "TOO_MANY_CORNERS": "split faces with more than 255 corners",
+    "MODE_UNSUPPORTED": "partial mode needs a traversal other than H0-untrusted",
+    "PGON_BUDGET": "too many polygon bytes: fewer or merged faces",
+    "NODE_BUDGET": "too many node bytes",
+}
+
+
+def load():
+    """The darkbsp module, or None if it is not installed."""
+    try:
+        import darkbsp
+    except ImportError:
+        return None
+    return darkbsp
+
+
+def default_mode():
+    bsp = load()
+    return bsp.DEFAULT_MODE if bsp else "full"
+
+
+def mesh_buffers(ir, flag_translucent):
+    """darkbsp.Mesh fields from the IR: subobjects concatenated in index order, planes = the
+    values the writer writes, sphere = the node sphere the writer writes."""
+    b = {k: array(t) for k, t in (("vertices", "f"), ("poly_loop_start", "I"),
+                                  ("loop_vertex", "I"), ("poly_flags", "B"),
+                                  ("poly_subobject", "I"), ("subobj_parent", "i"),
+                                  ("subobj_sphere", "f"), ("subobj_anchor", "f"),
+                                  ("poly_planes", "f"))}
+    b["poly_loop_start"].append(0)
+    mats = ir["materials"]
+    base = 0
+    for s, sub in enumerate(ir["subobjects"]):
+        vs = sub["vertices"]
+        for v in vs:
+            b["vertices"].extend(v)
+        for p in sub["polygons"]:
+            b["loop_vertex"].extend(base + i for i in p["v"])
+            b["poly_loop_start"].append(len(b["loop_vertex"]))
+            transparent = p["mat"] < len(mats) and mats[p["mat"]].get("transparent")
+            b["poly_flags"].append(flag_translucent if transparent else 0)
+            b["poly_subobject"].append(s)
+            b["poly_planes"].extend(list(p["normal"]) + [poly_plane_d(p, vs)])
+        b["subobj_parent"].append(-1 if sub["parent"] is None else sub["parent"])
+        b["subobj_sphere"].extend(unpack("<4f", writer.encode_sphere(*writer._local_bbox(vs))))
+        m = sub["matrix"]
+        b["subobj_anchor"].extend([0.0] * 3 if s == 0 else [m[0][3], m[1][3], m[2][3]])
+        base += len(vs)
+    return b
+
+
+def build(ir, mode=None, strategy="auto", time_budget_s=5.0, preset="H0",
+          planar_tol=DEFAULT_PLANAR_TOL):
+    """Run darkbsp.build on the IR. Returns (result as a dict of lists, report dict).
+    Raises ImportError if darkbsp is missing."""
+    bsp = load()
+    if bsp is None:
+        raise ImportError("darkbsp is not installed (extension built without the core)")
+    budget = min(max(float(time_budget_s), 0.0), MAX_BUDGET_S)
+    options = bsp.Options(mode=mode or bsp.DEFAULT_MODE, strategy=strategy,
+                          time_budget_ms=round(budget * 1000), planar_tol=float(planar_tol),
+                          traversal=bsp.Traversal(name=preset, **PRESETS[preset]))
+    mesh = bsp.Mesh(**mesh_buffers(ir, bsp.FLAG_TRANSLUCENT))
+    t0 = time.perf_counter()
+    res = bsp.build(mesh, options)
+    wall_ms = (time.perf_counter() - t0) * 1000.0
+    out = {k: getattr(res, k).tolist() for k in RESULT_FIELDS}
+    report = dict(res.report)
+    report.setdefault("backend", bsp.BACKEND)
+    report["wall_ms"] = wall_ms
+    return out, report
+
+
+def repairable_polys(report):
+    return sorted({p for e in report.get("errors", []) if e.get("code") in REPAIRABLE
+                   for p in e.get("polys", [])})
+
+
+def report_lines(report, summary=None):
+    """Human-readable export report. `report`: core report (or {} for the legacy sorts);
+    `summary`: binreader.summary() of the written file, if one was written."""
+    lines = []
+    backend = report.get("backend", "none (legacy sort)")
+    if backend != "native" and report:
+        backend += "  (NOT the native core: no real BSP sorting)"
+    lines.append(f"backend: {backend}")
+    b = report.get("budgets", {})
+    pgon = summary["polygon_bytes"] if summary else b.get("pgon_bytes")
+    node = summary["node_bytes"] if summary else b.get("node_bytes")
+    if pgon is not None:
+        lines.append(f"polygon bytes: {pgon} / 65535" + ("  OVER" if pgon > 65535 else ""))
+    if node is not None:
+        lines.append(f"node bytes: {node} / 65535" + ("  OVER" if node > 65535 else ""))
+    c = report.get("counts", {})
+    faces = summary["polygons"] if summary else c.get("polys_out")
+    faces_in = c.get("polys_in")
+    lines.append(f"faces: {faces}" + (f" (in {faces_in})" if faces_in is not None else "")
+                 + f", vertices: {summary['vertices'] if summary else b.get('verts')}"
+                 + f", cuts: {c.get('cuts', 0)}"
+                 + f", tree depth: {c.get('depth_max', summary['tree_depth'] if summary else '?')}")
+    if c.get("max_off_plane"):
+        lines.append(f"largest face warp (off-plane distance): {c['max_off_plane']:.4g}")
+    if report and not report.get("built", True):
+        lines.append("not built: fix the errors below")
+    if "wall_ms" in report:
+        lines.append(f"runtime: {report['wall_ms']:.0f} ms (strategy {report.get('strategy_used', '?')},"
+                     f" mode {report.get('mode', '?')}, traversal {report.get('traversal', {}).get('name', '?')})")
+    for kind in ("errors", "warnings"):
+        for e in report.get(kind, []):
+            polys = e.get("polys", [])
+            hint = f" -> {HINTS[e.get('code')]}" if kind == "errors" and e.get("code") in HINTS else ""
+            lines.append(f"{kind[:-1]}: {e.get('code')} {e.get('msg', '')}{hint}"
+                         + (f" (polygons {', '.join(map(str, polys[:10]))}"
+                            f"{'...' if len(polys) > 10 else ''})" if polys else ""))
+    return lines

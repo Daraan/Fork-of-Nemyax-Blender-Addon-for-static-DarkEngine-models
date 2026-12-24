@@ -3,11 +3,12 @@
 Based on nemyax's exporter and the Daraan fork 0.5.7 (io_scene_dark_bin.py on main).
 """
 
+import bmesh
 import bpy
-from bpy.props import BoolProperty, EnumProperty, StringProperty
+from bpy.props import BoolProperty, EnumProperty, FloatProperty, StringProperty
 from bpy_extras.io_utils import ExportHelper, ImportHelper, path_reference_mode
 
-from . import export_bin, import_bin
+from . import bsp_adapter, export_bin, import_bin
 
 
 class ImportDarkBin(bpy.types.Operator, ImportHelper):
@@ -92,8 +93,40 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
                            " use only if you need transparency support", 'NLA', 1),
             ("vgs", "By vertex group",
              "Follow the alphabetical order of vertex group names", 'GROUP_VERTEX', 2),
-            ("none", "Don't sort", "", 'BLANK', 3)),
+            ("none", "Don't sort", "", 'BLANK', 3),
+            ("tree", "BSP tree (darkbsp)",
+             "Sort with the darkbsp core: a real BSP tree with few cuts", 'NONE', 4)),
         default="vgs")
+    bsp_mode: EnumProperty(
+        name="Mode",
+        items=(("default", "Core default", "darkbsp.DEFAULT_MODE (full until the engine's"
+                                           " z-buffer is confirmed)"),
+               ("full", "Full", "Order every polygon"),
+               ("partial", "Partial", "Order translucent polygons only; needs the z-buffer")),
+        default="default")
+    bsp_strategy: EnumProperty(
+        name="Strategy",
+        items=[(s, s, "") for s in bsp_adapter.STRATEGIES],
+        default="auto")
+    bsp_time_budget: FloatProperty(
+        name="Search budget (s)",
+        default=5.0, min=0.0, max=bsp_adapter.MAX_BUDGET_S,
+        description="Time cap for the search when the greedy tree does not fit (auto, restarts)")
+    bsp_traversal: EnumProperty(
+        name="Traversal",
+        items=[(p, p, "Engine traversal model preset") for p in bsp_adapter.PRESETS],
+        default="H0")
+    bsp_repair: BoolProperty(
+        name="Repair bad faces",
+        default=True,
+        description="Triangulate non-planar / non-convex faces on a temporary copy (never the"
+                    " scene's mesh) and build again")
+    bsp_planar_tol: FloatProperty(
+        name="Planarity tolerance",
+        default=bsp_adapter.DEFAULT_PLANAR_TOL, min=0.0, max=bsp_adapter.MAX_PLANAR_TOL,
+        precision=3, step=0.1,
+        description="Allowed warp of a face: off-plane distance / face diameter (0 = strict)."
+                    " Warped faces within it are kept as they are")
     use_origin: EnumProperty(
         name="Origin",
         items=(
@@ -119,6 +152,14 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         layout.prop(self, 'node_texture', icon='FILE_IMAGE')
         for prop in ('sorting', 'use_origin', 'export_filter'):
             layout.prop(self, prop)
+        if self.sorting == 'tree':
+            box = layout.box()
+            bsp = bsp_adapter.load()
+            box.label(text=f"darkbsp backend: {bsp.BACKEND}" if bsp else "darkbsp missing",
+                      icon='NONE' if bsp and bsp.BACKEND == "native" else 'ERROR')
+            for prop in ('bsp_mode', 'bsp_strategy', 'bsp_time_budget', 'bsp_traversal', 'bsp_repair',
+                         'bsp_planar_tol'):
+                box.prop(self, prop)
         layout.separator()
         layout.label(text="-- Objects to be exported --")
         for o in export_bin.get_objs_toexport(self.export_filter):
@@ -131,12 +172,84 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             'use_origin': self.use_origin,
             'sorting': self.sorting,
             'export_filter': self.export_filter,
-            'node_texture': self.node_texture}
+            'node_texture': self.node_texture,
+            'bsp_mode': self.bsp_mode,
+            'bsp_strategy': self.bsp_strategy,
+            'bsp_time_budget': self.bsp_time_budget,
+            'bsp_traversal': self.bsp_traversal,
+            'bsp_repair': self.bsp_repair,
+            'bsp_planar_tol': self.bsp_planar_tol}
         msg, result = export_bin.do_export(self.filepath, options)
+        lines = export_bin.LAST_REPORT["lines"]
+        for line in lines:
+            print("[dark_bin]", line)
+        self.report({'INFO'}, "\n".join(lines))
         if result == {'CANCELLED'}:
             self.report({'ERROR'}, msg)
         print(msg)
         return result
+
+
+class SelectDarkBinPolys(bpy.types.Operator):
+    '''Select the faces behind polygon ids of the last export report'''
+    bl_idname = "dark_bin.select_polys"
+    bl_label = "Select faces"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    ids: StringProperty(name="Polygon ids", description="Comma-separated, as in the report")
+
+    def execute(self, context):
+        face_ids = export_bin.LAST_REPORT["face_ids"]
+        want = {}
+        for tok in self.ids.replace(" ", "").split(","):
+            if tok.isdigit() and int(tok) < len(face_ids):
+                name, fi = face_ids[int(tok)]
+                want.setdefault(name, set()).add(fi)
+        objs = [bpy.data.objects.get(n) for n in want]
+        objs = [o for o in objs if o is not None and o.type == 'MESH']
+        if not objs:
+            self.report({'WARNING'}, "No faces found for these ids (scene changed since export?)")
+            return {'CANCELLED'}
+        if context.object and context.object.mode != 'OBJECT':
+            bpy.ops.object.mode_set(mode='OBJECT')
+        for o in context.view_layer.objects:
+            o.select_set(o in objs)
+        context.view_layer.objects.active = objs[0]
+        bpy.ops.object.mode_set(mode='EDIT')
+        bpy.ops.mesh.select_mode(type='FACE')
+        missed = 0
+        for o in objs:
+            bm = bmesh.from_edit_mesh(o.data)
+            bm.faces.ensure_lookup_table()
+            for f in bm.faces:
+                f.select_set(False)
+            for fi in want[o.name]:
+                if fi < len(bm.faces):
+                    bm.faces[fi].select_set(True)
+                else:
+                    missed += 1
+            bmesh.update_edit_mesh(o.data)
+        if missed:  # face ids are those of the evaluated mesh (modifiers can renumber them)
+            self.report({'WARNING'}, f"{missed} face(s) not found: modifiers change face numbering")
+        return {'FINISHED'}
+
+
+class DARKBIN_PT_report(bpy.types.Panel):
+    bl_label = "Dark BIN export report"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = "Dark BIN"
+
+    def draw(self, context):
+        rep = export_bin.LAST_REPORT
+        if not rep["lines"]:
+            self.layout.label(text="No export yet in this session.")
+        for line in rep["lines"]:
+            self.layout.label(text=line)
+        for code, polys in rep["items"]:
+            op = self.layout.operator(SelectDarkBinPolys.bl_idname,
+                                      text=f"Select {code} ({len(polys)})", icon='RESTRICT_SELECT_OFF')
+            op.ids = ",".join(map(str, polys))
 
 
 def menu_func_import_bin(self, context):
@@ -147,9 +260,12 @@ def menu_func_export_bin(self, context):
     self.layout.operator(ExportDarkBin.bl_idname, text="Dark Engine Static Model (.bin)")
 
 
+CLASSES = (ImportDarkBin, ExportDarkBin, SelectDarkBinPolys, DARKBIN_PT_report)
+
+
 def register():
-    bpy.utils.register_class(ImportDarkBin)
-    bpy.utils.register_class(ExportDarkBin)
+    for c in CLASSES:
+        bpy.utils.register_class(c)
     bpy.types.TOPBAR_MT_file_import.append(menu_func_import_bin)
     bpy.types.TOPBAR_MT_file_export.append(menu_func_export_bin)
 
@@ -157,5 +273,5 @@ def register():
 def unregister():
     bpy.types.TOPBAR_MT_file_export.remove(menu_func_export_bin)
     bpy.types.TOPBAR_MT_file_import.remove(menu_func_import_bin)
-    bpy.utils.unregister_class(ExportDarkBin)
-    bpy.utils.unregister_class(ImportDarkBin)
+    for c in reversed(CLASSES):
+        bpy.utils.unregister_class(c)

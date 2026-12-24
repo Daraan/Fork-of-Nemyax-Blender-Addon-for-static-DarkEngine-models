@@ -155,8 +155,9 @@ def _encode_geometry(sub, offs):
     for p in polys:
         mat = pack("<H", p["mat"])
         lts = []
-        for vi, uv in zip(p["v"], p["uv"]):
-            lt = mat + pack("<H", v_bin[vi]) + pack_light(vnormals[vi])
+        # "ln": optional per-corner light normals (BSP fragments), else the vertex normals
+        for vi, uv, ln in zip(p["v"], p["uv"], p.get("ln") or [vnormals[i] for i in p["v"]]):
+            lt = mat + pack("<H", v_bin[vi]) + pack_light(ln)
             lts.append(lt_index.setdefault(lt, len(lt_index)))
             uv_index.setdefault(tuple(uv), len(uv_index))
         corner_lt.append(lts)
@@ -176,7 +177,8 @@ def _encode_geometry(sub, offs):
     for fi, (p, lts) in enumerate(zip(polys, corner_lt)):
         tx = p["mat"]
         n_idx = offs.n + n_index[pack("<3f", *p["normal"])]
-        d = find_d(p["normal"], [vertices[i] for i in p["v"]])
+        # "d": optional plane constant (BSP fragments keep their source polygon's plane)
+        d = p["d"] if "d" in p else find_d(p["normal"], [vertices[i] for i in p["v"]])
         corners = list(reversed(range(len(p["v"]))))  # engine winding is reversed
         vs = b"".join(pack("<H", v_bin[p["v"][c]]) for c in corners)
         ls = b"".join(pack("<H", offs.lt + lts[c]) for c in corners)
@@ -192,6 +194,7 @@ def _encode_geometry(sub, offs):
         "records": records,
         "v_off": offs.v, "lt_off": offs.lt, "n_off": offs.n,
         "num_v": len(v_index), "num_lt": len(lt_index), "num_n": len(n_index),
+        "n_index": n_index,
     }
     offs.v += len(v_index)
     offs.uv += len(uv_index)
@@ -328,21 +331,35 @@ def _encode_header(ir, names0, counts, max_poly_radius, offsets):
         b"\x00\x00"])         # number of meshes
 
 
-def build_bin(ir):
-    """Return the .bin bytes for an IR dict. Raises BinLimitError if a field overflows."""
+PGON_LIMIT = NODE_LIMIT = 65535  # conservative chunk budgets (docs/research/format.md section 1)
+
+
+def build_bin(ir, encode_nodes=None):
+    """Return the .bin bytes for an IR dict. Raises BinLimitError if a field overflows.
+
+    encode_nodes(records, geos) -> (node chunk bytes, node_start per subobject) replaces the
+    legacy node layout (BSP trees, bsp_encode.py). Then both chunks must also fit the
+    conservative budgets: polygon bytes <= 65535 and node bytes <= 65535."""
     try:
-        return _build_bin(ir)
+        return _build_bin(ir, encode_nodes)
     except struct.error as e:
         raise BinLimitError(f"model too large for the .bin format: {e}") from e
 
 
-def _build_bin(ir):
+def _build_bin(ir, encode_nodes=None):
     subs = ir["subobjects"]
     children, prev_sibling = _tree(subs)
     offs = _Offsets()
     geos = [_encode_geometry(s, offs) for s in subs]
     records = [g["records"] for g in geos]
-    nodes_bs, node_offs = _encode_nodes(subs, children, records)
+    if encode_nodes is None:
+        nodes_bs, node_offs = _encode_nodes(subs, children, records)
+    else:
+        nodes_bs, node_offs = encode_nodes(records, geos)
+        pgon_bytes = sum(len(r) for rs in records for r in rs)
+        if pgon_bytes > PGON_LIMIT or len(nodes_bs) > NODE_LIMIT:
+            raise BinLimitError(f"over budget: polygon bytes {pgon_bytes}/{PGON_LIMIT},"
+                                f" node bytes {len(nodes_bs)}/{NODE_LIMIT}")
     mats_bs, aux_bs = _encode_materials(ir["materials"])
     names = encode_names([s["name"] for s in subs], 8)
     subs_bs = _encode_subobjects(subs, children, prev_sibling, geos, node_offs, names)
