@@ -155,6 +155,10 @@ this).
 - **Verified by me** on 456ce9d (2026-12-24): plain Python 3.15 regression 45/45, binreader 41/41,
   json models 10/10, test_encode 0 failed; Blender 4.5.18 and 5.3.1 `tests/wrapper/test_operator.py`
   0 failed, exit 0. After the merge: regression 45/45 and test_encode pass.
+- Review fixes (user-run code review in D's session): 5c5278c (bad child ids and out-of-range
+  Result ids now raise EncodeError), becca6c (normal_update after repair, test for repair in child
+  subobjects; finding #1 turned out a false positive). Merged as a9a871e. I verified test_encode, and
+  test_operator in 4.5.18 + 5.3.1: exit 0. Zip install not re-run since 456ce9d.
 - Not verified: zip install (D reports pass), the native core, the real stub, cuts through the
   operator in Blender, GUI drawing, the light-normal fallback (no dedicated test).
 
@@ -184,4 +188,4 @@ this).
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
 | A  | done (S0 session, idle) | cleanup/a 580a6d8 | merged into task branch |
 | C  | idle, design refined (07e30db) | core/bsp | waits for user design approval |
-| D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper 456ce9d | merged as 5416a6a; switch fake to C's stub at M0 |
+| D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper becca6c | merged as a9a871e; switch fake to C's stub at M0 |
