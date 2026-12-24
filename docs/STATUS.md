@@ -182,6 +182,20 @@ this).
    a normal fix that changes existing fixtures goes back to the user. C was told about coplanar
    opposite-facing duplicates from DBL.
 
+### D WIP port (done 2026-12-24; addon/wrapper 3f69c79, merged as 3891037)
+- Switches, default on: `bright_faces` (type 0x03 for materials with a truthy `bright`),
+  `double_sided` (DBL copies made in the IR before any sort or build, in every subobject),
+  `custom_props` (TRANSP/ILLUM when the material has no Principled shader). The -0.0 fix
+  (`writer.FIX_ZERO_NORMALS`) is off and waiting for the user (I recommend on).
+- The new `features`/`features_off` fixtures come from our own exporter (identical in 4.5.18 and
+  5.3.1). No existing .bin fixture changed.
+- **Verified by me** on 3f69c79: plain Python regression 51/51, binreader 47/47, json 11/11,
+  test_encode + test_features pass, generator reproduces; Blender 4.5.18 + 5.3.1 regression 51/51,
+  test_operator 0 failed, all exit 0.
+- -0.0 confirmed in the bytes: `00000080` vs `00000000`. Duplicate normal entries (for example
+  nested_glass_boxes.bsp entries 5 and 6) exist only because of the sign bit.
+- Not verified: DromEd drawing of DBL, bright and TRANSP; splits through DBL copies (fake core).
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
@@ -196,5 +210,5 @@ this).
 | B2 | done | none | `docs/research/algorithms.md` |
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
 | A  | done (S0 session, stopped) | cleanup/a 580a6d8 | merged into task branch |
-| C  | implementing (user approved 2026-12-24) | core/bsp | M0 stub, M1, checker, greedy+none, bench, rest |
+| C  | blocked: its auto-mode check wants the user's go-ahead in C's own session | core/bsp dbeda19 | M0 files written, not run or committed |
 | D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper becca6c | merged as a9a871e; switch fake to C's stub at M0 |
