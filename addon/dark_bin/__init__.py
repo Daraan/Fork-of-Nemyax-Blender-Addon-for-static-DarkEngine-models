@@ -121,6 +121,12 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         default=True,
         description="Triangulate non-planar / non-convex faces on a temporary copy (never the"
                     " scene's mesh) and build again")
+    bsp_planar_tol: FloatProperty(
+        name="Planarity tolerance",
+        default=bsp_adapter.DEFAULT_PLANAR_TOL, min=0.0, max=bsp_adapter.MAX_PLANAR_TOL,
+        precision=3, step=0.1,
+        description="Allowed warp of a face: off-plane distance / face diameter (0 = strict)."
+                    " Warped faces within it are kept as they are")
     use_origin: EnumProperty(
         name="Origin",
         items=(
@@ -151,7 +157,8 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             bsp = bsp_adapter.load()
             box.label(text=f"darkbsp backend: {bsp.BACKEND}" if bsp else "darkbsp missing",
                       icon='NONE' if bsp and bsp.BACKEND == "native" else 'ERROR')
-            for prop in ('bsp_mode', 'bsp_strategy', 'bsp_time_budget', 'bsp_traversal', 'bsp_repair'):
+            for prop in ('bsp_mode', 'bsp_strategy', 'bsp_time_budget', 'bsp_traversal', 'bsp_repair',
+                         'bsp_planar_tol'):
                 box.prop(self, prop)
         layout.separator()
         layout.label(text="-- Objects to be exported --")
@@ -170,7 +177,8 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             'bsp_strategy': self.bsp_strategy,
             'bsp_time_budget': self.bsp_time_budget,
             'bsp_traversal': self.bsp_traversal,
-            'bsp_repair': self.bsp_repair}
+            'bsp_repair': self.bsp_repair,
+            'bsp_planar_tol': self.bsp_planar_tol}
         msg, result = export_bin.do_export(self.filepath, options)
         lines = export_bin.LAST_REPORT["lines"]
         for line in lines:

@@ -26,14 +26,29 @@ PRESETS = {
     "H0-untrusted": {"own_lists": "untrusted"},
 }
 MAX_BUDGET_S = 120.0
+# Options.planar_tol (core.md 8.1): allowed warp, off-plane distance / face diameter. The core's
+# test decides; the wrapper runs no planarity test of its own.
+DEFAULT_PLANAR_TOL = 0.01
+MAX_PLANAR_TOL = 0.1
 RESULT_FIELDS = (
     "new_vertices", "new_vert_src", "new_vert_t", "new_vert_subobject",
     "poly_loop_start", "loop_vertex", "loop_corner", "poly_source", "poly_offset",
     "corner_src", "corner_t",
     "node_type", "node_offset", "node_a", "node_b", "node_plane", "node_plane_poly",
     "node_sphere", "node_list_start", "node_list", "node_before", "subobj_node")
-# report error codes the wrapper repairs by triangulating the faces (codes assumed, see above)
+# report error codes the wrapper repairs by triangulating the faces (core.md 3.3 "Codes")
 REPAIRABLE = ("NOT_CONVEX", "NOT_PLANAR")
+HINTS = {
+    "NOT_CONVEX": "triangulate (Repair bad faces)",
+    "NOT_PLANAR": "triangulate (Repair bad faces), or raise Planarity tolerance",
+    "DEGENERATE": "dissolve or delete these faces; triangulating does not help",
+    "NON_FINITE": "NaN or infinite coordinates",
+    "PLANE_MISMATCH": "bug in the exporter, please report it",
+    "TOO_MANY_CORNERS": "split faces with more than 255 corners",
+    "MODE_UNSUPPORTED": "partial mode needs a traversal other than H0-untrusted",
+    "PGON_BUDGET": "too many polygon bytes: fewer or merged faces",
+    "NODE_BUDGET": "too many node bytes",
+}
 
 
 def load():
@@ -80,7 +95,8 @@ def mesh_buffers(ir, flag_translucent):
     return b
 
 
-def build(ir, mode=None, strategy="auto", time_budget_s=5.0, preset="H0"):
+def build(ir, mode=None, strategy="auto", time_budget_s=5.0, preset="H0",
+          planar_tol=DEFAULT_PLANAR_TOL):
     """Run darkbsp.build on the IR. Returns (result as a dict of lists, report dict).
     Raises ImportError if darkbsp is missing."""
     bsp = load()
@@ -88,7 +104,7 @@ def build(ir, mode=None, strategy="auto", time_budget_s=5.0, preset="H0"):
         raise ImportError("darkbsp is not installed (extension built without the core)")
     budget = min(max(float(time_budget_s), 0.0), MAX_BUDGET_S)
     options = bsp.Options(mode=mode or bsp.DEFAULT_MODE, strategy=strategy,
-                          time_budget_ms=round(budget * 1000),
+                          time_budget_ms=round(budget * 1000), planar_tol=float(planar_tol),
                           traversal=bsp.Traversal(name=preset, **PRESETS[preset]))
     mesh = bsp.Mesh(**mesh_buffers(ir, bsp.FLAG_TRANSLUCENT))
     t0 = time.perf_counter()
@@ -117,8 +133,10 @@ def report_lines(report, summary=None):
     b = report.get("budgets", {})
     pgon = summary["polygon_bytes"] if summary else b.get("pgon_bytes")
     node = summary["node_bytes"] if summary else b.get("node_bytes")
-    lines.append(f"polygon bytes: {pgon} / 65535" + ("  OVER" if pgon and pgon > 65535 else ""))
-    lines.append(f"node bytes: {node} / 65535" + ("  OVER" if node and node > 65535 else ""))
+    if pgon is not None:
+        lines.append(f"polygon bytes: {pgon} / 65535" + ("  OVER" if pgon > 65535 else ""))
+    if node is not None:
+        lines.append(f"node bytes: {node} / 65535" + ("  OVER" if node > 65535 else ""))
     c = report.get("counts", {})
     faces = summary["polygons"] if summary else c.get("polys_out")
     faces_in = c.get("polys_in")
@@ -126,13 +144,18 @@ def report_lines(report, summary=None):
                  + f", vertices: {summary['vertices'] if summary else b.get('verts')}"
                  + f", cuts: {c.get('cuts', 0)}"
                  + f", tree depth: {c.get('depth_max', summary['tree_depth'] if summary else '?')}")
+    if c.get("max_off_plane"):
+        lines.append(f"largest face warp (off-plane distance): {c['max_off_plane']:.4g}")
+    if report and not report.get("built", True):
+        lines.append("not built: fix the errors below")
     if "wall_ms" in report:
         lines.append(f"runtime: {report['wall_ms']:.0f} ms (strategy {report.get('strategy_used', '?')},"
                      f" mode {report.get('mode', '?')}, traversal {report.get('traversal', {}).get('name', '?')})")
     for kind in ("errors", "warnings"):
         for e in report.get(kind, []):
             polys = e.get("polys", [])
-            lines.append(f"{kind[:-1]}: {e.get('code')} {e.get('msg', '')}"
+            hint = f" -> {HINTS[e.get('code')]}" if kind == "errors" and e.get("code") in HINTS else ""
+            lines.append(f"{kind[:-1]}: {e.get('code')} {e.get('msg', '')}{hint}"
                          + (f" (polygons {', '.join(map(str, polys[:10]))}"
                             f"{'...' if len(polys) > 10 else ''})" if polys else ""))
     return lines

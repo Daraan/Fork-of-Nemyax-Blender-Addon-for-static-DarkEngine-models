@@ -3,8 +3,8 @@
 shortcut: replace with core/python/darkbsp when M0 lands. This fake covers only
 - strategy "none": one list per subobject in input order, legacy node layout (core.md 5.4);
   any other strategy falls back to "none" with a warning, as the planned stub does;
-- budgets, counts and a planarity / convexity check that reports NOT_PLANAR / NOT_CONVEX
-  (codes assumed; core.md names only NOT_CONVEX);
+- budgets, counts and the input checks DEGENERATE / NOT_PLANAR (core.md 8.1 rule, eps
+  approximated as 1e-5 * max |coordinate|) / NOT_CONVEX, the OFF_PLANE warning, `built`;
 - `make_result()`, so tests can hand-build Results with split nodes and cut fragments.
 It never cuts and never builds a tree. Stdlib only, importable as `darkbsp`.
 """
@@ -60,6 +60,7 @@ class Options:
     pgon_limit: int = 65535
     node_limit: int = 65535
     self_check: bool = True
+    planar_tol: float = 0.01
     traversal: Traversal = Traversal()
     params: dict = field(default_factory=dict)
 
@@ -108,18 +109,33 @@ def make_result(report=None, **lists):
 NODE_SIZE = {0: 19, 1: 31, 2: 23, 4: 3}
 
 
-def _check_polys(m, P):
-    """NOT_PLANAR / NOT_CONVEX against poly_planes (fake-only check, tolerance 1e-4)."""
-    errors = {"NOT_PLANAR": [], "NOT_CONVEX": []}
+def _check_polys(m, P, planar_tol):
+    """DEGENERATE / NOT_PLANAR / NOT_CONVEX against poly_planes, and the OFF_PLANE faces.
+    Planarity as core.md 8.1: dev > max(eps, planar_tol * diameter), eps = 1e-5 * radius."""
+    errors = {"DEGENERATE": [], "NOT_PLANAR": [], "NOT_CONVEX": []}
+    off_plane, max_dev = [], 0.0
     v = m.vertices
+    eps = 1e-5 * max((abs(c) for c in v), default=0.0)
     for p in range(P):
         a, b = m.poly_loop_start[p], m.poly_loop_start[p + 1]
         pts = [tuple(v[3 * m.loop_vertex[i] + k] for k in range(3)) for i in range(a, b)]
         n = [m.poly_planes[4 * p + k] for k in range(3)]
         d = m.poly_planes[4 * p + 3]
-        if any(abs(sum(n[k] * q[k] for k in range(3)) + d) > 1e-4 for q in pts):
+        newell = [sum((pts[i - 1][(k + 1) % 3] - pts[i][(k + 1) % 3]) *
+                      (pts[i - 1][(k + 2) % 3] + pts[i][(k + 2) % 3]) for i in range(len(pts)))
+                  for k in range(3)]
+        if (len(set(pts)) < 3 or any(pts[i - 1] == pts[i] for i in range(len(pts)))
+                or sum(c * c for c in newell) < 1e-24):
+            errors["DEGENERATE"].append(p)
+            continue
+        dev = max(abs(sum(n[k] * q[k] for k in range(3)) + d) for q in pts)
+        diam = max(sum((x - y) ** 2 for x, y in zip(q, r)) ** 0.5 for q in pts for r in pts)
+        if dev > max(eps, planar_tol * diam):
             errors["NOT_PLANAR"].append(p)
             continue
+        if dev > eps:
+            off_plane.append(p)
+            max_dev = max(max_dev, dev)
         for i in range(len(pts)):
             q0, q1, q2 = pts[i - 2], pts[i - 1], pts[i]
             e1 = [q1[k] - q0[k] for k in range(3)]
@@ -129,7 +145,8 @@ def _check_polys(m, P):
             if sum(c[k] * n[k] for k in range(3)) < -1e-9:
                 errors["NOT_CONVEX"].append(p)
                 break
-    return [{"code": c, "polys": ps, "msg": f"{len(ps)} polygon(s)"} for c, ps in errors.items() if ps]
+    return ([{"code": c, "polys": ps, "msg": f"{len(ps)} polygon(s)"} for c, ps in errors.items() if ps],
+            off_plane, max_dev)
 
 
 def build(mesh, options=Options()):
@@ -143,7 +160,12 @@ def build(mesh, options=Options()):
     if options.strategy != "none":
         warnings.append({"code": "STRATEGY_FALLBACK", "polys": [],
                          "msg": f"strategy {options.strategy!r} not in the fake, used 'none'"})
-    errors = _check_polys(m, P) if m.poly_planes is not None else []
+    errors, off_plane, max_dev = (_check_polys(m, P, options.planar_tol) if m.poly_planes is not None
+                                  else ([], [], 0.0))
+    if off_plane:
+        warnings.append({"code": "OFF_PLANE", "polys": off_plane,
+                         "msg": f"{len(off_plane)} warped face(s) kept, worst {max_dev:.4g}"})
+    built = not errors
 
     by_sub = [[p for p in range(P) if m.poly_subobject[p] == s] for s in range(S)]
     order = [p for s in range(S) for p in by_sub[s]]
@@ -171,7 +193,7 @@ def build(mesh, options=Options()):
             rows.append((0, -1, -1, lst, s))
         elif len(kids) == 1:
             rows.append((2, ("sub", kids[0]), -1, lst, s))
-        else:  # dummy-split chain: behind = child, front = next split (last: last child)
+        else:  # fork chain (core.md 3.3): behind = child, front = next fork (last: last child)
             for i, k in enumerate(kids[:-1]):
                 nxt = ("sub", kids[-1]) if i == len(kids) - 2 else ("row", len(rows) + 1)
                 rows.append((1, ("sub", k), nxt, lst if i == 0 else [], s))
@@ -200,23 +222,30 @@ def build(mesh, options=Options()):
     node_bytes = noff
     V = len(m.vertices) // 3
     fits = pgon_bytes <= options.pgon_limit and node_bytes <= options.node_limit and V <= 65535
-    if not fits:
-        errors.append({"code": "OVER_BUDGET", "polys": [],
-                       "msg": f"pgon {pgon_bytes}/{options.pgon_limit}, node {node_bytes}/{options.node_limit}"})
+    if pgon_bytes > options.pgon_limit:
+        errors.append({"code": "PGON_BUDGET", "polys": [],
+                       "msg": f"{pgon_bytes}/{options.pgon_limit} bytes, over before any cut"})
+    if node_bytes > options.node_limit:
+        errors.append({"code": "NODE_BUDGET", "polys": [], "msg": f"{node_bytes}/{options.node_limit} bytes"})
+    if V > 65535:
+        errors.append({"code": "TOO_MANY_VERTS", "polys": [], "msg": f"{V} vertices"})
     n_types = lists["node_type"]
     report = {
-        "ok": not errors, "backend": BACKEND, "version": version(), "mode": options.mode,
+        "ok": not errors, "built": built, "backend": BACKEND, "version": version(), "mode": options.mode,
         "strategy_used": "none", "seed": options.seed, "restarts_done": 0,
         "traversal": {f: getattr(options.traversal, f) for f in Traversal.__dataclass_fields__},
         "budgets": {"pgon_bytes": pgon_bytes, "pgon_limit": options.pgon_limit,
                     "node_bytes": node_bytes, "node_limit": options.node_limit,
                     "verts": V, "vert_limit": 65535, "fits": fits},
         "counts": {"polys_in": P, "polys_out": P, "cuts": 0, "verts_new": 0,
-                   "split_nodes": 0, "raw_nodes": n_types.count(0), "call_nodes": n_types.count(2),
-                   "depth_max": 1, "depth_mean": 1.0},
+                   "split_nodes": 0, "fork_nodes": n_types.count(1), "raw_nodes": n_types.count(0),
+                   "call_nodes": n_types.count(2), "depth_max": 1, "depth_mean": 1.0,
+                   "max_off_plane": max_dev},
         "timing_ms": {"build": (time.perf_counter() - t0) * 1000.0},
-        "warnings": warnings, "errors": errors,
+        "self_check": None, "warnings": warnings, "errors": errors,
     }
+    if not built:  # geometry errors: no build, every array empty (core.md 3.3)
+        return make_result(report=report)
     return make_result(report=report, poly_loop_start=pls, loop_vertex=lv, loop_corner=lc,
                        poly_source=order, poly_offset=offs,
                        subobj_node=sub_row, **lists)

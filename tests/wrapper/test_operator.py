@@ -76,7 +76,7 @@ def report():
 
 # 1. tree path, strategy none == legacy fixtures; report filled
 for name in ("cube_opaque", "mixed", "crossing_planes", "nested_glass_boxes", "subobjects",
-             "subobjects_joints"):
+             "subobjects_joints", "dtrees_3b_lod"):
     result, path = export(name)
     with open(path, "rb") as f, open(os.path.join(cases.FIXTURES_DIR, name + ".none.bin"), "rb") as g:
         same = f.read() == g.read()
@@ -107,19 +107,16 @@ def bent_cube():
     return obj, bent
 
 
-# real model: DTrees has quads up to 0.008 off-plane; the fake flags them (tolerance 1e-4)
+# real model: DTrees has quads up to 0.008 off-plane, within the default planar_tol (core.md 8.1)
 result, path = export("dtrees_3b_lod")
 s = report()
-rep = [p for c, p in s["items"] if c == "REPAIRED"]
-data = open(path, "rb").read() if result == {"FINISHED"} else b""
-summ = dark_bin.binreader.summary(dark_bin.binreader.read_bin(data)) if data else {}
-with open(os.path.join(cases.FIXTURES_DIR, "dtrees_3b_lod.none.bin"), "rb") as f:
-    n_in = dark_bin.binreader.summary(dark_bin.binreader.read_bin(f.read()))["polygons"]
-check(result == {"FINISHED"} and rep and summ.get("polygons") == n_in - 140 + len(rep[0])
-      and summ.get("unreferenced_polygons") == 0,
-      f"dtrees_3b_lod: 140 faces repaired ({[len(p) for p in rep]} triangles), {n_in} -> "
-      f"{summ.get('polygons')} polygons, unreferenced {summ.get('unreferenced_polygons')}")
-
+check(result == {"FINISHED"} and any(c == "OFF_PLANE" for c, _ in s["items"])
+      and any(ln.startswith("largest face warp") for ln in s["lines"]),
+      f"dtrees_3b_lod: warped faces kept, OFF_PLANE and warp shown: {s['lines'][4:6]}")
+result, path = export("dtrees_3b_lod", bsp_planar_tol=0.0, bsp_repair=False)
+check("CANCELLED" in result and any(c == "NOT_PLANAR" for c, _ in report()["items"])
+      and any("raise Planarity tolerance" in ln for ln in report()["lines"]),
+      "dtrees_3b_lod, planar_tol 0, no repair: refused with NOT_PLANAR and the hint")
 
 by_name["bent_cube"] = (bent_cube, {})
 obj, bent = bent_cube()
@@ -158,6 +155,23 @@ check(result == {"FINISHED"} and any(c == "REPAIRED" and len(p) == 4 for c, p in
 result, path = export("concave", bsp_repair=False)
 check("CANCELLED" in result and ("NOT_CONVEX", [0]) in report()["items"],
       f"concave hexagon, no repair: NOT_CONVEX {report()['items']}")
+
+# degenerate quad (two corners at one position): not repairable, refused once, selectable
+def degenerate():
+    load_model.clear_scene()
+    me = bpy.data.meshes.new("D")
+    me.from_pydata([(0, 0, 0), (1, 0, 0), (1, 1, 0), (1, 1, 0), (0, 1, 0)], [],
+                   [(0, 1, 2, 3), (0, 1, 2, 4)])
+    bpy.context.collection.objects.link(bpy.data.objects.new("D", me))
+
+
+by_name["degenerate"] = (degenerate, {})
+result, path = export("degenerate")
+s = report()
+check("CANCELLED" in result and ("DEGENERATE", [0]) in s["items"]
+      and not any(c == "REPAIRED" for c, _ in s["items"])
+      and any("dissolve or delete" in ln for ln in s["lines"]),
+      f"degenerate face: refused without repair attempt: {s['items']}")
 
 # 5. darkbsp missing: clean refusal
 saved = sys.modules.get("darkbsp")

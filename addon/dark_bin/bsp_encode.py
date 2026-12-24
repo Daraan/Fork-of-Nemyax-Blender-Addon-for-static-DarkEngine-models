@@ -7,7 +7,9 @@ Input: the IR the Result was built from (docs/model_ir.md) and the Result as a d
 - apply_result: the IR with each subobject's polygons replaced by the output polygons in
   polygon-chunk order. Cut vertices are appended to their owner subobject. Fragments keep their
   source polygon's material, normal and plane d (bit for bit). UVs and light normals per corner
-  come from the corner derivation table (core.md 3.3); light normals are renormalised.
+  come from the corner derivation table (core.md 3.3); a derived light normal is normalised once
+  at the end (face normal if shorter than 1e-6). A cut vertex shared by corners with different
+  normals still gets one light entry per normal, because lights are per corner ("ln").
 - the node chunk is packed from the node table (core.md 3.3, docs/format_structs.md "Nodes");
   the writer's own polygon offsets must equal `poly_offset`, node offsets `node_offset`.
 """
@@ -37,7 +39,7 @@ def _lerp(a, b, t):
 
 def _unit(v, fallback):
     m = math.sqrt(sum(c * c for c in v))
-    return [c / m for c in v] if m > 1e-12 else list(fallback)
+    return [c / m for c in v] if m >= 1e-6 else list(fallback)
 
 
 def poly_plane_d(poly, vertices):
@@ -66,30 +68,26 @@ def apply_result(ir, res):
     for s, p in polys:
         uv_c += [list(uv) for uv in p["uv"]]
         ln_c += [list(subs_in[s]["normals"][v]) for v in p["v"]]
+    L = len(uv_c)
     cs, ct = res["corner_src"], res["corner_t"]
     for k, t in enumerate(ct):
         a, b = cs[2 * k], cs[2 * k + 1]
         _check(a < len(uv_c) and b < len(uv_c), f"derived corner {k} refers to a later corner")
         uv_c.append(_lerp(uv_c[a], uv_c[b], t))
-        ln_c.append(_unit(_lerp(ln_c[a], ln_c[b], t), ln_c[a]))
+        ln_c.append(_lerp(ln_c[a], ln_c[b], t))  # not normalised on the way (core.md 3.3)
 
     subs = [dict(sub, vertices=list(sub["vertices"]), normals=list(sub["normals"]), polygons=[])
             for sub in subs_in]
-    # global vertex id -> (subobject, local index); cut vertices go to their owner's range
+    # global vertex id -> (subobject, local index); cut vertices go to their owner's range.
+    # new_vert_src is never used for attributes: the core's vertex pool merges by position.
     where = [None] * (V + len(res["new_vert_t"]))
-    vnorm = [None] * len(where)
     for g in range(V):
         s = bisect_right(vert_base, g) - 1
         where[g] = (s, g - vert_base[s])
-        vnorm[g] = subs_in[s]["normals"][g - vert_base[s]]
-    nv, src = res["new_vertices"], res["new_vert_src"]
-    for k, (s, t) in enumerate(zip(res["new_vert_subobject"], res["new_vert_t"])):
-        a, b = src[2 * k], src[2 * k + 1]
-        _check(max(a, b) < V + k, f"new vertex {k} refers to a later vertex")
-        # light normals come per corner ("ln"); this entry only keeps "normals" parallel
-        vnorm[V + k] = _unit(_lerp(vnorm[a], vnorm[b], t), vnorm[a])
+    nv = res["new_vertices"]
+    for k, s in enumerate(res["new_vert_subobject"]):
         subs[s]["vertices"].append(nv[3 * k:3 * k + 3])
-        subs[s]["normals"].append(vnorm[V + k])
+        subs[s]["normals"].append(None)  # set from the first corner below
         where[V + k] = (s, len(subs[s]["vertices"]) - 1)
 
     pls, lv, lc = res["poly_loop_start"], res["loop_vertex"], res["loop_corner"]
@@ -99,15 +97,23 @@ def apply_result(ir, res):
         _check(s >= last_s, f"output polygon {q}: polygon chunk not grouped by subobject")
         last_s = s
         loops = range(pls[q], pls[q + 1])
+        _check(len(loops) <= 255, f"output polygon {q} has more than 255 corners")
         vs = [where[lv[i]] for i in loops]
         _check(all(vs_s == s for vs_s, _ in vs), f"output polygon {q} uses another subobject's vertex")
+        # input corners keep their vertex normal; derived ones are normalised once, here,
+        # falling back to the face normal when too short (core.md 3.3)
+        ln = [ln_c[c] if c < L else _unit(ln_c[c], p["normal"]) for c in (lc[i] for i in loops)]
+        normals = subs[s]["normals"]
+        for (_, i), n in zip(vs, ln):
+            if normals[i] is None:  # light entries come from "ln"; this only keeps "normals" filled
+                normals[i] = n
         subs[s]["polygons"].append({
             "v": [i for _, i in vs],
             "mat": p["mat"],
             "uv": [uv_c[lc[i]] for i in loops],
             "normal": p["normal"],
             "d": poly_plane_d(p, subs_in[s]["vertices"]),
-            "ln": [ln_c[lc[i]] for i in loops],
+            "ln": ln,
         })
     return dict(ir, subobjects=subs)
 
@@ -121,8 +127,8 @@ def _node_encoder(ir, res):
     def split_plane(i, geos):
         n, d = plane[4 * i:4 * i + 3], plane[4 * i + 3]
         if pp[i] < 0:
-            # Assumption (asked, core.md 3.3 is silent): -1 with a zero plane is main's
-            # dummy split (normal index 0, d 0). Free planes are not produced in version 1.
+            # fork node (core.md 3.3 "Fork nodes"): normal index 0, d 0.0. Free planes
+            # (-1 with a non-zero plane) are not produced in version 1.
             _check(not any(plane[4 * i:4 * i + 4]), f"node {i}: free split planes not supported")
             return 0, 0.0
         s, p = polys[pp[i]]
