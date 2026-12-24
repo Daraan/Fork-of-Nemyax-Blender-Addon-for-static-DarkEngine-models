@@ -368,6 +368,19 @@ this).
 - **User decision (2026-12-24):** keep Partial as a weaker option, default stays full. D relabelled it (8d0e6aa, merged; test_operator 4.5.18 + 5.3.1, test_features, test_encode, test_greedy, regression 51/51 verified by me) in
   the dialog; C updated core.md and the `DEFAULT_MODE` comment (9542cc6, merged; cargo and test_darkbsp verified by me). Note from C: a partial self-check result means "what partial promises", not NewDark-correct; checking a partial tree with depth = painter counts what NewDark gets wrong.
 
+### DromEd results 2 (2026-12-24, user)
+- Look right: nestglas (all), bottles_f and bottles_x (free planes accepted by the engine), nzoff = nzon
+  (user's remaining concern: shaded curved objects).
+- **feat_f wrong:** "one of the lower faces renders on top of the middle one". My analysis: root call node
+  has all 5 root faces before the call, so child `flap` is always drawn last; from the +y side it lies
+  behind the middle card and overlaps it. order_check passed the file, so cross-subobject pairs seem
+  unchecked. C briefed to confirm, fix (split around the child's swept volume), and extend the certificate
+  and ray check. User has not yet said which face.
+- Stock textures from the user: Blkglas (lantern glass), Book4, leaves1 (alpha channel). Package v6 attached
+  (`dark_bin_testpkg_2026-12-24_v6.zip`): v5 with glass = Blkglas, flame/ghost = Book4, leaf/card = leaves1;
+  same file sizes as v5, 48 full/free files pass order_check; README has the forest checklist and the
+  feat known issue.
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
@@ -382,5 +395,5 @@ this).
 | B2 | done | none | `docs/research/algorithms.md` |
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
 | A  | done (S0 session, stopped) | cleanup/a 580a6d8 | merged into task branch |
-| C  | done/idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 788047c | 788047c merged; idle |
+| C  | working: child-subobject order fix, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 9542cc6 | merged up to 9542cc6 |
 | D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper 1c96e9f | 1c96e9f merged; idle |
