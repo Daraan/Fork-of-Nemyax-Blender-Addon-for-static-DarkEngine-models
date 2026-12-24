@@ -109,7 +109,11 @@ impl Geo {
 
     /// Per vertex: +1 in front of the plane, -1 behind, 0 on it.
     pub fn signs(&self, plane_src: u32, poly: &Poly, eps: f64) -> Vec<i8> {
-        let (pl, w) = (&self.planes[plane_src as usize], self.band(plane_src, poly.src, eps));
+        self.signs_at(&self.planes[plane_src as usize], self.band(plane_src, poly.src, eps), poly)
+    }
+
+    /// `signs` against any plane, with half-width `w`.
+    pub fn signs_at(&self, pl: &[f64; 4], w: f64, poly: &Poly) -> Vec<i8> {
         poly.verts
             .iter()
             .map(|&v| {
@@ -272,14 +276,24 @@ impl Geo {
         a1.min(b1) - a0.max(b0) > eps * len(&dir)
     }
 
-    /// A point to roll back to: everything cut after it can be undone.
-    pub fn mark(&self) -> [usize; 5] {
-        [self.polys.len(), self.new_vertices.len(), self.corner_src.len(), self.cuts, self.uncuttable]
+    /// Adds a split plane that is no polygon's plane (a free plane) and returns its id. Ids
+    /// below the number of input polygons are polygon planes.
+    pub fn add_plane(&mut self, pl: [f64; 4]) -> u32 {
+        self.planes.push(pl);
+        self.dev.push(0.0);
+        (self.planes.len() - 1) as u32
+    }
+
+    /// A point to roll back to: everything cut or added after it can be undone.
+    pub fn mark(&self) -> [usize; 6] {
+        [self.polys.len(), self.new_vertices.len(), self.corner_src.len(), self.cuts, self.uncuttable, self.planes.len()]
     }
 
     /// Undoes every cut made since `mark`.
-    pub fn rollback(&mut self, mark: [usize; 5]) {
-        let [polys, verts, corners, cuts, uncuttable] = mark;
+    pub fn rollback(&mut self, mark: [usize; 6]) {
+        let [polys, verts, corners, cuts, uncuttable, planes] = mark;
+        self.planes.truncate(planes);
+        self.dev.truncate(planes);
         self.polys.truncate(polys);
         self.new_vertices.truncate(verts);
         self.new_vert_src.truncate(verts);

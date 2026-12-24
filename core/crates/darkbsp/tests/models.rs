@@ -432,3 +432,65 @@ fn auto_searches_only_when_greedy_is_over_a_budget() {
     o.pgon_limit = 100;
     assert_eq!(run(&m, &o).report["restarts_done"], 0);
 }
+
+#[test]
+fn the_report_gives_a_lower_bound_on_the_cuts_any_tree_needs() {
+    let bound = |m: &OwnedMesh| run(m, &opts(Mode::Full, StrategyName::Greedy)).report["internal"]["min_cuts"].as_u64().unwrap();
+    assert_eq!(bound(&model("crossing_planes")), 1);
+    assert_eq!(bound(&model("nested_glass_boxes")), 0);
+    // two double-sided quads that cross: four touching pairs, but one cut plane serves both
+    // sides of a quad's partner, so two cuts are enough and two are needed
+    let x = [[-2.0, 0.0, -2.0], [2.0, 0.0, -2.0], [2.0, 0.0, 2.0], [-2.0, 0.0, 2.0f32]];
+    let y = [[0.0, -2.0, -2.0], [0.0, 2.0, -2.0], [0.0, 2.0, 2.0], [0.0, -2.0, 2.0f32]];
+    let rev = |q: &[[f32; 3]; 4]| q.iter().rev().copied().collect::<Vec<_>>();
+    assert_eq!(bound(&OwnedMesh::from_polygons(&[x.to_vec(), rev(&x), y.to_vec(), rev(&y)], &[])), 2);
+    // no strategy gets below it
+    for name in CUT_MODELS {
+        let m = model(name);
+        for s in [StrategyName::Greedy, StrategyName::Lookahead] {
+            let out = run(&m, &opts(Mode::Full, s));
+            assert!(count(&out, "cuts") >= out.report["internal"]["min_cuts"].as_u64().unwrap(), "{name}");
+        }
+    }
+}
+
+// ---- free separating planes (opt-in, params.free_planes) ----
+
+fn free(strategy: StrategyName) -> Options {
+    let mut o = opts(Mode::Full, strategy);
+    o.params.insert("free_planes".into(), 1.0);
+    o
+}
+
+#[test]
+fn a_free_plane_separates_two_faces_that_only_cross_each_others_planes() {
+    // a lies in z = 0, b stands in y = 0 beside it: each straddles the other's plane, they do not touch
+    let a = vec![[-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [1.0, 1.0, 0.0], [-1.0, 1.0, 0.0f32]];
+    let b = vec![[3.0, 0.0, -1.0], [5.0, 0.0, -1.0], [5.0, 0.0, 1.0], [3.0, 0.0, 1.0f32]];
+    let m = OwnedMesh::from_polygons(&[a, b], &[]);
+    let o = opts(Mode::Full, StrategyName::Greedy);
+    let with_face_planes = run(&m, &o);
+    assert_eq!((count(&with_face_planes, "cuts"), count(&with_face_planes, "split_nodes")), (1, 1));
+    assert!(with_face_planes.node_plane_poly.iter().zip(&with_face_planes.node_type).all(|(&p, &t)| t != 1 || p >= 0));
+
+    let o = free(StrategyName::Greedy);
+    let out = run(&m, &o);
+    assert_eq!((count(&out, "cuts"), count(&out, "split_nodes"), count(&out, "polys_out")), (0, 1, 2));
+    let i = out.node_type.iter().position(|&t| t == 1).unwrap();
+    assert!(out.node_plane_poly[i] == -1 && out.node_plane[i] != [0.0; 4]);
+    assert_clean(&m, &out, &o);
+}
+
+#[test]
+fn free_planes_keep_every_model_correct_and_cut_no_more() {
+    for name in CUT_MODELS {
+        let m = model(name);
+        for s in [StrategyName::Greedy, StrategyName::Lookahead] {
+            let (o, plain) = (free(s), run(&m, &opts(Mode::Full, s)));
+            let out = run(&m, &o);
+            assert_clean(&m, &out, &o);
+            assert_eq!(out.report["ok"], true, "{name}: {}", out.report["errors"]);
+            assert!(count(&out, "cuts") <= count(&plain, "cuts"), "{name} {s:?}: {} cuts, {} without free planes", count(&out, "cuts"), count(&plain, "cuts"));
+        }
+    }
+}

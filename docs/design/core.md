@@ -262,7 +262,7 @@ equal bits (one light entry on a smooth edge, not two).
 | `node_offset` | u32[N] | Byte offset in the node chunk |
 | `node_a`, `node_b` | i32[N] | split: node indices for the `node_behind` and `node_front` fields, already mapped by the traversal model (fork nodes: not mapped, see below). call: `node_a` = callee. subobj: `node_a` = subobject index. Unused = −1. |
 | `node_plane` | f32[4·N] | split: normal and the d to write (sign applied). Fork node: all four 0.0. Other types: 0.0. |
-| `node_plane_poly` | i32[N] | split: input polygon whose stored normal index Python reuses. −1 with an all-zero `node_plane` = fork node. −1 with a non-zero plane = free plane, Python adds a normal entry; not produced in the first version, the writer may reject it. Other types: −1. |
+| `node_plane_poly` | i32[N] | split: input polygon whose stored normal index Python reuses. −1 with an all-zero `node_plane` = fork node. −1 with a non-zero plane = free plane, Python adds a normal entry; produced only with `params.free_planes = 1` (5.3), which is off by default, and the writer may reject it. Other types: −1. |
 | `node_sphere` | f32[4·N] | Copied from `subobj_sphere` |
 | `node_list_start` | u32[N+1] | Range of this node's polygon list in `node_list` |
 | `node_list` | u32[…] | Output polygon ids, in the order to write them |
@@ -609,10 +609,18 @@ greedy result is over a limit (`auto`) or when `restarts` is asked for by name; 
 exports in well under a second.
 
 Deliberately not in the first round, added only when the benchmark shows a need: beam search,
-simulated annealing, the unsplit pass, free separating planes (the output format already allows
-them through `node_plane_poly = −1`), a tighter occlusion test with projection overlap,
+simulated annealing, the unsplit pass, a tighter occlusion test with projection overlap,
 T-junction repair. Coplanar pre-merge is out of the first version by the user's decision: it stays
 with the user in Blender.
+
+**Free separating planes** (opt-in, `params.free_planes = 1`, off by default). Two faces that
+straddle each other's plane form a cycle that no polygon plane resolves without a cut, even if
+the faces do not touch. Where every polygon plane of a node has to cut something, the driver then
+also tries planes that pass between such a pair (normal = an edge of one crossed with an edge of
+the other, halfway in the gap) and keeps those that cut nothing. Such a split node has
+`node_plane_poly = −1` and a non-zero plane (3.3); the wrapper's encoder does not accept that yet,
+which is why the option is off. Measured gain: 2 to 4 % fewer cuts (section 7.1). Free planes that
+cut something were tried and dropped: greedy and lookahead both got worse with them.
 
 ### 5.4 Modes and hierarchy
 
@@ -763,6 +771,50 @@ Until step 3 or 4 has happened, every "0 errors" in this project means "0 errors
   errors), slivers, T-junctions, traversal model, seed, parameters.
 - Output: `results.jsonl` and a `summary.md` table per run, in a git-ignored directory. One
   command runs everything.
+
+### 7.1 Measured, 2026-12-24
+
+Full mode, traversal model H0, this machine. Commands (from `bench/`):
+`cargo run --release -- --strategies none,greedy,lookahead,restarts,baseline_qbsp,baseline_old,auto ../tests/models`,
+and for DTrees (the unpacked `tests/fixtures/ir/dtrees_3b_lod.none.json.gz`) the same with
+`--time 60000`; lookahead on DTrees was run once, separately. Every tree strategy has 0 hard
+certificate violations on every model; `none` and `baseline_old` fail it wherever a tree is needed.
+
+Faces written (input → output); the old exporter's own files are the column `bsp` of
+`tests/fixtures/README.md`:
+
+| Model | in | old exporter | `baseline_old` | `baseline_qbsp` | `greedy` | `restarts` | `lookahead` | lower bound |
+|---|---|---|---|---|---|---|---|---|
+| nested_glass_boxes | 12 | 24 | 24 | 12 | 12 | 12 | 12 | 12 |
+| crossing_planes | 2 | 3 | 3 | 4 | 3 | 3 | 3 | 3 |
+| cyclic_quads | 3 | 6 | 6 | 7 | 5 | 5 | 5 | 3 |
+| mixed | 17 | 27 | 27 | 32 | 21 | 21 | 21 | 21 |
+| foliage_cluster | 50 | 374 | 374 | 786 | 343 | 337 | 296 | 182 |
+| dtrees_3b_lod | 849 | 5515 | 5478 | 7638 | 5184 | 5019 | 3964 | 2168 |
+
+Build time on DTrees: `greedy` 2 s, `restarts` 26 s (64 builds), `baseline_qbsp` 0.3 s,
+`lookahead` 6 minutes. On foliage_cluster: 0.01 s, 0.14 s, 0.04 s and 0.6 s.
+
+- **Lower bound** = faces in + `internal.min_cuts`: two faces that really touch cannot be ordered
+  until one of them is cut along the other's plane, and one cut serves only partners in one
+  plane. The bound counts touching pairs of which no two can share a cut. It is not tight.
+- **DTrees does not fit in full mode with any strategy**: the best result (`lookahead`) is 144 kB of polygons
+  against the limit of 65.5 kB. The bound alone leaves it open (29.7 kB of input plus 1319 cuts at
+  the smallest possible 25 bytes is 62.7 kB), but a real cut through two edges costs 37 bytes,
+  which gives 78.5 kB. In partial mode it needs no cut and fits (849 faces, 29.7 kB), because
+  its leaf material counts as opaque.
+- **Where the cuts come from** (`internal.cuts_touching`): with `greedy`, 196 of 293 cuts on
+  foliage_cluster and 1977 of 4335 on DTrees are cuts where the face that gave the plane really
+  touches the face it cut. The rest, 33 % and 54 %, are cuts by the infinite plane of a face
+  that is somewhere else. Of the pairs of faces that straddle each other's plane, 117 of 249
+  (foliage) and 5035 of 7438 (DTrees) do not touch.
+- **Free separating planes** (5.3) remove few of those: foliage_cluster 343 → 336 faces with
+  `greedy` and 296 → 286 with `lookahead`; DTrees 5184 → 5087 with `greedy`. A plane that cuts
+  nothing rarely exists inside a dense cluster.
+- **Lookahead is the lever that works**: 14 % fewer faces than `greedy` on foliage_cluster, 24 %
+  on DTrees. `restarts` with the default 64 builds gains 2 to 3 %.
+- `baseline_old` writes the same face counts as the old exporter on the four small models and
+  5478 against 5515 on DTrees; the old exporter's result depended on set order (fixtures README).
 
 ---
 

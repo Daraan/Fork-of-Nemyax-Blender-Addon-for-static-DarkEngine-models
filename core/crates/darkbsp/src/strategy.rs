@@ -10,11 +10,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use crate::conflict::Graph;
-use crate::geom::{BACK, FRONT, Geo, PolyId, V3, dot};
+use crate::geom::{BACK, FRONT, Geo, PolyId, V3, dot, len, sub};
 use crate::{FLAG_UNTEXTURED, OwnLists};
 
-/// Semantic tree of one subobject. `neg`/`pos` are the two sides of the plane of input
-/// polygon `plane`; `before`/`after` are drawn before and after both subtrees.
+/// Semantic tree of one subobject. `neg`/`pos` are the two sides of plane `plane` of the
+/// kernel: the plane of that input polygon, or a free plane (`Geo::add_plane`) if the id is
+/// not below the number of input polygons; `before`/`after` are drawn before and after both subtrees.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Tree {
     List(Vec<PolyId>),
@@ -38,6 +39,10 @@ pub struct Stats {
     /// conflict cycle of two), and how many of those really touch.
     pub mutual_pairs: usize,
     pub mutual_touching: usize,
+    /// Cuts that every correct tree needs at least. Two faces that touch cannot be ordered
+    /// until one is cut along the other's plane, and one cut serves only partners on one
+    /// plane. Counted over touching pairs of which no two share such a (face, plane) cut.
+    pub min_cuts: usize,
 }
 
 impl Stats {
@@ -48,6 +53,7 @@ impl Stats {
         self.cuts_touching += o.cuts_touching;
         self.mutual_pairs += o.mutual_pairs;
         self.mutual_touching += o.mutual_touching;
+        self.min_cuts += o.min_cuts;
     }
 }
 
@@ -59,6 +65,8 @@ pub struct Env<'a> {
     pub eps: f64,
     pub subobject: u32,
     pub own_lists: OwnLists,
+    /// Also try split planes that are no polygon's plane and cut nothing (`params.free_planes`).
+    pub free_planes: bool,
     pub stats: &'a mut Stats,
 }
 
@@ -80,7 +88,21 @@ pub struct Candidate {
     pub pos: u32,
     /// Polygons on the plane that face the way it does, the candidate's own included.
     pub facing: u32,
+    /// Set for a free plane: no polygon lies on it by construction and `member` is past the set.
+    pub free: Option<Free>,
 }
+
+/// A split plane that is no polygon's plane, found between two faces that do not touch.
+#[derive(Clone, Debug)]
+pub struct Free {
+    pub plane: [f64; 4],
+    /// Per set member: -1 / +1 for the side it goes to.
+    pub side: Vec<i8>,
+}
+
+/// Pairs of faces per node that free planes are derived from, and free planes kept per node.
+const FREE_PAIRS: usize = 512;
+const FREE_KEEP: usize = 8;
 
 /// One tree node's polygon set, analysed: what a plane picker sees.
 pub struct Node<'a> {
@@ -127,7 +149,7 @@ impl<'a> Node<'a> {
             if !seen.insert(env.geo.planes[src as usize].map(f64::to_bits)) {
                 continue;
             }
-            let mut cand = Candidate { member: c, cut_bytes: 0, cuts: 0, neg: 0, pos: 0, facing: 0 };
+            let mut cand = Candidate { member: c, cut_bytes: 0, cuts: 0, neg: 0, pos: 0, facing: 0, free: None };
             for &m in &node.middle {
                 match g.cls[c * g.n + m] {
                     x if x == FRONT => cand.pos += 1,
@@ -157,11 +179,100 @@ impl<'a> Node<'a> {
                 node.candidates.push(cand);
             }
         }
+        // free planes only where every polygon plane has to cut something
+        if stop && env.free_planes && node.candidates.iter().all(|c| c.cut_bytes > 0) {
+            node.add_free_planes(env);
+        }
         node
+    }
+
+    /// Adds planes that cut nothing and pass between two faces on a cycle which straddle each
+    /// other's plane without touching. (Free planes that cut something were tried too: greedy
+    /// and lookahead both got worse with them on the foliage model and on DTrees.) Such a pair is a forced cycle for polygon planes, and
+    /// a plane between two convex faces that do not meet always exists: its normal is the
+    /// cross product of an edge of one and an edge of the other.
+    fn add_free_planes(&mut self, env: &Env<'_>) {
+        let (g, set, geo, both) = (&self.graph, self.set, &*env.geo, FRONT | BACK);
+        let cyc: Vec<usize> = self.middle.iter().copied().filter(|&i| self.cyclic[i]).collect();
+        let mut pairs = Vec::new();
+        for (k, &i) in cyc.iter().enumerate() {
+            for &j in &cyc[k + 1..] {
+                if g.cls[i * g.n + j] == both && g.cls[j * g.n + i] == both && !geo.touches(&geo.polys[set[i] as usize], &geo.polys[set[j] as usize], env.eps) {
+                    pairs.push((i, j));
+                }
+            }
+        }
+        let points = |i: usize| geo.polys[set[i] as usize].verts.iter().map(|&v| geo.pos[v as usize]).collect::<Vec<V3>>();
+        let span = |pts: &[V3], axis: &V3| pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(dot(axis, p)), hi.max(dot(axis, p))));
+        let (mut seen, mut found) = (HashSet::new(), Vec::new());
+        for &(i, j) in pairs.iter().step_by(pairs.len().div_ceil(FREE_PAIRS).max(1)) {
+            let (a, b) = (points(i), points(j));
+            let gap = 4.0 * geo.band(geo.polys[set[i] as usize].src, geo.polys[set[j] as usize].src, env.eps);
+            for ea in 0..a.len() {
+                for eb in 0..b.len() {
+                    let (u, v) = (sub(&a[(ea + 1) % a.len()], &a[ea]), sub(&b[(eb + 1) % b.len()], &b[eb]));
+                    let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+                    if len(&n) < 1e-12 {
+                        continue;
+                    }
+                    let n = n.map(|x| x / len(&n));
+                    let ((a0, a1), (b0, b1)) = (span(&a, &n), span(&b, &n));
+                    // a on the negative side, b on the positive side, the plane halfway between
+                    let (n, d) = if b0 - a1 > gap {
+                        (n, -(a1 + b0) / 2.0)
+                    } else if a0 - b1 > gap {
+                        (n.map(|x| -x), (b1 + a0) / 2.0)
+                    } else {
+                        continue;
+                    };
+                    // the f32 values that get written are the plane
+                    let plane = [n[0], n[1], n[2], d].map(|x| (x as f32) as f64);
+                    if !seen.insert(plane.map(f64::to_bits)) {
+                        continue;
+                    }
+                    let mut cand = Candidate { member: 0, cut_bytes: 0, cuts: 0, neg: 0, pos: 0, facing: 0, free: None };
+                    let mut side = vec![0i8; set.len()];
+                    let mut cuts = false;
+                    for &m in &self.middle {
+                        let poly = &geo.polys[set[m] as usize];
+                        let signs = geo.signs_at(&plane, env.eps + geo.dev[poly.src as usize], poly);
+                        side[m] = match (signs.contains(&1), signs.contains(&-1)) {
+                            (true, true) => {
+                                cuts = true;
+                                break;
+                            }
+                            (true, false) => 1,
+                            (false, true) => -1,
+                            // lies in the plane: to the side it faces, as for polygon planes
+                            (false, false) => {
+                                let pl = &geo.planes[poly.src as usize];
+                                if dot(&[plane[0], plane[1], plane[2]], &[pl[0], pl[1], pl[2]]) >= 0.0 { 1 } else { -1 }
+                            }
+                        };
+                        cand.neg += (side[m] < 0) as u32;
+                        cand.pos += (side[m] > 0) as u32;
+                    }
+                    // a whole face on each side, so both children are smaller than this set
+                    if !cuts && side[i] == -1 && side[j] == 1 {
+                        cand.free = Some(Free { plane, side });
+                        found.push(cand);
+                    }
+                }
+            }
+        }
+        found.sort_by_key(|c| c.neg.abs_diff(c.pos));
+        found.truncate(FREE_KEEP);
+        for (k, mut cand) in found.into_iter().enumerate() {
+            cand.member = set.len() + k;
+            self.candidates.push(cand);
+        }
     }
 
     /// -1 / +1: the side a middle member goes to; 0: it straddles and would be cut.
     pub fn side(&self, geo: &Geo, cand: &Candidate, member: usize) -> i8 {
+        if let Some(free) = &cand.free {
+            return free.side[member];
+        }
         let n = self.graph.n;
         match self.graph.cls[cand.member * n + member] {
             c if c == FRONT => 1,
@@ -191,10 +302,14 @@ impl<'a> Node<'a> {
         self.graph.topo(members, key).into_iter().map(|i| self.set[i]).collect()
     }
 
-    /// Splits the middle by the candidate's plane, cutting the straddlers: (negative, positive).
-    pub fn partition(&self, cand: &Candidate, env: &mut Env<'_>) -> (Vec<PolyId>, Vec<PolyId>) {
+    /// Splits the middle by the candidate's plane, cutting the straddlers: the plane's id in
+    /// the kernel, the negative side and the positive side.
+    pub fn partition(&self, cand: &Candidate, env: &mut Env<'_>) -> (u32, Vec<PolyId>, Vec<PolyId>) {
         let set = self.set;
-        let plane = env.geo.polys[set[cand.member] as usize].src;
+        let plane = match &cand.free {
+            Some(free) => env.geo.add_plane(free.plane),
+            None => env.geo.polys[set[cand.member] as usize].src,
+        };
         let (mut neg, mut pos) = (Vec::new(), Vec::new());
         for &m in &self.middle {
             match self.side(env.geo, cand, m) {
@@ -211,7 +326,7 @@ impl<'a> Node<'a> {
                 },
             }
         }
-        (neg, pos)
+        (plane, neg, pos)
     }
 }
 
@@ -243,11 +358,25 @@ pub fn conflict_driven(set: Vec<PolyId>, env: &mut Env<'_>, top: bool, stop: boo
         env.stats.conflict_edges += node.graph.edges;
         env.stats.cyclic_sccs += node.sccs;
         let (g, both) = (&node.graph, FRONT | BACK);
+        // a plane and its flipped twin (the two sides of a double-sided face) are one cut plane
+        let plane_key = |p: PolyId| {
+            let pl = env.geo.planes[env.geo.polys[p as usize].src as usize];
+            let flip = pl.iter().find(|x| **x != 0.0).is_some_and(|x| *x < 0.0);
+            pl.map(|x| (if flip { -x } else { x } + 0.0).to_bits())
+        };
+        let mut used = HashSet::new();
         for i in 0..g.n {
             for j in i + 1..g.n {
                 if g.cls[i * g.n + j] == both && g.cls[j * g.n + i] == both {
                     env.stats.mutual_pairs += 1;
-                    env.stats.mutual_touching += env.geo.touches(&env.geo.polys[set[i] as usize], &env.geo.polys[set[j] as usize], env.eps) as usize;
+                    if env.geo.touches(&env.geo.polys[set[i] as usize], &env.geo.polys[set[j] as usize], env.eps) {
+                        env.stats.mutual_touching += 1;
+                        let (a, b) = ((set[i], plane_key(set[j])), (set[j], plane_key(set[i])));
+                        if !used.contains(&a) && !used.contains(&b) {
+                            used.extend([a, b]);
+                            env.stats.min_cuts += 1;
+                        }
+                    }
                 }
             }
         }
@@ -260,12 +389,12 @@ pub fn conflict_driven(set: Vec<PolyId>, env: &mut Env<'_>, top: bool, stop: boo
     }
     let chosen = pick(&node, env);
     let cand = &node.candidates[chosen];
-    let plane = env.geo.polys[set[cand.member] as usize].src;
-    for &m in node.middle.iter().filter(|&&m| node.side(env.geo, cand, m) == 0) {
-        // input polygon `plane` is arena entry `plane`
-        env.stats.cuts_touching += env.geo.touches(&env.geo.polys[plane as usize], &env.geo.polys[set[m] as usize], env.eps) as usize;
+    for &m in node.middle.iter().filter(|&&m| cand.free.is_none() && node.side(env.geo, cand, m) == 0) {
+        let face = &env.geo.polys[set[cand.member] as usize];
+        // the whole input face that gave the plane: arena entry `src`
+        env.stats.cuts_touching += env.geo.touches(&env.geo.polys[face.src as usize], &env.geo.polys[set[m] as usize], env.eps) as usize;
     }
-    let (neg, pos) = node.partition(cand, env);
+    let (plane, neg, pos) = node.partition(cand, env);
     if neg.is_empty() || pos.is_empty() {
         env.stats.unresolved += 1;
         return Tree::List(node.order(env.geo, &all));
@@ -355,7 +484,7 @@ fn greedy_cost(set: &[PolyId], env: &mut Env<'_>, depth: usize) -> u64 {
     if depth == 0 {
         return cand.cut_bytes;
     }
-    let (neg, pos) = node.partition(cand, env);
+    let (_, neg, pos) = node.partition(cand, env);
     let own = cand.cut_bytes;
     drop(node);
     own + greedy_cost(&neg, env, depth - 1) + greedy_cost(&pos, env, depth - 1)
@@ -373,7 +502,7 @@ impl Strategy for Lookahead {
                 .min_by_key(|&i| {
                     let cand = &node.candidates[i];
                     let mark = env.geo.mark();
-                    let (neg, pos) = node.partition(cand, env);
+                    let (_, neg, pos) = node.partition(cand, env);
                     let below = greedy_cost(&neg, env, self.depth) + greedy_cost(&pos, env, self.depth);
                     env.geo.rollback(mark);
                     cand.cut_bytes + below
@@ -464,12 +593,12 @@ impl Strategy for Restarts {
         "restarts"
     }
     fn build(&self, set: Vec<PolyId>, env: &mut Env<'_>) -> Tree {
-        let (flags, eps, subobject, own_lists) = (env.flags, env.eps, env.subobject, env.own_lists);
+        let (flags, eps, subobject, own_lists, free_planes) = (env.flags, env.eps, env.subobject, env.own_lists, env.free_planes);
         let (best, done) = {
             let base: &Geo = env.geo;
             let one = |i: usize| {
                 let (mut geo, mut stats) = (base.clone(), Stats::default());
-                let mut e = Env { geo: &mut geo, flags, eps, subobject, own_lists, stats: &mut stats };
+                let mut e = Env { geo: &mut geo, flags, eps, subobject, own_lists, free_planes, stats: &mut stats };
                 let tree = if i == 0 {
                     conflict_driven(set.clone(), &mut e, true, true, &mut greedy_pick)
                 } else {

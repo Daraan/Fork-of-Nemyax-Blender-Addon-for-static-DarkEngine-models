@@ -142,7 +142,8 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
             let set: Vec<PolyId> = polys.iter().filter(ordered).copied().collect();
             opaque.push(polys.iter().filter(|p| !ordered(p)).copied().collect());
             let cuts_before = geo.cuts;
-            let mut env = Env { geo: &mut geo, flags: m.poly_flags, eps: val.eps[s], subobject: s as u32, own_lists: o.traversal.own_lists, stats: &mut stats };
+            let mut env = Env { geo: &mut geo, flags: m.poly_flags, eps: val.eps[s], subobject: s as u32, own_lists: o.traversal.own_lists,
+                                free_planes: param(o, "free_planes", 0.0) >= 1.0, stats: &mut stats };
             trees.push(strategy.build(set, &mut env));
             sub_cuts.push((geo.cuts - cuts_before) as u64);
         }
@@ -167,7 +168,7 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     let polys_out = out.poly_source.len() as u64;
     let verts = (v_count + out.new_vertices.len()) as u64;
     let n_type = |t: u8| out.node_type.iter().filter(|&&x| x == t).count() as u64;
-    let forks = (0..out.node_type.len()).filter(|&i| out.node_type[i] == 1 && out.node_plane_poly[i] < 0).count() as u64;
+    let forks = (0..out.node_type.len()).filter(|&i| out.node_type[i] == 1 && out.node_plane[i] == [0.0; 4]).count() as u64;
 
     if !e.too_many_corners.is_empty() {
         errors.push(entry("TOO_MANY_CORNERS", &e.too_many_corners, "a fragment has more than 255 corners".into()));
@@ -207,7 +208,7 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
         Value::Array(per_sub),
         json!({ "validate": t_validate, "build": t_build, "emit": t_emit, "total": ms(t0) }),
         json!({ "uncuttable": geo.uncuttable, "unresolved": stats.unresolved, "cuts_touching": stats.cuts_touching,
-                "mutual_pairs": stats.mutual_pairs, "mutual_touching": stats.mutual_touching }),
+                "mutual_pairs": stats.mutual_pairs, "mutual_touching": stats.mutual_touching, "min_cuts": stats.min_cuts }),
         warnings,
         errors,
     );
