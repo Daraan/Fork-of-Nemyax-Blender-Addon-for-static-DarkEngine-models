@@ -36,7 +36,7 @@ fn pick(o: &Options, deadline: Instant) -> Box<dyn Strategy> {
         StrategyName::None => Box::new(NoSort),
         StrategyName::Greedy | StrategyName::Auto => Box::new(Greedy),
         StrategyName::Lookahead => {
-            Box::new(Lookahead { width: param(o, "lookahead_width", 8.0).max(1.0) as usize, depth: param(o, "lookahead_depth", 1e9).max(0.0) as usize })
+            Box::new(Lookahead { width: param(o, "lookahead_width", 8.0).max(1.0) as usize, depth: param(o, "lookahead_depth", 1e9).max(0.0) as usize, deadline })
         }
         StrategyName::Restarts => Box::new(restarts(o, deadline)),
         StrategyName::BaselineOld => Box::new(BaselineOld),
@@ -243,6 +243,9 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     }
     if e.node_bytes > o.node_limit as u64 {
         errors.push(entry("NODE_BUDGET", &[], format!("{}/{} bytes", e.node_bytes, o.node_limit)));
+    }
+    if stats.time_up {
+        warnings.push(entry("TIME_BUDGET_REACHED", &[], "lookahead ran out of time_budget_ms; the rest of the tree was built with greedy picks".into()));
     }
     let [slivers, tees] = defects(m, &out, &val.eps);
     if slivers.0 > 0 {

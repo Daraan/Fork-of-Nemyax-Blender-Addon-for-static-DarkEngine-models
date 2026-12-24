@@ -341,6 +341,7 @@ as a fatal error, or as a plain message if it is a warning.
 | `STRATEGY_FALLBACK` | The requested strategy is not available and another was used: the stub uses `none`. The native core has every strategy and does not raise it. |
 | `DEPTH_MODE_MISMATCH` | `traversal.depth` was set by hand and disagrees with `mode` (section 2). |
 | `TIME_BUDGET_CLAMPED` | `time_budget_ms` was above 120000 and was clamped. |
+| `TIME_BUDGET_REACHED` | `lookahead` ran out of `time_budget_ms`; the rest of the tree was built with greedy picks (5.3). |
 | `OFF_PLANE` | These faces are warped by more than ε but within `planar_tol`; they were kept (8.1). |
 | `T_JUNCTION` | Cuts left T-vertices on these polygons (section 8): `polys` are the polygons that have a cut vertex inside one of their edges. `counts.t_junctions` counts the (vertex, edge) cases. |
 | `SLIVER` | These polygons have fragments below 1 % of the face's area (section 8). `counts.slivers` counts the fragments. |
@@ -583,7 +584,7 @@ Each is a `Strategy`. The three D-family ones differ only in how step 5 picks th
 | Name | What it does | Why it is in the set |
 |---|---|---|
 | `greedy` (D+A) | Takes a cut-free separating plane if one exists. Otherwise the candidate whose cuts add the fewest file bytes (cost model of 5.2). Ties go to the plane that breaks more conflict edges, which means fewer splits later, then to the better balance. Deterministic. | The cheapest correct tree, in the order of the objective. Fast enough to be the default. |
-| `lookahead` (D+B) | Same score, but each plane of a shortlist is rated by its own cut bytes plus the cut bytes greedy then spends in both children, down to the leaves (a greedy rollout). The shortlist is greedy's own pick and the next cheapest planes, 8 in all (`params.lookahead_width`). Greedy's pick is always rated, so the tree never costs more cut bytes than greedy's. `params.lookahead_depth` limits the rollout to that many levels; limits of 0 and 1 were worse than greedy on the foliage model. Deterministic. Costs roughly the width times the tree depth times greedy's time. | Measures whether greedy's short sight costs bytes on real models. |
+| `lookahead` (D+B) | Same score, but each plane of a shortlist is rated by its own cut bytes plus the cut bytes greedy then spends in both children, down to the leaves (a greedy rollout). The shortlist is greedy's own pick and the next cheapest planes, 8 in all (`params.lookahead_width`). Greedy's pick is rated first, so the tree never costs more cut bytes than greedy's. `params.lookahead_depth` limits the rollout to that many levels; limits of 0 and 1 were worse than greedy on the foliage model. It obeys `time_budget_ms`: the deadline is checked before each candidate is rated; after it, the node takes the best candidate rated so far (greedy's pick if none), so the rest of the tree is greedy. Deterministic unless the cap is reached; then the result depends on machine speed. Costs roughly the width times the tree depth times greedy's time. | Measures whether greedy's short sight costs bytes on real models. |
 | `restarts` (D+C) | Each build picks among greedy's choice and the next cheapest planes, k = 4 in all (`params.top_k`), with probability ∝ exp(−extra cut bytes / T), T = 40 bytes (`params.temperature`). Runs 64 seeded builds per subobject (`params.restarts`) in parallel and keeps the best. Restart 0 is plain greedy, so it is never worse. A subobject whose set needs no plane is not searched. | The only approach that turns time into bytes. This is what rescues a model that greedy puts over the limit. |
 | `baseline_old` | Port of the old exporter: `rate()` plane choice, cut every straddler, assign by centroid sign, flatten to **one static list** (`io_scene_dark_bin.py:1684-1765`). It keeps the old tolerance: a vertex within 0.05 units of the plane counts as on it. | What users have today. It fails the certificate on every test model that needs a tree, so with `self_check` on its result is `ok: false`. |
 | `baseline_qbsp` | Classic autopartition with no conflict stop and no before/after peeling: it keeps splitting while any polygon plane has polygons on both sides, with the score `5·facing − 5·splits − abs(front − back)` (qbsp3). It uses the driver's partition rules (on-plane polygons to the facing child, one-sided candidates dropped). When no candidate is left, no polygon has a vertex behind another's plane, so the rest is a list. It never emits an empty child either. | The textbook reference. Shows what the conflict stop saves. |
@@ -602,11 +603,12 @@ cuts a run short, `restarts_done` in the report says so: it is the number of bui
 the subobject that got the fewest, restart 0 included, and 0 if no search ran. No restart is
 started after the deadline, but one that has started is finished.
 
-Time budget: `time_budget_ms` caps the search of `restarts` and `auto`. Default 5000. Accepted
-range 0 to 120000; an export of one to two minutes on a large model is acceptable to the user.
-Larger values are clamped with a warning. 0 means greedy only. The budget is spent only when the
-greedy result is over a limit (`auto`) or when `restarts` is asked for by name; a model that fits
-exports in well under a second.
+Time budget: `time_budget_ms` caps `lookahead` and the search of `restarts` and `auto`. Default
+5000. Accepted range 0 to 120000; an export of one to two minutes on a large model is acceptable to
+the user. Larger values are clamped with a warning. 0 means greedy only (it makes `lookahead` equal
+to greedy). The budget is spent only when the greedy result is over a limit (`auto`) or when
+`restarts` or `lookahead` is asked for by name; with `auto`, a model that fits exports in well under
+a second.
 
 Deliberately not in the first round, added only when the benchmark shows a need: beam search,
 simulated annealing, the unsplit pass, a tighter occlusion test with projection overlap,
@@ -824,6 +826,8 @@ Faces written (input → output); the old exporter's own files are the column `b
 
 Build time on DTrees: `greedy` 2 s, `restarts` 26 s (64 builds), `baseline_qbsp` 0.3 s,
 `lookahead` 6 minutes. On foliage_cluster: 0.01 s, 0.14 s, 0.04 s and 0.6 s.
+The DTrees `lookahead` figures (3964 faces, 6 minutes) were measured before `lookahead` had a time
+cap and can no longer be reproduced, because `time_budget_ms` is clamped to 120000.
 
 - **Lower bound** = faces in + `internal.min_cuts`: two faces that really touch cannot be ordered
   until one of them is cut along the other's plane, and one cut serves only partners in one

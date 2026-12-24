@@ -43,6 +43,8 @@ pub struct Stats {
     /// until one is cut along the other's plane, and one cut serves only partners on one
     /// plane. Counted over touching pairs of which no two share such a (face, plane) cut.
     pub min_cuts: usize,
+    /// `lookahead` reached its deadline and picked the remaining planes as greedy does.
+    pub time_up: bool,
 }
 
 impl Stats {
@@ -54,6 +56,7 @@ impl Stats {
         self.mutual_pairs += o.mutual_pairs;
         self.mutual_touching += o.mutual_touching;
         self.min_cuts += o.min_cuts;
+        self.time_up |= o.time_up;
     }
 }
 
@@ -466,11 +469,13 @@ fn shortlist(node: &Node, env: &mut Env<'_>, k: usize) -> Vec<usize> {
 
 /// D+B: each plane of the shortlist is rated by its own cut bytes plus the cut bytes greedy
 /// then needs in both children, `depth` levels down (default: to the leaves, a full greedy
-/// rollout). Greedy's own pick is always rated, so the tree never costs more cut bytes than
-/// greedy's. Deterministic.
+/// rollout). Greedy's own pick is rated first, so the tree never costs more cut bytes than
+/// greedy's. Deterministic unless the deadline is reached.
 pub struct Lookahead {
     pub width: usize,
     pub depth: usize,
+    /// No candidate is rated after this; a rollout that has started is finished.
+    pub deadline: Instant,
 }
 
 /// Cut bytes greedy spends on `set` within `depth` further levels. Cuts stay in `env.geo`;
@@ -496,18 +501,24 @@ impl Strategy for Lookahead {
     }
     fn build(&self, set: Vec<PolyId>, env: &mut Env<'_>) -> Tree {
         conflict_driven(set, env, true, true, &mut |node, env| {
-            // the shortlist starts with greedy's pick, and min_by_key keeps the first minimum
-            shortlist(node, env, self.width)
-                .into_iter()
-                .min_by_key(|&i| {
-                    let cand = &node.candidates[i];
-                    let mark = env.geo.mark();
-                    let (_, neg, pos) = node.partition(cand, env);
-                    let below = greedy_cost(&neg, env, self.depth) + greedy_cost(&pos, env, self.depth);
-                    env.geo.rollback(mark);
-                    cand.cut_bytes + below
-                })
-                .unwrap()
+            // the shortlist starts with greedy's pick, and only a strictly lower cost replaces it
+            let list = shortlist(node, env, self.width);
+            let (mut best, mut best_cost) = (list[0], u64::MAX);
+            for &i in &list {
+                if Instant::now() >= self.deadline {
+                    env.stats.time_up = true;
+                    break;
+                }
+                let cand = &node.candidates[i];
+                let mark = env.geo.mark();
+                let (_, neg, pos) = node.partition(cand, env);
+                let cost = cand.cut_bytes + greedy_cost(&neg, env, self.depth) + greedy_cost(&pos, env, self.depth);
+                env.geo.rollback(mark);
+                if cost < best_cost {
+                    (best, best_cost) = (i, cost);
+                }
+            }
+            best
         })
     }
 }

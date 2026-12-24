@@ -272,6 +272,7 @@ fn every_tree_strategy_runs_under_its_own_name_and_is_clean() {
         for name in CUT_MODELS {
             let (m, mut o) = (model(name), opts(Mode::Full, strategy));
             o.params.insert("restarts".into(), 8.0);
+            o.time_budget_ms = 120_000;
             let out = run(&m, &o);
             assert_eq!(out.report["strategy_used"], used, "{name}");
             assert!(!has_warning(&out, "STRATEGY_FALLBACK"), "{name} {used}");
@@ -282,10 +283,44 @@ fn every_tree_strategy_runs_under_its_own_name_and_is_clean() {
 }
 
 #[test]
+fn lookahead_with_no_time_budget_is_plain_greedy_and_says_so() {
+    let (m, mut o) = (model("foliage_cluster"), opts(Mode::Full, StrategyName::Lookahead));
+    o.time_budget_ms = 0;
+    let l = run(&m, &o);
+    assert_eq!(l.report["strategy_used"], "lookahead");
+    assert!(has_warning(&l, "TIME_BUDGET_REACHED"), "{}", l.report["warnings"]);
+    assert!(same_arrays(l, run(&m, &opts(Mode::Full, StrategyName::Greedy))));
+}
+
+#[test]
+fn lookahead_within_its_time_budget_beats_greedy_and_has_no_warning() {
+    let (m, mut o) = (model("foliage_cluster"), opts(Mode::Full, StrategyName::Lookahead));
+    o.time_budget_ms = 120_000;
+    let (g, l) = (run(&m, &opts(Mode::Full, StrategyName::Greedy)), run(&m, &o));
+    assert!(!has_warning(&l, "TIME_BUDGET_REACHED"));
+    assert!(pgon_bytes(&l) < pgon_bytes(&g), "lookahead {} greedy {}", pgon_bytes(&l), pgon_bytes(&g));
+}
+
+#[test]
+fn a_model_that_needs_no_split_never_reaches_the_time_budget() {
+    let (m, mut o) = (model("nested_glass_boxes"), opts(Mode::Full, StrategyName::Lookahead));
+    o.time_budget_ms = 0;
+    assert!(!has_warning(&run(&m, &o), "TIME_BUDGET_REACHED"));
+}
+
+#[test]
+fn greedy_never_reports_a_reached_time_budget() {
+    let (m, mut o) = (model("foliage_cluster"), opts(Mode::Full, StrategyName::Greedy));
+    o.time_budget_ms = 0;
+    assert!(!has_warning(&run(&m, &o), "TIME_BUDGET_REACHED"));
+}
+
+#[test]
 fn lookahead_never_writes_more_polygon_bytes_than_greedy_on_the_models() {
     for name in CUT_MODELS {
-        let m = model(name);
-        let (g, l) = (run(&m, &opts(Mode::Full, StrategyName::Greedy)), run(&m, &opts(Mode::Full, StrategyName::Lookahead)));
+        let (m, mut o) = (model(name), opts(Mode::Full, StrategyName::Lookahead));
+        o.time_budget_ms = 120_000;
+        let (g, l) = (run(&m, &opts(Mode::Full, StrategyName::Greedy)), run(&m, &o));
         assert!(pgon_bytes(&l) <= pgon_bytes(&g), "{name}: lookahead {} greedy {}", pgon_bytes(&l), pgon_bytes(&g));
     }
 }
@@ -395,7 +430,9 @@ fn the_report_gives_a_lower_bound_on_the_cuts_any_tree_needs() {
     for name in CUT_MODELS {
         let m = model(name);
         for s in [StrategyName::Greedy, StrategyName::Lookahead] {
-            let out = run(&m, &opts(Mode::Full, s));
+            let mut o = opts(Mode::Full, s);
+            o.time_budget_ms = 120_000;
+            let out = run(&m, &o);
             assert!(count(&out, "cuts") >= out.report["internal"]["min_cuts"].as_u64().unwrap(), "{name}");
         }
     }
@@ -433,7 +470,9 @@ fn free_planes_keep_every_model_correct_and_cut_no_more() {
     for name in CUT_MODELS {
         let m = model(name);
         for s in [StrategyName::Greedy, StrategyName::Lookahead] {
-            let (o, plain) = (free(s), run(&m, &opts(Mode::Full, s)));
+            let (mut o, mut p) = (free(s), opts(Mode::Full, s));
+            (o.time_budget_ms, p.time_budget_ms) = (120_000, 120_000);
+            let plain = run(&m, &p);
             let out = run(&m, &o);
             assert_clean(&m, &out, &o);
             assert_eq!(out.report["ok"], true, "{name}: {}", out.report["errors"]);
