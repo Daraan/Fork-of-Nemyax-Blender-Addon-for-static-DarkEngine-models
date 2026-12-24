@@ -10,6 +10,11 @@ must reproduce every file byte for byte (`tests/README.md`).
   - `mixed_vgroups`: `mixed` with three vertex groups, so `vgs` really reorders;
   - `subobjects_joints`: children named `@sNN<name>` (joint ids, `@`-name sort key);
   - `subobjects_world`, `subobjects_custom`: root moved to (1, 2, 0.5), origin World / Custom.
+- Exception, **captured with this repo's exporter** (`tests/blender/capture_features.py`), because
+  main has no such features: `features` (WIP branch material switches DBL, bright, TRANSP/ILLUM,
+  `tests/models/features.json`) and `features_off` (the same scene, the three operator switches
+  off). Identical in 4.5.18 and 5.3.1. Their structure is checked by
+  `tests/wrapper/test_features.py` (copies, type byte, aux values), not by a second exporter.
 - `expected.txt` lists every case and sorting with its file size, or `REJECT`. The tests fail on
   a missing or extra fixture.
 - Options: the exporter UI defaults (Use Alpha, Use Emission, image instead of material name,
@@ -61,6 +66,8 @@ From `python addon/dark_bin/binreader.py`. The conservative core budget is 65535
 | `big_over_total` | 65564 (1772) | 65564 (1772) | 65564 (1772) |
 | `big_over_offset` | REJECT (65601, 1773) | REJECT | REJECT |
 | `dtrees_3b_lod` | 29721 (849) | 29721 (849) | REJECT (207049, 5515 after cuts) |
+| `features` | 259 (7) | 259 (7) | 296 (8) |
+| `features_off` | 185 (5) | 185 (5) | 222 (6) |
 
 What main's exporter does with these:
 - No sort mode writes a real BSP tree. `vgs` and `none` keep the stored order; `bsp` cuts with

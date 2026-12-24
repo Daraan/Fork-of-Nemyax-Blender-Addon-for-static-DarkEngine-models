@@ -1,0 +1,56 @@
+{
+  "schema": "dark-bin-test-model/1",
+  "name": "features",
+  "description": "WIP branch material switches: double-sided card (DBL) in the root and in a child, unlit lamp (bright), nodeless ghost material (TRANSP 0.4, ILLUM 0.6).",
+  "info": {"polygons": 5, "polygon_bytes": 185},
+  "materials": [{"name": "stone", "transparent": false, "alpha": 1.0}, {"name": "card", "transparent": true, "alpha": 0.8, "props": {"DBL": 1}}, {"name": "lamp", "transparent": false, "alpha": 1.0, "props": {"bright": 1}}, {"name": "ghost", "transparent": true, "alpha": 0.4, "principled": false, "props": {"TRANSP": 0.4, "ILLUM": 0.6}}],
+  "subobjects": [
+    {
+      "name": "root",
+      "parent": null,
+      "matrix": [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+      "motion": {"type": "none", "min": 0.0, "max": 0.0},
+      "vhots": [],
+      "vertices": [
+        [-3.0, -3.0, 0.0],
+        [3.0, -3.0, 0.0],
+        [3.0, 3.0, 0.0],
+        [-3.0, 3.0, 0.0],
+        [-1.0, 0.0, 0.5],
+        [1.0, 0.0, 0.5],
+        [1.0, 0.0, 2.5],
+        [-1.0, 0.0, 2.5],
+        [2.0, 2.0, 3.0],
+        [2.5, 2.0, 3.0],
+        [2.5, 2.5, 3.0],
+        [2.0, 2.5, 3.0],
+        [-2.0, 1.0, 0.5],
+        [-2.0, 2.0, 0.5],
+        [-2.0, 2.0, 1.5],
+        [-2.0, 1.0, 1.5]
+      ],
+      "polygons": [
+        {"v": [0, 1, 2, 3], "mat": 0, "uv": [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]},
+        {"v": [4, 5, 6, 7], "mat": 1, "uv": [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]},
+        {"v": [8, 9, 10, 11], "mat": 2, "uv": [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]},
+        {"v": [12, 13, 14, 15], "mat": 3, "uv": [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]}
+      ]
+    },
+    {
+      "name": "flap",
+      "parent": 0,
+      "matrix": [[1.0, 0.0, 0.0, 2], [0.0, 1.0, 0.0, -2], [0.0, 0.0, 1.0, 0.5], [0.0, 0.0, 0.0, 1.0]],
+      "motion": {"type": "rotate", "min": 0.0, "max": 1.0},
+      "vhots": [],
+      "vertices": [
+        [0.0, -0.5, 0.0],
+        [0.0, 0.5, 0.0],
+        [0.0, 0.5, 1.0],
+        [0.0, -0.5, 1.0]
+      ],
+      "polygons": [
+        {"v": [0, 1, 2, 3], "mat": 1, "uv": [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]}
+      ]
+    }
+  ]
+}

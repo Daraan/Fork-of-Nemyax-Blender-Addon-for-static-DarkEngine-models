@@ -34,7 +34,24 @@ def _apply(m, p):
     return [m[i][0] * p[0] + m[i][1] * p[1] + m[i][2] * p[2] + m[i][3] for i in range(3)]
 
 
+def material_ir(m):
+    """export_bin.material_ir with all switches on: custom properties ("props") DBL and bright;
+    TRANSP / ILLUM only for a material without the Principled BSDF ("principled": false)."""
+    props = m.get("props", {})
+    if m.get("principled", True):
+        alpha, emission = m["alpha"], 0.0
+    else:
+        alpha, emission = float(props.get("TRANSP", 1.0)), float(props.get("ILLUM", 0.0))
+    ir = {"name": m["name"], "alpha": alpha, "emission": emission, "transparent": m["transparent"]}
+    if props.get("DBL"):
+        ir["double_sided"] = True
+    if props.get("bright"):
+        ir["bright"] = True
+    return ir
+
+
 def to_ir(model, use_trans=True, use_illum=True):
+    """The IR before the IR transforms (writer.double_sided is the caller's step)."""
     subs = []
     world = []
     for s in model["subobjects"]:
@@ -63,7 +80,6 @@ def to_ir(model, use_trans=True, use_illum=True):
         "use_illum": use_illum,
         "bbox": {"min": [min(p[i] for p in pts) for i in range(3)],
                  "max": [max(p[i] for p in pts) for i in range(3)]},
-        "materials": [{"name": m["name"], "alpha": m["alpha"], "emission": 0.0,
-                       "transparent": m["transparent"]} for m in model["materials"]],
+        "materials": [material_ir(m) for m in model["materials"]],
         "subobjects": subs,
     }

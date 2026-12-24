@@ -27,7 +27,7 @@ def main():
     for path in paths:
         name = os.path.basename(path)[:-5]
         with open(path, encoding="utf-8") as f:
-            ir = testmodel.to_ir(json.load(f))
+            ir, _ = writer.double_sided(testmodel.to_ir(json.load(f)))
         want = expected[f"{name}.none"]
         try:
             data = writer.build_bin(ir)

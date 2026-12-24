@@ -7,7 +7,8 @@ Default: registers addon/dark_bin from the repo. --installed: uses the installed
 (bl_ext.user_default.dark_bin, see tests/README.md) and checks that its operators are registered.
 `darkbsp` is the test fake (tests/wrapper/fake_darkbsp.py) unless the extension brought one, so
 "tree" export with strategy "none" must equal the `.none.bin` fixtures byte for byte.
-Also: report fields, over-budget refusal, non-planar repair (on / off), face selection by
+The features cases cover the WIP material switches (DBL copies go through the core; operator
+switches off); material_ir is checked on linked-emission and custom-property materials. Also: report fields, over-budget refusal, non-planar repair (on / off), face selection by
 polygon id, and a clean refusal when darkbsp is missing.
 """
 
@@ -76,7 +77,7 @@ def report():
 
 # 1. tree path, strategy none == legacy fixtures; report filled
 for name in ("cube_opaque", "mixed", "crossing_planes", "nested_glass_boxes", "subobjects",
-             "subobjects_joints", "dtrees_3b_lod"):
+             "subobjects_joints", "dtrees_3b_lod", "features", "features_off"):
     result, path = export(name)
     with open(path, "rb") as f, open(os.path.join(cases.FIXTURES_DIR, name + ".none.bin"), "rb") as g:
         same = f.read() == g.read()
@@ -190,6 +191,85 @@ check("CANCELLED" in result and ("DEGENERATE", [0]) in s["items"]
       and not any(c == "REPAIRED" for c, _ in s["items"])
       and any("dissolve or delete" in ln for ln in s["lines"]),
       f"degenerate face: refused without repair attempt: {s['items']}")
+
+# warped double-sided card: report ids are IR polygons; the copy maps to the same scene face
+def bent_card():
+    objs = load_model.build_scene(os.path.join(cases.MODELS_DIR, "features.json"))
+    objs[0].data.vertices[4].co.y = 0.3  # card (root face 1) off its plane y = 0
+    return objs[0]
+
+
+by_name["bent_card"] = (bent_card, {})
+result, path = export("bent_card")
+s = report()
+check(result == {"FINISHED"} and any(c == "REPAIRED" and len(p) == 4 for c, p in s["items"])
+      and "faces: 9 " in "\n".join(s["lines"]),
+      f"bent DBL card repaired: 2 triangles, each copied (9 faces): {s['items']} {s['lines'][3:4]}")
+result, path = export("bent_card", bsp_repair=False)
+ids = [p for c, p in report()["items"] if c == "NOT_PLANAR"]
+check("CANCELLED" in result and ids and sorted(ids[0]) == [1, 2],
+      f"bent DBL card, no repair: NOT_PLANAR on the card and its copy {ids}")
+bpy.ops.dark_bin.select_polys(ids=",".join(map(str, ids[0])))
+obj = bpy.context.view_layer.objects.active
+bm = bmesh.from_edit_mesh(obj.data)
+selected = sorted(f.index for f in bm.faces if f.select)
+bpy.ops.object.mode_set(mode="OBJECT")
+check(selected == [1], f"select_polys with a repeated id selects face {selected}")
+
+# material sources (export_bin.material_ir): emission and alpha paths the features model lacks
+def material(name, principled=True):
+    m = bpy.data.materials.new(name)
+    if m.node_tree is None:
+        m.use_nodes = True
+    if not principled:
+        m.node_tree.nodes.remove(m.node_tree.nodes["Principled BSDF"])
+    return m
+
+
+def mat_ir(m, **overrides):
+    return export_bin.material_ir(m, cases.options("none", overrides))
+
+
+def close(a, b):
+    return abs(a - b) < 1e-6
+
+
+load_model.clear_scene()
+m = material("linked_strength")  # Emission -> Shader to RGB -> Emission Color (the WIP importer)
+nodes, links = m.node_tree.nodes, m.node_tree.links
+em, rgb = nodes.new("ShaderNodeEmission"), nodes.new("ShaderNodeShaderToRGB")
+em.inputs["Strength"].default_value = 0.7
+links.new(em.outputs[0], rgb.inputs["Shader"])
+links.new(rgb.outputs["Color"], nodes["Principled BSDF"].inputs["Emission Color"])
+ir = mat_ir(m)
+check(close(ir["emission"], 0.7) and ir["alpha"] == 1.0, f"linked Emission via Shader to RGB: {ir}")
+
+m = material("linked_texture")  # a colour linked: strength from the Emission Strength socket
+nodes = m.node_tree.nodes
+m.node_tree.links.new(nodes.new("ShaderNodeTexImage").outputs["Color"],
+                      nodes["Principled BSDF"].inputs["Emission Color"])
+nodes["Principled BSDF"].inputs["Emission Strength"].default_value = 0.3
+check(close(mat_ir(m)["emission"], 0.3), f"linked texture: Emission Strength {mat_ir(m)}")
+
+m = material("emission_shader", principled=False)  # other shader on the output: custom props
+nodes = m.node_tree.nodes
+m.node_tree.links.new(nodes.new("ShaderNodeEmission").outputs[0],
+                      m.node_tree.get_output_node("ALL").inputs["Surface"])
+m["TRANSP"], m["ILLUM"], m["DBL"], m["bright"] = 0.5, 0.25, 0, 1
+ir = mat_ir(m)
+check(ir == {"name": "emission_shader", "alpha": 0.5, "emission": 0.25, "transparent": True,
+             "bright": True}, f"Emission shader on the output: TRANSP / ILLUM, DBL 0 off: {ir}")
+ir = mat_ir(m, custom_props=False, bright_faces=False)
+check(ir["alpha"] == 1.0 and ir["emission"] == 0.0 and "bright" not in ir,
+      f"custom_props / bright_faces off: {ir}")
+
+m = bpy.data.materials.new("no_tree")
+if m.node_tree is None:  # 4.5 only; 5.x always creates a node tree
+    m["ILLUM"] = 0.4
+    ir = mat_ir(m)
+    check(ir["alpha"] == 1.0 and close(ir["emission"], 0.4), f"material without node tree: {ir}")
+else:
+    print("[op] SKIP material without node tree (this Blender always creates one)")
 
 # 5. darkbsp missing: clean refusal
 saved = sys.modules.get("darkbsp")

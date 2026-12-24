@@ -7,6 +7,8 @@ or directly:
 
 Transparency is set the way the exporter reads it: Principled BSDF "Alpha" default value
 (the exporter writes it to the aux material `trans` field and sets mat_flags bit 0).
+Optional material keys: "props" become custom properties (DBL, bright, TRANSP, ILLUM);
+"principled": false removes the Principled BSDF (the material output stays unlinked).
 """
 
 import json
@@ -26,7 +28,13 @@ def make_material(spec):
     mat = bpy.data.materials.new(spec["name"])
     if mat.node_tree is None:  # Blender < 5.0 creates materials without a node tree
         mat.use_nodes = True
-    mat.node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = spec["alpha"]
+    principled = mat.node_tree.nodes["Principled BSDF"]
+    if spec.get("principled", True):
+        principled.inputs["Alpha"].default_value = spec["alpha"]
+    else:
+        mat.node_tree.nodes.remove(principled)
+    for key, value in spec.get("props", {}).items():
+        mat[key] = value
     if spec["transparent"] and hasattr(mat, "surface_render_method"):
         mat.surface_render_method = "BLENDED"  # viewport only; the exporter ignores it
     return mat

@@ -8,7 +8,7 @@ import bpy
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, StringProperty
 from bpy_extras.io_utils import ExportHelper, ImportHelper, path_reference_mode
 
-from . import bsp_adapter, export_bin, import_bin
+from . import bsp_adapter, export_bin, import_bin, writer
 
 
 class ImportDarkBin(bpy.types.Operator, ImportHelper):
@@ -81,6 +81,26 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         default=True,
         description="Use the Emission value from Material->Surface."
                     " Preferred is Strength from Emission node, else highest R,G or B")
+    double_sided: BoolProperty(
+        name="Double-sided (DBL)",
+        default=True,
+        description="Materials with the custom property DBL: export each face twice, the copy"
+                    " with reversed winding and the opposite normal")
+    bright_faces: BoolProperty(
+        name="Unlit faces (bright)",
+        default=True,
+        description="Materials with the custom property bright: faces are not lit by vertex"
+                    " normals (polygon type without the lighting bits)")
+    custom_props: BoolProperty(
+        name="TRANSP / ILLUM properties",
+        default=True,
+        description="Materials without a Principled BSDF: take alpha and illumination from the"
+                    " custom properties TRANSP and ILLUM (NewDark Toolkit)")
+    fix_zero_normals: BoolProperty(
+        name="Positive zero in normals",
+        default=writer.FIX_ZERO_NORMALS,
+        description="Write -0.0 face normal components as 0.0 (WIP branch fix; changes the"
+                    " bytes of many existing models)")
     node_texture: BoolProperty(
         name="Use image instead of material name",
         default=True,
@@ -150,6 +170,8 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         layout.prop(self, 'clear', icon='XRAY')
         layout.prop(self, 'bright', icon='LIGHT')
         layout.prop(self, 'node_texture', icon='FILE_IMAGE')
+        for prop in ('double_sided', 'bright_faces', 'custom_props', 'fix_zero_normals'):
+            layout.prop(self, prop)
         for prop in ('sorting', 'use_origin', 'export_filter'):
             layout.prop(self, prop)
         if self.sorting == 'tree':
@@ -173,6 +195,10 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             'sorting': self.sorting,
             'export_filter': self.export_filter,
             'node_texture': self.node_texture,
+            'double_sided': self.double_sided,
+            'bright_faces': self.bright_faces,
+            'custom_props': self.custom_props,
+            'fix_zero_normals': self.fix_zero_normals,
             'bsp_mode': self.bsp_mode,
             'bsp_strategy': self.bsp_strategy,
             'bsp_time_budget': self.bsp_time_budget,
