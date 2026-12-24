@@ -212,7 +212,7 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
             opaque.push(polys.iter().filter(|p| !ordered(p)).copied().collect());
             let cuts_before = geo.cuts;
             let mut env = Env { geo: &mut geo, flags: m.poly_flags, eps: val.eps[s], subobject: s as u32, own_lists: o.traversal.own_lists,
-                                free_planes: param(o, "free_planes", 0.0) >= 1.0, stats: &mut stats };
+                                free_planes: param(o, "free_planes", 0.0) >= 1.0, sweep_planes: param(o, "sweep_planes", 0.0).clamp(0.0, 2.0) as u8, stats: &mut stats };
             trees.push(strategy.build(set, &mut env));
             sub_cuts.push((geo.cuts - cuts_before) as u64);
         }
@@ -297,7 +297,6 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
         let sweep = |s: &crate::census::Sweep| json!({ "cheaper_nodes": s.cheaper_nodes, "zero_nodes": s.zero_nodes, "cuts_saved": s.cuts_saved, "saved_untouching": s.saved_untouching });
         out.report["internal"]["census"] = json!({
             "split_nodes": c.split_nodes, "cutting_nodes": c.cutting_nodes, "cuts": c.cuts,
-            "whole_strict": c.whole_strict, "whole_loose": c.whole_loose,
             "multi_group_nodes": c.multi_group_nodes, "cuts_other_group": c.cuts_other_group,
             "offset": sweep(&c.offset), "fixed": sweep(&c.fixed),
             "cover_lower": c.cover.0, "cover_upper": c.cover.1,

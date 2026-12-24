@@ -18,14 +18,14 @@ def share(part, cuts):
     return f"{part} ({100 * part // cuts} %)" if cuts else str(part)
 
 
-print("| model | strategy | cuts | bound old | bound cover | stays whole, strict | stays whole, loose | nodes with several groups | cuts in another group "
+print("| model | strategy | cuts | bound old | bound cover | nodes with several groups | cuts in another group "
       "| offset planes: untouching cuts saved | 13 directions: untouching cuts saved | offset planes: nodes with a zero-cut plane | cutting nodes |")
-print("|" + "---|" * 13)
+print("|" + "---|" * 11)
 for r in rows:
     i, c = r["internal"], r["internal"]["census"]
     cuts = c["cuts"]
     cover = str(c["cover_lower"]) if c["cover_lower"] == c["cover_upper"] else f'{c["cover_lower"]} to {c["cover_upper"]}'
-    print(f'| {r["model"]} | {r["strategy"]} | {cuts} | {i["min_cuts"]} | {cover} | {share(c["whole_strict"], cuts)} | {share(c["whole_loose"], cuts)} '
+    print(f'| {r["model"]} | {r["strategy"]} | {cuts} | {i["min_cuts"]} | {cover} '
           f'| {c["multi_group_nodes"]} | {c["cuts_other_group"]} | {share(c["offset"]["saved_untouching"], cuts)} | {share(c["fixed"]["saved_untouching"], cuts)} '
           f'| {c["offset"]["zero_nodes"]} | {c["cutting_nodes"]} |')
 

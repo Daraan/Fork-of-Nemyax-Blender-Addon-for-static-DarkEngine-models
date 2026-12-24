@@ -75,6 +75,9 @@ pub struct Env<'a> {
     pub own_lists: OwnLists,
     /// Also try split planes that are no polygon's plane and cut nothing (`params.free_planes`).
     pub free_planes: bool,
+    /// Also try such planes along the normals of the node's faces and 13 fixed directions,
+    /// at the offset that cuts nothing (`params.sweep_planes`).
+    pub sweep_planes: u8,
     pub stats: &'a mut Stats,
 }
 
@@ -207,8 +210,12 @@ impl<'a> Node<'a> {
             node.candidates.extend(clean);
         }
         // free planes only where every polygon plane has to cut something
-        if stop && env.free_planes && node.candidates.iter().all(|c| c.cut_bytes > 0) {
+        let all_cut = stop && node.candidates.iter().all(|c| c.cut_bytes > 0);
+        if all_cut && env.free_planes {
             node.add_free_planes(env);
+        }
+        if all_cut && env.sweep_planes > 0 {
+            node.add_sweep_planes(env);
         }
         node
     }
@@ -258,42 +265,84 @@ impl<'a> Node<'a> {
                     if !seen.insert(plane.map(f64::to_bits)) {
                         continue;
                     }
-                    let mut cand = Candidate { member: 0, cut_bytes: 0, cuts: 0, neg: 0, pos: 0, facing: 0, free: None };
-                    let mut side = vec![0i8; set.len()];
-                    let mut cuts = false;
-                    for &m in &self.middle {
-                        let poly = &geo.polys[set[m] as usize];
-                        let signs = geo.signs_at(&plane, env.eps + geo.dev[poly.src as usize], poly);
-                        side[m] = match (signs.contains(&1), signs.contains(&-1)) {
-                            (true, true) => {
-                                cuts = true;
-                                break;
-                            }
-                            (true, false) => 1,
-                            (false, true) => -1,
-                            // lies in the plane: to the side it faces, as for polygon planes
-                            (false, false) => {
-                                let pl = &geo.planes[poly.src as usize];
-                                if dot(&[plane[0], plane[1], plane[2]], &[pl[0], pl[1], pl[2]]) >= 0.0 { 1 } else { -1 }
-                            }
-                        };
-                        cand.neg += (side[m] < 0) as u32;
-                        cand.pos += (side[m] > 0) as u32;
-                    }
                     // a whole face on each side, so both children are smaller than this set
-                    if !cuts && side[i] == -1 && side[j] == 1 {
-                        cand.free = Some(Free { plane, side });
-                        found.push(cand);
-                    }
+                    found.extend(self.free_candidate(plane, env).filter(|c| c.free.as_ref().is_some_and(|f| f.side[i] == -1 && f.side[j] == 1)));
                 }
             }
         }
+        self.keep_free(found);
+    }
+
+    /// A plane that is no polygon's plane as a candidate, if it cuts nothing: the side of
+    /// every member of the middle.
+    fn free_candidate(&self, plane: [f64; 4], env: &Env<'_>) -> Option<Candidate> {
+        let (geo, set) = (&*env.geo, self.set);
+        let mut cand = Candidate { member: 0, cut_bytes: 0, cuts: 0, neg: 0, pos: 0, facing: 0, free: None };
+        let mut side = vec![0i8; set.len()];
+        for &m in &self.middle {
+            let poly = &geo.polys[set[m] as usize];
+            let signs = geo.signs_at(&plane, env.eps + geo.dev[poly.src as usize], poly);
+            side[m] = match (signs.contains(&1), signs.contains(&-1)) {
+                (true, true) => return None,
+                (true, false) => 1,
+                (false, true) => -1,
+                // lies in the plane: to the side it faces, as for polygon planes
+                (false, false) => {
+                    let pl = &geo.planes[poly.src as usize];
+                    if dot(&[plane[0], plane[1], plane[2]], &[pl[0], pl[1], pl[2]]) >= 0.0 { 1 } else { -1 }
+                }
+            };
+            cand.neg += (side[m] < 0) as u32;
+            cand.pos += (side[m] > 0) as u32;
+        }
+        cand.free = Some(Free { plane, side });
+        Some(cand)
+    }
+
+    /// Keeps the best balanced of the free planes found, numbered after the set's members.
+    fn keep_free(&mut self, mut found: Vec<Candidate>) {
         found.sort_by_key(|c| c.neg.abs_diff(c.pos));
         found.truncate(FREE_KEEP);
+        let first = self.set.len() + self.candidates.iter().filter(|c| c.free.is_some()).count();
         for (k, mut cand) in found.into_iter().enumerate() {
-            cand.member = set.len() + k;
+            cand.member = first + k;
             self.candidates.push(cand);
         }
+    }
+
+    /// Adds planes that cut nothing along the normals of the node's own faces (a shifted copy
+    /// of a face's plane reuses its stored normal) and along 13 fixed directions, each at
+    /// the offset that splits the faces most evenly with a whole cyclic face on each side.
+    fn add_sweep_planes(&mut self, env: &Env<'_>) {
+        let (geo, set) = (&*env.geo, self.set);
+        let poly = |m: usize| &geo.polys[set[m] as usize];
+        let mut seen = HashSet::new();
+        let normals = self.middle.iter().map(|&m| {
+            let pl = geo.planes[poly(m).src as usize];
+            [pl[0], pl[1], pl[2]]
+        });
+        let dirs: Vec<V3> = normals.filter(|_| env.sweep_planes > 1).chain(census::fixed_directions()).filter(|n| seen.insert(n.map(f64::to_bits)) && seen.insert(n.map(|x| (-x).to_bits()))).collect();
+        let (mut planes, mut found) = (HashSet::new(), Vec::new());
+        for n in dirs {
+            let spans: Vec<(f64, f64, bool)> = self
+                .middle
+                .iter()
+                .map(|&m| {
+                    let (lo, hi) = census::span(geo, poly(m), &n, env.eps + geo.dev[poly(m).src as usize]);
+                    (lo, hi, self.cyclic[m])
+                })
+                .collect();
+            let Some(t) = census::gap(&spans) else { continue };
+            // the f32 values that get written are the plane, without negative zeros
+            let plane = [n[0], n[1], n[2], -t].map(|x| (x as f32) as f64 + 0.0);
+            if !planes.insert(plane.map(f64::to_bits)) {
+                continue;
+            }
+            // after rounding it must still cut nothing and leave a cyclic face on each side
+            let whole = |c: &Candidate, s: i8| c.free.as_ref().is_some_and(|f| self.middle.iter().any(|&m| self.cyclic[m] && f.side[m] == s));
+            found.extend(self.free_candidate(plane, env).filter(|c| whole(c, -1) && whole(c, 1)));
+        }
+        self.keep_free(found);
     }
 
     /// -1 / +1: the side a middle member goes to; 0: it straddles and would be cut.
@@ -479,9 +528,14 @@ pub fn conflict_driven(set: Vec<PolyId>, env: &mut Env<'_>, top: bool, stop: boo
 
 /// What the ideas of core.md 7.3 could have saved at this node, given the plane that was chosen.
 fn census_node(node: &Node, cand: &Candidate, env: &mut Env<'_>) {
-    let (geo, set, c) = (&*env.geo, node.set, &mut env.stats.census);
+    let mut c = std::mem::take(&mut env.stats.census);
+    census_of(node, cand, env, &mut c);
+    env.stats.census = c;
+}
+
+fn census_of(node: &Node, cand: &Candidate, env: &Env<'_>, c: &mut Census) {
+    let (geo, set) = (&*env.geo, node.set);
     let poly = |m: usize| -> &Poly { &geo.polys[set[m] as usize] };
-    let on_side = |s: i8| -> Vec<&Poly> { node.middle.iter().filter(|&&m| node.side(geo, cand, m) == s).map(|&m| poly(m)).collect() };
     let cut: Vec<usize> = node.middle.iter().copied().filter(|&m| node.side(geo, cand, m) == 0).collect();
     c.split_nodes += 1;
     c.multi_group_nodes += (node.sccs > 1) as usize;
@@ -491,18 +545,7 @@ fn census_node(node: &Node, cand: &Candidate, env: &mut Env<'_>) {
     c.cutting_nodes += 1;
     c.cuts += cut.len();
     // only a polygon plane cuts: free planes are kept only if they cut nothing
-    let h = geo.planes[poly(cand.member).src as usize];
     c.cuts_other_group += cut.iter().filter(|&&m| node.group[m] != node.group[cand.member]).count();
-
-    let (neg, pos) = (on_side(-1), on_side(1));
-    for &q in &cut {
-        if census::stays_whole(geo, poly(q), &neg, &pos, &h, env.eps) {
-            c.whole_loose += 1;
-            let others = cut.iter().filter(|&&m| m != q).map(|&m| poly(m));
-            let (neg, pos): (Vec<&Poly>, Vec<&Poly>) = (neg.iter().copied().chain(others.clone()).collect(), pos.iter().copied().chain(others).collect());
-            c.whole_strict += census::stays_whole(geo, poly(q), &neg, &pos, &h, env.eps) as usize;
-        }
-    }
 
     let best = |dirs: Vec<V3>| -> Option<usize> {
         dirs.iter()
@@ -532,7 +575,8 @@ fn census_node(node: &Node, cand: &Candidate, env: &mut Env<'_>) {
     // the whole input face that gave the plane: arena entry `src`
     let face = &geo.polys[poly(cand.member).src as usize];
     let untouching = cut.iter().filter(|&&m| !geo.touches(face, poly(m), env.eps)).count();
-    for (sweep, best) in [(&mut c.offset, best(normals)), (&mut c.fixed, best(census::fixed_directions()))] {
+    let (best_offset, best_fixed) = (best(normals), best(census::fixed_directions()));
+    for (sweep, best) in [(&mut c.offset, best_offset), (&mut c.fixed, best_fixed)] {
         if let Some(b) = best.filter(|&b| b < cut.len()) {
             sweep.cheaper_nodes += 1;
             sweep.zero_nodes += (b == 0) as usize;
@@ -742,12 +786,12 @@ impl Strategy for Restarts {
         "restarts"
     }
     fn build(&self, set: Vec<PolyId>, env: &mut Env<'_>) -> Tree {
-        let (flags, eps, subobject, own_lists, free_planes) = (env.flags, env.eps, env.subobject, env.own_lists, env.free_planes);
+        let (flags, eps, subobject, own_lists, free_planes, sweep_planes) = (env.flags, env.eps, env.subobject, env.own_lists, env.free_planes, env.sweep_planes);
         let (best, done) = {
             let base: &Geo = env.geo;
             let one = |i: usize| {
                 let (mut geo, mut stats) = (base.clone(), Stats::default());
-                let mut e = Env { geo: &mut geo, flags, eps, subobject, own_lists, free_planes, stats: &mut stats };
+                let mut e = Env { geo: &mut geo, flags, eps, subobject, own_lists, free_planes, sweep_planes, stats: &mut stats };
                 let tree = if i == 0 {
                     conflict_driven(set.clone(), &mut e, true, true, &mut greedy_pick)
                 } else {

@@ -276,8 +276,11 @@ list entries are `poly_offset[id]`.
 (and by the stub), not by Python. It is the layout of `writer.py:_encode_nodes`:
 
 - A fork is `node_type` 1 with `node_plane_poly = −1` and `node_plane` all zero. Python writes
-  **normal index 0 and d 0.0**. A zero normal can never be a real plane, so this stays unambiguous
-  when free planes are added.
+  **normal index 0 and d 0.0**. The zero normal is what tells a fork from a free plane, whose
+  normal is never zero.
+- The wrapper's encoder refuses with `EncodeError`: a non-finite split plane;
+  `node_plane_poly` < −1; a zero normal with `node_plane_poly` ≥ 0; a fork (zero normal) whose d
+  is not 0.
 - k children give k − 1 fork nodes in a row. The first carries the whole polygon list with
   `node_before` = list length (after = 0); the others have empty lists.
 - `node_a` (the `node_behind` field) = the `subobj` node of child i. `node_b` (the `node_front`
@@ -646,6 +649,16 @@ in the wrapper (`bsp_adapter.DEFAULT_FREE_PLANES`); which default to ship is the
 decision. Whether the engine accepts a normal entry that only a split node uses is untested in
 DromEd.
 
+**Sweep planes** (opt-in, `params.sweep_planes`, off by default; 7.3). A second source of planes
+that cut nothing, used at the same nodes: along each of 13 fixed directions (a cube's axes, face
+diagonals and space diagonals) the faces' ranges are sorted, and the plane goes to the middle of
+the gap that splits them most evenly with a whole cyclic face on each side. Level 2 also sweeps
+along the normals of the node's own faces; such a plane is a shifted copy of a face's plane and
+reuses its stored normal. They are written like free planes (`node_plane_poly = −1`, non-zero
+plane, no negative zeros), so the wrapper needs nothing new. A fixed direction costs one normal
+entry per subobject that uses it. The pair-based free planes and the sweep find different planes
+and add up.
+
 Negative zero: the cross product, and the flip that orients the plane, give components of −0.0,
 for example (−0, 1, −0) next to a polygon's (0, 1, 0). Byte-wise de-duplication would store both.
 The core therefore writes +0.0 for every zero component of a free plane, normal and d (d before
@@ -946,14 +959,47 @@ plane without touching are a real cycle of two, not a false one.
 
 | Idea | What the census counts | Result |
 |---|---|---|
-| 1. Pairwise-correct tree. A face that crosses the split plane may stay whole in one child if no face of the other child is drawn wrongly against it: the eye on the positive side draws the negative child first, so the face must not hide anything there from such an eye, and the other way round (`census::hides_from`, exact for two convex faces). | Cuts where the face could have stayed whole: `whole_loose` against the faces wholly on the other side, `whole_strict` also against every other straddler. | Generated card clusters (10 seeds): 15 to 20 % strict, 46 to 64 % loose. Random triangles (10 seeds): 13 to 19 % and 32 to 55 %. foliage_cluster 14 % and 46 %. DTrees 2 % and 9 %. Simple models: none. |
+| 1. Pairwise-correct tree. A face that crosses the split plane may stay whole in one child if no face of the other child is drawn wrongly against it: the eye on the positive side draws the negative child first, so the face must not hide anything there from such an eye, and the other way round (exact for two convex faces; the code is in commit 40417f1 and was removed with the experiment below). | Cuts where the face could have stayed whole: `whole_loose` against the faces wholly on the other side, `whole_strict` also against every other straddler. | Generated card clusters (10 seeds): 15 to 20 % strict, 46 to 64 % loose. Random triangles (10 seeds): 13 to 19 % and 32 to 55 %. foliage_cluster 14 % and 46 %. DTrees 2 % and 9 %. Simple models: none. |
 | 2. One subtree per cycle group, drawn in fixed order through fork nodes. | Cuts of faces outside the cycle group of the face that gave the plane. | 0 on every model. Dropped. |
 | 3. More planes: planes parallel to a face at any offset (they reuse a stored normal), and planes along 13 fixed directions. | At each node that cut something, the fewest cuts such a plane needs with a whole cyclic face on each side; saved cuts counted at the node only, and only cuts of faces that do not touch the face that gave the chosen plane. | Random triangles 56 to 72 % of the cuts, DTrees 38 %, foliage_cluster 8 to 14 %, card clusters 0 to 4 %, bottles_in_crate all 4. The 13 directions do as well as the face normals. An upper estimate: a cut avoided at one node may come back below it. Today's free planes get 7 to 13 % on the triangles and 2 % on DTrees. |
 | 4. Bound by vertex cover. Two faces that touch need one of them cut along the line their planes share; one cut of a face along a line is a vertex, a touching pair an edge, and the fewest cuts are a minimum vertex cover (`cover.rs`, exact by branch and bound, a range when cut short). Valid for any correct tree, also a pairwise-correct one: every cut is one fragment and one plane, so it serves one (face, line). | `cover_lower`, `cover_upper`. | Equal to the matching bound of `min_cuts` except where several faces meet on one line: potted_plant 4 instead of 2, three double-sided cards on one axis 4 instead of 2. On ten of the eleven simple models the bound equals the cuts of the best tree, and on bottles_in_crate it is 0, which free planes reach. So those minimums are proven, given the argument above. On clusters the best tree has about 2 times the bound (cards, foliage), 3 to 4 times (triangles, DTrees). |
 | 5. Search. | Rows of what lookahead rated (`picks`), and seconds per phase. | Lookahead replaces greedy's pick at 10 to 27 % of the nodes; in 9 of 10 of those it accepts more cut bytes at the node, in 8 of 10 the plane is better balanced, in half it breaks more conflict edges. So balance is worth more than a tie-break. Greedy on DTrees: 0.7 s conflict graph and 1.1 s rating the candidates, of 2 s; both are redone from nothing at every node. |
 
-What follows for the next round: build idea 1 and the planes of idea 3 as opt-in parameters and
-measure real trees; idea 2 is dropped; the cover bound can replace `min_cuts`.
+What followed: ideas 1 and 3 were built as opt-in parameters and measured on real trees (the
+user, 2026-12-24: "Yes build"). Full mode; 10 seeds each of `gen:cards:30` and `gen:soup:100`;
+every tree passed the certificate and the ray check.
+
+**Idea 1 failed and is removed again.** Built as `params.keep_whole` (commit 491c1eb: the
+builder, and a certificate that applied the pair rule at split nodes and counted faces reaching
+over a plane). It kept 1 to 8 faces per model and the cuts did not go down: foliage_cluster 293
+and 293 with greedy, 246 and 246 with lookahead; random triangles 3 % fewer; one card cluster got
+worse. The census had overstated it: a face "fits" a child trivially when the other child holds
+nothing, and that is no split. Counted honestly (both children must keep a whole face, and even
+choosing the plane for the fewest cuts after keeping), 1 to 8 % of the cuts at the node are left.
+The reason: a face in the cyclic middle of a node nearly always has a real, view-dependent
+conflict with faces on both sides of the plane. The row of idea 1 above is that overstated count.
+
+**Idea 3 works where faces are spread out**: `params.sweep_planes` (5.3). Cuts against no extra
+planes, summed over the group:
+
+| Group | greedy | 13 directions | + face normals (level 2) | 13 directions + free planes | lookahead | 13 directions | + face normals | 13 directions + free planes |
+|---|---|---|---|---|---|---|---|---|
+| random triangles, 10 seeds | 1818 | 1598 (median −12 %) | 1538 (−16 %) | 1519 (−16 %) | 1405 | 1177 (−15 %) | 1127 (−20 %) | 1097 (−23 %) |
+| card clusters, 10 seeds | 3097 | 3067 (−1 %) | 3064 (−1 %) | 3049 (−2 %) | 2537 | 2501 (−1 %) | 2501 (−2 %) | 2485 (−2 %) |
+| foliage_cluster | 293 | 282 | 282 | 280 | 246 | 244 | 244 | 241 |
+| dtrees_3b_lod | 4319 | 4148 | 4123 | 4137 | not run | | | |
+| bottles_in_crate | 4 | 0 | 0 | 0 | 4 | 0 | 0 | 0 |
+
+No other test or simple model changes. Never worse on a simple model; worse on one card cluster
+of ten by a few cuts. Time: greedy on DTrees 1.7 s plain, 2.7 s with the 13 directions, 7.8 s with
+the face normals too; lookahead takes about twice as long with the 13 directions and up to 5 times
+as long with the face normals. The census estimate
+for DTrees (38 %) was the upper end it was labelled as: the real gain is 4 to 5 %, because a cut
+avoided at one node mostly comes back below it.
+
+So the remaining gap to the bound on dense clusters is not closed by more planes or by leaving
+faces whole. What is left from the list is the search itself (idea 5): a score for greedy that
+values balance, and not rebuilding graph and ratings at every node.
 
 ## 8. Robustness
 

@@ -42,7 +42,6 @@ fn the_counters_agree_with_the_tree_they_were_counted_on() {
         assert_eq!(n(&out, "cuts"), count(&out, "cuts"), "{name}");
         assert_eq!(n(&out, "split_nodes"), count(&out, "split_nodes"), "{name}");
         assert!(n(&out, "cutting_nodes") <= n(&out, "split_nodes"), "{name}");
-        assert!(n(&out, "whole_strict") <= n(&out, "whole_loose") && n(&out, "whole_loose") <= n(&out, "cuts"), "{name}");
         assert!(n(&out, "cuts_other_group") <= n(&out, "cuts"), "{name}");
         for family in ["offset", "fixed"] {
             let f = &out.report["internal"]["census"][family];
