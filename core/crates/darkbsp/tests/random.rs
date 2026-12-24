@@ -108,3 +108,17 @@ fn the_rays_agree_with_partial_mode_under_the_z_buffer_model_only() {
     painter.traversal.depth = darkbsp::Depth::Painter;
     assert!(rays(&m, &out, &painter).error_pixels > 0);
 }
+
+#[test]
+fn auto_takes_lookahead_when_greedy_is_over_the_polygon_budget_and_fits_with_it() {
+    let m = generate::cards(60, 1);
+    let greedy = run(&m, &opts(Mode::Full, StrategyName::Greedy));
+    assert_eq!(greedy.report["budgets"]["fits"], false, "the model must be one that greedy cannot fit");
+    let mut o = opts(Mode::Full, StrategyName::Auto);
+    // lookahead needs about 3 s here; the cap must not decide the result
+    o.time_budget_ms = 120_000;
+    let out = run(&m, &o);
+    assert_eq!(out.report["strategy_used"], "lookahead");
+    assert_eq!(out.report["ok"], true, "{}", out.report["errors"]);
+    assert_clean(&m, &out, &o);
+}
