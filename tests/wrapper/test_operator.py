@@ -97,6 +97,14 @@ for free, cuts in ((False, 4), (True, 0)):
     text = "\n".join(report()["lines"])
     check(f"cuts: {cuts}," in text and ("free split planes" in text) == free,
           f"bottles_in_crate free planes {free}: {report()['lines'][3:]}")
+# "Sweep planes": default 0, level 1 needs no cut on bottles_in_crate either
+sweep = bpy.ops.export_scene.dark_bin.get_rna_type().properties["bsp_sweep_planes"]
+result = bpy.ops.export_scene.dark_bin(filepath=os.path.join(out_dir, "bottles_sweep1.bin"),
+                                       **dict(cases.options("tree"), bsp_strategy="greedy", bsp_sweep_planes=1))
+text = "\n".join(report()["lines"])
+check(sweep.default == 0 and sweep.hard_max == 2 and result == {"FINISHED"} and "cuts: 0," in text
+      and "sweep planes 1" in text, f"bottles_in_crate sweep planes 1 (default {sweep.default}): "
+                                    f"{result} {report()['lines'][3:]}")
 
 # 1c. -0.0 fix on by default (writer.FIX_ZERO_NORMALS): no -0.0 normal, nested_glass_boxes 7 -> 6
 default = bpy.ops.export_scene.dark_bin.get_rna_type().properties["fix_zero_normals"].default

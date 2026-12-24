@@ -5,7 +5,7 @@ Based on nemyax's exporter and the Daraan fork 0.5.7 (io_scene_dark_bin.py on ma
 
 import bmesh
 import bpy
-from bpy.props import BoolProperty, EnumProperty, FloatProperty, StringProperty
+from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, StringProperty
 from bpy_extras.io_utils import ExportHelper, ImportHelper, path_reference_mode
 
 from . import bsp_adapter, export_bin, import_bin, writer
@@ -152,6 +152,11 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         default=bsp_adapter.DEFAULT_FREE_PLANES,
         description="Also split on planes between faces that are no face's plane, where that"
                     " avoids a cut")
+    bsp_sweep_planes: IntProperty(
+        name="Sweep planes",
+        default=bsp_adapter.DEFAULT_SWEEP_PLANES, min=0, max=bsp_adapter.MAX_SWEEP_PLANES,
+        description="Extra cut-free split planes: 0 off; 1 = 13 fixed directions;"
+                    " 2 = also face directions, slower")
     use_origin: EnumProperty(
         name="Origin",
         items=(
@@ -185,7 +190,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             box.label(text=f"darkbsp backend: {bsp.BACKEND}" if bsp else "darkbsp missing",
                       icon='NONE' if bsp and bsp.BACKEND == "native" else 'ERROR')
             for prop in ('bsp_mode', 'bsp_strategy', 'bsp_time_budget', 'bsp_traversal', 'bsp_repair',
-                         'bsp_planar_tol', 'bsp_free_planes'):
+                         'bsp_planar_tol', 'bsp_free_planes', 'bsp_sweep_planes'):
                 box.prop(self, prop)
         layout.separator()
         layout.label(text="-- Objects to be exported --")
@@ -210,7 +215,8 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             'bsp_traversal': self.bsp_traversal,
             'bsp_repair': self.bsp_repair,
             'bsp_planar_tol': self.bsp_planar_tol,
-            'bsp_free_planes': self.bsp_free_planes}
+            'bsp_free_planes': self.bsp_free_planes,
+            'bsp_sweep_planes': self.bsp_sweep_planes}
         msg, result = export_bin.do_export(self.filepath, options)
         lines = export_bin.LAST_REPORT["lines"]
         for line in lines:
