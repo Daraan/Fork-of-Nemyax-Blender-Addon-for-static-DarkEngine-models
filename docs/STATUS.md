@@ -349,6 +349,12 @@ this).
   on, probe, README. 48 full/free files pass order_check; 77 files read back; only negzero_fix_off.bin has -0.0.
   v1-v3 are superseded (still attached; detaching owned uploads needs the user's OK).
 
+### Test package v5 (2026-12-24)
+- User: DromEd file names allow at most 15 characters. v5 = v4 with every .bin renamed (longest 14 incl.
+  `.bin`; suffix _f full, _p partial, _x free), `names.txt` maps short to full names; README updated. Content
+  unchanged (the header/subobject names come from object names, at most 8 bytes). Attached as
+  `dark_bin_testpkg_2026-12-24_v5.zip`. Proposed to the user: exporter warning for file names over 15.
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
