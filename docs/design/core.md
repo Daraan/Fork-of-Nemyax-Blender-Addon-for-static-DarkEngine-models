@@ -1,7 +1,7 @@
 # C: Rust BSP core — design (gate 3)
 
-Status: design, 2026-12-24. Nothing here is implemented. Implementation starts after the user
-approves this document and session A is merged. The user's answers to the open questions are
+Status: design, approved by the user on 2026-12-24; implementation follows the milestones of
+section 9. The user's answers to the open questions are
 worked in (section 11). Session D's contract questions are answered in 3.3 and 3.4 (fork nodes,
 report codes, fragment normals, polygon order) and in 8.1 (planarity tolerance).
 
@@ -566,12 +566,16 @@ nodes in every score.
 faces from cuts; then fewer split nodes; then a balanced tree. Always below correct order and
 fitting the limits.
 
-**Simple first.** The first version builds `none` and `greedy` only, and `auto` is `greedy`. They
-are measured against the old exporter's real output, which A's fixtures already hold (column `bsp`
-of `tests/fixtures/README.md`), so `baseline_old` need not be ported for that comparison.
-`lookahead`, `restarts` and `baseline_qbsp` are built only if the benchmark shows a need: a real
-model that `greedy` puts over a limit, or a result that is clearly beatable. Until then a request
-for one of them falls back to `greedy` with a `STRATEGY_FALLBACK` warning.
+**All strategies are built** (the user, 2026-12-24: "Plan to build all"). Build order: `none` and
+`greedy` first, then the benchmark, then `baseline_old`, `baseline_qbsp`, `lookahead`, `restarts`
+and the full `auto`. While a strategy is not built yet, a request for it falls back to `greedy`
+with a `STRATEGY_FALLBACK` warning. The old exporter's real output is also in A's fixtures (column
+`bsp` of `tests/fixtures/README.md`); the port of `baseline_old` is checked against those numbers.
+
+**Double-sided faces** arrive as two coplanar polygons with opposite normals (the wrapper
+duplicates them). They cause no conflict edge and no cut between each other: each is on the
+other's plane, each goes to the child it faces, and a third plane cuts both at the same shared
+vertices.
 
 Each is a `Strategy`. The three D-family ones differ only in how step 5 picks the plane.
 
@@ -826,9 +830,9 @@ self-check.
 | M0 | Interface freeze: dataclasses, `.pyi`, pure-Python stub | Stub passes the budget tests on A's models (polygon-chunk byte totals of `tests/fixtures/README.md`, column `none`; fit flags). D can import it. |
 | M1 | Workspace, geometry kernel, emission, native `none`, wheel | Native `none` returns the same buffers as the stub on all A models. The wheel builds with the spike's workaround and imports under Python 3.11. Kernel property tests pass. |
 | M2 | `order_check`: certificate, traversal simulator, rasteriser, CLI | Mutation tests are caught; cube passes; uncut `crossing_planes` fails. |
-| M3 | `greedy`; full and partial mode | On A's models: zero violations under H0, the expected cut counts, fewer polygon bytes than the old exporter's `bsp` fixtures on every model that needs cuts, no opaque polygon cut in partial mode. |
+| M3 | `greedy`; full and partial mode; a double-sided test model | On A's models: zero violations under H0, the expected cut counts, fewer polygon bytes than the old exporter's `bsp` fixtures on every model that needs cuts, no opaque polygon cut in partial mode, no cut between the two sides of a double-sided face. |
 | M4 | `bench` with generators | One command writes the table: `greedy` against the old exporter's fixture numbers. |
-| M5 | Only if M4 shows a need: `lookahead`, `restarts`, `baseline_qbsp`, a port of `baseline_old` | The table covers all strategies; a fixed seed reproduces identical bytes; `restarts` is never worse than `greedy`. |
+| M5 | `baseline_old`, `baseline_qbsp`, `lookahead`, `restarts`, full `auto` | The table covers all strategies; a fixed seed reproduces identical bytes; `restarts` is never worse than `greedy`; `greedy` is never above `baseline_qbsp` in bytes. |
 | M6 | Blender smoke test, 4.5 and 5.3 | `build()` from `foreach_get` buffers gives the same result bits as the CLI on the same model. |
 | M7 | Round trip through A's reader; traversal sweep | File-level check equals core-level check. With stock files: a table of error rates per traversal variant. |
 
@@ -881,8 +885,8 @@ milestones. The stock-file half of M7 waits for the user's files and does not bl
 | 7 | What to optimise? | A simple BSP, optimised for the final file size: fewest new faces from cuts first, then fewer splits, then balance. | 5.2 cost model, 5.3 objective and `greedy`, M3 to M5 |
 | 8 | Float precision? | The user notes that tolerance errors can be high with Blender data. Blender stores f32; the core computes in f64. | section 8, 8.1 |
 
-Row 7 is my reading of "simple": one strategy first, the others only on evidence. It needs the
-user's confirmation together with the design.
+| 9 | Design approved? | Yes, 2026-12-24: "Approve the design; C can go ahead." | status line |
+| 10 | Only `none` and `greedy` first? | No: "Plan to build all." | 5.3, M3 to M5 |
 
 Also decided: the Python writer's support for real split nodes, and the interpolation of fragment
 attributes from the derivation table, belong to the wrapper session D (section 1, section 9).
