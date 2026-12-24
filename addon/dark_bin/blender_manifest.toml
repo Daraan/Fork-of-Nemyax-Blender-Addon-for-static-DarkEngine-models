@@ -1,0 +1,16 @@
+schema_version = "1.0.0"
+
+id = "dark_bin"
+version = "0.6.0"
+name = "Dark Engine Static Model"
+tagline = "Import and export Thief / DromEd static models (.bin)"
+maintainer = "BSP-Tree contributors"
+type = "add-on"
+
+blender_version_min = "4.5.0"
+
+# Placeholder; the license decision is open (docs/STATUS.md).
+license = ["SPDX:GPL-3.0-or-later"]
+
+[permissions]
+files = "Import and export .bin model files"
