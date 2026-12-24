@@ -8,7 +8,9 @@ from dataclasses import asdict, dataclass, field
 FLAG_TRANSLUCENT = 1   # order-sensitive in partial mode
 FLAG_UNTEXTURED = 2    # polygon record is 13 + 4n bytes instead of 13 + 6n
 
-DEFAULT_MODE = "full"  # the one line to change to "partial" once the z-buffer is confirmed
+# NewDark does not depth-test faces inside an object (DromEd probe, 2026-12-24; core.md
+# section 2), so only full mode is correct there. Partial stays as a weaker option.
+DEFAULT_MODE = "full"
 
 MODES = ("full", "partial")
 STRATEGIES = ("auto", "none", "greedy", "lookahead", "restarts", "baseline_old", "baseline_qbsp")

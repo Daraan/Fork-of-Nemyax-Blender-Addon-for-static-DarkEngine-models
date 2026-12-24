@@ -24,7 +24,8 @@ Priorities, in this order, decide every trade-off below:
 makes them parameters of one "engine traversal model". Every correctness result in this project is
 relative to the traversal model it was checked against. **A zero-error result against a guessed
 traversal model proves nothing about the engine.** Only stock LGS-built files or DromEd tests can
-settle the model (section 6.4).
+settle the model (section 6.4). A first DromEd probe (2026-12-24) settled the list order inside a
+raw node and the missing depth test; the rest is still open (section 2, "Probe result").
 
 Contents: 1 overview · 2 engine traversal model · 3 interface · 4 crate layout and tests ·
 5 algorithms and approaches · 6 checker · 7 benchmark · 8 robustness · 9 milestones · 10 risks ·
@@ -62,18 +63,19 @@ in its own local space.
 ## 2. Engine traversal model
 
 One config object, used by the builder's emission step and by the checker. Defaults are preset
-`H0`, the hypothesis from `format.md` section 3. All of it is unverified.
+`H0`, the hypothesis from `format.md` section 3. It is unverified except for `list_order` in a
+raw node and `depth`, which a DromEd probe settled on 2026-12-24 ("Probe result" below).
 
 | Field | Values (default first) | Meaning | Settled by |
 |---|---|---|---|
 | `plane_d_sign` | `+1`, `-1` | Written split-node d = sign × d, where the plane is n·p + d = 0 (the polygon convention). | stock files (compare a split node's d with a polygon on the same normal index); DromEd test 3 |
 | `eye_front_first` | `behind`, `front` | With the eye on the +n side: which file field's child is drawn first. | stock-file sweep (6.4); DromEd test 3 |
-| `list_order` | `forward`, `reverse` | Draw order inside one polygon list. | DromEd tests 1–2 |
+| `list_order` | `forward`, `reverse` | Draw order inside one polygon list. | `forward` confirmed for a raw node's list by the probe of 2026-12-24 (below); lists on split and call nodes are not covered |
 | `own_lists` | `before_children_after`, `before_only`, `untrusted` | Whether a split/call node draws `pgons_before`, then its children, then `pgons_after`. `before_only`: the builder uses before-lists but no after-lists. That is the part the old exporter exercises in the game (it always writes after = 0). `untrusted`: the builder puts no polygons on split nodes at all (see 5.2). | stock files; a DromEd probe |
 | `on_plane` | `facing_child`, `node_before`, `node_after` | Where polygons lying on a split plane go. `facing_child` is safe under back-face culling (5.2). The others exist to mimic LGS files once we can read some. | stock files |
 | `empty_child` | `raw0`, `offset0`, `offsetFFFF` | How a split node with one empty side is encoded. The builder never produces one (5.2); the reader and checker need it for stock files. | stock files; DromEd test 4 |
 | `backface_cull` | `true`, `false` | Polygons are single-sided (`format.md` 2.6). | — |
-| `depth` | `auto`, `painter`, `zbuffer_opaque` | Which pairs are order-sensitive (below). `auto` follows `Options.mode`: `painter` for full, `zbuffer_opaque` for partial. | DromEd tests 1, 2, 7 |
+| `depth` | `auto`, `painter`, `zbuffer_opaque` | Which pairs are order-sensitive (below). `auto` follows `Options.mode`: `painter` for full, `zbuffer_opaque` for partial. | `painter` is what NewDark does, by the probe of 2026-12-24 (below); `zbuffer_opaque` does not describe it |
 
 Order-sensitive pairs, for a nearer fragment N and a farther fragment F on the same ray:
 
@@ -87,10 +89,31 @@ fields, and `depth = "auto"` keeps them in step. Setting `depth` by hand is for 
 example checking a partial-mode tree under `painter` to see what breaks if the z-buffer assumption
 is wrong. `build()` warns when the two disagree.
 
-`painter` is not there for the software renderer, which is out of scope. It is the strict model
-that full mode is checked against, and full mode is needed in NewDark too: while the z-buffer is
-unconfirmed, and for objects with the `Transparency (alpha)` property, where every polygon blends
-(`format.md` section 5).
+`painter` is not there for the software renderer, which is out of scope. It is the model that
+full mode is checked against, and by the probe below it is the one that describes NewDark.
+
+**Probe result (DromEd, NewDark, run by the user on 2026-12-24).** Two one-sided quads, a small
+one 1 unit in front of a large one, exported unsorted, so the file's list order is the draw order
+under test. One pair was opaque in front of opaque, one opaque in front of a 50 % translucent pane.
+
+| File | Seen |
+|---|---|
+| near face first, far face second | The far face paints over the near one. Opaque pair: the near square shows only where it sticks out past the far face's outline. Glass pair: the pane tints the nearer wall. |
+| control, far face first | Looks right in both pairs. |
+
+What it settles:
+
+- NewDark does not depth-test the faces of one object against each other, neither opaque against
+  opaque nor translucent against opaque. `depth = "painter"` is the engine's behaviour, and
+  `zbuffer_opaque` is not.
+- A raw node's polygon list is drawn in file order and a later polygon paints over an earlier
+  one: `list_order = "forward"`.
+- Full mode is required for a correct picture. Partial mode is not safe in NewDark (5.4).
+
+What it does not settle: which child of a split node is drawn first (`eye_front_first`), the sign
+of d (`plane_d_sign`), `own_lists`, `on_plane`, `empty_child`, and the order across subobjects.
+The probe had no split node. It is one model on one installation; the reading of the picture is
+the orchestrator's and mine, from the user's description.
 
 Each model has a `name`. Reports and benchmark rows carry the name and the full field values.
 
@@ -142,7 +165,7 @@ class Traversal:             # section 2; defaults = preset "H0"
     backface_cull: bool = True
     depth: str = "auto"      # | "painter" | "zbuffer_opaque"; auto follows Options.mode
 
-DEFAULT_MODE = "full"        # the one line to change to "partial" once the z-buffer is confirmed
+DEFAULT_MODE = "full"        # NewDark has no depth test inside an object (section 2); stays full
 
 @dataclass(frozen=True, slots=True)
 class Options:
@@ -667,11 +690,12 @@ still costs its own entry.
 
 ### 5.4 Modes and hierarchy
 
-- **Full mode.** Every polygon is order-sensitive. Correct whether or not the engine z-buffers
-  opaque polygons. The default until the z-buffer is confirmed (DromEd tests 1 and 2 of
-  `format.md`); then `partial` becomes the default by changing `DEFAULT_MODE`. Full mode stays for
-  objects whose every polygon blends.
-- **Partial mode.** Opaque polygons are not ordered and never cut. The tree covers translucent
+- **Full mode.** Every polygon is order-sensitive. This is the default and it stays the default:
+  the probe of 2026-12-24 (section 2) showed that NewDark does not depth-test the faces of one
+  object against each other, so only full mode gives a correct picture from every side. The
+  earlier plan, to make `partial` the default once a z-buffer was confirmed, is dropped.
+- **Partial mode.** A weaker option, kept by the user's decision of 2026-12-24 (section 11,
+  row 11). Opaque polygons are not ordered and never cut. The tree covers translucent
   polygons only, and the opaque ones are drawn before it:
 
   ```
@@ -680,10 +704,17 @@ still costs its own entry.
   ```
 
   This follows `format.md` section 5 and needs no extra node. It is valid only if opaque polygons
-  are depth-tested and write depth. It relies on "a split node draws `pgons_before` before its
-  children". The old exporter writes such lists (on its dummy-plane split nodes) and they do get
-  drawn in the game, but nothing proves they are drawn *before* the children. With
-  `own_lists = "untrusted"` partial mode is refused with an error; use full mode then.
+  are depth-tested and write depth, and in NewDark they are not. So a partial-mode file can show
+  a far face over a near one wherever an opaque face of the object can hide another of its faces
+  or stand in front of a translucent one; the translucent faces are still ordered among
+  themselves. What it buys is size: no opaque face is cut. Nothing in the builder or the checker
+  changes: `depth = "auto"` still checks a partial tree under `zbuffer_opaque`, which says the
+  tree is what partial mode promises, not that NewDark draws it right. Check it with
+  `depth = "painter"` to count what NewDark would get wrong. Partial mode also relies on "a
+  split node draws `pgons_before` before its children". The old exporter writes such lists (on
+  its dummy-plane split nodes) and they do get drawn in the game, but nothing proves they are
+  drawn *before* the children. With `own_lists = "untrusted"` partial mode is refused with an
+  error; use full mode then.
 - **Legacy layout** (`strategy = "none"`, and any subobject whose tree is a single list): exactly
   what `io_scene_dark_bin.py:776-831` writes. Per subobject, in index order: `subobj`, then a raw
   node (no children), a `call` node (one child) or the chain of fork nodes (two or more; their
@@ -822,13 +853,14 @@ The old exporter never writes a real split node, so no reference bytes exist for
    | Probe | Settles |
    |---|---|
    | Two translucent quads, one per child of a split node, exported for each `plane_d_sign` × `eye_front_first` | split traversal and d sign (`format.md` test 3) |
-   | Two overlapping opaque quads in the "wrong" order in one raw node | z-buffer for opaque polygons (test 1); this is what unlocks `partial` as default |
-   | A translucent quad listed before, then after, an opaque quad behind it | `list_order`, and whether opaque-first is enough (test 2) |
+   | Two overlapping opaque quads in the "wrong" order in one raw node | z-buffer for opaque polygons (test 1). **Run 2026-12-24: no depth test** (section 2), so `partial` does not become the default |
+   | A translucent quad listed before, then after, an opaque quad behind it | `list_order`, and whether opaque-first is enough (test 2). **Run 2026-12-24** in one direction (opaque near, translucent far): forward order, and opaque-first is not enough |
    | A split node with polygons in `pgons_before`, then in `pgons_after`, that are only correct in that position | `own_lists` |
    | A split node with one child an empty raw node | `empty_child` (test 4) |
    | The first three again with the object's `Transparency (alpha)` property set | whether full mode is needed for such objects (test 7) |
 
-Until step 3 or 4 has happened, every "0 errors" in this project means "0 errors under H0".
+Until step 3 or 4 has happened for split nodes too, every "0 errors" in this project means
+"0 errors under H0". The first two probes are done; the split-node probes are not.
 
 ---
 
@@ -880,7 +912,7 @@ cap and can no longer be reproduced, because `time_budget_ms` is clamped to 1200
   against the limit of 65.5 kB. The bound alone leaves it open (29.7 kB of input plus 1319 cuts at
   the smallest possible 25 bytes is 62.7 kB), but a real cut through two edges costs 37 bytes,
   which gives 78.5 kB. In partial mode it needs no cut and fits (849 faces, 29.7 kB), because
-  its leaf material counts as opaque.
+  its leaf material counts as opaque; but partial mode is not safe in NewDark (5.4).
 - **Where the cuts come from** (`internal.cuts_touching`): with `greedy`, 196 of 293 cuts on
   foliage_cluster and 1977 of 4335 on DTrees are cuts where the face that gave the plane really
   touches the face it cut. The rest, 33 % and 54 %, are cuts by the infinite plane of a face
@@ -1092,8 +1124,10 @@ milestones. The stock-file half of M7 waits for the user's files and does not bl
 2. **Before/after lists with real planes were never exercised** by the old exporter (it writes
    after = 0 everywhere, and its split nodes carry a dummy plane). If they misbehave,
    `own_lists = "before_only"` or `"untrusted"` works but costs cuts.
-3. **Partial mode rests on an unconfirmed z-buffer.** Hence `full` as default for now. With
-   NewDark as the only target the hypothesis is likely true, and the switch is one line.
+3. **Partial mode is not safe in NewDark.** It rested on a z-buffer for opaque polygons, and the
+   probe of 2026-12-24 showed there is none inside an object (section 2). `full` is the default;
+   `partial` stays as a weaker option (5.4). Models that fit only in partial mode, DTrees among
+   them, therefore have no correct single-object export.
 4. **Order across subobjects** is positional and static. A subobject with translucent polygons and
    a moving child, or the reverse, can render wrong in some poses. The checker works per subobject
    and does not cover this. Sibling subobjects hang on fork nodes whose plane is "normal index 0,
@@ -1129,6 +1163,7 @@ milestones. The stock-file half of M7 waits for the user's files and does not bl
 
 | 9 | Design approved? | Yes, 2026-12-24: "Approve the design; C can go ahead." | status line |
 | 10 | Only `none` and `greedy` first? | No: "Plan to build all." | 5.3, M3 to M5 |
+| 11 | Partial mode after the depth-test probe? | "Keep the partial as a weaker option." `full` stays the default. This replaces the second half of row 3. | section 2 "Probe result", 3.2 `DEFAULT_MODE`, 5.4, risk 3 |
 
 Also decided: the Python writer's support for real split nodes, and the interpolation of fragment
 attributes from the derivation table, belong to the wrapper session D (section 1, section 9).
@@ -1141,8 +1176,10 @@ core's side. What remains open is listed in section 12.
 
 ## 12. Unverified
 
-- Every field of the traversal model (section 2), and therefore every "correct" in this document.
-- The z-buffer hypothesis behind partial mode. NewDark-only makes it likely, not confirmed.
+- Every field of the traversal model (section 2) except `depth` and the `list_order` of a raw
+  node, and therefore every "correct" in this document for a tree with a split node.
+- The z-buffer hypothesis behind partial mode is refuted for NewDark (probe of 2026-12-24,
+  section 2), on one model and one installation.
 - The attach rule for child subobjects (5.4) and whether a `subobj` node may be the callee of a
   `call` node inside a deeper tree. The old exporter only calls it from the root.
 - That a split node draws `pgons_before` before its children when it has a real plane and real
