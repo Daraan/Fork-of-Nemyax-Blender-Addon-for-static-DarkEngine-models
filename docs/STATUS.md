@@ -497,7 +497,9 @@ this).
 
 - **D merged 6703cb2**, verified: wrapper suite, Blender 4.5.18 + 5.3.1 exit 0. Real-core DTrees ladder fits at
   step 3, about 18-23 s total at the 5 s budget (D's timing).
-- Bug (E): installing a zip over an old one keeps the old core (same wheel version). D fixing in tools/.
+- Bug (E): installing a zip over an old one kept the old core. **Fixed (D 8974bda, merged):** wheel version from
+  content hash. test_build_zip 0 failed, zip built + validated (both Blenders). GUI update while core loaded
+  untested: restart Blender after updating. New zip attached.
 
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
