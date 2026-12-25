@@ -762,8 +762,9 @@ def _export_tree(file_path, options):
                 bin_bytes = bsp_encode.encode(ir, res)
             except (writer.BinLimitError, bsp_encode.EncodeError) as e:
                 err = e
-        # every BinLimitError is a size limit (65535 budgets, or a 16-bit field overflowing)
-        too_big = bsp_adapter.size_failed(report) or isinstance(err, writer.BinLimitError)
+        # only the chunk budgets: other overflows (over 255 materials, vhots or subobjects) do
+        # not shrink with fewer cuts
+        too_big = bsp_adapter.size_failed(report) or isinstance(err, writer.BudgetError)
         if not too_big or len(tried) == len(bsp_adapter.RELAXED_STEPS):
             break
         tried.append(bsp_adapter.RELAXED_STEPS[len(tried)])

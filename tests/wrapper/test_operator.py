@@ -244,9 +244,11 @@ check(result == {"FINISHED"} and "an unknown number of face pairs" in report()["
 result, path, calls = ladder("cube_opaque", [over, relaxed(5, echo=False)])
 check(result == {"FINISHED"} and "did not confirm" in report()["relaxed"],
       f"no cut_rule echo: not confirmed: {report()['relaxed']}")
-result, path, calls = ladder("cube_opaque", [], [export_bin.writer.BinLimitError("over budget: node bytes")])
+result, path, calls = ladder("cube_opaque", [], [export_bin.writer.BudgetError("over budget: node bytes")])
 check(result == {"FINISHED"} and calls == [{}, STEP2], f"encoder over a limit: retried {calls}")
-result, path, calls = ladder("cube_opaque", [], [export_bin.writer.BinLimitError("over budget: node bytes")] * 3)
+result, path, calls = ladder("cube_opaque", [], [export_bin.writer.BinLimitError("ubyte format requires 0 <= number <= 255")])
+check("CANCELLED" in result and calls == [{}], f"encoder field overflow (not a budget): not retried {calls}")
+result, path, calls = ladder("cube_opaque", [], [export_bin.writer.BudgetError("over budget: node bytes")] * 3)
 check("CANCELLED" in result and not os.path.exists(path) and calls == [{}, STEP2, STEP3]
       and any("node bytes. Relaxed order requested too" in r for r in result)
       and any(ln.startswith("error: WRITER") for ln in report()["lines"]),
@@ -321,6 +323,14 @@ bm = bmesh.from_edit_mesh(obj.data)
 selected = sorted(f.index for f in bm.faces if f.select)
 bpy.ops.object.mode_set(mode="OBJECT")
 check(selected == bent, f"select_polys selects faces {selected}")
+for coll in list(obj.users_collection):  # outside the view layer (export filter "all"): refused, no error
+    coll.objects.unlink(obj)
+try:
+    sel = bpy.ops.dark_bin.select_polys(ids=",".join(map(str, ids[0])))
+except RuntimeError as e:  # a WARNING report does not raise; an exception would
+    sel = {"RAISED", str(e).splitlines()[0]}
+check(sel == {"CANCELLED"}, f"select_polys on an object outside the view layer: cancelled ({sel})")
+bpy.context.scene.collection.objects.link(obj)
 
 # planar but concave L-shaped hexagon: NOT_CONVEX, repaired into 4 triangles
 def concave():
