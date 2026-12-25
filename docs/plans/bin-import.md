@@ -38,6 +38,8 @@ Round trip: export, import into an empty scene, export again, compare.
 - Subobject tree, placement (also a rotated child), joint type and limits, bounding box.
 - Origin: the model comes in at the file's origin. The original place in the scene is not in the file.
 - Double-sided faces: they come in as two faces.
+- A stored alpha of 0 comes in as 1. The old code treats 0 as "opaque"; unverified in the engine.
+- The material order can change on re-export (`glass_table`, `features`). I see no harm in it, not checked in DromEd.
 - Time: under 1 s for 1671 faces.
 
 ### Lost or broken
@@ -56,7 +58,8 @@ Round trip: export, import into an empty scene, export again, compare.
 | 10 | Texture names change | `wood.gif` in the file, `wood.png` on disk: re-export writes `wood.png` |
 | 11 | GIF textures are not converted | A blank image is used |
 | 12 | Colour materials and untextured polygons lose their colour | They become a missing texture or no material |
-| 13 | Damaged files give a Python traceback; an AI mesh is cancelled with a console message only | The user sees no clear reason |
+| 13 | The transparency switch in the header (`mat_flags`) is ignored | Alpha 0.5 with the switch off comes in as see-through |
+| 14 | Damaged files give a Python traceback; an AI mesh is cancelled with a console message only | The user sees no clear reason |
 
 The format itself also loses things. No importer can bring them back:
 
@@ -95,8 +98,14 @@ after it is the last original vertex. The second run uses that number.
 
 Bottom-up order matters. Merging in any order gets stuck at T-junctions.
 
-Do **not** test whether the edge lies on the split plane. With that test, DTrees depended on the tolerance (425, 576 or
-849 faces back). Without it, it was 849 of 849 with all three tolerances. The core lets warped faces be slightly off.
+**Plane check:** both ends of the shared edge must also lie on the split plane. The tolerance must match the core's
+(core.md 8.1): ε plus the warp of the two faces. The warp can be measured from the file.
+
+- A fixed tolerance failed on the warped DTrees faces: 576 of 849 back.
+- No check at all failed on triangulated foliage with a relaxed tree: 54 of 100 back.
+- With the core's rule, both are complete. The base must not be below the core's ε (I used 4e-5 and 4e-4 of the
+  model's size; 4e-6 was too small).
+- One missed join can block others, because it spoils the vertex rule. The report must therefore count leftover cuts.
 
 ### Results
 
@@ -112,6 +121,7 @@ Rows 1 to 5 sum 17 models with three core settings each: greedy, greedy with fre
 | same, rotated | 6084 | 7443 | 6040 / 22 | **6084 / 0** | 51 / 1525 |
 | DTrees (relaxed) | 849 | 1671 | 849 / 0 | **849 / 0** | 803 / 3 |
 
+- These are the numbers of the method above, the same with both base tolerances.
 - The bit-exact check of section 1 used one setting per case (greedy; DTrees relaxed). It includes four models with
   all faces double-sided.
 - Free planes, sweep planes and relaxed trees need no special handling.
@@ -121,8 +131,8 @@ Rows 1 to 5 sum 17 models with three core settings each: greedy, greedy with fre
 
 ### What cannot be recovered
 
-- **A cut through two existing corners.** It looks the same as two triangles the user made. This caused the wrong
-  merges in the table.
+- **A cut through two existing corners.** It looks the same as two triangles the user made. This caused the 2 wrong
+  merges per row that the vertex rule leaves.
 - **Faces triangulated by "Repair bad faces"** before the build. The tree does not know about them.
 - **Old *BSP* sort.** Its files have no tree of the cuts, and each fragment has its own `d`.
 - **Stock and BSP.exe files:** unknown. If their fragments do not share normal index and `d`, the exact method finds
@@ -190,7 +200,7 @@ A by-product of section 3, not a pre-merge test (17 models, greedy):
 | each quad cut into 4 | 2028 | 2586 |
 
 - Fewer input faces gave fewer output faces.
-- Finer meshes needed fewer extra cuts (558 against 372), but never enough to make up for it.
+- The tree added 372, 656 and 558 faces. So a finer mesh gets more extra faces in total, but fewer per input face.
 
 Expected limits (from the format and the core, not measured):
 
@@ -227,9 +237,13 @@ Each stage can be merged alone. No new package is needed.
   `to_ir(model: dict) -> dict`. Input is `binreader.read_bin()`. Output is an IR (`docs/model_ir.md`), with `ln` and
   `d` per polygon. Extra optional keys: untextured polygon, colour material.
 - It takes polygons by following node links from each subobject's `node_start`. Polygons in no node are reported.
-- Rewrite `import_bin.py`: IR to meshes. Give a back face its own vertices, or `mesh.validate` deletes it.
-- Fix problems 3, 4, 5 and 7 to 13 (`DBL` pairs: stage 4). Vhots are named `vhot<ID>`, so the exporter reads the right number. A GIF still
-  gets a placeholder image, but with a clear message.
+- Rewrite `import_bin.py`: IR to meshes, with light normals as custom normals. A back face needs its own vertices, or
+  `mesh.validate` deletes it.
+- Weld rule: one Blender vertex per file vertex **and facing**. Never per normal index: with that, Limited Dissolve
+  brought back 3 instead of 50 faces of the old-exporter `foliage_cluster`.
+- Fix problems 3, 4, 5 and 7 to 14 (`DBL` pairs: stage 4). Vhots are named `vhot<ID>`, so the exporter reads the right
+  number. A GIF still gets a placeholder image, but with a clear message.
+- Store the joint number as a custom property. Stage 3 reads it.
 - Files: the two above, `__init__.py` (options, report, `UNDO`), `docs/model_ir.md`, `docs/dev/addon.md`.
 - Tests: `tests/test_bin_to_ir.py` (plain Python): fixture to IR to `writer.build_bin`, same polygons. New
   `tests/blender/test_import.py`: one check per fixed problem.
@@ -242,10 +256,13 @@ Each stage can be merged alone. No new package is needed.
   `undo_cuts(model: dict) -> tuple[list[Polygon], dict]`. Method of section 3. The dict holds the counts for the
   report. It works on the `binreader` dict, because it needs vertex numbers and the tree.
 - `bin_to_ir.to_ir` gets an optional argument for these polygons.
+- **New rule for the writer:** cut vertices stay behind the original vertices of their subobject. It is true today
+  (`bsp_encode.apply_result`). Write it into `docs/model_ir.md` and test it, or a later change breaks unsplit silently.
 - Tests: `tests/wrapper/test_unsplit.py` with the native core and `poly_source` as ground truth:
   - every model in `bench/models`; greedy, free and sweep planes, relaxed
   - double-sided, rotated, and the finer meshes of section 3
-  - DTrees at three tolerances
+  - DTrees with two base tolerances; triangulated foliage with a relaxed tree
+  - the vertex order rule of the writer
 - Done when: models as they are come back **bit-exact per corner** with 0 wrong merges, files without split nodes stay
   unchanged, and the known ambiguous cases are written down as expected numbers.
 
@@ -255,6 +272,8 @@ Each stage can be merged alone. No new package is needed.
 - `export_bin.py`: read the joint number from a custom property if there is one, else from the name (problem 6).
 - Tests: import and export again. Light normals and joint numbers must be equal. All existing fixtures must stay
   byte-identical.
+- Done when: import, undo cuts, export with "Don't sort" gives the same polygons, UVs, light normals and joint numbers
+  as exporting the original scene that way, for all bench models in both Blender versions.
 - Touches the add-on session's file. Agree on it first.
 
 ### Stage 4: "Merge flat faces" operator
@@ -262,16 +281,18 @@ Each stage can be merged alone. No new package is needed.
 - `dark_bin.merge_flat_faces`, on selected objects, with undo. Options: angle, "keep light normals" (on), "convex
   only" (on).
 - Uses Blender's `dissolve_limit` and `connect_verts_concave`.
-- New code only for the guards: temporary seams where the UV direction or the light normals change. The user's own
-  seams are restored.
+- New code only for the guards: temporary seams where the UV direction or the light normals change. `SEAM` must be in
+  the delimit set for this. The user's own seams are restored.
 - Also here: the import option for `DBL` pairs.
 - Tests: mirrored UVs stay, an L-shape gives convex faces, old-exporter fixtures give the numbers of section 4.1.
+- Done when: these tests pass in both Blender versions, and undo restores the mesh.
 
 ### Stage 5: foreign files
 
 - Needs sample files (question 1). They are read by path and never copied into the repo.
 - Check: does the import work, do fragments share normal index and `d`, does the vertex rule hold?
 - Then decide whether the exact method needs looser matching.
+- Done when: every sample imports or gives a clear error, and this file lists what was found per sample.
 
 Order: 1, 2, 3. Stage 4 can run beside 2 or 3. Stage 5 starts when files arrive.
 
