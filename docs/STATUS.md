@@ -491,4 +491,4 @@ this).
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
 | A  | done (S0 session, stopped) | cleanup/a 580a6d8 | merged into task branch |
 | C  | idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 27837fd | working: doors frame/leaf diagnosis |
-| D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper 676d032 | working: relaxed-order fallback ladder |
+| D  | working (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper 676d032 | working: relaxed-order fallback ladder |
