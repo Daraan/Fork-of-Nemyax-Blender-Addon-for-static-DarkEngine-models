@@ -416,6 +416,12 @@ this).
 - **User decision (2026-12-24):** exporter warns (does not refuse) when the file name without extension is
   longer than 15 characters. D built it (676d032, merged; test_operator 4.5.18 + 5.3.1, test_features, test_encode, test_greedy, regression verified by me). Dialog hint untested with the GUI open.
 
+- **User verdict feat v7 (2026-12-25):** f/x from the top: lower leaves correct. feat_p: lamp (top) behind
+  all others (expected: partial assumes a depth test NewDark lacks). Open: flap (child, floats 0.5 above the
+  floor in the model) drawn fully over the floor; ghost (Book4, one-sided, faces +x) always behind the card.
+  Both correct for the model as built if the flap sits where Blender has it and the ghost's back is culled.
+  Asked the user: does the flap touch the floor in DromEd; from which side is the ghost seen.
+
 ### Solid/translucent evaluation (C, 2026-12-25; asked by the user in C's session; no code change)
 - Already used: FLAG_TRANSLUCENT (0 < material alpha < 1) in partial mode and the checker only; full mode
   ignores it (needed: no depth test inside an object). Lossless gain in full mode: none.
