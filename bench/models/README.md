@@ -9,6 +9,8 @@ python -I bench/models/gen_models.py --check   # build them with darkbsp (native
 ```
 
 A **cut** is one polygon split once. A double-sided sheet is two polygons, so cutting it costs 2.
+Each side has its own four vertices: Blender's `mesh.validate` drops a second face on the same vertices
+(until 2026-12-25 both sides shared them, and the back faces were lost on the way through Blender).
 "full" orders all faces, "partial" only the transparent ones. "Faces" below counts polygons.
 
 **The "perfect tree" column is my own reasoning, not verified.** It is the fewest cuts I can argue

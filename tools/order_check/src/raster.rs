@@ -159,9 +159,14 @@ pub fn raster(m: &Model, t: &Traversal, views: usize, size: usize) -> RasterVerd
                         let s = -dist(p, &eye) / along;
                         let hit = [0, 1, 2].map(|i| eye[i] + s * rd[i]);
                         let poly = &pts[p];
-                        let inside = (0..poly.len()).all(|i| {
-                            let edge = sub(&poly[(i + 1) % poly.len()], &poly[i]);
-                            dot(&cross(&edge, &sub(&hit, &poly[i])), &n) >= tol * dot(&edge, &edge).sqrt()
+                        // On the inner side of every edge, whichever way round the vertices are
+                        // listed: a .bin lists them clockwise seen from the front, the core's
+                        // result counter-clockwise.
+                        let inside = [1.0, -1.0].iter().any(|turn| {
+                            (0..poly.len()).all(|i| {
+                                let edge = sub(&poly[(i + 1) % poly.len()], &poly[i]);
+                                turn * dot(&cross(&edge, &sub(&hit, &poly[i])), &n) >= tol * dot(&edge, &edge).sqrt()
+                            })
                         });
                         if s > 0.0 && inside {
                             hits.push((s, p as u32));

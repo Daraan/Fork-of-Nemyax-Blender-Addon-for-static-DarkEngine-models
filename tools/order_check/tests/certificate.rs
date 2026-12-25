@@ -232,6 +232,21 @@ fn rays_see_the_near_quad_overdrawn_when_it_is_drawn_first() {
     assert_eq!(r.pairs, vec![(1, 0)]);
 }
 
+/// A .bin lists a face's vertices clockwise seen from its front, the core's result
+/// counter-clockwise. The ray check must see the same faces either way.
+#[test]
+fn rays_do_not_depend_on_the_vertex_order_of_a_polygon() {
+    let wrong = Fixture::one_list(&[1, 0]);
+    let mut clockwise = Fixture::one_list(&[1, 0]);
+    clockwise.loop_vertex = vec![3, 2, 1, 0, 7, 6, 5, 4];
+    let (a, b) = (raster(&wrong.model(), &Traversal::h0(), 64, 32), raster(&clockwise.model(), &Traversal::h0(), 64, 32));
+    assert!(a.error_pixels > 0);
+    assert_eq!((b.error_pixels, b.bad_views, &b.pairs), (a.error_pixels, a.bad_views, &a.pairs));
+    let mut right = Fixture::one_list(&[0, 1]);
+    right.loop_vertex = vec![3, 2, 1, 0, 7, 6, 5, 4];
+    assert_eq!(raster(&right.model(), &Traversal::h0(), 64, 32).error_pixels, 0);
+}
+
 #[test]
 fn rays_catch_swapped_children_and_follow_the_traversal_model() {
     assert!(raster(&Fixture::split(1, 0, -0.5).model(), &Traversal::h0(), 64, 32).error_pixels > 0);
