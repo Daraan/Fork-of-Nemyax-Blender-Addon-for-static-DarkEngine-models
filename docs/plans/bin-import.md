@@ -1,6 +1,6 @@
 # Plan: `.bin` to Blender import, with "unsplit"
 
-Status: plan, 2026-12-25. Nothing is implemented.
+Status: plan, 2026-12-25. Nothing is implemented. The user's answers are in section 8.
 
 ## 1. Short answer
 
@@ -11,13 +11,14 @@ Status: plan, 2026-12-25. Nothing is implemented.
 - **Can the BSP cuts be undone split for split?** Yes, for files of our exporter. All 1680 original faces of 29 test
   cases came back bit for bit (position, UV, light normal), and no two faces were merged by mistake.
 - **Is a metadata record needed?** Not for normal models. It would only help in rare ambiguous cases (section 4.3).
-- **Are heuristics needed too?** Yes, for old-exporter files and probably for stock files. This should be a separate
-  step that the user starts.
-- **Large flat n-gons first, split later?** Leave it to the user, as already decided (STATUS, "User answers", 6).
+- **Do files from other tools work?** Yes, 441 public fan-mission models were checked (section 3, "Files from other
+  tools"). Today's importer opens all of them. Unsplit needs a looser rule there.
+- **Are heuristics needed too?** Yes, for old-exporter files. This is an import option, off by default.
+- **Large flat n-gons first, split later?** No, not on export. The user wants merging on import only.
   It saves nothing on models built from quads. It pays only for triangulated meshes (section 5).
 
-Recommendation: rewrite the importer on top of `binreader.py`, undo exact cuts by default, and add a "Merge flat
-faces" operator.
+Recommendation: rewrite the importer on top of `binreader.py`, undo BSP cuts by default, and offer "Merge flat
+faces" as an import option.
 
 ### How this was tested
 
@@ -25,7 +26,8 @@ faces" operator.
   unsplit checks ran in plain Python.
 - Models: `bench/models`, `tests/models` (without the `big_*` models) and the small DTrees tree.
 - The core's `poly_source` tells which fragments belong together. It was the ground truth.
-- **Not tested:** stock game files, BSP.exe files, v3 files, `vcall` nodes, the GUI, DromEd.
+- Later added: 441 different public fan-mission models (section 3).
+- **Not tested:** original game files, `vcall` nodes, the GUI, DromEd.
 
 ## 2. The importer today
 
@@ -137,8 +139,38 @@ Rows 1 to 5 sum 17 models with three core settings each: greedy, greedy with fre
 - **Old *BSP* sort.** Its files have no tree of the cuts, and each fragment has its own `d`.
 - **Files written with the planned "Merge faces" option** (`docs/research/nonplanar.md`, section 8). A merged polygon
   gets its own normal and `d`, so the exact method will not match it. This follows from that plan; nothing is built yet.
-- **Stock and BSP.exe files:** unknown. If their fragments do not share normal index and `d`, the exact method finds
-  nothing. The vertex rule may also not hold.
+
+### Files from other tools
+
+Checked: 441 different models from public fan-mission repositories. They stay outside the repo. 53 are v3, 388 are v4,
+89 have joints, 96 have a real BSP tree. The trees are not from our exporter, probably from BSP.exe.
+
+- `binreader` parses all of them. The section order and the header length vary. No `vcall` node occurred.
+- Today's importer opens all 441 in Blender 4.5.18. Face and object counts are right. Shapes and UVs were not compared.
+- Four models have untextured polygons (type `0x59`). 38 of 786 material entries (duplicate files included) are colour
+  materials. So problem 12 is real.
+
+Unsplit on the 96 models with a tree (11716 faces):
+
+| Rule | Faces left |
+|---|---|
+| exact method with vertex rule | 11686 |
+| **without vertex rule** | **10017** |
+| without vertex rule, `d` may differ by 1e-4 of the model's size | 9693 |
+
+- **The vertex rule blocks nearly everything.** These tools do not put cut vertices last.
+- Neighbours on a split plane share the normal index in 2930 of 3302 pairs, and the exact `d` in 2403.
+- In 1698 of 1699 joins a straight corner disappeared. That is the typical trace of a cut.
+- **There is no proof that every join is right.** 20 models came with their source file, but none of those has a tree.
+
+Rule for the importer:
+
+1. Run the exact method with the vertex rule.
+2. If the vertex rule blocks most joins, the file is from another tool. Then run without it, and join only if a straight
+   corner disappears and the result is convex.
+3. The report says which rule was used.
+
+The limit in step 2 is not tested yet. The header does not tell the tools apart.
 
 ## 4. Unsplit: other ways
 
@@ -181,7 +213,8 @@ Share of corners with the right light normal in Blender:
 
 ### 4.3 Metadata record
 
-Not recommended now. If the ambiguous cases ever matter:
+**Dropped.** Nothing is missing from our files today. The idea was an extra note by the exporter: "these fragments were
+one face". It would only help in the few ambiguous cases of section 3 and for repaired faces. Kept for reference:
 
 - Content: the source face number per polygon. It would also cover repaired faces.
 - Safe place: a small file next to the `.bin`. Weak point: it gets lost easily.
@@ -254,14 +287,14 @@ Not a pre-merge test. 17 models, greedy:
 - It points the same way: fewer input faces gave fewer output faces.
 - The tree added 372, 656 and 558 faces. So a finer mesh gets more extra faces in total, but fewer per input face.
 
-### Proposal
+### Decision
 
-- **No automatic pre-merge in the exporter.** Most models gain nothing, and the user already decided this.
-- The operator of stage 4 does it on request. The result is visible before export.
+- **No merging on export.** Most models gain nothing. The user wants merging on import only.
+- "Merge flat faces" is an import option (stage 4).
 - It uses the **strict** UV rule, because Limited Dissolve also removes straight corners. With the "corners" rule that
   could change the texture (the mirrored UV trap in section 4.1).
 - For triangulated quads that strict refuses (barrel, sphere, torus), Blender's own "Tris to Quads" may do. Not tested.
-- Merging removes vertices, and with them their light normals. The operator keeps them by default (stage 4).
+- Merging removes vertices, and with them their light normals. The option keeps edges where the light normals change.
 
 ## 6. Automatic or user choice
 
@@ -272,11 +305,10 @@ Not a pre-merge test. 17 models, greedy:
 | Keep existing materials; make a new one if values differ | always | none |
 | Bounding box object | only if the file's box differs from the mesh | none |
 | Double-sided pairs to one face + `DBL` | off | import option |
-| Merge flat faces | never automatic | operator "Merge flat faces" |
-| Merge before export | never automatic | user runs the operator first |
+| Merge flat faces | off | import option "Merge flat faces" |
 
 - Import report: faces in the file, cuts undone, faces after. If the file has split nodes but nothing could be undone,
-  it suggests the operator.
+  it suggests "Merge flat faces".
 - `DBL` belongs to a material. The option may use it only if **all** faces of that material are pairs.
 
 ## 7. Implementation plan
@@ -293,8 +325,8 @@ Each stage can be merged alone. No new package is needed.
   `mesh.validate` deletes it.
 - Weld rule: one Blender vertex per file vertex **and facing**. Never per normal index: with that, Limited Dissolve
   brought back 3 instead of 50 faces of the old-exporter `foliage_cluster`.
-- Fix problems 3, 4, 5 and 7 to 14 (`DBL` pairs: stage 4). Vhots are named `vhot<ID>`, so the exporter reads the right
-  number. A GIF still gets a placeholder image, but with a clear message.
+- Fix problems 3, 4, 5, 7 to 10 and 12 to 14 (`DBL` pairs: stage 4). Vhots are named `vhot<ID>`, so the
+  exporter reads the right number. GIF textures get no extra work (user's answer).
 - Store the joint number as a custom property. Stage 3 reads it.
 - Files: the two above, `__init__.py` (options, report, `UNDO`), `docs/model_ir.md`, `docs/dev/addon.md`.
 - Tests: `tests/test_bin_to_ir.py` (plain Python): fixture to IR to `writer.build_bin`, same polygons. New
@@ -305,8 +337,8 @@ Each stage can be merged alone. No new package is needed.
 ### Stage 2: undo BSP cuts
 
 - New `addon/dark_bin/unsplit.py`, without `bpy`:
-  `undo_cuts(model: dict) -> tuple[list[Polygon], dict]`. Method of section 3. The dict holds the counts for the
-  report. It works on the `binreader` dict, because it needs vertex numbers and the tree.
+  `undo_cuts(model: dict) -> tuple[list[Polygon], dict]`. Method of section 3, with the rule for other
+  tools. The dict holds the counts for the report. It works on the `binreader` dict, because it needs vertex numbers and the tree.
 - `bin_to_ir.to_ir` gets an optional argument for these polygons.
 - **New rule for the writer:** cut vertices stay behind the original vertices of their subobject. It is true today
   (`bsp_encode.apply_result`). Write it into `docs/model_ir.md` and test it, or a later change breaks unsplit silently.
@@ -318,7 +350,17 @@ Each stage can be merged alone. No new package is needed.
 - Done when: models as they are come back **bit-exact per corner** with 0 wrong merges, files without split nodes stay
   unchanged, and the known ambiguous cases are written down as expected numbers.
 
-### Stage 3: lossless re-export
+### Stage 3: lossless re-export (exporter work)
+
+The importer is complete without this stage. It belongs to the add-on session. Without it, an import followed by an
+export loses the light normals and some joint numbers. The user allowed custom normals in the exporter.
+
+What custom normals make possible:
+
+- An imported model keeps its shading when it is exported again.
+- Hard and soft edges in one mesh, without splitting the mesh by hand.
+- Blender's normal tools work for the game: Weighted Normal, normals copied from another mesh (round-looking foliage).
+- They cost no polygon bytes. Different normals at one vertex cost light entries. The look in DromEd is not checked.
 
 - `export_bin.py`: write corner normals (`ln`) if the mesh has custom normals. Other models keep their bytes.
 - `export_bin.py`: read the joint number from a custom property if there is one, else from the name (problem 6).
@@ -326,45 +368,47 @@ Each stage can be merged alone. No new package is needed.
   byte-identical.
 - Done when: import, undo cuts, export with "Don't sort" gives the same polygons, UVs, light normals and joint numbers
   as exporting the original scene that way, for all bench models in both Blender versions.
-- Touches the add-on session's file. Agree on it first.
 
-### Stage 4: "Merge flat faces" operator
+### Stage 4: "Merge flat faces" on import
 
-- `dark_bin.merge_flat_faces`, on selected objects, with undo. Options: angle, "keep light normals" (on), "convex
-  only" (on).
+- Import option, off by default. It runs after "Undo BSP cuts". Angle fixed at 0.01, convex results only, edges with
+  different light normals stay. No separate operator and no export option.
 - Uses Blender's `dissolve_limit` and `connect_verts_concave`.
 - New code only for the guards: temporary seams where the UV map (strict rule, section 5) or the light
-  normals change. `SEAM` must be in the delimit set for this. The user's own seams are restored.
+  normals change. `SEAM` must be in the delimit set for this.
 - Also here: the import option for `DBL` pairs.
 - Tests: mirrored UVs stay, an L-shape gives convex faces, old-exporter fixtures give the numbers of section 4.1. The
   triangulated cylinder and bevelled box come back to 18 and 26 faces (section 5).
-- Done when: these tests pass in both Blender versions, and undo restores the mesh.
+- Done when: these tests pass in both Blender versions.
 
-### Stage 5: foreign files
+### Stage 5: files from other tools
 
-- Needs sample files (question 1). They are read by path and never copied into the repo.
-- Check: does the import work, do fragments share normal index and `d`, does the vertex rule hold?
-- Then decide whether the exact method needs looser matching.
-- Done when: every sample imports or gives a clear error, and this file lists what was found per sample.
+- Samples: the fan-mission models of section 3. They are read by path and never copied into the repo.
+- Compare shapes and UVs after the import, not only counts.
+- Set the limit for dropping the vertex rule. It must keep the results of section 3 for our own files.
+- Look at some joined models by eye. There is no ground truth.
+- Original game files: only if the user has some. Do not download them.
+- Done when: every sample imports or gives a clear error, and this file lists the result.
 
-Order: 1, 2, 3. Stage 4 can run beside 2 or 3. Stage 5 starts when files arrive.
+Order: 1, 2, 3. Stages 4 and 5 can run beside 3. Stage 3 can be left to the add-on session.
 
-## 8. Questions for the user
+## 8. The user's answers (2026-12-25)
 
-1. Can you give us a few stock or BSP.exe `.bin` files (outside the repo)? Best: one with glass, one with a joint.
-2. Shall "Undo BSP cuts" be on by default? Recommended: yes.
-3. Is "Merge flat faces" as a separate operator enough? Recommended: yes. An export option would only help
-   triangulated models (section 5).
-4. May the exporter write custom normals (stage 3)? Models that already have custom normals will then export
-   differently.
-5. Do you need GIF textures? If yes, that is an extra task (a small decoder of our own).
-6. A metadata record: agree to leave it out?
+1. **Sample files:** none at hand, search online. Done: 441 fan-mission models (section 3).
+2. **"Undo BSP cuts" on by default:** yes.
+3. **"Merge flat faces":** import only. No export option.
+4. **Exporter writes custom normals:** allowed. Stage 3 says what this makes possible.
+5. **GIF textures:** no work on them.
+6. **Metadata record:** the user asked what it is for. Explained in section 4.3 and dropped, because nothing needs it.
+
+No question is open. The implementation itself is not approved yet.
 
 ## 9. Open or unverified
 
 - "Tris to Quads" as the way back for triangulated quads (section 5).
 - Pre-merge on real triangulated models. Section 5 has synthetic solids only.
-- All of stage 5: stock files, BSP.exe files, v3, `vcall`.
+- Original game files and `vcall` nodes.
+- Whether the joins in files from other tools are all right (section 3).
 - Whether NewDark ignores bytes after `mod_size`.
 - Whether DromEd cares about the extension in a texture name (problem 10).
-- The import dialog and operator in a real Blender window.
+- The import dialog in a real Blender window.
