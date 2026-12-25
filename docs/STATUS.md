@@ -536,6 +536,11 @@ this).
 - F planar_tol: root cause = warp margin also used for unrelated faces. F implementing B (report pairs + faces);
   C (cut more, changes sizes) is the user's call.
 
+- **2026-12-25, user in G's session:** "For the importer make custom normals optional, else import flat. Build the
+  importer". G builds plan stages 1, 2, 4 (as import options) plus the rule for foreign files; not stage 3.
+- **H tools/viewer/shots.py merged** (user asked in H's session): contact sheets and pixel diff of .bin files in
+  View.exe; works only with the one known build (SHA-256 check). Not run by me.
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
@@ -554,5 +559,5 @@ this).
 | D  | working, session:986a2000-640b-4c23-a231-adc45f750a05 | addon/wrapper | over_before_cuts + real-core ladder test |
 | E  | done, session:1b493131-19e1-4eb3-abfd-28137db121ed | docs/dev-guide (squash-merged) | developer guide |
 | F  | working, session:4aa942af-033e-4804-b991-96248415b661 | research/nonplanar | planar_tol silent-wrong-picture fix (user: C is archived, another session does it) |
-| G  | done, session:88c8f80e-b7cc-4e77-94c4-576506726cd6 | plan/bin-import (merged) | plan complete; implementation not approved |
-| H  | done, session:70fd15ae-18df-4a55-9fcc-753321b3d5d1 | research/viewer (merged) | View.exe findings + guide |
+| G  | working, session:88c8f80e-b7cc-4e77-94c4-576506726cd6 | plan/bin-import | building the importer (user, in G's session) |
+| H  | done, session:70fd15ae-18df-4a55-9fcc-753321b3d5d1 | research/viewer (merged) | View.exe findings, guide, tools/viewer/shots.py |

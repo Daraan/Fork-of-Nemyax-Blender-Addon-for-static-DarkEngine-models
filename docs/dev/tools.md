@@ -85,6 +85,13 @@ python addon/dark_bin/binreader.py --roundtrip tests/fixtures/subobjects.vgs.bin
 - Prints sizes and counts, for example polygon bytes and nodes.
 - Checks that reading and writing the file gives the same bytes.
 
+## viewer/shots.py: pictures from the original viewer
+
+`python -I tools/viewer/shots.py --viewer PATH/View.exe --out sheet.png OLD.bin NEW.bin`
+
+It takes pictures of models in View.exe and counts the pixels that differ. Windows only; View.exe is not in this
+repository. See [Checking a model with View.exe](viewer.md#pictures-by-script).
+
 ## bench: strategies against each other
 
 ```bash
