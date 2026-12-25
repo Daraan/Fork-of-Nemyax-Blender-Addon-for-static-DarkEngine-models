@@ -94,6 +94,7 @@ $env:BLENDER_USER_RESOURCES = "$env:TEMP\dark_bin_install\4.5.18"
 | `test_binreader.py` | reader round trip and consistency |
 | `test_json_models.py` | writer on the raw JSON models via `addon/dark_bin/testmodel.py` (structural) |
 | `wrapper/test_encode.py` | Result encoder: fixture parity, split-node round trip (plain Python) |
+| `wrapper/test_build_zip.py` | build_zip wheel versions from content, so a changed core replaces the installed one (plain Python) |
 | `wrapper/test_greedy.py` | native core, strategy greedy, end to end to binreader (plain Python or Blender) |
 | `wrapper/test_features.py` | `features*` fixtures and the IR transforms, via binreader (plain Python) |
 | `wrapper/test_operator.py` | BSP-tree export operator, report, repair, relaxed-order fallback, selection (Blender) |
