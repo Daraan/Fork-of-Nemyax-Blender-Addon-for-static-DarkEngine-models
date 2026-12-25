@@ -77,6 +77,23 @@ fn faces_that_really_cross_are_cut_as_before() {
 }
 
 #[test]
+fn every_crossing_is_cut_where_many_faces_share_a_plane() {
+    // a grid of crossed cards: each row lies in one plane, and so does each column. The plane of a
+    // row comes from its first card, which the cards that stand in the other places do not touch.
+    let mut faces = Vec::new();
+    for (x, y) in (0..16).map(|i| ((i / 4) as f32, (i % 4) as f32)) {
+        faces.push([[x - 0.4, y, 0.0], [x + 0.4, y, 0.0], [x + 0.4, y, 1.0], [x - 0.4, y, 1.0]]);
+        faces.push([[x, y - 0.4, 0.0], [x, y + 0.4, 0.0], [x, y + 0.4, 1.0], [x, y - 0.4, 1.0]]);
+    }
+    let m = quads(&faces);
+    for s in [StrategyName::Greedy, StrategyName::Lookahead] {
+        let o = relaxed(s, 0.0);
+        let out = run(&m, &o);
+        assert_eq!((count(&out, "cuts"), check(&m, &out, &o).wrong_total), (16, 0), "{s:?}");
+    }
+}
+
+#[test]
 fn min_part_leaves_a_face_whole_if_a_cut_would_only_nip_a_corner_off() {
     // each reaches 3 % of its length past the other
     let m = quads(&[floor(-0.03, 0.97), wall(-1.0, 1.0, -0.03, 0.97)]);

@@ -319,6 +319,20 @@ class Validation(unittest.TestCase):
         r = darkbsp.build(darkbsp.Mesh(**fields), none())
         self.assertTrue(r.report["ok"])
 
+    def test_the_item_type_of_a_two_dimensional_buffer_is_checked(self):
+        m = quad_mesh([SQUARE])
+        fields = {f: getattr(m, f) for f in m.__dataclass_fields__}
+
+        def shaped(code):
+            a = array(code, m.vertices)
+            return memoryview(a).cast("B").cast(code, shape=[len(a) // 3, 3])
+        fields["vertices"] = shaped("f")
+        r = darkbsp.build(darkbsp.Mesh(**fields), none())
+        self.assertEqual(r.poly_loop_start.tolist(), darkbsp.build(m, none()).poly_loop_start.tolist())
+        fields["vertices"] = shaped("d")  # float64, as numpy makes by default
+        with self.assertRaises(ValueError):
+            darkbsp.build(darkbsp.Mesh(**fields), none())
+
 
 class Report(unittest.TestCase):
     def test_report_shape(self):

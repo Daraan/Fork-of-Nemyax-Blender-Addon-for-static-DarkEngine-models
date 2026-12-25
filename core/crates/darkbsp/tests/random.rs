@@ -20,6 +20,19 @@ fn the_generators_are_seeded() {
 }
 
 #[test]
+fn two_crossing_faces_that_cannot_be_cut_end_the_build_and_not_the_process() {
+    // both outlines go round twice, so each crosses the other's plane four times
+    let twice = |q: [[f32; 3]; 4]| [q, q].concat();
+    let a = twice([[-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [1.0, 1.0, 0.0], [-1.0, 1.0, 0.0]]);
+    let b = twice([[0.0, -1.0, -1.0], [0.0, 1.0, -1.0], [0.0, 1.0, 1.0], [0.0, -1.0, 1.0]]);
+    let m = darkbsp::model_json::OwnedMesh::from_polygons(&[a, b], &[]);
+    for s in [StrategyName::Greedy, StrategyName::Lookahead, StrategyName::Restarts] {
+        let out = run(&m, &opts(Mode::Full, s));
+        assert_eq!((internal(&out, "unresolved"), internal(&out, "uncuttable")), (1, 1), "{s:?}");
+    }
+}
+
+#[test]
 fn random_triangle_soups_always_get_a_clean_tree() {
     for seed in 0..25 {
         let (m, o) = (generate::soup(60, seed), opts(Mode::Full, StrategyName::Greedy));

@@ -34,9 +34,10 @@ fn turn(s: &Subobject, n: &V3) -> V3 {
     [0, 1, 2].map(|i| (0..3).map(|j| s.basis[i][j] as f64 * n[j]).sum())
 }
 
-/// The joint's range with the rest pose in it.
+/// The joint's range with the rest pose in it. The two ends may come in either order.
 fn range(s: &Subobject) -> (f64, f64) {
-    ((s.range[0] as f64).min(0.0), (s.range[1] as f64).max(0.0))
+    let [a, b] = s.range.map(|x| x as f64);
+    (a.min(b).min(0.0), a.max(b).max(0.0))
 }
 
 fn moves(s: &Subobject) -> bool {
@@ -154,8 +155,10 @@ fn clip(pts: &[V3], pl: &[f64; 4], side: f64) -> Vec<V3> {
             out.push([0, 1, 2].map(|k| a[k] + t * (b[k] - a[k])));
         }
     }
+    let exact = out.len();
     shrink(&mut out);
-    out
+    // replaced by a bounding box, which reaches back over a slanted plane: clip the box too
+    if exact > MAX_POINTS && out.len() == 8 { clip(&out, pl, side) } else { out }
 }
 
 /// What stands in the way of the moving children (core.md 5.4).
@@ -300,6 +303,17 @@ mod tests {
     }
 
     #[test]
+    fn clipping_a_detailed_volume_at_a_slanted_plane_stays_on_its_side() {
+        // 128 points on each side of the plane: more crossings than MAX_POINTS
+        let pts: Vec<V3> = (0..256).map(|k| { let a = TAU * (k as f64 + 0.5) / 256.0; [a.cos(), a.sin(), 0.1 * a.cos()] }).collect();
+        let pl = [0.6, 0.8, 0.0, 0.0];
+        let cut = clip(&pts, &pl, 1.0);
+        assert!(cut.len() <= MAX_POINTS && cut.iter().all(|p| dist(&pl, p) >= -1e-9), "{} points", cut.len());
+        // nothing of the part kept is lost
+        assert!(pts.iter().filter(|p| dist(&pl, p) >= 0.0).all(|p| outside(&cut, p) < 1e-9));
+    }
+
+    #[test]
     fn a_slide_spans_from_min_to_max_with_the_rest_pose_and_a_fixed_joint_is_one_point() {
         let mut out = Vec::new();
         sweep(&sub(2, [0.5, 2.0]), &[1.0, 2.0, 3.0], &mut out);
@@ -308,5 +322,15 @@ mod tests {
         sweep(&sub(1, [0.0, 0.0]), &[1.0, 2.0, 3.0], &mut out);
         sweep(&sub(0, [0.0, 1.0]), &[1.0, 2.0, 3.0], &mut out);
         assert_eq!(out, vec![[1.0, 2.0, 3.0]; 2]);
+    }
+
+    #[test]
+    fn a_range_with_its_ends_swapped_is_the_same_range() {
+        for (motion, given, ordered) in [(1, [0.0, -1.5], [-1.5, 0.0]), (2, [1.0, -1.0], [-1.0, 1.0])] {
+            let (mut a, mut b) = (Vec::new(), Vec::new());
+            sweep(&sub(motion, given), &[1.0, 2.0, 3.0], &mut a);
+            sweep(&sub(motion, ordered), &[1.0, 2.0, 3.0], &mut b);
+            assert!(moves(&sub(motion, given)) && a == b, "{a:?} {b:?}");
+        }
     }
 }

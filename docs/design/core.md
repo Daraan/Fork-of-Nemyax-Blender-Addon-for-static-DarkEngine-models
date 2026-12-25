@@ -203,8 +203,9 @@ the child ordering of 5.4):
   and Limit Location on x, `export_bin.py`, `import_bin.py`); the engine is not verified.
 - `subobj_range` is min and max exactly as written to the file's subobject record: **radians**
   for rotate (the exporter writes Blender's `min_x` / `max_x` of the Limit Rotation constraint
-  unchanged), **model units** for slide. The rest pose, 0, always counts as part of the range.
-  The sense of the turn (which way a positive angle goes) is Blender's; unverified in the engine.
+  unchanged), **model units** for slide. The rest pose, 0, always counts as part of the range,
+  and a max below the min is read as the same range with its ends swapped. The sense of the turn
+  (which way a positive angle goes) is Blender's; unverified in the engine.
 - All three absent: every subobject is unturned and fixed, which is all the core knew before.
   If one is given, all three must be, each with S entries; otherwise `ValueError`. Also
   `ValueError`: a motion above 2, a non-finite basis or range value.
@@ -745,9 +746,10 @@ still costs its own entry.
 **Relaxed cut rule** (`params.cut_rule = 1`, 0 by default; the user, 2026-12-25). For models whose
 correct tree does not fit the format. The wrapper asks for it by itself after a budget error; the
 core never switches it on. The tree is built as always, with one difference: a face that lies
-across the split plane is cut only if it **really crosses the face that gave the plane** (both
-cover a common stretch of the line their planes share, `Geo::touches`). If only the infinite
-plane runs through it, the face stays whole and goes to the side of its centre. `params.min_part`
+across the split plane is cut only if it **really crosses a face that lies on the plane** (both
+cover a common stretch of the line their planes share, `Geo::touches`): the one that gave the
+plane or a coplanar one, since coplanar faces share one candidate. If only the infinite plane
+runs through it, the face stays whole and goes to the side of its centre. `params.min_part`
 (0 to 0.5, default 0) also keeps a face whole if the smaller piece would hold less than that share
 of its area.
 
@@ -755,7 +757,8 @@ of its area.
   The report counts those pairs (`ORDER_RELAXED`, 6.1). They are never an error.
 - A plane is rated as if the face were cut, so planes that keep every order are still preferred.
   A set that no plane splits further becomes one list, although it may hold a cycle; `lookahead`
-  charges it 37 bytes per conflict edge on a cycle.
+  charges it 37 bytes per conflict edge on a cycle (if a child subobject is on one, as much as
+  without the rule: a child's order is not traded for bytes).
 - **List order is the usual one**: a valid draw order where one exists, ties and the members of a
   cycle in input order. "Outer faces later" as the tie rule was measured with this cut rule on
   DTrees (2026-12-25) and gained nothing: 5124 wrong rays against 5024 with input order.
@@ -773,9 +776,9 @@ Measured with `auto`, 5 s, full mode. "Rays" = wrong ones of the bench's 48 × 4
 | Model | Rule 0: cuts, polygon / node bytes | Rule 1, `min_part` 0: cuts, bytes, wrong pairs, rays | Rule 1, `min_part` 0.05 |
 |---|---|---|---|
 | bottles_in_crate | 4, 2538 / 654 | 0, 2390 / 496, 24, 33 | same |
-| chandelier | 12, 2984 / 782 | 11, 2947 / 830, 9, 3 | same |
+| chandelier | 12, 2984 / 782 | 12, 2984 / 782, 0, 0 | same |
 | shrub | 26, 1850 / 622 | 22, 1702 / 614, 8, 31 | same |
-| tree_tiers | 8, 1060 / 228 | 7, 1023 / 326, 33, 335 | same |
+| tree_tiers | 8, 1060 / 228 | 8, 1060 / 228, 0, 0 | same |
 | foliage_cluster | 293, 12691 / 6958 | 142, 7104 / 4256, 1190, 426 | 119, 6253 / 3960, 1338, 626 |
 | dtrees_3b_lod | 4319, 188474 / 66708, over | 1067, 69128 / 30054, 127467, 707, **over** | 822, 60063 / 30414, 110035, 773, **fits** |
 
@@ -845,7 +848,8 @@ The rule (for `greedy`, `lookahead`, `restarts`, `auto`):
   the joint's whole sweep: a slide adds the two end positions; a turn is covered in steps of at
   most 45°, each step by its two ends and the point where the tangents at the ends meet (about
   8 % outside the true arc). Joints of the child's own children are swept first. A point set
-  above 4096 points is replaced by its bounding box.
+  above 4096 points is replaced by its bounding box (after a cut at a face's plane, by the part
+  of the box on the kept side).
 - **When no order exists.** A sweep that runs into a face of the parent (the swept points cross
   the face's plane and no tested direction separates them from the face) or into another child
   cannot be ordered as it is.
