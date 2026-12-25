@@ -146,12 +146,12 @@ fn main() {
             String::new()
         };
         println!(
-            "d_sign {:+}  {}  list {}  {} : hard {}  band {}  structure {}  across subobjects {}{seen}",
+            "d_sign {:+}  {}  list {}  {} : hard {}  band {}  structure {}  across subobjects {}  wrong pairs {}{seen}",
             t.plane_d_sign,
             if t.eye_front_first_behind { "behind-first" } else { "front-first" },
             if t.list_reverse { "reverse" } else { "forward" },
             if t.zbuffer_opaque { "zbuffer-opaque" } else { "painter" },
-            v.hard_total, v.band, v.structure.len(), v.cross_total
+            v.hard_total, v.band, v.structure.len(), v.cross_total, v.wrong_total
         );
         if verbose {
             for s in &v.structure {

@@ -1,5 +1,5 @@
 //! Hand-built node tables: the certificate must accept correct orders and catch wrong ones.
-use order_check::{Model, Traversal, certify, raster};
+use order_check::{Model, NO_POLY, Traversal, certify, raster};
 
 /// Two parallel quads facing +z: A at z = 0, B at z = 1. B is nearer for every eye that sees
 /// both, so the only correct static order is A, B.
@@ -361,4 +361,61 @@ fn a_fork_gives_its_children_no_order_and_a_split_plane_between_them_does() {
     let v = certify(&two_children(false).model(), &Traversal::h0());
     assert!(v.ok(), "{v:?}");
     assert_eq!(raster(&two_children(false).model(), &Traversal::h0(), 32, 24).error_pixels, 0);
+}
+
+// ---- pairs that may be drawn in the wrong order (what a relaxed build reports) ----
+
+/// subobj + split with the plane z = 0.5: polygon 0 under `node_behind`, 1 under `node_front`.
+fn across(first: [[f32; 3]; 4], first_plane: [f32; 4], second: [[f32; 3]; 4], second_plane: [f32; 4]) -> Fixture {
+    let mut f = Fixture::split(0, 1, -0.5);
+    f.vertices = first.iter().chain(&second).copied().collect();
+    f.poly_plane = vec![first_plane, second_plane];
+    f
+}
+
+/// Stands in the plane x = 0 facing +x, from z = lo to z = hi, at y = -1..1.
+fn wall(lo: f32, hi: f32) -> [[f32; 3]; 4] {
+    [[0.0, -1.0, lo], [0.0, 1.0, lo], [0.0, 1.0, hi], [0.0, -1.0, hi]]
+}
+
+const WALL: [f32; 4] = [1.0, 0.0, 0.0, 0.0];
+
+#[test]
+fn a_face_across_the_split_plane_is_a_wrong_pair_only_with_a_face_it_can_hide() {
+    // the wall belongs to the far side but reaches up to z = 2, past the lid at z = 1: from
+    // above, the wall is drawn first and hides the part of the lid behind it (x < 0)
+    let v = certify(&across(wall(-3.0, 2.0), WALL, quad(1.0), [0.0, 0.0, 1.0, -1.0]).model(), &Traversal::h0());
+    assert_eq!((v.hard.clone(), v.wrong.clone(), v.wrong_total), (vec![(0, NO_POLY)], vec![(0, 1)], 1), "{v:?}");
+    assert_eq!(v.wrong_polys, vec![0, 1]);
+    // a lid wholly on the wall's front side cannot be hidden by it; the wall still pokes out
+    let beside = quad(1.0).map(|p| [p[0] + 1.5, p[1], p[2]]);
+    let v = certify(&across(wall(-3.0, 2.0), WALL, beside, [0.0, 0.0, 1.0, -1.0]).model(), &Traversal::h0());
+    assert_eq!((v.hard_total, v.wrong_total, v.wrong_polys.len()), (1, 0, 0), "{v:?}");
+}
+
+#[test]
+fn an_eye_that_would_see_the_wrong_order_must_be_on_the_side_that_draws_it() {
+    // the wall reaches to z = 0.8, the lid lies at z = 1 above it: an eye above z = 0.5 draws the
+    // wall first, but it sees the lid's front only from above z = 1, where no ray meets the wall
+    // before the lid. The wall's front could be hidden by the lid, and that order is right.
+    let v = certify(&across(wall(-3.0, 0.8), WALL, quad(1.0), [0.0, 0.0, 1.0, -1.0]).model(), &Traversal::h0());
+    assert_eq!((v.hard_total, v.wrong_total), (1, 0), "{v:?}");
+    // the lid turned over: seen from below, from between z = 0.5 and z = 1, the wall hides it
+    let v = certify(&across(wall(-3.0, 0.8), WALL, quad(1.0), [0.0, 0.0, -1.0, 1.0]).model(), &Traversal::h0());
+    assert_eq!((v.hard_total, v.wrong_total), (1, 1), "{v:?}");
+}
+
+#[test]
+fn wrong_pairs_in_lists_and_forks_are_counted_once_and_a_clean_tree_has_none() {
+    let v = certify(&Fixture::one_list(&[1, 0]).model(), &Traversal::h0());
+    assert_eq!((v.wrong.clone(), v.wrong_total, v.wrong_polys.clone()), (vec![(1, 0)], 1, vec![0, 1]));
+    let v = certify(&two_children(true).model(), &Traversal::h0());
+    assert_eq!(v.wrong_total, 1, "{v:?}");
+    for f in [Fixture::one_list(&[0, 1]), Fixture::split(0, 1, -0.5), two_children(false)] {
+        assert_eq!(certify(&f.model(), &Traversal::h0()).wrong_total, 0);
+    }
+    // depth-tested opaque faces cannot be drawn wrong
+    let mut f = across(wall(-3.0, 2.0), WALL, quad(1.0), [0.0, 0.0, 1.0, -1.0]);
+    f.poly_translucent = vec![false, true];
+    assert_eq!(certify(&f.model(), &Traversal { zbuffer_opaque: true, ..Traversal::h0() }).wrong_total, 0);
 }
