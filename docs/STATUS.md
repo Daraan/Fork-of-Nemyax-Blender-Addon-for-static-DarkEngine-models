@@ -476,6 +476,17 @@ this).
   ladder strict, then cut_rule 1, then min_part 0.05, then cancel; only on PGON_BUDGET / NODE_BUDGET / encoder
   size error; WARNING + report line. C implements the core side after the doors report.
 
+- **D merged (ff8ed07)**, relaxed-order ladder in the wrapper. Verified by me: plain-Python suite and
+  Blender 4.5.18 + 5.3.1, all exit 0. Inert until the core side exists. Ladder tested only in Blender.
+- **Doors root cause (C, 1fb3060):** the door was open in DromEd (user told C); v7e was ordered for the
+  shut pose only, because a leaf corner grazes the lintel by 0.0025 and the whole swing was dropped.
+  Fix: swept volume cut back to the child's rest side. **Merged 78293cf, verified by me:** core cargo 98,
+  order_check 22+5, wheel, test_darkbsp, test_roundtrip 9, wrapper suite, Blender 4.5.18 + 5.3.1
+  regression 51/51, test_greedy, test_operator. All exit 0. Extension zip not rebuilt.
+- Waiting on user: DromEd look at `doors_f` vs `doors_bf` (`dark_bin_doors_fix.zip`); turn direction of
+  a positive joint value unknown. Checker only so far.
+- **v5 core briefed to C** (2026-12-25, interface above).
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
@@ -490,5 +501,5 @@ this).
 | B2 | done | none | `docs/research/algorithms.md` |
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
 | A  | done (S0 session, stopped) | cleanup/a 580a6d8 | merged into task branch |
-| C  | idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 27837fd | working: doors frame/leaf diagnosis |
-| D  | working (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper 676d032 | working: relaxed-order fallback ladder |
+| C  | working, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 61e3402 (merged) | v5 core side (cut_rule, min_part) |
+| D  | idle, session:986a2000-640b-4c23-a231-adc45f750a05 | addon/wrapper 57a83fd (merged) | adopt an over-before-cut flag if C adds one |
