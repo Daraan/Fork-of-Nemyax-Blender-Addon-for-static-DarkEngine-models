@@ -53,10 +53,13 @@ class Mesh:
         self.polygons.append({"v": list(idx), "mat": mat, "uv": [list(t) for t in uvs]})
 
     def card(self, pts, mat):
-        """Double-sided quad: two polygons on the same vertices, opposite winding."""
+        """Double-sided quad: two polygons with opposite winding. Each side has its own
+        vertices: Blender's mesh.validate drops a second face on the same vertices."""
+        pts = list(pts)
         b = self.verts(pts)
         self.face([b, b + 1, b + 2, b + 3], mat)
-        self.face([b + 3, b + 2, b + 1, b], mat, QUAD_UV[::-1])
+        b = self.verts(pts[::-1])
+        self.face([b, b + 1, b + 2, b + 3], mat, QUAD_UV[::-1])
 
     def upright(self, a, b, z0, z1, mat):
         """Vertical double-sided card from xy point a to xy point b."""
@@ -311,6 +314,8 @@ def generate():
     for builder in BUILDERS:
         m = builder()
         assert 10 <= m["info"]["polygons"] <= 150
+        for s in m["subobjects"]:  # Blender's mesh.validate drops a second face on the same vertices
+            assert len({frozenset(p["v"]) for p in s["polygons"]}) == len(s["polygons"]), m["name"]
         text = dumps(m)
         assert json.loads(text) == json.loads(json.dumps(m))
         (OUT_DIR / f"{m['name']}.json").write_text(text, encoding="utf-8", newline="\n")
