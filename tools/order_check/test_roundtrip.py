@@ -81,6 +81,20 @@ class RoundTrip(unittest.TestCase):
         self.assertEqual(code, 1, text)
         self.assertIn("structure 0", text)
 
+    def test_the_ray_check_sees_a_wrong_order_in_a_file_and_none_in_a_right_one(self):
+        # a file lists a face's vertices clockwise seen from its front; the rays must still hit
+        def ray_errors(model):
+            _, text = check(model, "--rays")
+            return int(text.split("ray errors ")[1].split()[0])
+
+        for name in ("crossing_planes", "foliage_cluster"):
+            with self.subTest(model=name):
+                with open(os.path.join(FIXTURES, name + ".none.bin"), "rb") as f:
+                    self.assertGreater(ray_errors(bin2json.convert(f.read())), 0)
+                model_ir = ir(name)
+                res, _ = bsp_adapter.build(model_ir, mode="full", strategy="greedy")
+                self.assertEqual(ray_errors(bin2json.convert(bsp_encode.encode(model_ir, res))), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

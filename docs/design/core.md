@@ -933,6 +933,10 @@ the two branches of a fork are drawn in file order.
   the replayed draw order with the real depth order of the polygons hit. Hits within a small
   margin of a polygon's outline are ignored; without that, one grazing ray along the shared edge
   of two warped faces of DTrees was reported, a case the certificate counts as band, not hard.
+  The vertex order of a polygon does not matter: a `.bin` lists a face clockwise seen from its
+  front, the core's result counter-clockwise. Until 2026-12-25 the rays only hit faces listed
+  counter-clockwise, so `--rays` on a converted `.bin` always reported 0 errors; the certificate
+  was not affected. `test_roundtrip.py` now checks a wrong and a right file with rays.
 - Certificate against rays (6.3), in `core/crates/darkbsp/tests/random.rs`: 36 trees the
   certificate accepts (9 models, 4 strategy variants, free planes included) show no ray error;
   unsorted lists and the old exporter's flat list show errors; a partial-mode tree is clean
