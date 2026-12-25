@@ -569,4 +569,4 @@ this).
 | E  | done, session:1b493131-19e1-4eb3-abfd-28137db121ed | docs/dev-guide (squash-merged) | developer guide |
 | F  | working, session:4aa942af-033e-4804-b991-96248415b661 | research/nonplanar | corrects nonplanar.md from H's View.exe probes |
 | G  | done, session:88c8f80e-b7cc-4e77-94c4-576506726cd6 | plan/bin-import (merged) | importer built (plan stages 1, 2, 4); stage 3 not built |
-| H  | working, session:70fd15ae-18df-4a55-9fcc-753321b3d5d1 | research/viewer (merged) | adds view read-back check to shots.py |
+| H  | done, session:70fd15ae-18df-4a55-9fcc-753321b3d5d1 | research/viewer (merged) | shots.py: view check, joint positions fixed |
