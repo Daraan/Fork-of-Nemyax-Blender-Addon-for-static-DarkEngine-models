@@ -465,6 +465,9 @@ this).
   v5 ok, v4 slightly off in a central plane. subobj/subjoint: f = x, p bad, knob by design. **doors: all
   render incorrect in some way seen from below the door part** (checker: 0 pairs, 0 rays on v7e doors).
   Asked: v7 or v7e files, what exactly is wrong. Asked approval for proposal (b) with v5 as fallback.
+- Doors detail (user): v7e files; the static frame's stone is painted over the moving leaf's frame, seen from
+  below-front. Leaves sit flush in the frame (leaf top on the lintel bottom, sides on the posts). C briefed to
+  diagnose: core order wrong + checker blind, or NewDark call/after-list semantics differ from H0 (then a probe).
 
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
@@ -480,5 +483,5 @@ this).
 | B2 | done | none | `docs/research/algorithms.md` |
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
 | A  | done (S0 session, stopped) | cleanup/a 580a6d8 | merged into task branch |
-| C  | idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 27837fd | merged (a30cc20); idle |
+| C  | idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 27837fd | working: doors frame/leaf diagnosis |
 | D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper 676d032 | merged; idle |
