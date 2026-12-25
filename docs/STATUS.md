@@ -501,6 +501,11 @@ this).
   content hash. test_build_zip 0 failed, zip built + validated (both Blenders). GUI update while core loaded
   untested: restart Blender after updating. New zip attached.
 
+- **E developer guide merged (squash d7c6eb7)**: docs/dev/ + tools/docs_media/; 53 links resolve. Open E findings:
+  old sorts report cuts 0; sidebar truncates report lines; stale core.md section 4 / model_ir.md; user paths in
+  tests/README.md. Proposal: viewport split-plane overlay (not approved).
+- C is in its own code review (9 findings, fixes uncommitted); user talks to it. Still send C nothing until it messages.
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
@@ -517,4 +522,4 @@ this).
 | A  | done (S0 session, stopped) | cleanup/a 580a6d8 | merged into task branch |
 | C  | idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp (merged) | v5 core done |
 | D  | working, session:986a2000-640b-4c23-a231-adc45f750a05 | addon/wrapper | over_before_cuts + real-core ladder test |
-| E  | working, session:1b493131-19e1-4eb3-abfd-28137db121ed | docs/dev-guide | developer docs with screenshots and clips (user request 2026-12-25) |
+| E  | done, session:1b493131-19e1-4eb3-abfd-28137db121ed | docs/dev-guide (squash-merged) | developer guide |
