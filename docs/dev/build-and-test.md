@@ -31,7 +31,7 @@ bash core/build_wheel.sh                              # wheel, and the native mo
 ```
 
 Without the first command, `core/python/darkbsp` uses its stub. The stub does not sort, and the report says so.
-`test_greedy.py` then fails on purpose.
+`test_greedy.py`, `test_unsplit.py` and `test_import.py` then fail on purpose.
 
 ## Test
 
@@ -44,9 +44,11 @@ Without the first command, `core/python/darkbsp` uses its stub. The stub does no
 python tests/test_regression.py              # writer gives the fixtures byte for byte
 python tests/test_binreader.py               # reader round trip
 python tests/test_json_models.py             # writer on the raw test models
+python tests/test_bin_to_ir.py               # reader to IR to writer, damaged files
 python tests/wrapper/test_encode.py          # result encoder
 python tests/wrapper/test_features.py        # material switches
 python tests/wrapper/test_build_zip.py       # wheel versions in the zip
+python tests/wrapper/test_unsplit.py         # undo BSP cuts, needs the native core
 "$PY311" tests/wrapper/test_greedy.py        # core to .bin to checker
 "$PY311" core/tests/test_darkbsp.py          # Python API of the core
 python tools/order_check/test_roundtrip.py   # core to .bin to reader to checker
@@ -56,6 +58,7 @@ python bench/models/gen_models.py --check    # simple models against their claim
 "$B53" -b --factory-startup --python-exit-code 1 --python tests/test_regression.py
 "$B53" -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_greedy.py
 "$B53" -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_operator.py
+"$B53" -b --factory-startup --python-exit-code 1 --python tests/blender/test_import.py
 ```
 
 - [tests/README.md](../../tests/README.md) says what each file covers and how to regenerate fixtures.

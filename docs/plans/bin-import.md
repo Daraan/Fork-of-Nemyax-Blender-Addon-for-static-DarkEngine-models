@@ -1,6 +1,8 @@
 # Plan: `.bin` to Blender import, with "unsplit"
 
-Status: plan, 2026-12-25. Nothing is implemented. The user's answers are in section 8.
+Status: 2026-12-25. **Stages 1, 2 and 4 are built** ([guide](../dev/addon.md#import)), and stage 5 as far as possible
+without ground truth. Stage 3 (exporter) is open. Sections 2 to 6 describe the state before that. What came out
+differently is in section 10.
 
 ## 1. Short answer
 
@@ -401,7 +403,8 @@ Order: 1, 2, 3. Stages 4 and 5 can run beside 3. Stage 3 can be left to the add-
 5. **GIF textures:** no work on them.
 6. **Metadata record:** the user asked what it is for. Explained in section 4.3 and dropped, because nothing needs it.
 
-No question is open. The implementation itself is not approved yet.
+Later the same day: **build it, and make custom normals optional, else import flat.** Option "Custom normals", on by
+default. No question is open.
 
 ## 9. Open or unverified
 
@@ -412,3 +415,20 @@ No question is open. The implementation itself is not approved yet.
 - Whether NewDark ignores bytes after `mod_size`.
 - Whether DromEd cares about the extension in a texture name (problem 10).
 - The import dialog in a real Blender window.
+
+## 10. What was built, and what changed on the way
+
+- **Telling the tools apart:** by material numbers, not by counting blocked joins. That guess failed on uncut models of
+  our own. All 441 foreign models number their materials from 1, ours start at 0.
+- **A new case:** a cut can end at an existing vertex of another face. The vertex rule then refused a real cut
+  (`twin_doors`, rotated). A second look at faces that still hold a cut vertex solves it.
+- **Results of the final code** (17 models): every variant and setting comes back completely, bit for bit, except
+  triangulated models with sweep planes: 1102 of 1106, 2 wrong joins. DTrees: 849 of 849.
+- **Other tools' files:** 11716 faces become 10018.
+- **Reader fix:** many v4 files have a short header of 122 bytes. `binreader` skipped its transparency switch and
+  aux table. Now all 441 models are rebuilt byte for byte by `write_bin` (159 before).
+- **All 441 models imported in Blender 4.5.18:** 199249 corners have the right position, UV and light normal. With
+  "Merge flat faces" and "Double-sided faces to DBL" on, all of them import too.
+- The option "Convert gifs" is gone. It never worked in this version.
+
+Not checked: the import dialog in a real window, DromEd, original game files.
