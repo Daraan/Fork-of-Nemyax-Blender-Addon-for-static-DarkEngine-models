@@ -7,7 +7,7 @@ Scripts: `tools/nonplanar/`. DromEd test files: `dark_bin_nonplanar.zip` (attach
 
 - **Saving is real, but only on curved, smooth-shaded surfaces.** Merging faces into folded
   polygons saves 25 to 59 % of the polygon bytes on cylinders, barrels, spheres and rocks.
-  On the 11 `bench/models` and the 7 small `tests/models` it saves 0 %: they are boxes and cards.
+  On the 11 `bench/models` and the 8 small `tests/models` it saves 0 %: they are boxes and cards.
 - **One merge class is exact: the fan.** Faces that all touch one corner, drawn as a triangle fan
   from that corner, give the same triangles as before. Fold angle does not matter for the shape.
 - **Two engine facts decide the risk. Both are unknown.** No source we could read states them.
@@ -15,11 +15,13 @@ Scripts: `tools/nonplanar/`. DromEd test files: `dark_bin_nonplanar.zip` (attach
   2. Whether it hides back faces by the stored plane (one normal per polygon) or by the corner
      order on screen (per triangle).
 - **If the engine tests per triangle:** fans are drawn exactly as the unmerged model (our model: 0
-  wrong pixels). **If it tests the stored plane:** about 1 to 2 % of the object's pixels are wrong
-  near the outline, 5 % from the worst side (our model, section 5).
+  wrong pixels). **If it tests the stored plane:** on convex solids about 1 to 2 % of the object's
+  pixels are wrong near the outline, 5 % from the worst side; on a torus 3.4 % and 8 % (our model,
+  sections 5 and 6).
 - **BSP:** do not feed merged faces into today's tree builder. It then cuts less, but the order is
   no longer safe (section 6). Build the tree on the flat faces first, then merge inside each face
-  list. That keeps the order exact and still saves 20 to 25 % on objects that need cuts.
+  list. Under the per-triangle rule that keeps the order exact, and it still saves about 20 to
+  25 % on objects that need cuts.
 - **Flat-shaded faces cannot be merged across a fold** without changing the look (section 7).
 - **Recommendation:** build it in phase 2 as an option, default off, after the user's DromEd round 1.
   Start with mode (b), fans only, limit 25°, at most 32 corners. Mode (a) uses the same mechanism.
@@ -108,7 +110,7 @@ same light normal. Merge classes (`tools/nonplanar/merge.py`):
 | Class | Rule | Changes the picture? |
 |---|---|---|
 | coplanar | same plane, result convex, UVs fit one affine map | no, whatever the hub is |
-| fan N | faces around one apex, parts at most N° off the merged normal. "convex": the outline is convex seen along the normal. "any": the outline may be concave if the fan from the apex is still valid | no, **if the hub is the apex** and back faces are tested per triangle |
+| fan N | faces around one apex, parts at most N° off the merged normal. No two parts may be able to hide each other (section 5). "convex": the outline is convex seen along the normal. "any": the outline may be concave if the fan from the apex is still valid | no, **if the hub is the apex** and back faces are tested per triangle |
 | loose T | anything within T (off-plane distance / diameter): what `planar_tol` allows today | yes: the surface moves by up to T |
 
 Polygon bytes saved, in % of the model as it is (`python -I tools/nonplanar/merge.py`):
@@ -122,13 +124,13 @@ Polygon bytes saved, in % of the model as it is (`python -I tools/nonplanar/merg
 | sphere 16 x 8, quads | 128 | 4544 | 0 | 23.1 | 41.8 | 50.1 | 50.1 | 56.5 |
 | same, triangulated | 224 | 6944 | 0 | 43.6 | 51.1 | 57.2 | 57.2 | 74.4 |
 | sphere, 320 triangles | 320 | 9920 | 0 | 49.6 | 49.6 | 59.0 | 59.0 | 78.9 |
-| rock (bumpy sphere), 320 triangles | 320 | 9920 | 0 | 34.8 | 42.3 | 48.6 | 55.4 | 67.3 |
-| torus 16 x 8 | 128 | 4736 | 0 | 0 | 16.9 | 33.8 | 44.3 | 50.3 |
-| column with flared ends | 38 | 1502 | 0 | 0 | 10.0 | 30.0 | 36.6 | 38.3 |
+| rock (bumpy sphere), 320 triangles | 320 | 9920 | 0 | 32.8 | 38.3 | 44.4 | 52.4 | 67.3 |
+| torus 16 x 8 | 128 | 4736 | 0 | 0 | 16.9 | 33.8 | 39.1 | 50.3 |
+| column with flared ends | 38 | 1502 | 0 | 0 | 10.0 | 30.0 | 30.0 | 38.3 |
 | box with bevelled edges | 26 | 914 | 0 | 0 | 0 | 0 | 27.4 | 38.3 |
 | same, triangulated | 44 | 1364 | 33.0 | 33.0 | 33.0 | 33.0 | 51.3 | 58.7 |
-| DTrees (real model, 849 faces) | 849 | 29721 | 0 | | | 21.7 | | 27.5 |
-| 11 `bench/models`, 7 `tests/models` | | | 0 | 0 | 0 | 0 | 0 | 0 |
+| DTrees (real model, 849 faces) | 849 | 29721 | 0 | | | 16.5 | | 27.5 |
+| 11 `bench/models`, 8 `tests/models` | | | 0 | | | 0 | | 0 |
 | sphere 16 x 8, **flat shaded** | 128 | 4544 | 0 | 0 | 0 | 0 | 0 | |
 
 Reading:
@@ -137,7 +139,7 @@ Reading:
   do in Blender. It only pays for triangulated input.
 - The strict coplanar rule refuses a trapezoid whose UVs are a rectangle (barrel sides): the
   texture would depend on the hub. Fans take those.
-- Beyond 25° little is gained, except on hard bevels. Concave outlines ("any") add 8 to 17 points.
+- Beyond 25° little is gained, except on hard bevels and bumpy rock. Concave outlines ("any") add 6 to 17 points.
 - The largest merged polygon had 17 corners. A cap of 32 corners costs nothing.
 - Whole file, sphere of quads: 9865 to 6316 bytes (-36 %); 320-triangle sphere: 18633 to 9507 (-49 %).
 - The light-normal rule is what stops flat-shaded models: every fold has two normals per corner.
@@ -222,6 +224,11 @@ than 1 % of the model radius, or it is missing, or extra. Mean / worst of 150 vi
   - The eye is in front of the stored plane but behind one part: that part is drawn from behind,
     over whatever was painted before it.
 - The error grows with the angle, not with the saving. 4° is almost invisible in the model.
+- **Parts of one polygon must never need an order.** The engine draws the triangles of a polygon
+  in a fixed order, and no tree can change it. If one part of a fan can hide another part, some
+  view shows it wrong. So a fan is only made when no two of its parts can hide each other (the
+  conflict test of `core.md` 5.1). Convex solids never have such a pair. Without the rule: rock,
+  fan 25: 42 of 84 fans had one; torus and column only at 45° (20 of 44, 8 of 14).
 - **A wrong hub is not a small error.** Sphere, fan 25, drawn from the last stored corner instead
   of the first: 74 % of the pixels are off. The hub must be known before anything ships.
 - Concave outlines add one more risk the model does not cover: if the engine clips a polygon in
@@ -266,23 +273,25 @@ fed in. Wrong pixels are again our model: tree walked as traversal H0 says, per-
 | torus | merged first (fan 25 convex), then tree | 189 | 93 | 7047 | 2000 | 0 |
 | torus | **tree first, then fans** | 143 | 93 | 5897 | | 0 |
 | rock | tree on flat faces (today) | 612 | 292 | 20094 | 6196 | 0 |
-| rock | merged first (fan 12 convex), then tree | 275 | 93 | 9461 | 3472 | **4.9 % / 9.5 %** |
-| rock | **tree first, then fans** | 434 | 292 | 15644 | | 0.00 % / 0.1 % |
+| rock | merged first (fan 12 convex), then tree | 297 | 107 | 10113 | 3616 | **5.2 % / 10.5 %** |
+| rock | **tree first, then fans** | 455 | 292 | 16169 | | 0 |
 | cylinder, barrel, 2 spheres | any route | as section 4 | 0 | as section 4 | | 0 |
 
 - Convex solids need no cut either way. The merge saving arrives in full.
-- **Merged first** looks best in bytes (rock: 9461 instead of 20094) but is not safe:
+- **Merged first** looks best in bytes (rock: 10113 instead of 20094) but is not safe:
   - Each cut reshapes a folded polygon (see "Cutting" above).
-  - The wide band hides real conflicts. The core's self-check reports 0 hard errors and 612 pairs
+  - The wide band hides real conflicts. The core's self-check reports 0 hard errors and 653 pairs
     inside the band for the rock.
-  - Of the rock's 4.9 %, most is surface moved by 1 to 8 % of the radius; 0.3 % / 0.9 % is off by
+  - Of the rock's 5.2 %, most is surface moved by 1 to 8 % of the radius; 0.3 % / 1.0 % is off by
     more than 8 %, which is a clear order error.
   - Faces folded more than 0.1 are refused (rock at fan 25: `NOT_PLANAR`).
   - Side finding for C: `planar_tol` near 0.1 can give a wrong picture while the self-check passes.
 - **Tree first, then fans** (a 60-line sketch in `bsp_effect.py`): faces and cut pieces in the same
   list of one node are merged into fans, if no face drawn between them must stay between them
-  (the conflict test of `core.md` 5.1 on the flat parts). The order stays exact in our model. It
-  saves 20 to 25 % on objects that need cuts, because cuts break up the fans.
+  (the conflict test of `core.md` 5.1 on the flat parts). Under the per-triangle rule the order
+  stays exact in our model. Under the stored-plane rule it does not: torus 3.1 % / 7.9 %, rock
+  0.2 % / 1.0 %, column 0.1 % / 1.0 %. It saves 20 to 25 % on objects that need cuts; less than
+  on convex solids, because cuts break up the fans.
 - A smaller tree: fewer list entries (2 node bytes per merge). Split nodes are not saved.
 - Not tried: a tree builder that knows the fans and prefers planes that keep them whole. It
   could land between the two routes. That is a core change for phase 2.
@@ -331,6 +340,8 @@ Interface sketch (not final; the Mesh / Result contract change needs the orchest
   - Hub and back-face rule belong in `Traversal` (`fan_hub`, `cull_rule`), as the other engine unknowns.
 - **Core**
   - a merge pass after the tree is built and before the budget check, per face list.
+  - a group merges only if no two of its parts can hide each other, and no face drawn between
+    its members has to stay between them.
   - a merged polygon needs its own normal and `d`. Today a piece reuses its source's normal
     index. The Result must carry new planes.
   - the corner list starts at the hub.
@@ -357,7 +368,7 @@ Files: `%TEMP%\dark_bin_nonplanar\`, zip attached to the task. Built by
 | File | Question | Outcome | Decision |
 |---|---|---|---|
 | `np_cull` | back-face rule | corner order | fans are exact; limit 25° or more |
-| | | stored plane | fans lose 1 to 2 % of pixels at the outline: limit 12° or coplanar only (user's call) |
+| | | stored plane | fans lose 1 to 3 % of pixels at the outline (5 to 8 % from the worst side): limit 12° or coplanar only (user's call) |
 | | | both / none | as "stored plane" / as "corner order" |
 | `np_fan`, `np_crown` | hub | first or last corner | store the apex there; go |
 | | | another fixed corner | same, store the apex there |

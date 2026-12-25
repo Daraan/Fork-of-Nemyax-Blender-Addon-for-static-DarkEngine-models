@@ -6,6 +6,8 @@ No source we could read says it. Each file answers one question.
 Built by tools/nonplanar/probes.py. Texture on every face: Book4.
 Every file is one object with one face list, not sorted (no BSP tree).
 Folder "expected": pictures from OUR OWN simulation, one strip per possible rule. Not the engine.
+Compare OUTLINES with those pictures, not brightness: the simulation shades every triangle by its
+own slope, the game will not.
 
 Please note which program you test with. A web source says NewDark 1.29 has a second renderer
 (Thief2_hwtl.exe). We could not check that. If you have both, a look at np_cull and np_crown in
@@ -59,8 +61,10 @@ ROUND 1: the rules (5 minutes)
 4. np_fold.bin   A strongly folded face (80 degrees), stored normal in the middle
    Three diamonds with the ridge towards the front. Piece 1 (flag) = control, two triangles.
    Pieces 2 and 3 = one quad each, different first corner.
-   a) From the front: which of 2 and 3 has the same shape as piece 1?
-   b) Walk to the right side and a little behind the pieces (about 100 degrees from the front).
+   a) From the front all three look the same. Walk to the right, about 70 degrees from the front
+      (almost side-on). Which of 2 and 3 has the same outline as piece 1?
+      (expected/np_fold_az70.png: top strip = fan from the first corner, bottom = from the last)
+   b) Walk on, a little behind the pieces (about 100 degrees from the front).
       Piece 1 still shows its near half. Does the piece from a) show it too?
         yes   faces are hidden triangle by triangle
         no    the whole polygon is hidden by its one stored plane

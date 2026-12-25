@@ -11,6 +11,8 @@ same light normal. Merge classes, each on top of the one before:
   fan        faces that all touch one corner (the apex) and follow each other around it. A fan
              drawn from the apex is exactly the old faces, however strongly they are folded.
              `angle` limits how far a part may turn away from the merged polygon's normal.
+             No two parts of one fan may be able to hide each other: their draw order is fixed
+             by the corner list, and no tree can change it.
   loose      anything within `tol` (off-plane distance / diameter) and `angle`: the shape changes
 
 `convex=False` also allows outlines that are not convex but are still a valid fan from one corner.
@@ -54,6 +56,12 @@ def newell(pts):
     return unit(n)
 
 
+def hides(a, b, eps):
+    """docs/design/core.md 5.1 for two flat faces given as corner lists: a can hide b."""
+    na, nb = newell(a), newell(b)
+    return any(dot(na, sub(p, a[0])) < -eps for p in b) and any(dot(nb, sub(p, b[0])) > eps for p in a)
+
+
 def angle(a, b):
     return math.degrees(math.acos(max(-1.0, min(1.0, dot(a, b)))))
 
@@ -64,7 +72,7 @@ class Mesh:
     """One subobject. Vertices are merged by position, as the writer does. A region is a dict:
     loop (vertex ids, counter-clockwise), attr {vertex id: (uv, light normal)}, mat, parts (unit
     normals of the flat faces it is made of), verts (all vertex ids it ever had), apex (id or None),
-    ids (indices of the input polygons it is made of)."""
+    ids (indices of the input polygons it is made of), flats (loops of its flat parts)."""
 
     def __init__(self, sub_model, smooth=True):
         ids, self.pos = {}, []
@@ -96,7 +104,8 @@ class Mesh:
             attr = {vid[i]: (tuple(round(c, 5) for c in uv), tuple(round(c, 4) + 0.0 for c in light(i, n)))
                     for i, uv in zip(p["v"], p["uv"])}
             self.regions.append({"loop": loop, "attr": attr, "mat": p["mat"], "parts": [n],
-                                 "verts": set(loop), "apex": None, "ids": [index]})
+                                 "verts": set(loop), "apex": None, "ids": [index], "flats": [loop]})
+        self.eps = 1e-5 * max(math.dist(self.pos[0], p) for p in self.pos)
 
     def pts(self, loop):
         return [self.pos[i] for i in loop]
@@ -179,7 +188,7 @@ class Mesh:
             return None
         return {"loop": loop, "attr": {**r1["attr"], **r2["attr"]}, "mat": r1["mat"],
                 "parts": r1["parts"] + r2["parts"], "verts": r1["verts"] | r2["verts"], "apex": None,
-                "ids": r1["ids"] + r2["ids"]}
+                "ids": r1["ids"] + r2["ids"], "flats": r1["flats"] + r2["flats"]}
 
     def merge_pairs(self, accept):
         """Greedy: join the pair with the lowest accept() cost until none is left."""
@@ -237,6 +246,7 @@ class Mesh:
                 if not good:
                     return None
                 m["apex"] = good[0]
+            m["flats"] = [m["loop"]]
             return -len(m["loop"])
         self.merge_pairs(accept)
 
@@ -298,15 +308,19 @@ class Mesh:
             if len(set(loop)) != len(loop) or len(loop) > max_corners:
                 return None
             m = {"loop": loop, "attr": {}, "mat": regs[run[0]]["mat"], "parts": [], "verts": set(), "apex": a,
-                 "ids": []}
+                 "ids": [], "flats": []}
             for i in run:
                 m["attr"].update(regs[i]["attr"])
                 m["parts"] += regs[i]["parts"]
                 m["verts"] |= regs[i]["verts"]
                 m["ids"] += regs[i]["ids"]
+                m["flats"] += regs[i]["flats"]
             n, worst, _ = self.shape(m)
             if worst > max_angle or (convex and not self.convex(loop, n)):
                 return None
+            flats = [self.pts(f) for f in m["flats"]]
+            if any(hides(a, b, self.eps) or hides(b, a, self.eps) for k, a in enumerate(flats) for b in flats[k + 1:]):
+                return None  # two parts of one polygon must never need an order
             return m if allow is None or allow(m["ids"]) else None
 
         biggest = max(len(v) for v in around.values())

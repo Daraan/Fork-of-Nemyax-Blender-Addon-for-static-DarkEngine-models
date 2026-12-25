@@ -175,7 +175,7 @@ LOOKS = [
     ("np_cull", "front_low", (0, -14, -3), [("plane", 0), ("wind", 0)]),
     ("np_fan", "side", (-2, -12, 5), [("wind", 0), ("wind", -1)]),
     ("np_crown", "front", (0, -22, 0.5), [("wind", 0), ("wind", -1)]),
-    ("np_fold", "front", (0, -12, 1), [("plane", 0), ("wind", 0)]),
+    ("np_fold", "az70", (11.3, -4.1, 1), [("wind", 0), ("wind", -1)]),
     ("np_fold", "az100", (11.8, 2.1, 1), [("plane", 0), ("wind", 0)]),
 ]
 
