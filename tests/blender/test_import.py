@@ -337,6 +337,37 @@ def test_flags():
           "and an export writes both sides and the unlit types again")
 
 
+def test_settings():
+    """One texture with different settings: one Blender material each, and an export keeps the
+    texture name, the values and the face types."""
+    ir = quad_ir([[(x, 0), (x + 1, 0), (x + 1, 1), (x, 1)] for x in range(5)],
+                 [[[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]]] * 5, name="wood.gif")
+    ir["bbox"]["max"] = [5.0, 1.0, 0.0]
+    base = ir["materials"][0]
+    ir["materials"] = [base, {**base, "bright": True}, {**base, "alpha": 0.5, "transparent": True},
+                       {**base, "emission": 1.0}, {**base, "alpha": 0.5, "transparent": True, "bright": True}]
+    for i, p in enumerate(ir["subobjects"][0]["polygons"]):
+        p["mat"] = i
+
+    def faces(m):
+        """Per face, from left to right: type, texture, alpha and emission."""
+        slots = {r[2]: (bin_to_ir.text(r[0]), *(round(x, 4) for x in a[:2])) for r, a in zip(m["materials"], m["aux"])}
+        left = sorted(m["polygons"], key=lambda p: min(m["vertices"][v][0] for v in p["verts"]))
+        return [(p["type"], *slots[p["data"]]) for p in left]
+
+    path = save(ir, "settings")
+    with open(path, "rb") as f:
+        original = faces(binreader.read_bin(f.read()))
+    want = [(0x1B, "wood.gif", 1.0, 0.0), (0x03, "wood.gif", 1.0, 0.0), (0x1B, "wood.gif", 0.5, 0.0),
+            (0x1B, "wood.gif", 1.0, 1.0), (0x03, "wood.gif", 0.5, 0.0)]
+    check(original == want, f"one texture, five settings: written with one name {original}")
+    load(path)
+    images = {n.image.name for m in bpy.data.materials for n in m.node_tree.nodes if n.bl_idname == 'ShaderNodeTexImage'}
+    check(len(bpy.data.materials) == 5 and images == {"wood.gif"}, f"five materials, one image {images}")
+    again = faces(export("settings2"))
+    check(again == want, f"and an export keeps them {again}")
+
+
 def refused(path, part, msg):
     reset()
     keep = bpy.data.objects.new("keep", None)
@@ -440,7 +471,7 @@ def test_merge_flat():
 
 print("[import] blender", bpy.app.version_string, "darkbsp", darkbsp.BACKEND)
 for test in (test_all_fixtures, test_scene_state, test_normals, test_materials, test_textures,
-             test_subobjects, test_flags, test_files, test_undo_cuts, test_merge_flat):
+             test_subobjects, test_flags, test_settings, test_files, test_undo_cuts, test_merge_flat):
     test()
 print(f"test_import: {len(failures)} failed")
 for f in failures:
