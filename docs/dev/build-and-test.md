@@ -2,13 +2,14 @@
 
 ## What you need
 
-- Windows. The other platforms are not built yet.
-- Rust with the GNU toolchain, `maturin`, and `uv` with a Python 3.11. The build script contains the
-  linker workaround from [the spike](../../spike/wheel_smoke/README.md).
-- Any Python 3.11 or newer for the scripts. No packages are needed.
-- Blender 4.5 LTS and 5.3; the portable zips are fine.
+- Windows. There are no builds for other platforms yet.
+- Rust with the GNU toolchain, and `maturin`. The build script contains the linker workaround from
+  [the spike](../../spike/wheel_smoke/README.md).
+- `uv` with Python 3.11.
+- Python 3.11 or newer for the scripts. They need no packages.
+- Blender 4.5 LTS and 5.3. The portable zips are fine.
 
-Commands are for Git Bash, from the repository root. Set these first, with forward slashes:
+Run the commands in Git Bash, from the repository root. Set these variables first, with forward slashes:
 
 ```bash
 export PATH="$HOME/.cargo/bin:$PATH"
@@ -19,8 +20,8 @@ PY311="$(uv python find 3.11)"
 export BLENDER_USER_RESOURCES="$(cygpath -w -l "$TEMP")\\dark_bin_tests"
 ```
 
-A Windows path matters: `test_extension.py` compares path prefixes and fails if the variable has mixed slashes
-or a short `NAME~1` path.
+`BLENDER_USER_RESOURCES` must be a full Windows path. `test_extension.py` compares path prefixes. It fails with
+mixed slashes or a short `NAME~1` path.
 
 ## Build
 
@@ -29,8 +30,8 @@ bash core/build_wheel.sh                              # wheel, and the native mo
 (cd tools/order_check && cargo build --release)       # the checker; some tests use it
 ```
 
-Without the first step `core/python/darkbsp` falls back to its stub. The stub does not sort, says so in the
-report, and `test_greedy.py` fails on purpose.
+Without the first command, `core/python/darkbsp` uses its stub. The stub does not sort, and the report says so.
+`test_greedy.py` then fails on purpose.
 
 ## Test
 
@@ -57,8 +58,8 @@ python bench/models/gen_models.py --check    # simple models against their claim
 "$B53" -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_operator.py
 ```
 
-[tests/README.md](../../tests/README.md) says what each file covers and how to regenerate fixtures.
-`python tests/models/gen_models.py` rewrites the test models; `git diff` must stay empty after it.
+- [tests/README.md](../../tests/README.md) says what each file covers and how to regenerate fixtures.
+- `python tests/models/gen_models.py` rewrites the test models. `git diff` must stay empty after it.
 
 ## Package
 
@@ -67,10 +68,15 @@ DIST="$(cygpath -m "$TEMP")/dark_bin_dist"
 python tools/build_zip.py --blender "$B45" --blender "$B53" --wheels core/target/wheels --out "$DIST"
 ```
 
-This puts the wheel into the extension, builds the zip with the first Blender and validates it with every
-one. Without `--wheels` you get a zip with the stub only.
+This command:
 
-Then test the zip itself, installed, in each version:
+1. puts the wheel into the extension
+2. builds the zip with the first Blender
+3. validates the zip with every Blender
+
+Without `--wheels` the zip contains only the stub.
+
+Then install the zip and test it in each version:
 
 ```bash
 "$B53" --command extension install-file -r user_default -e "$DIST/dark_bin-0.6.0.zip"
@@ -78,18 +84,18 @@ Then test the zip itself, installed, in each version:
 "$B53" -b --python-exit-code 1 --python tests/blender/test_extension.py
 ```
 
-No `--factory-startup` for the last two: it would switch the installed extension off.
+Do not add `--factory-startup` to the last two commands. It would switch the installed extension off.
 
 ### Updating an installed extension
 
-Blender keeps a bundled wheel if it already has one with the same name and version. `build_zip.py`
-therefore gives every wheel a version made from its content (`0.1.0+<hash>`), so a zip with a changed core
-replaces the old core when it is installed over an older version.
+Blender keeps an installed wheel if the new one has the same name and version. `build_zip.py` therefore puts a
+hash of the content into the wheel version (`0.1.0+<hash>`). A zip with a changed core then replaces the old core.
 
-Zips built before commit `8974bda` (2026-12-25) all carry `darkbsp 0.1.0`. Installing one of them over
-another updates the Python files but **keeps the old Rust core**. A sign of it: a model that needs the relaxed
-order is refused with "this core did not confirm it". With such a zip, remove the extension first and then
-install:
+Zips built before commit `8974bda` (2026-12-25) do not have this hash. All of them carry `darkbsp 0.1.0`:
+
+- Installing one over another updates the Python files but **keeps the old Rust core**.
+- Typical sign: a model that needs the relaxed order is refused with "this core did not confirm it".
+- Fix: remove the extension, then install the zip.
 
 ```bash
 "$B53" --command extension remove dark_bin

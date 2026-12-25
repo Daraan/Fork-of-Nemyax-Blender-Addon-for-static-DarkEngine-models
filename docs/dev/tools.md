@@ -1,7 +1,9 @@
 # Helper tools
 
-Commands are for Git Bash, from the repository root. `$B53` is the path of a Blender 5.3 `blender.exe`; see
-[Build and test](build-and-test.md#what-you-need). Models exported for the examples:
+- Run the commands in Git Bash, from the repository root.
+- `$B53` is the path of a Blender 5.3 `blender.exe` ([setup](build-and-test.md#what-you-need)).
+
+Export the example models first:
 
 ```bash
 OUT="$(cygpath -m "$TEMP")/dark_bin_docs"; mkdir -p "$OUT"
@@ -10,10 +12,11 @@ OUT="$(cygpath -m "$TEMP")/dark_bin_docs"; mkdir -p "$OUT"
 
 ## order_check: is the order in this file right?
 
-A separate Rust crate. It shares no code with the part that builds the tree, so a mistake there does not hide
-itself. It knows the node table and the traversal model and checks every pair of faces. The export's own
-self-check calls the same pair check on the core's result. The program here adds two things: it judges the
-written file, and it has the ray check as a second method.
+A separate Rust crate that checks every pair of faces.
+
+- It shares no code with the part that builds the tree, so it can find mistakes there.
+- The export's self-check uses the same pair check, on the core's result.
+- This program checks the written file. It also has a second method, the ray check.
 
 ```bash
 (cd tools/order_check && cargo build --release)
@@ -31,30 +34,33 @@ d_sign +1  behind-first  list forward  painter : hard 0  band 0  structure 0  ac
 |---|---|
 | hard | Violations inside a subobject. Must be 0 for a strict file. A relaxed file has some |
 | band | Violations smaller than the tolerance |
-| structure | Broken node table. Must always be 0 |
+| structure | Errors in the node table. Must always be 0 |
 | across subobjects | Wrong pairs between a child and its parent or another child |
 | wrong pairs | All face pairs that can be drawn in the wrong order from some side. For a relaxed file this equals `pairs` in the export report |
-| ray errors | With `--rays`: a second, independent method. Rays from fixed eye points, comparing the paint order with the real distance |
+| ray errors | Only with `--rays`. Rays from fixed eye points compare the paint order with the real distance |
 
-Exit code 0 = right, 1 = wrong, 2 = unreadable file. Other options:
+Exit code: 0 = right, 1 = wrong, 2 = unreadable file.
 
 | Option | Meaning |
 |---|---|
-| `--sweep` | All eight combinations of plane sign, child order and list order. For stock files, to find out the engine's convention |
-| `--d-sign -1`, `--front-first`, `--list-reverse` | One such combination |
-| `--zbuffer-opaque` | Judge as if opaque faces were depth-tested (what *Partial* assumes; not true in NewDark) |
-| `--epsilon X`, `--verbose` | Tolerance; list the violations |
+| `--sweep` | Tests all eight combinations of plane sign, child order and list order. Run it on stock files to find the engine's convention |
+| `--d-sign -1`, `--front-first`, `--list-reverse` | Select one combination |
+| `--zbuffer-opaque` | Treats opaque faces as depth-tested. *Partial* assumes this, but NewDark does not do it |
+| `--epsilon X` | Tolerance |
+| `--verbose` | Lists the violations |
 
-The checker looks at joints in the rest pose. For other poses use `bin_look.py pose`.
+The checker looks at joints in the rest pose. Use `bin_look.py pose` for other poses.
 
 ## bin2json.py: .bin to checker input
 
-`python -I tools/order_check/bin2json.py MODEL.bin [OUT.json]`. Reads the file with the add-on's reader and
-writes `order-check-model/1` JSON. It works on any `.bin` the reader understands, not only ours.
+`python -I tools/order_check/bin2json.py MODEL.bin [OUT.json]`
+
+It reads the file with the add-on's reader and writes `order-check-model/1` JSON. Files from other tools work
+too, if the reader understands them.
 
 ## bin_look.py: look into a .bin
 
-Plain Python, no Blender. `paint` is a slow reference; for pictures use `tools/docs_media/simulate.py`.
+Plain Python, no Blender.
 
 ```bash
 python -I tools/order_check/bin_look.py nodes "$OUT/twin_doors.full.bin"
@@ -66,9 +72,9 @@ python -I tools/order_check/bin_look.py paint "$OUT/potted_plant.full.bin" "$OUT
 | Command | What it gives |
 |---|---|
 | `nodes` | One line per node: type, links, plane, polygon list, bounds |
-| `pose` | Runs the checker with the joints turned (radians, one value per child). This found the open-door error |
-| `eyes` | Looks for eye positions that see a wrongly drawn pair, for the given seconds. It never invents a pair but can miss some |
-| `paint` | A picture under the draw rules, root blue, children red |
+| `pose` | Runs the checker with turned joints (radians, one value per child). This found the open-door error |
+| `eyes` | Searches for the given seconds for eye positions that see a wrong pair. Every pair it reports is real, but it can miss some |
+| `paint` | A picture under the draw rules, root blue, children red. Slow; `tools/docs_media/simulate.py` is the fast version |
 
 ## binreader.py: sizes and round trip
 
@@ -76,8 +82,8 @@ python -I tools/order_check/bin_look.py paint "$OUT/potted_plant.full.bin" "$OUT
 python addon/dark_bin/binreader.py --roundtrip tests/fixtures/subobjects.vgs.bin
 ```
 
-Prints polygon bytes, node counts and so on, and checks that reading and writing the file back gives the same
-bytes.
+- Prints sizes and counts, for example polygon bytes and nodes.
+- Checks that reading and writing the file gives the same bytes.
 
 ## bench: strategies against each other
 
@@ -87,14 +93,22 @@ bytes.
 python -I bench/census_table.py "$OUT/bench/results.jsonl"
 ```
 
-Builds every model with every strategy and mode, checks each result with `order_check` and prints a table:
-faces, cuts, bytes, depth, violations, time, and a lower bound for the cuts. A model is a JSON file, a
-folder, or a generated one (`gen:soup:N:SEED`, `gen:cards:N:SEED`, `gen:ring:N`). `--param NAME=VALUE` sets a
-[core parameter](bsp-core.md#parameters), for example `--param cut_rule=1`; `--time MS` sets the search
-budget. `census_table.py` prints the extra counters of a run with `census=1`.
+The benchmark builds every model with every strategy and mode. It checks each result with `order_check` and
+prints a table: faces, cuts, bytes, depth, violations, time and a lower bound for the cuts.
 
-The models in [bench/models](../../bench/models/README.md) are small and clean, with a reasoned best result
-for each. Judge a change of the core by these first; DTrees is the stress case.
+| Argument | Meaning |
+|---|---|
+| Model | A JSON file, a folder, or a generated model: `gen:soup:N:SEED`, `gen:cards:N:SEED`, `gen:ring:N` |
+| `--param NAME=VALUE` | Sets a [core parameter](bsp-core.md#parameters), for example `--param cut_rule=1` |
+| `--time MS` | Search budget |
+
+`census_table.py` prints the extra counters of a run with `census=1`.
+
+Which models to use:
+
+- [bench/models](../../bench/models/README.md): small, clean models with a reasoned best result. Judge a change of
+  the core by these first.
+- DTrees: the stress case.
 
 ```bash
 python bench/models/gen_models.py --check    # build them all, compare with the claimed results
@@ -102,4 +116,4 @@ python bench/models/gen_models.py --check    # build them all, compare with the 
 
 ## Pictures for the docs
 
-`tools/docs_media/` has its own page: [How the pictures were made](docs-media.md).
+See [How the pictures were made](docs-media.md) for `tools/docs_media/`.

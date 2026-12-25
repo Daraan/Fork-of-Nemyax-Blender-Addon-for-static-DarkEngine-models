@@ -1,13 +1,21 @@
 # The BSP core
 
-`darkbsp` takes a mesh as flat buffers and returns the polygons to write (some of them cut), the node table
-and a report. It never sees Blender. The API is in [core.md 3](../design/core.md), the algorithms are in
-core.md 5. This page is the short version, with pictures.
+`darkbsp` takes a mesh as flat buffers. It returns:
 
-The pictures on this page are drawn by `tools/docs_media/split_planes.py` from the core's own result
-(`node_plane`, `node_plane_poly`, `poly_source`). Numbers follow the tree order, colour is the depth in the
-tree. A solid plane is the plane of one of the model's faces, a hatched one is a *free plane* that belongs to
-no face. New edges made by cuts are red.
+- the polygons to write, some of them cut
+- the node table
+- a report
+
+The core does not know Blender. For details see [core.md](../design/core.md): section 3 has the API, section 5
+the algorithms.
+
+How to read the pictures on this page:
+
+- Numbers follow the order in the tree. Colour is the depth in the tree.
+- A solid plane is the plane of a face. A hatched plane is a *free plane*: it belongs to no face.
+- Red edges are new edges from cuts.
+- `tools/docs_media/split_planes.py` draws them from the core's result (`node_plane`, `node_plane_poly`,
+  `poly_source`).
 
 ## From faces to a tree
 
@@ -15,123 +23,149 @@ no face. New edges made by cuts are red.
 
 *`potted_plant`, 16 faces: three crossing leaf cards on a pot.* [Turntable clip](media/planes_orbit.mp4).
 
-For the faces of one node the core does the following:
+The core does this for the faces of each node:
 
-1. **Who must be drawn before whom?** Face A can hide face B if a corner of B is behind A's plane and a
-   corner of A is in front of B's plane. Then B goes first. This may ask for more than needed, never for less.
-2. **No cycle?** Then one sorted list is right from every side: no plane, no cut. A box or any other convex
-   solid ends here. Above, the pot is one such list.
-3. **A cycle?** Faces that everything else allows to be first or last are taken out and stay uncut. The rest
-   needs a split plane.
-4. **Choose a plane.** One that cuts nothing wins. Plane 1 above is the pot's top: it separates pot and cards
-   for free. Otherwise the strategy picks one; plane 2 is a card's own plane and cuts the other cards at
-   the crossing line.
-5. **Cut and repeat** on both sides.
+1. Find out which face must be drawn first. Face A can hide face B if a corner of B is behind A's plane and a
+   corner of A is in front of B's plane. Then B goes first. This rule can ask for too much, never for too little.
+2. If there is no cycle, write one sorted list. It is right from every side and needs no cut. Any convex solid
+   ends here, for example a box. The pot above does too.
+3. If there is a cycle, take out the faces that can safely go first or last. They stay uncut. The rest needs a
+   split plane.
+4. Choose a plane. A plane without cuts wins. Plane 1 is the pot's top and separates pot and cards for free.
+   Otherwise the strategy decides. Plane 2 is a card's own plane and cuts the other cards.
+5. Cut, then repeat on both sides.
 
-The core then lays out the nodes. The Python binding (`core/crates/darkbsp-py`) runs the pair check of
-[`order_check`](tools.md#order_check-is-the-order-in-this-file-right) on the result before it is returned. An order error inside a subobject makes the export fail (`SELF_CHECK_FAILED`) instead of writing a
-wrong file.
+After that:
+
+- The core lays out the nodes.
+- The Python binding (`core/crates/darkbsp-py`) runs the pair check of
+  [`order_check`](tools.md#order_check-is-the-order-in-this-file-right) on the result.
+- In a strict tree, an order error inside a subobject stops the export (`SELF_CHECK_FAILED`).
 
 ## Reading the tree level by level
 
 ![Lantern: root plane, then two, then three planes](media/sp_levels.png)
 
-*`lantern`, 48 faces, 3 planes, 2 cuts.* The root plane splits everything. Plane 2 splits only what is on one
-side of plane 1, plane 3 only what is left there. That is why each plane is drawn clipped.
+*`lantern`, 48 faces, 3 planes, 2 cuts.*
+
+- Plane 1 is the root. It splits everything.
+- Plane 2 splits only one side of plane 1.
+- Plane 3 splits only what is left there.
+
+Each plane is therefore drawn only inside the region that it splits.
 
 ## Strategies
 
 | Name | What it does | Use |
 |---|---|---|
-| `auto` | `greedy`; if that is over a size limit, `lookahead` within the time budget, and the better one | Default |
-| `greedy` | A plane without cuts if there is one, else the one whose cuts add the fewest bytes | Fast, repeatable |
-| `lookahead` | Tries the 8 best planes of each node to the end before it chooses | Fewer cuts, slower |
-| `restarts` | 64 builds with random choices among the 4 best planes, keeps the best | Small gain, for comparison |
-| `none` | No tree, input order | Comparison with the old exporter |
-| `baseline_qbsp` | The textbook BSP that splits by every face plane | Shows what stopping early saves |
+| `auto` | Runs `greedy`. If the result is too big, runs `lookahead` within the time budget and keeps the better one | Default |
+| `greedy` | Takes a plane without cuts, else the one whose cuts add the fewest bytes | Fast, repeatable |
+| `lookahead` | Tries the 8 best planes of each node to the end, then chooses | Fewer cuts, slower |
+| `restarts` | Builds 64 times with random picks among the 4 best planes, keeps the best | Small gain, for comparison |
+| `none` | Builds no tree, keeps the input order | Comparison with the old exporter |
+| `baseline_qbsp` | Textbook BSP: splits by every face plane | Shows what stopping early saves |
 | `baseline_old` | The old exporter's sort: cuts, but one fixed list. Fails the check wherever a tree is needed | Comparison |
 
 ![Shrub: cuts of three strategies](media/sp_shrub.png)
 
-*`shrub`, 12 crossing double-sided cards (24 faces).* All three trees are correct. The textbook BSP cuts 52
-times, `greedy` 26 times, `lookahead` 22 times, and 22 is the lower bound for this model (two per crossing pair).
+*`shrub`, 12 crossing double-sided cards (24 faces).* All three trees are correct.
+They need 52, 26 and 22 cuts. 22 is the lower bound for this model (two per crossing pair).
 
 ## Free planes
 
+Only planes of faces:
+
 ![Bottles in a crate with face planes only](media/sp_bottles_full.png)
+
+With *Free split planes* on:
 
 ![Bottles in a crate with free planes](media/sp_bottles_free.png)
 
-*`bottles_in_crate`, 62 faces.* Top: only planes of faces, 4 cuts in the crate's rim. Bottom: *Free split
-planes* on. Two of the six planes (hatched, 3 and 6) belong to no face, and nothing has to be cut.
+*`bottles_in_crate`, 62 faces.*
 
-The option is off by default. In DromEd the user found the `bottles` files right, with and without free
-planes.
+- Face planes only: 4 cuts in the crate's rim.
+- With free planes: no cuts. Planes 3 and 6 are free, the other four are planes of faces.
+- The user found both versions right in DromEd. The option is off by default.
 
 ## Child subobjects and joints
 
-A child subobject (a door leaf, a lid) has its own tree and hangs in its parent's tree as one item that
-cannot be cut. The parent's planes have to separate it from the parent's faces and from other children. For
-a moving child the core uses the whole volume that the joint sweeps, not only the rest pose.
+A child subobject is, for example, a door leaf or a lid.
+
+- It has its own tree.
+- In its parent's tree it is one item that cannot be cut.
+- The parent's planes must separate it from the parent's faces and from other children.
+- For a moving child the core uses the whole volume that the joint sweeps.
 
 ![Twin doors: planes of the frame level by level](media/sp_doors.png)
 
-*`twin_doors`, the frame's tree.* Planes 1 and 2 lie along the posts. Plane 3 runs between the lintel and the
-leaves and plane 4 between the two leaves. Both are free planes. The core uses free planes between children
-even when the option is off.
+*`twin_doors`, the frame's tree.*
 
-- If the sweep runs into a parent face, as the leaves do at the lintel by 0.0025 units, the core keeps the
+- Planes 1 and 2 lie along the posts.
+- Plane 3 is a free plane between the lintel and the leaves.
+- Plane 4 is a free plane between the two leaves.
+
+The core uses free planes around children even if the option is off.
+
+Special cases:
+
+- The sweep runs into a parent face. The door leaves do this at the lintel, by 0.0025 units. The core keeps the
   part of the sweep on the child's own side and warns with `SUBOBJECT_MOTION`.
-- If a child runs through a face at rest, like a knob through its door, no order is right
-  (`SUBOBJECT_UNORDERED`).
-- The joint axis is the child's own x axis. Which way a positive angle turns in the engine is not verified.
+- A child runs through a face at rest, like a knob through its door. No order is right, and the core warns with
+  `SUBOBJECT_UNORDERED`.
 
-Known bug (2026-12-25): a child placed inside dense foliage can end in `SELF_CHECK_FAILED`, which cancels the
-export. A fix is approved but not in this version.
+The joint axis is the child's own x axis. The turn direction of a positive angle in the engine is not verified.
+
+Known bug (2026-12-25): a child inside dense foliage can end in `SELF_CHECK_FAILED`, which cancels the export. A
+fix is approved but not in this version.
 
 ## Relaxed cut rule
 
-With `cut_rule = 1` a face is cut only if it really crosses the face that gave the plane. A face that only
-the endless plane runs through stays whole and goes to the side of its centre. `min_part` also refuses cuts
-that would leave a very small piece. The result is much smaller for foliage, and some face pairs can be drawn
-in the wrong order; the report counts them (`ORDER_RELAXED`, key `pairs`).
+The add-on turns this rule on when a tree does not fit; the core never does it by itself
+([rules](addon.md#models-that-are-too-big), [pictures](results.md#relaxed-order)).
 
-The core never turns this on by itself. The add-on does when a tree does not fit
-([how](addon.md#models-that-are-too-big), [pictures](results.md#relaxed-order)). Small models gain
-next to nothing from it.
+- `cut_rule = 1` cuts fewer faces. A face kept whole goes to the side of its centre.
+- `min_part` also prevents cuts that would leave a very small piece.
+- The report counts the face pairs that can be drawn in the wrong order (`ORDER_RELAXED`, key `pairs`).
+- Foliage gets much smaller. Small models gain almost nothing.
 
 ## Parameters
 
-`Options.params` is a dictionary of numbers. The dialog reaches only some of them.
+`Options.params` is a dictionary of numbers.
 
 | Key | Default | Meaning | In the dialog |
 |---|---|---|---|
 | `free_planes` | 0 | 1 = also planes that pass between two faces | Free split planes |
 | `sweep_planes` | 0 | 1 = planes in gaps along 13 fixed directions, 2 = also along face normals | Sweep planes |
-| `cut_rule` | 0 | 1 = relaxed cut rule | set by the fallback |
-| `min_part` | 0 | 0 to 0.5: smallest piece a cut may leave, as a share of the face; only with `cut_rule` 1 | set by the fallback |
-| `lookahead_width`, `lookahead_depth` | 8, to the leaves | Planes tried per node, levels looked ahead | no |
-| `restarts`, `top_k`, `temperature` | 64, 4, 40 | The random search | no |
-| `child_order` | 1 | 0 = children hang in the tree as in the old exporter | no |
-| `census` | 0 | 1 = extra counters for `bench/census_table.py` | no |
+| `cut_rule` | 0 | 1 = relaxed cut rule | Set by the fallback |
+| `min_part` | 0 | Smallest piece a cut may leave, as a share of the face (0 to 0.5). Needs `cut_rule` 1 | Set by the fallback |
+| `lookahead_width` | 8 | Planes tried per node | No |
+| `lookahead_depth` | to the leaves | Levels looked ahead | No |
+| `restarts`, `top_k`, `temperature` | 64, 4, 40 | Random search | No |
+| `child_order` | 1 | 0 = children hang in the tree as in the old exporter | No |
+| `census` | 0 | 1 = extra counters for `bench/census_table.py` | No |
 
 ## Where to look in the code
 
-All in `core/crates/darkbsp/src/`. (core.md section 4 still shows an earlier layout with a `strategy/`
-folder.)
+Rust, in `core/crates/darkbsp/src/`:
 
 | File | Content |
 |---|---|
 | `lib.rs` | Options, input and output types |
 | `validate.rs` | Input checks: planar, convex, degenerate |
 | `geom.rs` | Vectors, planes, side tests, cutting with shared vertices |
-| `conflict.rs` | Who must be drawn before whom, cycles |
-| `strategy.rs` | The splitting loop, the strategies, free and sweep planes, the relaxed rule |
+| `conflict.rs` | Which face must be drawn first, cycles |
+| `strategy.rs` | Splitting loop, strategies, free and sweep planes, relaxed rule |
 | `child.rs` | Children as items in the parent's tree, swept joints |
-| `emit.rs` | Tree to nodes and polygon order; the only place that knows the traversal model |
+| `emit.rs` | Tree to nodes and polygon order. Only this file knows the traversal model |
 | `report.rs` | The build from start to end, sizes, counts, warnings |
 | `cover.rs`, `census.rs` | Lower bound for the cuts, extra counters |
 | `model_json.rs`, `generate.rs` | Test models: JSON loader and generators |
 
-The Python side is `core/python/darkbsp/`: `_types.py` (Mesh, Options, Result), `_stub.py` (used when the
-native module is missing; it does not sort and says so in the report).
+Python, in `core/python/darkbsp/`:
+
+| File | Content |
+|---|---|
+| `_types.py` | Mesh, Options, Result |
+| `_stub.py` | Used if the native module is missing. It does not sort, and the report says so |
+
+Section 4 of core.md still shows an older layout with a `strategy/` folder.

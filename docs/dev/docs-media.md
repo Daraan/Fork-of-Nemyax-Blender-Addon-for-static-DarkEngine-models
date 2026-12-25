@@ -1,21 +1,21 @@
 # How the pictures and clips were made
 
-All of it with Blender itself and the scripts in `tools/docs_media/`; no ffmpeg, no other packages. The scripts
-use NumPy, which Blender ships. Made with Blender 5.3.1 on 2026-12-25.
+Everything was made with Blender 5.3.1 and the scripts in `tools/docs_media/`, on 2026-12-25. The scripts use NumPy,
+which Blender ships. They need no ffmpeg and no other packages.
 
 | Script | Makes |
 |---|---|
 | `export_variants.py` | The `.bin` files behind the comparisons |
-| `simulate.py` | Painter pictures of `.bin` files side by side, wrong pixels marked, frames for clips. The "not DromEd" label is part of the picture |
+| `simulate.py` | Painted pictures of `.bin` files side by side, wrong pixels marked, and frames for clips. The "not DromEd" label is part of the picture |
 | `split_planes.py` | Split planes, cut faces and new edges, from the core's result |
-| `ui_capture.py` | Screenshots of a real Blender window, driven by simulated clicks |
-| `ui_clip.py` | Frames for a clip from those screenshots: pointer, click ring, caption |
-| `crop.py` | Cuts a rectangle out of a PNG |
-| `encode_clip.py` | PNG frames to MP4 with Blender's video output |
+| `ui_capture.py` | Screenshots of a real Blender window, with simulated clicks |
+| `ui_clip.py` | Clip frames from those screenshots: pointer, click ring, caption |
+| `crop.py` | A cropped PNG |
+| `encode_clip.py` | An MP4 from PNG frames, with Blender's video output |
 
 ## Simulation and split planes
 
-Variables as in [Build and test](build-and-test.md#what-you-need); the core must be built.
+Build the core and set the variables from [Build and test](build-and-test.md#what-you-need) first.
 
 ```bash
 OUT="$(cygpath -m "$TEMP")/dark_bin_docs"; mkdir -p "$OUT"
@@ -36,19 +36,26 @@ media split_planes "$OUT/orbit" bench/models/potted_plant.json --frames 48 --siz
 media encode_clip "$OUT/orbit" "$OUT/orbit.mp4" 12 1
 ```
 
-`simulate.py` follows the rules of `bin_look.py paint`, which it can compare itself with
-(`--selfcheck MODEL.bin EYE`, slow): no differing pixel on `twin_doors` and `mixed`.
-`split_planes.py` asserts that every subtree lies on its side of the plane it draws.
+Doors picture:
 
-For the doors picture the two files came from the test packages (one written before the fix). Turned joints:
-`--angles 0.6,0.6`; the swing: `--frames 48 --angles 1.4,1.4`.
+- The two files came from the test packages. One was written before the fix.
+- Turned joints: `--angles 0.6,0.6`
+- Swing: `--frames 48 --angles 1.4,1.4`
+
+Built-in checks:
+
+- `simulate.py` follows the rules of `bin_look.py paint`. `--selfcheck MODEL.bin EYE` compares the two (slow). There
+  was no differing pixel on `twin_doors` and `mixed`.
+- `split_planes.py` asserts that every subtree lies on its side of the plane it draws.
 
 ## Screenshots of the user interface
 
-These open a Blender window for some seconds. Use a throwaway profile with the extension installed
-([package](build-and-test.md#package)), and point `TEMP` away as well, because Blender writes its session
-recovery file there. The file browser shows the folder of the `.blend`, so save it in a neutral place, and
-delete an old `.bin` next to it.
+These commands open a Blender window for some seconds. Before you start:
+
+1. Use a throwaway profile with the extension installed ([package](build-and-test.md#package)).
+2. Point `TEMP` to another folder. Blender writes its session recovery file there.
+3. Save the `.blend` in a neutral folder. The file browser shows that path.
+4. Delete an old `.bin` next to it.
 
 ```bash
 DEMO="C:/Users/Public/dark_bin_demo"; mkdir -p "$DEMO" "$OUT/ui" "$OUT/tmp"
@@ -63,16 +70,17 @@ media crop "$OUT/ui/export_05.png" "$OUT/dialog.png" 0 80 1280 690
 
 ## What works in Blender and what does not
 
-- **Screenshots work**: `bpy.ops.screen.screenshot` in a normal window, not with `-b`. Not in 4.5.18: the
-  one try gave an empty grey picture, and it was not looked into. All UI pictures are from 5.3.1.
-- **Clicks work** with `--enable-event-simulate` and `Window.event_simulate`. The click positions in
-  `ui_capture.py` are pixels for one window size and display scale; measure them again if Blender's menus or
-  the scaling change.
-- **There is no screen recorder in Blender.** The UI clip is a sequence of screenshots with a painted pointer.
-- **Clips work** through Blender's video output (H.264). Most Markdown viewers do not play an MP4 inside the
-  page, so the guide links them next to a still picture.
-- **DromEd pictures cannot be made this way.** The list of missing ones is in
-  [Results](results.md#dromed-screenshots-still-missing).
+| What | Works? | Notes |
+|---|---|---|
+| Screenshots in 5.3.1 | yes | `bpy.ops.screen.screenshot` in a normal window, not with `-b` |
+| Screenshots in 4.5.18 | no | One try gave an empty grey picture. The cause was not investigated |
+| Simulated clicks | yes | `--enable-event-simulate` and `Window.event_simulate` |
+| Screen recording | no | Blender has no recorder. The UI clip is a sequence of screenshots with a painted pointer |
+| MP4 clips | yes | Blender's video output (H.264). Most Markdown viewers do not play them in the page, so the guide links them |
+| DromEd pictures | no | See the [list of missing ones](results.md#dromed-screenshots-still-missing) |
 
-Before committing a picture: no user name, no private folder. The file browser's left panel lists the
-user's own folders, which is why it is folded away in the pictures here.
+The click positions in `ui_capture.py` are pixels for one window size and display scale. Measure them again if
+Blender's menus or the scaling change.
+
+Check every picture before you commit it: no user name, no private folder. The left panel of the file browser lists
+the user's own folders, so it is folded away in these pictures.
