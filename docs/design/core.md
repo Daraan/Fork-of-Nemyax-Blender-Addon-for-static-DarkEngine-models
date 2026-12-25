@@ -409,7 +409,7 @@ as a fatal error, or as a plain message if it is a warning.
 | `T_JUNCTION` | Cuts left T-vertices on these polygons (section 8): `polys` are the polygons that have a cut vertex inside one of their edges. `counts.t_junctions` counts the (vertex, edge) cases. |
 | `SLIVER` | These polygons have fragments below 1 % of the face's area (section 8). `counts.slivers` counts the fragments. |
 | `ORDER_RELAXED` | Only with `cut_rule` 1, then always and once (also when a budget error follows), if the self-check ran. `pairs` (integer, 0 possible) = pairs of written faces that may be drawn in the wrong order (6.1); `polys` = the faces in them. |
-| `EPSILON_BAND` | The certificate found violations only inside the thick plane: warped faces were kept, and the order is right only up to their warp (8.1). If the second pass of 8.1 finds pairs of faces that may be drawn in the wrong order, `msg` gives their number and `polys` their faces; otherwise `polys` is empty. |
+| `EPSILON_BAND` | The certificate found violations only inside the thick plane: warped faces were kept, and the order is right only up to their warp (8.1). If the second pass of 8.1 finds pairs of faces that may be drawn in the wrong order, `msg` gives their number and `polys` their faces, without the faces that `ORDER_RELAXED` or `SUBOBJECT_ORDER` already name; otherwise `polys` is empty. |
 | `SUBOBJECT_BASIS` | These subobjects have a `subobj_basis` that is not a rotation; it was used as given (3.2). |
 | `SUBOBJECT_MOTION` | The volume the joint of these moving subobjects sweeps runs into a face of the parent (`polys`) or into another child (5.4). Two entries are possible, told apart by `msg`: ordered for every pose in which the subobject stays on its rest side of the faces in `polys`; or ordered for the rest pose only. |
 | `SUBOBJECT_UNORDERED` | For these subobjects no order against the parent's faces or the other children is right from every side, not even at rest: typically the child runs through a face. They are drawn where the fewest faces are wrong, or after all polygons on a fork chain (5.4). The order of the parent's own faces is not affected. |
@@ -1334,7 +1334,8 @@ an error (corrected 2026-12-25; the text before said "two surfaces closer togeth
   every polygon near A's plane, not only for A's neighbours, and also for two flat faces.
 - Such a pair can be drawn in the wrong order however far apart the two faces are. What can show
   is the strip that reaches across the plane, at most w deep.
-- Measured on a noisy sphere whose triangles were merged into warped fans (190 faces,
+- Simulated with the painter model H0 (section 2), not seen in DromEd, on a noisy sphere whose
+  triangles were merged into warped fans (190 faces,
   `core/tests/fixtures/warped_rock.json`, `planar_tol` 0.1, worst dev 0.036): 0.08 % of
   the pixels of 60 views show a farther face, up to 0.4 radius behind the right one. The same
   sphere with warps inside the default 0.01: 3 pixels. So there is no safe value of `planar_tol`
@@ -1354,7 +1355,11 @@ self-check.
 - The self-check runs the certificate again with dev = 0 for every face (`certify_flat`;
   `order_check --flat`). What was band is a violation there.
 - Its wrong pairs (6.1), minus those of the first pass, are the pairs the band lets through.
-  `EPSILON_BAND` gives their number in `msg` and their faces in `polys`.
+  `EPSILON_BAND` gives their number in `msg` and their faces in `polys` (faces that
+  `ORDER_RELAXED` or `SUBOBJECT_ORDER` already name are left out).
+- The number is an upper count for flat faces: every pair an eye could see wrong, however thin
+  the strip. On the sphere above it names 3336 pairs and 188 of 190 faces; the simulation showed
+  124 pairs in 60 views.
 - It judges every face as flat on its stored plane. For a warped face that plane is only near the
   surface, so pairs with a warped face can be missing or too many. Zero pairs is no proof.
 - `self_check.epsilon_band`, `self_check.hard` and `ok` are as before. The file is written.
