@@ -471,6 +471,10 @@ this).
 - **User decision (2026-12-25):** build v5 (cut only where faces really cross) as automatic fallback when the
   full tree does not fit; warn with the count of possibly wrong pairs. Start AFTER C's doors report.
   C: core (new optional input as needed); D: wrapper. v4 rejected.
+- User: D may start now. **Interface fixed by me** (no Mesh/API change): `params.cut_rule` 0 today / 1 crossing
+  only; `params.min_part` [0, 0.5); report `cut_rule` + warning ORDER_RELAXED {pairs, polys}. D briefed:
+  ladder strict, then cut_rule 1, then min_part 0.05, then cancel; only on PGON_BUDGET / NODE_BUDGET / encoder
+  size error; WARNING + report line. C implements the core side after the doors report.
 
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
@@ -487,4 +491,4 @@ this).
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
 | A  | done (S0 session, stopped) | cleanup/a 580a6d8 | merged into task branch |
 | C  | idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 27837fd | working: doors frame/leaf diagnosis |
-| D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper 676d032 | merged; idle |
+| D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper 676d032 | working: relaxed-order fallback ladder |
