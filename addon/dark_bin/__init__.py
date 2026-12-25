@@ -228,6 +228,8 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         if long_name and result == {'FINISHED'}:  # written anyway; every sort mode
             lines.append("warning: " + long_name)
             self.report({'WARNING'}, long_name)
+        if export_bin.LAST_REPORT["relaxed"]:  # tree over the size limits, relaxed cut rule used
+            self.report({'WARNING'}, export_bin.LAST_REPORT["relaxed"])
         for line in lines:
             print("[dark_bin]", line)
         self.report({'INFO'}, "\n".join(lines))

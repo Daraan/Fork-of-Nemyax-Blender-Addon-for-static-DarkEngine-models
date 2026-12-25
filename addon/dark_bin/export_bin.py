@@ -699,7 +699,7 @@ def name_warning(file_path):
 
 # Report of the last export, for the operator and the "Dark BIN" panel: "lines" (text),
 # "items" (code, polygon ids) to select, "face_ids" (object name, face index) per polygon id.
-LAST_REPORT = {"lines": [], "items": [], "face_ids": []}
+LAST_REPORT = {"lines": [], "items": [], "face_ids": [], "relaxed": None}
 
 
 def _set_report(report, data=None, face_ids=()):
@@ -712,7 +712,7 @@ def _set_report(report, data=None, face_ids=()):
 
 
 def do_export(file_path, options):
-    LAST_REPORT.update(lines=[], items=[], face_ids=[])
+    LAST_REPORT.update(lines=[], items=[], face_ids=[], relaxed=None)
     if options['sorting'] == 'tree':
         return _export_tree(file_path, options)
     ir, msg = extract_ir(options)
@@ -744,26 +744,50 @@ def _export_tree(file_path, options):
         return (msg, {'CANCELLED'})
     res, report = bsp_adapter.build(ir, *args)
     bad = bsp_adapter.repairable_polys(report)
+    repaired = None
     if bad and options['bsp_repair']:
         tri = {face_ids[i] for i in bad}
         face_ids = []
         ir, msg = extract_ir(ir_options, face_ids, tri)
         res, report = bsp_adapter.build(ir, *args)
-        report.setdefault("warnings", []).append({
+        repaired = {
             "code": "REPAIRED", "polys": [i for i, f in enumerate(face_ids) if f in tri],
-            "msg": f"triangulated {len(tri)} non-planar / non-convex face(s) on a temporary copy"})
+            "msg": f"triangulated {len(tri)} non-planar / non-convex face(s) on a temporary copy"}
+        report.setdefault("warnings", []).append(repaired)
+    tried = []  # relaxed steps run because the tree was over a size limit
+    while True:
+        bin_bytes = err = None
+        if report.get("ok"):
+            try:
+                bin_bytes = bsp_encode.encode(ir, res)
+            except (writer.BinLimitError, bsp_encode.EncodeError) as e:
+                err = e
+        # every BinLimitError is a size limit (65535 budgets, or a 16-bit field overflowing)
+        too_big = bsp_adapter.size_failed(report) or isinstance(err, writer.BinLimitError)
+        if not too_big or len(tried) == len(bsp_adapter.RELAXED_STEPS):
+            break
+        tried.append(bsp_adapter.RELAXED_STEPS[len(tried)])
+        res, report = bsp_adapter.build(ir, *args, relaxed=tried[-1])
+        if repaired:
+            report.setdefault("warnings", []).append(repaired)
+    note = (" Relaxed order tried too (cut rule: crossing only, min part "
+            + " and ".join(f"{s['min_part'] * 100:g} %" for s in tried) + ")." if tried else "")
     if not report.get("ok"):
         _set_report(report, face_ids=face_ids)
         first = (report.get("errors") or [{"code": "NOT_OK", "msg": ""}])[0]
-        return (f"BSP build failed: {first.get('code')} {first.get('msg', '')}. Export cancelled.",
-                {'CANCELLED'})
-    try:
-        bin_bytes = bsp_encode.encode(ir, res)
-    except (writer.BinLimitError, bsp_encode.EncodeError) as e:
-        report.setdefault("errors", []).append({"code": "WRITER", "polys": [], "msg": str(e)})
+        msg = f"BSP build failed: {first.get('code')} {first.get('msg', '')}. Export cancelled.{note}"
+    elif err is not None:
+        report.setdefault("errors", []).append({"code": "WRITER", "polys": [], "msg": str(err)})
         _set_report(report, face_ids=face_ids)
-        return (f"Export cancelled: {e}", {'CANCELLED'})
-    with open(file_path, 'wb') as f:
-        f.write(bin_bytes)
-    _set_report(report, bin_bytes, face_ids)
-    return ("File \"" + file_path + "\" written successfully.", {'FINISHED'})
+        msg = f"Export cancelled: {err}{note}"
+    else:
+        with open(file_path, 'wb') as f:
+            f.write(bin_bytes)
+        _set_report(report, bin_bytes, face_ids)
+        LAST_REPORT["relaxed"] = bsp_adapter.relaxed_line(report)
+        if LAST_REPORT["relaxed"]:
+            LAST_REPORT["lines"].append("warning: " + LAST_REPORT["relaxed"])
+        return ("File \"" + file_path + "\" written successfully.", {'FINISHED'})
+    if note:
+        LAST_REPORT["lines"].append(note.strip())
+    return (msg, {'CANCELLED'})
