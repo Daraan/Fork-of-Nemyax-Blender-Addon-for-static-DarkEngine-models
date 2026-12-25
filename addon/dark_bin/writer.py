@@ -23,6 +23,11 @@ class BinLimitError(ValueError):
     65535 of the polygon chunk)."""
 
 
+class BudgetError(BinLimitError):
+    """Polygon or node bytes over the BSP-tree chunk budgets: the one BinLimitError that fewer
+    cuts can fix (the relaxed-order fallback retries only this one)."""
+
+
 # --- float32 arithmetic as mathutils does it (main used mathutils for these values) ---------
 
 def _f32(x):
@@ -418,8 +423,8 @@ def _build_bin(ir, encode_nodes=None):
         nodes_bs, node_offs = encode_nodes(records, geos)
         pgon_bytes = sum(len(r) for rs in records for r in rs)
         if pgon_bytes > PGON_LIMIT or len(nodes_bs) > NODE_LIMIT:
-            raise BinLimitError(f"over budget: polygon bytes {pgon_bytes}/{PGON_LIMIT},"
-                                f" node bytes {len(nodes_bs)}/{NODE_LIMIT}")
+            raise BudgetError(f"over budget: polygon bytes {pgon_bytes}/{PGON_LIMIT},"
+                              f" node bytes {len(nodes_bs)}/{NODE_LIMIT}")
     mats_bs, aux_bs = _encode_materials(ir["materials"])
     names = encode_names([s["name"] for s in subs], 8)
     subs_bs = _encode_subobjects(subs, children, prev_sibling, geos, node_offs, names)
