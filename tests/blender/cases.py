@@ -14,9 +14,10 @@ MODELS_DIR = os.path.join(REPO, "tests", "models")
 FIXTURES_DIR = os.path.join(REPO, "tests", "fixtures")
 SORTINGS = ("vgs", "none", "bsp")
 # The exporter's UI defaults, except export_filter: "all" because each case empties the scene.
-# fix_zero_normals off: the fixtures keep main's -0.0 normal bytes (writer.FIX_ZERO_NORMALS)
+# fix_zero_normals off: the fixtures keep main's -0.0 normal bytes (writer.FIX_ZERO_NORMALS);
+# vertex_normals on: they keep main's light normals (the vertex normal, no material shader)
 OPTIONS = {"clear": True, "bright": True, "use_origin": "Center", "export_filter": "all",
-           "node_texture": True, "fix_zero_normals": False}
+           "node_texture": True, "fix_zero_normals": False, "vertex_normals": True}
 
 # Cases using the WIP branch features, which the main exporter does not have: their fixtures
 # come from this repo's exporter (capture_features.py), not from main_fixed (capture_fixtures.py).

@@ -60,6 +60,39 @@ Materials:
 *Partial* gives smaller files. In NewDark it is wrong wherever opaque faces overlap
 ([picture](results.md#unsorted-partial-full)).
 
+## Shader of a material
+
+Each material has a *Shader* setting in *Material Properties > Dark BIN*. It decides the
+light normal written for each corner of the material's faces. It changes only the file, never the
+Blender mesh.
+
+| Shader | Light normal per corner |
+|---|---|
+| As in Blender (default) | The normal Blender shows: flat or smooth faces, sharp edges, custom normals |
+| Flat | The face normal, even if Blender shows the face smooth |
+| Gouraud | Smooth: averaged over the neighbouring Gouraud and Phong faces, even if Blender shows them flat. Sharp edges and faces of other shaders stay hard |
+| Phong | Same as Gouraud |
+
+- Gouraud and Phong write the same bytes. No `.bin` field is known to tell them apart ([viewer.md §5](../research/viewer.md));
+  the names are a guess. The polygon type is the same for all four.
+- Cut faces (BSP sorts) get light normals interpolated from the cut edge's corners.
+- An imported model keeps its light normals: the importer sets them as custom normals, and *As in
+  Blender* writes them again (to within one 1/256 step of the packed value).
+
+What changes for existing models: the old exporter wrote one normal per vertex, the average over
+all faces at the vertex. A flat-shaded mesh was therefore lit smooth in the game. Now it is lit flat,
+as in Blender, and the light table grows. Test models, lights / bytes before and after (Don't sort):
+
+| Model | Lights | Bytes |
+|---|---|---|
+| cube_opaque | 8 → 24 | 779 → 907 |
+| subobjects | 56 → 168 | 4582 → 5478 |
+| dtrees_3b_lod | 1900 → 3110 | 73198 → 82878 |
+| foliage_cluster, features, big_* | unchanged | unchanged |
+
+Smooth-shaded meshes without sharp edges keep their size. The export operator has a hidden option
+`vertex_normals` that writes the old vertex normals. The fixture tests use it (`tests/blender/cases.py`).
+
 ## What an export does
 
 `ExportDarkBin.execute` calls `export_bin.do_export`. For a BSP tree, `_export_tree` runs these steps:
@@ -84,6 +117,9 @@ number in its name is its joint: `@s03arm` is joint 3. The first number after `@
 - Several parts may share a number. They then move together, for example the parts of a crane.
 - A part without a number in its name gets joint 0, the lowest.
 - The root part keeps -1.
+
+An imported part has its joint number in the custom property `dark_joint`. The property wins over
+the name: `@s03arm` with `dark_joint = 7` is written as joint 7. Delete the property to use the name.
 
 ## Report and warnings
 

@@ -331,6 +331,12 @@ with open(path, "rb") as f:
 check(joints == {"base": -1, "@s03arm": 3, "arma": 0, "armb": 0, "door": 0, "knob": 0, "@s03lever": 3}
       and result == {"FINISHED"} and parms == [s["joint"] for s in ir["subobjects"]],
       f"joints: shared number 3 kept, unnumbered parts 0, root -1: {joints}, file {parms}")
+# the importer's dark_joint property wins over the name (and over the default 0)
+objs["arm"]["dark_joint"], objs["door"]["dark_joint"] = 7, 5  # arm is @s03arm now
+ir, msg = export_bin.extract_ir(cases.options("none"))
+joints = {s["name"]: s["joint"] for s in ir["subobjects"]} if ir else msg
+check(joints == {"base": -1, "@s03arm": 7, "arma": 0, "armb": 0, "door": 5, "knob": 0, "@s03lever": 3},
+      f"joints: dark_joint property wins over the name: {joints}")
 
 # 2. legacy sort still reports
 by_name["cube_opaque"][0]()

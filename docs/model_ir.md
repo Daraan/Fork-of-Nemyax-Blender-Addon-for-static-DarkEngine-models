@@ -50,7 +50,8 @@ Blender fixtures in structure but not byte for byte (`tests/test_json_models.py`
          "mat": 0,                      // index into "materials"
          "uv": [[u, v], ...],           // per corner, same order as "v" (V already flipped)
          "normal": [x, y, z],           // face normal
-         "ln": [[x, y, z], ...],        // optional: light normal per corner (else the vertex's)
+         "ln": [[x, y, z], ...],        // optional: light normal per corner (else the vertex's);
+                                         // the Blender exporter fills it (material shader)
          "d": 0.0}                      // optional: plane constant (else derived, see below)
       ],
       "plane_normals": [[x, y, z], ...]  // optional: normals of free BSP split planes (bsp_encode),
