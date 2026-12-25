@@ -516,8 +516,7 @@ this).
 
 - **D material fix merged (28d955d)**, verified: wrapper suite, Blender 4.5.18 + 5.3.1 exit 0; zip rebuilt and attached.
 
-- **C task 2 merged (1c1cfb9)**: outer faces later (cut_rule 1). Verified: order_check 32, core 118 on rerun (one
-  unnamed core failure once under load, being hunted), wrapper suite, Blender 4.5.18 + 5.3.1, zip built + attached.
+- **C task 2 merged (1c1cfb9)**: outer faces later (cut_rule 1). Verified: order_check 32, core 118 on rerun (one unnamed core failure once under load; 12 reruns clean, not reproduced), wrapper suite, Blender 4.5.18 + 5.3.1, zip built + attached.
   Effect small (C). DromEd pairs: dark_bin_outer.zip. E to update guide relaxed examples.
 
 ## Open questions

@@ -133,6 +133,23 @@ The add-on turns this rule on when a tree does not fit; the core never does it b
 - The report counts the face pairs that can be drawn in the wrong order (`ORDER_RELAXED`, key `pairs`).
 - Foliage gets much smaller. Small models gain almost nothing.
 
+### List order under the relaxed rule
+
+The relaxed rule can leave a list with a cycle. The faces on it have no order that is right from every side.
+
+- Faces outside the cycle keep their valid order.
+- Faces on the cycle: outer faces are drawn later. A face is further out if more faces of its subobject lie
+  behind its plane.
+- Equal counts keep the input order. A decal therefore stays above its wall.
+- A child on a cycle is taken out of the list and put where the fewest faces are wrong.
+
+What to expect:
+
+- The view from outside gets a little better or stays about the same. The view from inside a closed shape can get
+  worse ([numbers](results.md#relaxed-order)).
+- Few faces are affected. Most wrong pairs are between a face kept whole and faces beyond the split plane.
+- Strict trees do not use this rule.
+
 ## Parameters
 
 `Options.params` is a dictionary of numbers.
