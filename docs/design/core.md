@@ -412,7 +412,7 @@ as a fatal error, or as a plain message if it is a warning.
 | `EPSILON_BAND` | The certificate found violations only inside the thick plane. |
 | `SUBOBJECT_BASIS` | These subobjects have a `subobj_basis` that is not a rotation; it was used as given (3.2). |
 | `SUBOBJECT_MOTION` | The volume the joint of these moving subobjects sweeps runs into a face of the parent (`polys`) or into another child (5.4). Two entries are possible, told apart by `msg`: ordered for every pose in which the subobject stays on its rest side of the faces in `polys`; or ordered for the rest pose only. |
-| `SUBOBJECT_UNORDERED` | For these subobjects no order against the parent's faces or the other children is right from every side, not even at rest: typically the child runs through a face. They are drawn where the builder's list put them, or after all polygons on a fork chain (5.4). |
+| `SUBOBJECT_UNORDERED` | For these subobjects no order against the parent's faces or the other children is right from every side, not even at rest: typically the child runs through a face. They are drawn where the fewest faces are wrong, or after all polygons on a fork chain (5.4). The order of the parent's own faces is not affected. |
 | `SUBOBJECT_ORDER` | The certificate found pairs of faces in two subobjects that are drawn in a wrong order (`self_check.cross_subobject`, joints at rest); `polys` = the faces. A warning, not an error: see below. |
 
 The three `SUBOBJECT_BASIS` / `_MOTION` / `_UNORDERED` entries carry one more key, `subobjects`
@@ -868,6 +868,26 @@ The rule (for `greedy`, `lookahead`, `restarts`, `auto`):
   all its moving children fall back to the rest pose and the build is redone once. A child that
   cannot be ordered even at rest (it runs through a face) gets `SUBOBJECT_UNORDERED`; several
   such children in one list hang on a fork chain as in the legacy layout.
+- **A child among faces that need planes of their own** (dense foliage; 2026-12-25). Every plane
+  left at a node can run through the child, while the faces around it are on cycles that need
+  more planes. One list for all of them would break the order of the parent itself, which the
+  self-check refuses. Two steps, tried in this order; children are never cut:
+  1. *A region of its own* (`add_child_planes`): the planes that touch the child on either side,
+     along its face normals and the 13 fixed directions, are allowed to cut the parent's faces.
+     Only if that makes the child's order right (no face on the cycle runs through it), or if one
+     list would break the parent's order anyway; and not under `cut_rule` 1, which saves cuts.
+  2. *Set aside* (`set_aside`, `place_child`): if a face does run through it, the faces get their
+     tree without the child, and the child goes into the leaf list, at the index, where the
+     fewest faces are in the wrong order with it. It gets `SUBOBJECT_UNORDERED`, unless that
+     number is 0 and it is the only child there.
+
+  A stuck list that keeps the order of the parent's faces stays as it was (the knob and the door).
+
+  Measured with a cube of a tenth of the model's width at 60 random places in `foliage_cluster`
+  (greedy): exports 38 of 60 before, 60 of 60 after. Wrong pairs between cube and foliage, all
+  places together, 343 before and 91 after; wrong rays 1541 and 176. Cost: 7 cuts, 255 polygon
+  bytes and 258 node bytes on average. The warning errs on the safe side: in 6 of the 29 places
+  that get it the checker finds no wrong pair, because the child is ordered as a volume.
 
 What it does on the test models (greedy, full mode; "across" = the certificate's violations
 between subobjects, joints at rest):
@@ -893,7 +913,7 @@ extra cut. `tests/children.rs` checks open poses with the certificate and the ra
 
 Limits: the check of a sweep against a face tests 13 fixed directions and the normals of the
 child's faces, not every separating axis, so it can fall back to the rest pose where an order
-exists. A plane between a child and the faces around it is only found if it cuts none of them.
+exists. The planes tried between a child and the faces around it have the same directions.
 In the poses where a child does pass the face that limits it (the door's corner in the lintel),
 the part beyond the face is drawn in the wrong order.
 The engine facts this rests on are listed in section 12.
