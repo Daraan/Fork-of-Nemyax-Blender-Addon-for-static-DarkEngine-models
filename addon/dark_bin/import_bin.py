@@ -75,14 +75,14 @@ def load_ir(file_path, options, lines):
 # --- images and materials --------------------------------------------------------------------
 
 def _check_name(img, name, lines):
-    if img.name != name:
+    if name not in (img.name, export_bin.texture_name(img.name)):
         lines.append(f"Texture {name}: the name is taken by another image. This one is called"
                      f" {img.name}, and an export writes that name")
 
 
 def _placeholder(name, kind, lines):
     for img in bpy.data.images:
-        if img.name == name and img.source == 'GENERATED':
+        if name in (img.name, export_bin.texture_name(img.name)) and img.source == 'GENERATED':
             return img
     img = bpy.data.images.new(name, 1024, 1024)
     img.generated_type = kind
@@ -120,7 +120,7 @@ def load_img(file_path, img_name, options, lines):
                                                 "Blender cannot read GIF files") + ", placeholder used")
         return _placeholder(img_name, 'UV_GRID' if path is None else 'BLANK', lines)
     for img in bpy.data.images:
-        if img.name == img_name and bpy.path.abspath(img.filepath) == path:
+        if img_name in (img.name, export_bin.texture_name(img.name)) and bpy.path.abspath(img.filepath) == path:
             return img
     try:
         img = bpy.data.images.load(path)

@@ -292,7 +292,15 @@ def test_textures():
     img.name = "wood.gif"
     os.remove(os.path.join(folder, "txt16", "wood.png"))
     lines, _ = dark_bin.import_bin.do_import(path, {})
-    check(any("name is taken" in ln for ln in lines), f"placeholder under another name: reported {lines}")
+    check(not any("name is taken" in ln for ln in lines)
+          and bin_to_ir.text(export("wood3")["materials"][0][0]) == "wood.gif",
+          f"placeholder under another name: an export writes wood.gif {lines}")
+    # without an extension the number stays in the exported name
+    reset()
+    bpy.data.images.new("wood", 4, 4).source = 'FILE'
+    plain = {**ir, "materials": [{**ir["materials"][0], "name": "wood"}]}
+    lines, _ = dark_bin.import_bin.do_import(save(plain, "plain", folder), {})
+    check(any("name is taken" in ln and "wood.001" in ln for ln in lines), f"name without extension: reported {lines}")
 
 
 def test_subobjects():
