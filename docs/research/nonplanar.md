@@ -1,7 +1,11 @@
 # F: non-planar faces as a size optimisation (research, phase 1)
 
 Date: 2026-12-25. Branch `research/nonplanar`. No change to `core/`, `addon/` or `tests/`.
-Scripts: `tools/nonplanar/`. DromEd test files: `dark_bin_nonplanar.zip` (attached to the task).
+Scripts: `tools/nonplanar/`. DromEd test files: `dark_bin_nonplanar_v2.zip` (attached to the task).
+
+Updated 2026-12-25 after round 1 of the probes in View.exe: [nonplanar-view.md](nonplanar-view.md).
+**View.exe is the model viewer of 1998. It is not NewDark. Nothing from it is an engine fact.**
+Text that rests on it is marked "View.exe only". DromEd round 1 is still open.
 
 ## 1. Summary
 
@@ -17,15 +21,20 @@ Scripts: `tools/nonplanar/`. DromEd test files: `dark_bin_nonplanar.zip` (attach
 - **If the engine tests per triangle:** fans are drawn exactly as the unmerged model (our model: 0
   wrong pixels). **If it tests the stored plane:** on convex solids about 1 to 2 % of the object's
   pixels are wrong near the outline, 5 % from the worst side; on a torus 3.4 % and 8 % (our model,
-  sections 5 and 6).
+  sections 5 and 6). **If it uses both tests** (View.exe does): about a third fewer, 0.4 to 1.4 %
+  on the same solids.
 - **BSP:** do not feed merged faces into today's tree builder. It then cuts less, but the order is
   no longer safe (section 6). Build the tree on the flat faces first, then merge inside each face
   list. Under the per-triangle rule that keeps the order exact, and it still saves about 20 to
   25 % on objects that need cuts.
 - **Flat-shaded faces cannot be merged across a fold** without changing the look (section 7).
 - **Recommendation:** build it in phase 2 as an option, default off, after the user's DromEd round 1.
-  Start with mode (b), fans only, limit 25°, at most 32 corners. Mode (a) uses the same mechanism.
-  Section 9 maps each probe outcome to a decision.
+  Start with mode (b), fans only, limit 25°, at most 27 corners (was 32; section 9, "Corner
+  limit"). Mode (a) uses the same mechanism. Section 9 maps each probe outcome to a decision.
+- **View.exe only (round 1, section 9):** fan from the first stored corner; back faces hidden by
+  both tests; at most 32 corners after the screen edge has cut the polygon. One result is against
+  the plan: a **folded** polygon changes shape when the screen edge cuts it, also with a convex
+  outline. If NewDark does the same, only flat merges are exact.
 
 Words:
 
@@ -84,6 +93,8 @@ Leaked engine source was not opened. Readers and exporters are not the engine.
 - Lead, not checked: a release page says NewDark 1.29 has a second, "hardware T&L" renderer
   (`Thief2_hwtl.exe`). If true, every answer above may differ between the two programs.
 - TTLG threads could not be read (the site refuses automated fetches).
+- View.exe gave answers to the first five points (section 9). They are View.exe only. All five
+  stay unknown for NewDark.
 
 ## 3. What the exporter does today
 
@@ -110,7 +121,7 @@ same light normal. Merge classes (`tools/nonplanar/merge.py`):
 | Class | Rule | Changes the picture? |
 |---|---|---|
 | coplanar | same plane, result convex, UVs fit one affine map | no, whatever the hub is |
-| fan N | faces around one apex, parts at most N° off the merged normal. No two parts may be able to hide each other (section 5). "convex": the outline is convex seen along the normal. "any": the outline may be concave if the fan from the apex is still valid | no, **if the hub is the apex** and back faces are tested per triangle |
+| fan N | faces around one apex, parts at most N° off the merged normal. No two parts may be able to hide each other (section 5). "convex": the outline is convex seen along the normal. "any": the outline may be concave if the fan from the apex is still valid | no, **if the hub is the apex**, back faces are tested per triangle, and the fan keeps its hub when the screen edge cuts the polygon (it does not in View.exe, section 5) |
 | loose T | anything within T (off-plane distance / diameter): what `planar_tol` allows today | yes: the surface moves by up to T |
 
 Polygon bytes saved, in % of the model as it is (`python -I tools/nonplanar/merge.py`):
@@ -140,7 +151,8 @@ Reading:
 - The strict coplanar rule refuses a trapezoid whose UVs are a rectangle (barrel sides): the
   texture would depend on the hub. Fans take those.
 - Beyond 25° little is gained, except on hard bevels and bumpy rock. Concave outlines ("any") add 6 to 17 points.
-- The largest merged polygon had 17 corners. A cap of 32 corners costs nothing.
+- The largest merged polygon had 17 corners. A cap of 32 corners costs nothing, and neither does
+  the cap of 27 that section 9 now proposes.
 - Whole file, sphere of quads: 9865 to 6316 bytes (-36 %); 320-triangle sphere: 18633 to 9507 (-49 %).
 - The light-normal rule is what stops flat-shaded models: every fold has two normals per corner.
 
@@ -207,22 +219,28 @@ later over earlier, no depth test: the part DromEd confirmed on 2026-12-24. The 
 Reference: the unmerged solid with a depth buffer. A pixel is wrong if its depth differs by more
 than 1 % of the model radius, or it is missing, or extra. Mean / worst of 150 views.
 
-| Solid | Merge | Faces | Largest angle | Stored-plane rule | Per-triangle rule |
-|---|---|---|---|---|---|
-| cylinder | fan (any limit) | 10 | 11.3° | 0.97 % / 3.7 % | 0 |
-| barrel | fan 12 | 38 | 4.4° | 0.08 % / 0.8 % | 0 |
-| barrel | fan 25 any | 26 | 20.3° | 1.86 % / 5.4 % | 0 |
-| sphere, quads | fan 12 any | 54 | 11.3° | 1.08 % / 4.3 % | 0 |
-| sphere, quads | fan 25 convex | 52 | 13.6° | 1.42 % / 5.6 % | 0 |
-| sphere, quads | fan 25 any | 37 | 19.3° | 2.13 % / 4.8 % | 0 |
-| sphere, triangles | fan 25 convex | 123 | 10.1° | 0.54 % / 1.0 % | 0 |
-| sphere, triangles | fan 25 any | 86 | 12.3° | 0.98 % / 1.9 % | 0 |
+| Solid | Merge | Faces | Largest angle | Stored-plane rule | Both tests | Per-triangle rule |
+|---|---|---|---|---|---|---|
+| cylinder | fan (any limit) | 10 | 11.3° | 0.97 % / 3.7 % | 0.69 % / 3.7 % | 0 |
+| barrel | fan 12 | 38 | 4.4° | 0.08 % / 0.8 % | 0.05 % / 0.5 % | 0 |
+| barrel | fan 25 any | 26 | 20.3° | 1.86 % / 5.4 % | 1.17 % / 3.9 % | 0 |
+| sphere, quads | fan 12 any | 54 | 11.3° | 1.08 % / 4.3 % | 0.71 % / 3.6 % | 0 |
+| sphere, quads | fan 25 convex | 52 | 13.6° | 1.42 % / 5.6 % | 0.92 % / 4.5 % | 0 |
+| sphere, quads | fan 25 any | 37 | 19.3° | 2.13 % / 4.8 % | 1.40 % / 4.3 % | 0 |
+| sphere, triangles | fan 25 convex | 123 | 10.1° | 0.54 % / 1.0 % | 0.35 % / 1.0 % | 0 |
+| sphere, triangles | fan 25 any | 86 | 12.3° | 0.98 % / 1.9 % | 0.64 % / 1.6 % | 0 |
+
+Column "Both tests" added 2026-12-25 (same run of `simulate.py risk`; the other columns came
+out as before). It is the rule View.exe shows; whether NewDark uses it is open.
 
 - **Per-triangle rule: no error at all.** Each triangle is hidden on its own, as before the merge.
 - **Stored-plane rule:** two errors, both at the outline of the object.
   - The eye is behind the stored plane but in front of one part: that part is missing. A thin gap.
   - The eye is in front of the stored plane but behind one part: that part is drawn from behind,
     over whatever was painted before it.
+- **Both tests** (the stored plane hides the whole polygon, then each triangle is tested; what
+  View.exe does, View.exe only): the second error cannot happen. Only the gap is left. It is
+  not the same as the stored-plane rule: about a third fewer wrong pixels in the table above.
 - The error grows with the angle, not with the saving. 4° is almost invisible in the model.
 - **Parts of one polygon must never need an order.** The engine draws the triangles of a polygon
   in a fixed order, and no tree can change it. If one part of a fan can hide another part, some
@@ -231,9 +249,20 @@ than 1 % of the model radius, or it is missing, or extra. Mean / worst of 150 vi
   fan 25: 42 of 84 fans had one; torus and column only at 45° (20 of 44, 8 of 14).
 - **A wrong hub is not a small error.** Sphere, fan 25, drawn from the last stored corner instead
   of the first: 74 % of the pixels are off. The hub must be known before anything ships.
-- Concave outlines add one more risk the model does not cover: if the engine clips a polygon in
-  software (screen edge, near plane) and starts the fan at a new corner, a concave piece breaks.
-  A convex outline does not have this risk. Probe: `np_crown`, extra step.
+- One more risk the model does not cover: the engine may clip a polygon in software (screen
+  edge, near plane) and start the fan at a new corner.
+  - A concave piece then breaks.
+  - **Corrected 2026-12-25.** The first version said "a convex outline does not have this risk".
+    That holds only for a polygon that is flat *and* convex: any fan of it gives the same shape.
+  - A **folded** polygon with a convex outline is at risk too: with another hub the fold runs
+    along another line, so the shape jumps while the object crosses the edge.
+  - View.exe only: it does exactly that. Folded convex quads (`np_fan`, `np_fold`; folded 71°
+    and 80°) and the concave crown change shape when the right or top screen edge cuts them, or
+    the camera is close. Cut left or at the bottom, the crown stayed right. The size of the jump
+    at 12° or 25° was not measured.
+  - View.exe only: its start mode (textured, perspective) fills a polygon as one convex outline,
+    with no fan. Folded and concave pieces are wrong there even when nothing cuts them.
+  - Probe: `np_crown`, extra step, now with a folded convex piece too (section 9).
 - Lighting: per-corner light normals are kept, so smooth shading does not change in theory.
   Not modelled. Probe: round 2.
 
@@ -341,7 +370,8 @@ Interface sketch (not final; the Mesh / Result contract change needs the orchest
   - `merge`: `off` (default) / `coplanar` / `fans`.
   - `merge_angle`: degrees, default 25 (12 if the stored-plane rule holds).
   - `merge_convex`: default true until the clipping probe allows concave outlines.
-  - `merge_max_corners`: default 32, pending `np_ngon`.
+  - `merge_max_corners`: default 27, pending `np_ngon` in DromEd. It counts the corners we
+    write; the screen edge can add more (section 9, "Corner limit").
   - Hub and back-face rule belong in `Traversal` (`fan_hub`, `cull_rule`), as the other engine unknowns.
 - **Core**
   - a merge pass after the tree is built and before the budget check, per face list.
@@ -374,15 +404,17 @@ Files: `%TEMP%\dark_bin_nonplanar\`, zip attached to the task. Built by
 |---|---|---|---|
 | `np_cull` | back-face rule | corner order | fans are exact; limit 25° or more |
 | | | stored plane | fans lose 1 to 3 % of pixels at the outline (5 to 8 % from the worst side): limit 12° or coplanar only (user's call) |
-| | | both / none | as "stored plane" / as "corner order" |
+| | | both | **not** as "stored plane" (corrected 2026-12-25). No part is ever painted from behind; only gaps at the outline are left. Fewer wrong pixels than "stored plane" (section 5, column "both tests"). Limit 12° or coplanar only (user's call) |
+| | | none | as "corner order": a fan draws the same triangles as the unmerged faces |
 | `np_fan`, `np_crown` | hub | first or last corner | store the apex there; go |
 | | | another fixed corner | same, store the apex there |
 | | | every piece right | engine triangulates properly: concave outlines are safe too |
 | | | none right | no fan: only coplanar convex merging |
-| `np_crown`, extra step | clipping of concave polygons | shape stays | concave outlines allowed (+8 to 17 points) |
-| | | shape breaks near the screen edge | convex only |
+| `np_crown`, extra step: push the right piece over all four screen edges, then go very close. The same with `np_fan` piece 1 | clipping of concave and of folded polygons | both keep their shape | concave outlines allowed (+8 to 17 points) |
+| | | only the crown breaks | convex only |
+| | | the folded quad breaks too (corrected 2026-12-25: the first version did not have this outcome) | no folded merge is exact. Coplanar only, or accept a jump at the screen edge up to a small angle (user's call; the jump at 12° is not measured) |
 | `np_fold` | folded face, both rules on a real fold | confirms `np_cull` | |
-| `np_ngon`, `np_ngon64`, `np_ngon128` | corner limit | largest complete disc | `merge_max_corners` |
+| `np_ngon`, `np_ngon64`, `np_ngon128` | corner limit | largest disc that stays complete **while a screen edge cuts it** | `merge_max_corners` = that number minus 5 ("Corner limit" below) |
 | `np_cyl`, `np_ball`, `np_ico` `_a` / `_m` | realistic look, smooth shading | same picture | go |
 | | | gaps or patches at the outline | lower the limit, or coplanar only |
 | | | brightness differs | light normals do not survive merging: stop |
@@ -390,11 +422,63 @@ Files: `%TEMP%\dark_bin_nonplanar\`, zip attached to the task. Built by
 
 The `_m` files assume the hub is the first stored corner. If `np_crown` says otherwise, they must be rebuilt.
 
+### Round 1 in View.exe (View.exe only, not NewDark)
+
+Run by session H on 2026-12-25. Details and pictures: [nonplanar-view.md](nonplanar-view.md).
+Software modes only; the Direct3D modes were not run.
+
+| Probe | Seen in View.exe | If NewDark did the same |
+|---|---|---|
+| `np_cull` | both tests: stored plane and corner order. Wireframe: stored plane alone | outcome "both" above |
+| `np_fan`, `np_crown` | fan from the **first stored corner** in the linear-texture and solid modes. The start mode (textured, perspective) uses no fan: folded and concave pieces are wrong there | hub = first corner, as the `_m` files assume. A second renderer may still differ |
+| `np_crown`, extra step | the crown breaks when the right or top edge cuts it, or the camera is close. **Folded convex quads break too** | outcome "the folded quad breaks too" above |
+| `np_fold` | hidden as a whole by the stored plane, then triangle by triangle | confirms "both" |
+| `np_ngon*` | 32 corners after cutting. The 32-corner disc **crashes** when a screen edge cuts off exactly one corner. 64 and 128 crash when filled | "Corner limit" below |
+
+- None of this decides anything yet. It tells which outcomes to expect and what to look at first.
+- View.exe gives two answers to one question in two of its own modes. NewDark may do so between
+  its renderers.
+
+### Corner limit (corrected 2026-12-25)
+
+- The first version proposed a cap of 32 corners, "pending `np_ngon`".
+- View.exe only: the limit is 32 corners **after** the screen edge has cut the polygon. An edge
+  that cuts off exactly one corner puts two in its place. A 32-corner disc cut so has 33 corners
+  and crashes the program; a 31-corner disc cut so by two edges crashes too.
+- Four screen edges and the near plane can add five corners. So 27 written corners is the safe
+  number in View.exe. That is calculated by H, not tested.
+- New start value for `merge_max_corners`: **27**. The saving does not change: the largest
+  merged polygon measured had 17 corners (section 4).
+- The limit of NewDark is unknown. DromEd must tell: the 32-corner disc moved slowly over a
+  screen edge. Save first, it may crash.
+- Not a merge question only: today's exporter writes a flat Blender face with up to 255 corners
+  as it is. Whether NewDark draws such a face is the same open question.
+
+### Shorter run order for DromEd (from H's View.exe round)
+
+All of round 1 is still open for NewDark. The run can be shorter:
+
+| Order | Look at | Why | Note |
+|---|---|---|---|
+| 1 | `np_cull`, **front high only** | back-face rule: decides the angle limit | one view is enough. Visible pieces: 1 3 4 = stored plane, 1 2 4 = corner order, 1 4 = both, all = none |
+| 2 | `np_crown` from the front | hub: a wrong one breaks every merged face | |
+| 3 | `np_crown`, the right piece pushed over **all four** screen edges, then very close. Then `np_fan` piece 1 the same way (added here; H's list names the crown only) | concave and folded faces at the screen edge | in View.exe only the right and top edge failed, so one edge is not enough |
+| 4 | `np_ngon`, the 32-corner disc moved slowly over a screen edge | corner limit | **save first: it may crash.** Load `np_ngon64` and `np_ngon128` only if this works |
+
+- Can wait:
+  - `np_fan` from the side: only needed if in `np_crown` no piece or every piece is right.
+  - `np_fold`: only needed if `np_cull` says "corner order". View b) then tells whether it works per triangle.
+- 1 and 2 matter most: they set the two constants the plan depends on. Then 3: it can rule out
+  folded faces that look right everywhere else.
+- If NewDark has two renderers, look at 1 to 3 in both.
+- The README inside `dark_bin_nonplanar_v2.zip` still describes the full round. It is not wrong, only longer.
+
 ## 10. Recommendation and phase 2 plan
 
 Do it, as an option that is off by default, and only after round 1 of the probes.
 
-1. **User: probes round 1** (`np_cull`, `np_fan`, `np_crown`, `np_fold`, `np_ngon*`), then round 2.
+1. **User: probes round 1** in DromEd, in the shorter order of section 9 (`np_cull`, `np_crown`,
+   screen edge, `np_ngon`), then round 2. View.exe does not replace this step.
 2. **Fix the two constants** (hub, back-face rule) in `Traversal`. Rebuild the `_m` probes if needed.
 3. **Core: merge pass after the tree**, fans only, on flat parts. Result carries new planes.
    Contract change first (orchestrator).
@@ -407,7 +491,12 @@ Do it, as an option that is off by default, and only after round 1 of the probes
    counts of section 4 as expected values.
 9. **Later, if the saving on cut-heavy models matters:** a tree builder that keeps fans whole.
 
-Limits to start with: fans, 25°, convex outline, 32 corners, smooth-shaded materials only.
+Limits to start with: fans, 25°, convex outline, 27 corners, smooth-shaded materials only.
+
+If DromEd shows what View.exe shows (both tests, folded faces break at the screen edge), the
+start shrinks: 12° or coplanar only, and the user decides whether a jump at the screen edge is
+acceptable at all (section 9). With coplanar only, the saving on models built from quads is 0
+(section 4).
 
 Not recommended:
 
@@ -417,14 +506,16 @@ Not recommended:
 
 ## 11. Open questions for the user
 
-1. Please run round 1 of the probes and say which program you used (and whether you use the 1.29
-   `hwtl` renderer, if it exists).
+1. Please run round 1 of the probes in DromEd, in the shorter order of section 9, and say which
+   program you used (and whether you use the 1.29 `hwtl` renderer, if it exists).
 2. Can you make three small `.bin` files with BSP.exe, same model, FLAT / GOURAUD / PHONG? Or
    name stock models that use each? That settles how the shader is stored.
 3. "Which shaders are used must be written into the .bin": per material, as a setting in Blender
    (like the NewDark Toolkit's "Shader Type")? Which default?
-4. If the engine tests the stored plane: is a thin error at the outline acceptable for the saving
-   (limit about 12°), or only exact merging (coplanar)?
+4. If the engine tests the stored plane, or both: is a thin error at the outline acceptable for
+   the saving (limit about 12°), or only exact merging (coplanar)?
+7. If folded faces change shape at the screen edge (View.exe does it): is a small jump there
+   acceptable, or only flat merging?
 5. Mode (a): keep an author's folded face even beyond the limit, with a warning? Or cut it down to the limit?
 6. Should merging run always, or only when the model does not fit?
 
@@ -443,6 +534,8 @@ bash core/build_wheel.sh                            # the core, for the next two
 ```
 
 - Nothing here was seen in DromEd. Sections 5 and 6 are our model.
+- Round 1 was seen in View.exe (1998) only, by session H. Not NewDark. Its Direct3D modes were
+  not run. The 27-corner number is calculated, not tested.
 - The simulation has one built-in check: unmerged solids, and every tree on flat faces, give 0 wrong pixels.
 - `merge.py` has a small self-check (hand-counted bytes). The greedy fan search is not optimal;
   the savings are lower bounds for each class.
