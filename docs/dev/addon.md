@@ -51,6 +51,12 @@ Options of *BSP tree (darkbsp)*. The dialog shows them only for this sort:
 | Free split planes | off | Also tries planes that belong to no face, where that avoids a cut |
 | Sweep planes | 0 | More such planes: 1 = 13 fixed directions, 2 = also the face directions (slower) |
 
+Materials:
+
+- The add-on takes them from the final mesh, so faces and materials added by modifiers count.
+- Every face needs a material. An empty slot or no slot cancels the export, with any sort.
+- Exception: if no exported face has a material, the export still works.
+
 *Partial* gives smaller files. In NewDark it is wrong wherever opaque faces overlap
 ([picture](results.md#unsorted-partial-full)).
 
@@ -59,7 +65,7 @@ Options of *BSP tree (darkbsp)*. The dialog shows them only for this sort:
 `ExportDarkBin.execute` calls `export_bin.do_export`. For a BSP tree, `_export_tree` runs these steps:
 
 1. `extract_ir` turns the objects into the [IR](../model_ir.md): a root, child subobjects with joints,
-   materials and faces. It remembers the Blender face behind each polygon.
+   materials and faces. It remembers the Blender face behind each polygon, and refuses faces without a material.
 2. `bsp_adapter.build` sends flat buffers to the core. It gets a result and a report back.
 3. Did the core report `NOT_PLANAR` or `NOT_CONVEX`? With *Repair bad faces* on, those faces are triangulated
    on a copy and the core runs again.
@@ -91,6 +97,7 @@ Errors cancel the export. This is a warped and a non-convex face with *Repair ba
 |---|---|
 | `NOT_PLANAR`, `NOT_CONVEX` | Turn on *Repair bad faces*, triangulate yourself, or raise *Planarity tolerance* (warped faces only) |
 | `DEGENERATE` | The face has no area. Dissolve or delete it |
+| "Faces of ... have no material" | Assign a material to the faces of the named objects |
 | `PGON_BUDGET`, `NODE_BUDGET` | Too big even after the fallback. Use fewer or merged faces, or split the model |
 
 | Warning | Meaning |
@@ -99,7 +106,8 @@ Errors cancel the export. This is a warped and a non-convex face with *Repair ba
 | `SLIVER` | A cut left a piece below 1 % of its face's area |
 | `OFF_PLANE` | Slightly warped faces were kept |
 | `SUBOBJECT_MOTION` | A child's joint runs into a parent face or another child. The order holds only for the poses in the message |
-| `SUBOBJECT_UNORDERED` | A child runs through a face at rest. No order is right from every side |
+| `SUBOBJECT_UNORDERED` | The core found no order for a child that is right from every side, for example because it runs through a face. It is drawn where the fewest faces are wrong. The warning is cautious: sometimes nothing is wrong |
+| `SUBOBJECT_ORDER` | A child at rest is drawn in the wrong order with faces of its parent or of another child |
 | `ORDER_RELAXED` | The fallback was used. Some face pairs can be drawn in the wrong order |
 | File name over 15 characters | DromEd does not load the file. It is written anyway |
 
@@ -117,7 +125,7 @@ The add-on tries up to three rules and takes the first result that fits:
 | Step | Cut rule | A face that lies across a split plane |
 |---|---|---|
 | 1 | strict | is always cut. The order is right from every side |
-| 2 | relaxed | is cut only if it really crosses the face that gave the plane |
+| 2 | relaxed | is cut only if it really crosses a face that lies on the plane |
 | 3 | relaxed, min part 5 % | as step 2. It also stays whole if the smaller piece is under 5 % of its area |
 
 If step 3 is still too big, the export is cancelled. The add-on stops earlier in two cases:

@@ -112,11 +112,16 @@ Special cases:
   part of the sweep on the child's own side and warns with `SUBOBJECT_MOTION`.
 - A child runs through a face at rest, like a knob through its door. No order is right, and the core warns with
   `SUBOBJECT_UNORDERED`.
+- A child sits among faces that need cuts of their own, for example in dense foliage. In a strict tree the core may
+  cut the faces around the child to give it its own region. If a face runs through the child, the core orders the
+  faces first. Then it puts the child where the fewest faces are wrong, usually with `SUBOBJECT_UNORDERED`.
 
-The joint axis is the child's own x axis. The turn direction of a positive angle in the engine is not verified.
+Joints:
 
-Known bug (2026-12-25): a child inside dense foliage can end in `SELF_CHECK_FAILED`, which cancels the export. A
-fix is approved but not in this version.
+- The joint axis is the child's own x axis.
+- The rest pose always counts as part of the joint's range.
+- A maximum below the minimum is read as the same range with its ends swapped.
+- The turn direction of a positive angle in the engine is not verified.
 
 ## Relaxed cut rule
 
