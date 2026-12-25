@@ -15,7 +15,7 @@ class ImportDarkBin(bpy.types.Operator, ImportHelper):
     '''Load a Dark Engine Static Model File'''
     bl_idname = "import_scene.dark_bin"
     bl_label = 'Import BIN'
-    bl_options = {'PRESET'}
+    bl_options = {'PRESET', 'UNDO'}
     filename_ext = ".bin"
     check_extension = True
 
@@ -31,11 +31,24 @@ class ImportDarkBin(bpy.types.Operator, ImportHelper):
         default=True,
         description="Uses special images for replace# image names."
                     " Deactivate if you have a custom replace# texture")
-    convert_gif: BoolProperty(
-        name="Convert gifs",
+    undo_cuts: BoolProperty(
+        name="Undo BSP cuts",
         default=True,
-        description="Gifs will be converted to png and packed in the file."
-                    " Blank image on failure. Not using this option will print warnings")
+        description="Join the pieces of faces that a BSP tree has cut")
+    custom_normals: BoolProperty(
+        name="Custom normals",
+        default=True,
+        description="Take the light normals from the file as custom normals. Off: flat shading")
+    merge_flat: BoolProperty(
+        name="Merge flat faces",
+        default=False,
+        description="Also merge neighbouring faces that lie in one plane, if material, texture and"
+                    " (with custom normals) light fit. The results stay convex")
+    dbl_pairs: BoolProperty(
+        name="Double-sided faces to DBL",
+        default=False,
+        description="Keep only the front of double-sided faces and give the material the property"
+                    " DBL. Only for materials whose faces all have a back")
     support_3ds_export: BoolProperty(
         name="(Experimental) Oldschool VHots+Axis",
         default=False,
@@ -45,19 +58,22 @@ class ImportDarkBin(bpy.types.Operator, ImportHelper):
 
     def draw(self, context):
         self.layout.prop(self, 'use_collections', icon='GROUP')
+        for prop in ('undo_cuts', 'custom_normals', 'merge_flat', 'dbl_pairs'):
+            self.layout.prop(self, prop)
         self.layout.prop(self, 'fancy_txtrepl', icon='TEXTURE_DATA')
-        self.layout.prop(self, 'convert_gif', icon='PACKAGE')
         self.layout.prop(self, 'support_3ds_export', icon='ERROR')
 
     def execute(self, context):
-        options = {
-            'use_collections': self.use_collections,
-            'fancy_txtrepl': self.fancy_txtrepl,
-            'convert_gif': self.convert_gif,
-            'support_3ds_export': self.support_3ds_export}
-        msg, result = import_bin.do_import(self.filepath, options)
-        print(msg)
-        return result
+        try:
+            lines, _ = import_bin.do_import(
+                self.filepath, {k: getattr(self, k) for k in import_bin.OPTIONS})
+        except import_bin.ImportFailed as e:
+            self.report({'ERROR'}, str(e))
+            return {'CANCELLED'}
+        for line in lines:
+            print("[dark_bin]", line)
+        self.report({'INFO'}, "\n".join(lines))
+        return {'FINISHED'}
 
 
 class ExportDarkBin(bpy.types.Operator, ExportHelper):

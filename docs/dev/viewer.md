@@ -1,0 +1,99 @@
+# Checking a model with View.exe
+
+View.exe is Looking Glass's own `.bin` viewer from 1998. It paints a model in file order, like DromEd,
+so it shows sorting mistakes in seconds. It is **not** NewDark: a model that looks right here still needs
+a look in DromEd. What was tested, and how: [research/viewer.md](../research/viewer.md).
+
+## Start
+
+1. Put `View.exe` in a folder of its own, outside this repository.
+2. Put the `.bin` and its textures together in one folder.
+3. Run `View.exe path\to\MODEL.bin`. It runs on Windows 11 as it is. Dragging the `.bin` onto `View.exe`
+   should do the same, but was not tried.
+4. If it asks for a texture file, press Cancel, once per texture. The model then shows a pattern
+   like coloured noise. Press `m` once for solid colours.
+
+It asks when there is no file with exactly the material's name. Our test models always ask: their material
+names have no extension. A Blender material with an image exports the image's name, for example `wood.png`.
+Textures can be `.pcx` (tested), or `.gif`, `.tga`, `.tif`, `.lbm`, `.cel` (listed in the program). `.png` and
+`.bmp` give the noise pattern without a question. Solid colours always work.
+
+## Keys
+
+| Key | Does |
+|---|---|
+| arrows, or `i` `k` `j` `l` | turn the model |
+| `w` `s`, `a` `d`, `q` `e` | move the model; `+` / `-` zoom |
+| `m` | next draw mode: textured, solid (one colour per polygon), wireframe, a fourth step that looks like wireframe |
+| `[` | textures: perspective / linear. Linear draws polygons as triangle fans |
+| `` ` `` | reverse the drawing order |
+| `x` | move the joints: off, limits from the file, fixed range |
+| `7` | lighting on / full bright |
+| `1` `2`, `3` `4`, `5` `6` | light: harshness, heading, pitch |
+| `b` / `v` | background colour |
+| `y` | extra information (vhots, light vectors, bounding box, UVs) |
+| `h` | next model, when several files were given |
+
+`View.exe -h` in a console prints the full list.
+
+## What to look at
+
+1. **Order.** Press `m` once for solid colours. Turn the model all the way round, also from above and below.
+   A far part painted over a near part is a sorting mistake.
+2. **Is it the order?** Press `` ` ``. If the picture changes, order matters in this view. Press it again:
+   the normal order must be the right one.
+3. **Doors and other joints.** Press `x` and turn the model while it moves. The order must hold in every position.
+4. **Shading.** Go back to textured mode. Flat materials must show facets, smooth ones must not.
+
+Do not trust it for:
+
+- Glass. It is drawn opaque.
+- Polygons with 32 corners or a few less. They can crash the viewer when the screen edge cuts them. More than 32
+  always do in the filled modes. That says nothing about NewDark.
+- Joints without a number (`@s01...` in the object name). They have no value of their own in the file, so
+  the viewer may show them half open even at rest.
+
+## Where it fits in our work
+
+| Step | Tool | Finds |
+|---|---|---|
+| 1. every change | tests and `tools/order_check` | order mistakes, from many views, by number |
+| 2. change to writer, nodes, joints or normals | **View.exe** | files the original loader rejects, wrong node or joint data, wrong look |
+| 3. before a release, or a new engine question | DromEd, by the user | the real answer |
+
+Rules for step 2:
+
+- Compare two files, old and new, from the same views. Include one known-bad file, so that a clean picture
+  means something. `zwrong.bin` / `zright.bin` are such a pair
+  (in `dark_bin_testpkg_2026-12-24_v7.zip`, attached to the task).
+- Write "seen in View.exe", never "works in the engine".
+- If View.exe and DromEd disagree, DromEd wins. Note the case in `research/viewer.md`.
+- If View.exe and `order_check` disagree, one of them has a wrong rule. Find out which before going on.
+- A crash or a rejected file is a reason to look, not proof of a bad file.
+
+For agents:
+
+- Use `tools/viewer/shots.py` (next section). Look at the sheet, not only at the numbers.
+- Do not commit or upload the program or parts of it.
+
+## Pictures by script
+
+```bash
+python -I tools/viewer/shots.py --viewer PATH/View.exe --out sheet.png OLD.bin NEW.bin
+python -I tools/viewer/shots.py --viewer PATH/View.exe --out doors.png OLD.bin NEW.bin --joints 0 0.5 1 \
+    --views="25,-20 0,-20 205,20"
+```
+
+- The sheet has a row per model and joint position, and a column per view.
+- It prints how many pixels differ from the first model, per view. 0 = the same picture.
+- A difference is not an error by itself: the new file may be the better one. A real cut can also move a few pixels.
+- `--mode solid` shows single polygons. `--reverse` draws in the wrong order on purpose, as a counter-check.
+- `--joints 0 0.5 1` are parts of the joint range in the file. Without it all joints stand at 0.
+- Exit code 1: a model crashed the viewer or did not load. Its row is magenta and the reason is printed.
+
+The script works on copies in the temp directory and gives every material a placeholder texture, so no file
+dialog appears. Viewer windows open for a few seconds. It accepts only the known build of View.exe, because
+it sets the camera directly in the running program.
+
+It finds both known faults: `doors_f` v7e against the fixed file differs only with the doors open, seen from
+below. `banners_p` against `banners_f` differs seen from the post's side (`--views="-90,5"`).

@@ -15,6 +15,7 @@ from struct import calcsize, pack, unpack_from
 
 HEADER_V3 = "<4sI8sff3f3f3fHHHBBBB9II"  # ends after mod_size, 110 bytes
 HEADER_V4_EXTRA = "<IIIIIH"            # mat_flags, amat_off, amat_size, mesh_off, submeshlist_off, meshes
+HEADER_V4_SHORT = "<III"               # only mat_flags, amat_off, amat_size
 HEADER_FIELDS = ["id", "version", "name", "radius", "max_poly_radius",
                  "bbox_max", "bbox_min", "centre",
                  "pgons", "verts", "parms", "mats", "vcalls", "vhots", "subobjs",
@@ -63,12 +64,14 @@ def _read_header(data):
     h = dict(zip(HEADER_FIELDS, _group(vals, sizes)))
     h["size"] = calcsize(HEADER_V3)
     if h["version"] >= 4:
-        # Some v4 files end the header early (WIP note); read what fits before the first section.
+        # Some v4 files end the header early (BSP.exe: after amat_size, 122 bytes); read what
+        # fits before the first section.
         room = min(h["subobj_off"], len(data)) - h["size"]
-        extra = struct.calcsize(HEADER_V4_EXTRA)
-        if room >= extra:
-            h.update(zip(V4_FIELDS, unpack_from(HEADER_V4_EXTRA, data, h["size"])))
-            h["size"] += extra
+        for fmt in (HEADER_V4_EXTRA, HEADER_V4_SHORT):
+            if room >= calcsize(fmt):
+                h.update(zip(V4_FIELDS, unpack_from(fmt, data, h["size"])))
+                h["size"] += calcsize(fmt)
+                break
     return h
 
 
@@ -174,7 +177,8 @@ def _pack_header(h):
                *h["bbox_max"], *h["bbox_min"], *h["centre"],
                *(h[k] for k in HEADER_FIELDS[8:]))
     if h["size"] > len(out):
-        out += pack(HEADER_V4_EXTRA, *(h[k] for k in V4_FIELDS))
+        fields = [h[k] for k in V4_FIELDS if k in h]
+        out += pack(HEADER_V4_EXTRA if len(fields) == len(V4_FIELDS) else HEADER_V4_SHORT, *fields)
     return out
 
 

@@ -17,6 +17,7 @@ python tests/models/gen_models.py; git diff --exit-code tests/models   # JSON re
 python tests/test_regression.py      # stored IR -> writer -> bytes == fixtures (45 cases)
 python tests/test_binreader.py       # every fixture round-trips through the reader
 python tests/test_json_models.py     # raw JSON models -> IR -> writer: structure == fixtures
+python tests/test_bin_to_ir.py       # fixtures -> reader -> IR -> writer: same polygons; damaged files
 python addon/dark_bin/binreader.py --roundtrip tests/fixtures/subobjects.vgs.bin   # one summary
 ```
 
@@ -25,6 +26,8 @@ python addon/dark_bin/binreader.py --roundtrip tests/fixtures/subobjects.vgs.bin
 ```powershell
 # scene -> IR -> writer -> bytes == fixtures; also checks the IR equals tests/fixtures/ir
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/test_regression.py
+# importer: every fixture, one check per option and per problem of the old importer
+& $B45 -b --factory-startup --python-exit-code 1 --python tests/blender/test_import.py
 # operators of the built and installed extension (needs the extension steps below first)
 & $B45 -b --python-exit-code 1 --python tests/blender/test_extension.py
 ```
@@ -52,6 +55,7 @@ $PY311 = uv python find 3.11
 python tests/wrapper/test_encode.py   # Result path == .none fixtures; hand-built split Result round trip
 & $PY311 tests/wrapper/test_greedy.py # native core, strategy greedy: cuts, budgets, planes, lights, DBL, free and sweep planes, child joints; every file through order_check
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_greedy.py   # same, from scenes
+python tests/wrapper/test_unsplit.py  # native core: cut models come back bit for bit (17 models, 5 variants, DTrees)
 python tests/wrapper/test_features.py # WIP material switches: DBL copies, bright type, TRANSP/ILLUM aux
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_operator.py   # repo add-on
 ```

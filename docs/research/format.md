@@ -91,7 +91,7 @@ All multi-byte values are little-endian. "Hard" means a field-width overflow, i.
 | 110 | 4 | mat_flags (u32) | bit0 = translucency used, bit1 = self-illum used |
 | 114 | 4 | amat_off (u32) | aux material table |
 | 118 | 4 | amat_size (u32) | 8 (trans, illum) or 16 (+ max texel u, v) |
-| 122 | 4 | mesh_off (u32) | exporter writes = mod_size |
+| 122 | 4 | mesh_off (u32) | exporter writes = mod_size. 295 of 418 public fan-mission v4 files end the header before this field |
 | 126 | 4 | submeshlist_off (u32) | 0 |
 | 130 | 2 | meshes (u16) | 0 |
 

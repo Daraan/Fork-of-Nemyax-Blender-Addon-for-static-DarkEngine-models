@@ -105,6 +105,21 @@ Blender fixtures in structure but not byte for byte (`tests/test_json_models.py`
 Polygon order is the draw order inside a subobject's node (main writes one raw, call or split
 node per subobject; see `docs/research/format.md` §2.7). The writer never reorders.
 
+**Vertex order after BSP cuts:** `bsp_encode.apply_result` puts the vertices made by cuts behind the original vertices
+of their subobject. Keep it so: the importer (`unsplit.py`) relies on it to tell cuts from the model's own edges.
+`tests/wrapper/test_unsplit.py` checks it.
+
+## From a `.bin` back to the IR (`bin_to_ir.py`)
+
+`to_ir(binreader.read_bin(data))` fills the same shape. Differences:
+
+- `ln` and `d` are always there, as stored. `normals` are the averages of `ln`.
+- Only materials that a face uses are listed. A material with lit and unlit faces becomes two (`bright`).
+- Alpha 0 becomes 1. Alpha and emission count only if the header switch is on.
+- Extra keys, which the writer ignores: material `color` `[r, g, b]` (colour material, or no material at all) and
+  polygon `untextured`.
+- A polygon in no node is left out. A subobject without a parent hangs under the first one.
+
 ## What the writer derives
 
 Everything main computed in Python, reproduced exactly:

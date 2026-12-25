@@ -61,6 +61,7 @@ Everything after `extract_ir` runs without Blender, so most tests are plain Pyth
 | `core/python/darkbsp/` | Python API, and a pure-Python stub that does not sort |
 | `tools/order_check/` | Separate order checker and `.bin` inspection scripts |
 | `tools/build_zip.py` | Builds and validates the extension zip |
+| `tools/viewer/` | Pictures of `.bin` files in the original viewer, View.exe |
 | `tools/docs_media/` | Scripts for the pictures of this guide |
 | `bench/` | Benchmark; simple models in `bench/models/` |
 | `tests/` | Test models, byte fixtures, Python and Blender tests |
@@ -76,15 +77,18 @@ Files in `addon/dark_bin/`:
 | `bsp_encode.py` | Core result to node bytes |
 | `writer.py` | IR to `.bin` bytes |
 | `binreader.py` | `.bin` bytes to a dict |
-| `import_bin.py` | The importer |
+| `import_bin.py` | The importer: IR to scene |
+| `bin_to_ir.py` | `binreader` dict to IR |
+| `unsplit.py` | Undoes BSP cuts |
 | `testmodel.py` | Test JSON to IR |
 
 ## Pages
 
-- [The add-on](addon.md): export dialog, report, warnings, size limits
+- [The add-on](addon.md): export dialog, report, warnings, import, size limits
 - [The BSP core](bsp-core.md): how it orders and cuts, strategies, parameters, joints
 - [Results side by side](results.md): pictures, numbers, missing DromEd screenshots
 - [Helper tools](tools.md): checker, `.bin` inspection, benchmark
+- [Checking a model with View.exe](viewer.md): the original 1998 `.bin` viewer as a quick look before DromEd
 - [Build, test, package](build-and-test.md): all commands
 - [How the pictures and clips were made](docs-media.md): scripts and their limits
 

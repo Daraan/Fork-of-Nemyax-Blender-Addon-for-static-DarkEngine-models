@@ -3,7 +3,7 @@
 The extension `dark_bin` needs Blender 4.5 or newer. It adds:
 
 - *File > Export > Dark Engine Static Model (.bin)*
-- the matching import entry
+- *File > Import > Dark Engine Static Model (.bin)* ([Import](#import))
 - a report panel in the 3D view's sidebar (key N, tab *Dark BIN*)
 
 [Clip: an export from the menu to the selected faces of a warning (19 s)](media/ui_export.mp4). It shows a real
@@ -75,6 +75,15 @@ Materials:
 7. `binreader` reads the bytes back. The sizes in the report come from there.
 
 If a step fails, no file is written.
+
+## Joint numbers
+
+Every child object is a moving part (it rotates unless it has a *Limit Location* constraint). The
+number in its name is its joint: `@s03arm` is joint 3. The first number after `@` counts.
+
+- Several parts may share a number. They then move together, for example the parts of a crane.
+- A part without a number in its name gets joint 0, the lowest.
+- The root part keeps -1.
 
 ## Report and warnings
 
@@ -151,6 +160,50 @@ Measured on this tree with the default strategy:
 A file from step 2 or 3 always carries a warning with the number of pairs.
 [The results page](results.md#relaxed-order) shows the effect. `tests/wrapper/test_operator.py` tests all three
 steps with the real core.
+
+## Import
+
+| Option | Default | What it does |
+|---|---|---|
+| Group in new collection | on | Puts the model into its own collection |
+| Undo BSP cuts | on | Joins the pieces of faces that a BSP tree has cut |
+| Custom normals | on | Takes the light normals of the file as custom normals. Off: flat shading |
+| Merge flat faces | off | Also merges flat neighbours if material, texture and light run on. Results stay convex |
+| Double-sided faces to DBL | off | Keeps the front face and sets the material property `DBL`. Only if every face of the material has a back |
+| Use fancy replace0.gif | on | A test pattern for the `replace0` to `replace3` textures |
+| Oldschool VHots+Axis | off | Experimental, for the 3ds way. Does not fit our exporter |
+
+The report line in Blender and the console say what happened: faces in the file, cuts undone, missing textures.
+
+What an import does (`import_bin.do_import`):
+
+1. `binreader` reads the file. A damaged file or an AI mesh stops here, and the scene stays as it was.
+2. `unsplit.undo_cuts` joins the pieces.
+3. `bin_to_ir.to_ir` makes the [IR](../model_ir.md), the same form the exporter uses.
+4. `import_bin` makes materials, meshes and objects from it.
+
+### Undoing cuts
+
+- Files of our exporter: all faces come back, bit for bit, in nearly every case. The rare exception is a cut that runs
+  exactly through two corners of a face.
+- Files of other tools (BSP.exe): these tools leave fewer traces. Two pieces are joined only if a corner disappears
+  in a straight edge. There is no proof that every join is right.
+- Files of the old *BSP* sort have no tree. Use *Merge flat faces*.
+- `unsplit.py` tells the tools apart by the material numbers. Ours start at 0, no other file we saw does.
+- Details and numbers: [the plan](../plans/bin-import.md#3-unsplit-exact-reversal).
+
+### What to know
+
+- **The exporter does not write custom normals yet.** An imported model that is exported again gets Blender's vertex
+  normals.
+- The joint number is kept as the object property `dark_joint`. The exporter does not read it yet. It takes the number
+  from the name.
+- A material of the scene is reused only if its values are the same as in the file. Otherwise a new one is made.
+- Textures are searched in `txt` and `txt16` beside the file, with any extension. Blender cannot read GIF files, so a
+  GIF gives a placeholder.
+- Faces with a colour instead of a texture keep the colour. An export writes them as textured faces.
+- Vhots are named `vhot<ID>`.
+- An object `bbox` appears only if the box in the file is not simply the box of the mesh.
 
 ## The .bin writer and its limits
 
