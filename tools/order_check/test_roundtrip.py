@@ -134,6 +134,17 @@ class Look(unittest.TestCase):
         code, out = check(self.model, "--rays")
         self.assertEqual(bin_look.check_pose(self.model, TOOL, [0.0]), out.strip().splitlines()[-1])
 
+    @unittest.skipUnless(os.path.exists(TOOL), "build tools/order_check first")
+    def test_every_pair_the_tool_counts_as_wrong_has_a_real_eye_position(self):
+        # three quads in a ring that do not touch: the relaxed cut rule leaves all three whole
+        model_ir = ir("cyclic_quads")
+        for relaxed, pairs in ((None, 0), (bsp_adapter.RELAXED_STEPS[0], 3)):
+            res, rep = bsp_adapter.build(model_ir, mode="full", strategy="greedy", relaxed=relaxed)
+            self.assertEqual(rep["cut_rule"], 1.0 if relaxed else 0.0)
+            model = bin2json.convert(bsp_encode.encode(model_ir, res))
+            self.assertIn(f"wrong pairs {pairs} ", check(model, "--rays")[1])
+            self.assertEqual(len(bin_look.wrong_pairs(model, 10.0)), pairs)
+
 
 if __name__ == "__main__":
     unittest.main()

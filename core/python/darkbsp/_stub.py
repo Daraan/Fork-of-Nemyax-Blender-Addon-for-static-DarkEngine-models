@@ -207,9 +207,11 @@ def build(mesh, options=None):
     report = {
         "ok": False, "built": False, "backend": "stub", "version": VERSION, "mode": o.mode,
         "strategy_used": "none", "seed": o.seed, "restarts_done": 0,
+        "cut_rule": 0.0,  # input order is kept: params.cut_rule is not applied
         "traversal": {f: getattr(o.traversal, f) for f in T.Traversal.__dataclass_fields__},
         "budgets": {"pgon_bytes": input_bytes, "pgon_limit": o.pgon_limit, "node_bytes": 0,
-                    "node_limit": o.node_limit, "verts": V, "vert_limit": 65535, "fits": False},
+                    "node_limit": o.node_limit, "verts": V, "vert_limit": 65535, "fits": False,
+                    "over_before_cuts": input_bytes > o.pgon_limit},
         "counts": _empty_counts(P, max_dev), "per_subobject": [],
         "timing_ms": {}, "self_check": None, "warnings": warnings, "errors": errors,
     }

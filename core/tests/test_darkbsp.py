@@ -333,6 +333,17 @@ class Report(unittest.TestCase):
         self.assertEqual(rep["traversal"]["name"], "H0")
         self.assertEqual(rep["counts"]["polys_in"], 17)
 
+    def test_the_cut_rule_is_echoed_and_an_unsorted_build_does_not_claim_it(self):
+        # the wrapper reads a missing or 0 echo as "this core ignored the rule"
+        for m in (load_model("mixed"), load_model("big_over_total"), quad_mesh([[(0, 0, 0), (1, 0, 0), (2, 0, 0)]])):
+            rep = darkbsp.build(m, none(params={"cut_rule": 1.0})).report
+            self.assertEqual(rep["cut_rule"], 0.0)
+            self.assertNotIn("ORDER_RELAXED", codes(rep["warnings"]))
+
+    def test_the_report_says_if_the_input_is_over_the_limit_before_any_cut(self):
+        for name, over in (("big_under", False), ("big_over_total", True)):
+            self.assertIs(darkbsp.build(load_model(name), none()).report["budgets"]["over_before_cuts"], over, name)
+
     def test_time_budget_above_the_cap_is_clamped_with_a_warning(self):
         r = darkbsp.build(quad_mesh([SQUARE]), none(time_budget_ms=500000))
         self.assertIn("TIME_BUDGET_CLAMPED", codes(r.report["warnings"]))
@@ -422,6 +433,44 @@ class NativeOrdering(unittest.TestCase):
             self.assertTrue(r.report["ok"], r.report["errors"])
             self.assertEqual(r.report["self_check"]["hard"], 0)
             self.assertLess(r.report["counts"]["cuts"], plain.report["counts"]["cuts"])
+
+    RELAXED = {"cut_rule": 1.0, "min_part": 0.0}
+
+    def relaxed_entries(self, rep):
+        return [w for w in rep["warnings"] if w["code"] == "ORDER_RELAXED"]
+
+    def test_the_relaxed_cut_rule_fits_a_model_and_warns_with_the_pairs(self):
+        m = load_model("foliage_cluster")
+        strict = darkbsp.build(m, darkbsp.Options(strategy="greedy")).report
+        self.assertEqual((strict["cut_rule"], self.relaxed_entries(strict)), (0.0, []))
+        limit = 8000  # the correct tree needs more, whatever the search
+        failed = darkbsp.build(m, darkbsp.Options(pgon_limit=limit)).report
+        self.assertEqual((failed["ok"], list(codes(failed["errors"])), failed["cut_rule"]), (False, ["PGON_BUDGET"], 0.0))
+        rep = darkbsp.build(m, darkbsp.Options(pgon_limit=limit, params=self.RELAXED)).report
+        self.assertTrue(rep["ok"], rep["errors"])
+        self.assertEqual((rep["errors"], rep["cut_rule"]), ([], 1.0))
+        entry, = self.relaxed_entries(rep)
+        self.assertIs(type(entry["pairs"]), int)
+        self.assertGreater(entry["pairs"], 0)
+        self.assertGreater(len(entry["polys"]), 1)
+        self.assertTrue(set(entry["polys"]) <= set(range(50)))
+        self.assertGreater(rep["self_check"]["hard"], 0)
+
+    def test_a_relaxed_build_that_is_still_too_big_fails_on_the_size_alone(self):
+        rep = darkbsp.build(load_model("foliage_cluster"), darkbsp.Options(pgon_limit=2000, node_limit=100, params=self.RELAXED)).report
+        self.assertEqual((rep["ok"], set(codes(rep["errors"])), rep["cut_rule"]), (False, {"PGON_BUDGET", "NODE_BUDGET"}, 1.0))
+        self.assertEqual(len(self.relaxed_entries(rep)), 1)
+        # not built at all
+        rep = darkbsp.build(quad_mesh([[(0, 0, 0), (1, 0, 0), (2, 0, 0)]]), darkbsp.Options(params=self.RELAXED)).report
+        self.assertEqual((rep["built"], rep["cut_rule"], self.relaxed_entries(rep)), (False, 1.0, []))
+
+    def test_a_relaxed_build_without_a_wrong_pair_says_zero(self):
+        # the wrapper prints "an unknown number" if the entry is missing
+        rep = darkbsp.build(load_model("crossing_planes"), darkbsp.Options(params=self.RELAXED)).report
+        self.assertEqual([(w["pairs"], w["polys"]) for w in self.relaxed_entries(rep)], [(0, [])])
+        self.assertTrue(rep["ok"])
+        unchecked = darkbsp.build(load_model("crossing_planes"), darkbsp.Options(params=self.RELAXED, self_check=False)).report
+        self.assertEqual(self.relaxed_entries(unchecked), [])
 
     def test_a_child_subobject_is_called_between_its_parents_faces(self):
         for joints in (False, True):

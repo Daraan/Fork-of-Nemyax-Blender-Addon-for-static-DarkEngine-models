@@ -81,6 +81,15 @@ pub struct Verdict {
     /// How many of `hard_total` are between polygons of two subobjects, or between a polygon
     /// and a split plane of another subobject. Judged with every joint at rest.
     pub cross_total: usize,
+    /// Pairs of polygons (drawn first, drawn later) for which an eye position exists from which
+    /// the first hides the second. Unlike `hard` this holds pairs only: a polygon that lies
+    /// across a split plane counts with those polygons beyond the plane that it can really be
+    /// drawn wrong against, and not at all if there are none. Each pair once; at most
+    /// `MAX_LISTED` are kept, `wrong_total` counts all.
+    pub wrong: Vec<(u32, u32)>,
+    pub wrong_total: usize,
+    /// Every polygon of those pairs, ascending.
+    pub wrong_polys: Vec<u32>,
     /// Violations beyond eps that the warp of the faces involved explains (core.md 8.1).
     pub band: usize,
     /// Broken structure: bad indices, a node reached twice, polygons in no list or in two.
@@ -97,6 +106,23 @@ fn dist(pl: &[f64; 4], p: &[f64; 3]) -> f64 {
     pl[0] * p[0] + pl[1] * p[1] + pl[2] * p[2] + pl[3]
 }
 
+/// The part of a convex polygon where side * dist > w.
+fn clip(pts: &[[f64; 3]], pl: &[f64; 4], side: f64, w: f64) -> Vec<[f64; 3]> {
+    let h: Vec<f64> = pts.iter().map(|x| side * dist(pl, x) - w).collect();
+    let mut out = Vec::new();
+    for i in 0..pts.len() {
+        let j = (i + 1) % pts.len();
+        if h[i] > 0.0 {
+            out.push(pts[i]);
+        }
+        if h[i] * h[j] < 0.0 {
+            let t = h[i] / (h[i] - h[j]);
+            out.push([0, 1, 2].map(|k| pts[i][k] + t * (pts[j][k] - pts[i][k])));
+        }
+    }
+    out
+}
+
 struct Check<'a> {
     m: &'a Model<'a>,
     t: &'a Traversal,
@@ -108,6 +134,8 @@ struct Check<'a> {
     plane_dev: HashMap<[u32; 4], f64>,
     seen_node: Vec<bool>,
     seen_poly: Vec<u32>,
+    /// Per polygon: in a pair of `Verdict::wrong`.
+    in_wrong: Vec<bool>,
     eps: f64,
     out: Verdict,
 }
@@ -122,29 +150,42 @@ impl<'a> Check<'a> {
         }
     }
 
-    /// i is drawn before j: wrong if i can hide j.
-    fn pair(&mut self, i: u32, j: u32) {
+    fn wrong(&mut self, i: u32, j: u32) {
+        self.out.wrong_total += 1;
+        self.in_wrong[i as usize] = true;
+        self.in_wrong[j as usize] = true;
+        if self.out.wrong.len() < MAX_LISTED {
+            self.out.wrong.push((i, j));
+        }
+    }
+
+    /// i is drawn before j: wrong if i can hide j. True if that is a hard violation.
+    fn pair(&mut self, i: u32, j: u32) -> bool {
         if self.t.zbuffer_opaque && !self.m.poly_translucent[i as usize] {
-            return;
+            return false;
         }
         let (pi, pj) = (self.w.plane[i as usize], self.w.plane[j as usize]);
         let behind = self.w.pts[j as usize].iter().map(|x| -dist(&pi, x)).fold(f64::MIN, f64::max);
         if behind <= self.eps {
-            return;
+            return false;
         }
         let front = self.w.pts[i as usize].iter().map(|x| dist(&pj, x)).fold(f64::MIN, f64::max);
         let depth = behind.min(front);
         if depth > self.eps + self.dev[i as usize] + self.dev[j as usize] {
             self.hard(i, j);
+            return true;
         } else if depth > self.eps {
             self.out.band += 1;
         }
+        false
     }
 
     fn within(&mut self, list: &[u32]) {
         for a in 0..list.len() {
             for b in a + 1..list.len() {
-                self.pair(list[a], list[b]);
+                if self.pair(list[a], list[b]) {
+                    self.wrong(list[a], list[b]);
+                }
             }
         }
     }
@@ -152,7 +193,62 @@ impl<'a> Check<'a> {
     fn cross(&mut self, first: &[u32], then: &[u32]) {
         for &i in first {
             for &j in then {
-                self.pair(i, j);
+                if self.pair(i, j) {
+                    self.wrong(i, j);
+                }
+            }
+        }
+    }
+
+    /// Two branches in an order nothing decides: a pair is wrong if either can hide the other.
+    fn unordered(&mut self, a: &[u32], b: &[u32]) {
+        for &i in a {
+            for &j in b {
+                let (ij, ji) = (self.pair(i, j), self.pair(j, i));
+                if ij || ji {
+                    self.wrong(if ij { i } else { j }, if ij { j } else { i });
+                }
+            }
+        }
+    }
+
+    /// Whether i can hide j from an eye strictly on side `side` of `pl`, where i is drawn first.
+    /// The eye lies on the ray from a point y of j through a point x of i, beyond x. It sees
+    /// both fronts if x is in front of j's plane and y behind i's. It gets to that side of `pl`
+    /// if x is there, or if y is on the other side and further from it than x.
+    fn hides_from(&self, i: u32, j: u32, pl: &[f64; 4], plane_dev: f64, side: f64) -> bool {
+        if self.t.zbuffer_opaque && !self.m.poly_translucent[i as usize] {
+            return false;
+        }
+        let (i, j) = (i as usize, j as usize);
+        let w = self.eps + self.dev[i] + self.dev[j];
+        let (x, y) = (clip(&self.w.pts[i], &self.w.plane[j], 1.0, w), clip(&self.w.pts[j], &self.w.plane[i], -1.0, w));
+        if x.is_empty() || y.is_empty() {
+            return false;
+        }
+        let high = x.iter().map(|p| side * dist(pl, p)).fold(f64::MIN, f64::max);
+        let low = y.iter().map(|p| side * dist(pl, p)).fold(f64::MAX, f64::min);
+        high > self.eps + plane_dev + self.dev[i] || (low < -(self.eps + plane_dev + self.dev[j]) && low < high)
+    }
+
+    /// The pairs across a split plane that can be drawn wrong. `back` is drawn first for an eye in
+    /// front of `pl`, `front` for an eye behind it. If neither polygon of a pair reaches over
+    /// the plane, no eye can see the wrong order.
+    fn across(&mut self, back: &[u32], front: &[u32], pl: &[f64; 4], plane_dev: f64) {
+        let over = |list: &[u32], side: f64| -> Vec<bool> {
+            list.iter().map(|&p| self.w.pts[p as usize].iter().any(|x| side * dist(pl, x) > self.eps + plane_dev + self.dev[p as usize])).collect()
+        };
+        let (back_over, front_over) = (over(back, 1.0), over(front, -1.0));
+        for (&b, &b_over) in back.iter().zip(&back_over) {
+            for (&f, &f_over) in front.iter().zip(&front_over) {
+                if !(b_over || f_over) {
+                    continue;
+                }
+                if self.hides_from(b, f, pl, plane_dev, 1.0) {
+                    self.wrong(b, f);
+                } else if self.hides_from(f, b, pl, plane_dev, -1.0) {
+                    self.wrong(f, b);
+                }
             }
         }
     }
@@ -248,8 +344,7 @@ impl<'a> Check<'a> {
                 let (a, b) = (self.branch(node, self.m.node_a[node]), self.branch(node, self.m.node_b[node]));
                 self.cross(&l, &a);
                 self.cross(&l, &b);
-                self.cross(&a, &b);
-                self.cross(&b, &a);
+                self.unordered(&a, &b);
                 [l, a, b].concat()
             }
             1 => {
@@ -267,6 +362,7 @@ impl<'a> Check<'a> {
                 let plane_dev = self.plane_dev.get(&[f[0], f[1], f[2], d_geo].map(f32::to_bits)).copied().unwrap_or(0.0);
                 self.contained(&back, &pl, plane_dev, -1.0);
                 self.contained(&front, &pl, plane_dev, 1.0);
+                self.across(&back, &front, &pl, plane_dev);
                 self.within(&before);
                 self.within(&after);
                 self.cross(&before, &back);
@@ -337,6 +433,7 @@ impl<'a> Check<'a> {
         if twice > 0 {
             self.out.structure.push(format!("{twice} polygon(s) are in more than one node list"));
         }
+        self.out.wrong_polys = (0..self.in_wrong.len() as u32).filter(|&p| self.in_wrong[p as usize]).collect();
         self.out
     }
 }
@@ -396,7 +493,7 @@ pub fn certify(m: &Model, t: &Traversal) -> Verdict {
     }
     let dev = (0..q).map(|p| plane_dev[&m.poly_plane[p].map(f32::to_bits)]).collect();
     let w = World::new(m, t.plane_d_sign);
-    let check = Check { m, t, w, cur: usize::MAX, dev, plane_dev, seen_node: vec![false; n], seen_poly: vec![0; q], eps: 0.0, out };
+    let check = Check { m, t, w, cur: usize::MAX, dev, plane_dev, seen_node: vec![false; n], seen_poly: vec![0; q], in_wrong: vec![false; q], eps: 0.0, out };
     // deep trees recurse deeply: run on a thread with a large stack
     std::thread::scope(|s| {
         std::thread::Builder::new()
