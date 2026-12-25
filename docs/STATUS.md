@@ -450,6 +450,17 @@ this).
   Package v7d attached (`dark_bin_testpkg_2026-12-25_v7d.zip`); user to compare v0 / v4 / v5.
   Side findings, C briefed to fix on core/bsp: order_check ray check on .bin always 0 (winding;
   pair check unaffected); shrub.json back faces dropped by mesh.validate (generator fix).
+- **C side fixes merged (a30cc20; core/bsp b538229 + 27837fd).** Ray check: raster.rs point-in-polygon
+  accepted only CCW; .bin is CW, so every ray missed. Fixed, tests added. v7 rays: 40 files 0, 8 subobject
+  files knob/door (known). Card models: each card side gets own vertices; 9 bench models had lost back faces
+  in Blender (banners, chandelier, fence, lantern, potted_plant, shrub, tree_tiers, twin_doors, window).
+  Bench unchanged except budgets.verts. **Verified by me:** core cargo 95, order_check 22+5, wheel,
+  test_darkbsp, test_roundtrip, regression 51/51, binreader, json 11/11, test_features, test_encode,
+  test_greedy; Blender 4.5.18 + 5.3.1 regression 51/51, test_greedy, test_operator 0 failed. All exit 0.
+- Package v7e attached (`dark_bin_testpkg_2026-12-25_v7e.zip`): those 9 models re-exported (f/p/x + blend),
+  replaces v7 files. All _f/_x: hard 0, ray errors 0.
+- **User verdict (2026-12-25):** doors_p and banners_p wrong (lamp always on top; expected for partial).
+  cyclic_p, cross, cube: all variants look identical. Joints and v7d not tested yet.
 
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
@@ -465,5 +476,5 @@ this).
 | B2 | done | none | `docs/research/algorithms.md` |
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
 | A  | done (S0 session, stopped) | cleanup/a 580a6d8 | merged into task branch |
-| C  | idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 74f2a6c | working: ray-check winding fix, shrub back faces |
+| C  | idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 27837fd | merged (a30cc20); idle |
 | D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper 676d032 | merged; idle |
