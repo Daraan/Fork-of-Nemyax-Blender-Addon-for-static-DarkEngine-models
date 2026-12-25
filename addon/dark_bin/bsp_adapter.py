@@ -170,6 +170,9 @@ def relaxed_line(report):
                 f" cut rule: face pairs drawn in the wrong order unknown ({relaxed_rule(step)})")
     w = next((w for w in report.get("warnings", []) if w.get("code") == "ORDER_RELAXED"), {})
     pairs = w.get("pairs", "an unknown number of")
+    if pairs == 0:  # ORDER_RELAXED comes on every cut_rule 1 report
+        return ("Order relaxed to fit the size limit: the self-check found no face pair drawn in"
+                f" the wrong order ({relaxed_rule(step)})")
     return (f"Order relaxed to fit the size limit: {pairs} face pairs may be drawn in the wrong"
             f" order ({relaxed_rule(step)})")
 
