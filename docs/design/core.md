@@ -768,6 +768,12 @@ of its area.
   773 with input order, 789 that way, 747 as built).
   - A child on a cycle is taken out of such a list and placed where the fewest faces are wrong
     (`place_child`, 5.4).
+  - Measured on the written files with 600 eyes and 64 x 64 rays, input order against outer later,
+    sizes equal. Wrong rays seen from outside / from inside the bounding box: DTrees 25384 to
+    24509 / 63548 to 61468; bottles_in_crate 910 to 891 / 268 to 419; subobjects 6496 to 4216 /
+    5477 to 8896; foliage_cluster 13003 to 13047 / 36868 to 36952. So it helps the view from
+    outside or changes nothing worth mentioning, at the cost of the view from inside a closed
+    shape. Wrong pairs never went up on the test and bench models.
   - The gain is small, because few faces are stuck: with greedy, 4 lists on foliage_cluster and 67
     on DTrees (`min_part` 0.05), each with 2 to 4 of them. Nearly all wrong pairs are between a
     face kept whole and the faces beyond the plane. Choosing the side of such a face by how far
