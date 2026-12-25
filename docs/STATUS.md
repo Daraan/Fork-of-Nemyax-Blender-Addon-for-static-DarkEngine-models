@@ -528,3 +528,4 @@ this).
 | C  | idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp (merged) | v5 core done |
 | D  | working, session:986a2000-640b-4c23-a231-adc45f750a05 | addon/wrapper | over_before_cuts + real-core ladder test |
 | E  | done, session:1b493131-19e1-4eb3-abfd-28137db121ed | docs/dev-guide (squash-merged) | developer guide |
+| F  | working (Fable high) | research/nonplanar | phase 1 only: research, measurements, DromEd files; no core changes. Phase 2 needs the user go, after C |
