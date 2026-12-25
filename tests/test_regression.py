@@ -9,6 +9,8 @@ Without Blender (stored IR -> writer -> bytes, stdlib only):
 
 Both modes compare against tests/fixtures/expected.txt: every listed case must give exactly the
 fixture bytes, or be rejected (BinLimitError) when listed as REJECT; no fixture may be unlisted.
+Inside Blender a child whose name has no number gets joint 0 where main's fixtures and the stored
+IR have -1: both are compared after cases.joint_default.
 """
 
 import glob
@@ -70,15 +72,16 @@ def load_ir(key):
         return json.loads(g.read())
 
 
-def check(key, want, ir):
+def check(key, want, ir, fixture=None):
     try:
         got = writer.build_bin(ir)
     except writer.BinLimitError as e:
         return "PASS" if want == "REJECT" else f"FAIL rejected: {e}"
     if want == "REJECT":
         return f"FAIL expected a reject, wrote {len(got)} bytes"
-    with open(os.path.join(FIXTURES, key + ".bin"), "rb") as f:
-        fixture = f.read()
+    if fixture is None:
+        with open(os.path.join(FIXTURES, key + ".bin"), "rb") as f:
+            fixture = f.read()
     if got == fixture:
         return "PASS"
     first = next((i for i, (a, b) in enumerate(zip(got, fixture)) if a != b), min(len(got), len(fixture)))
@@ -97,10 +100,13 @@ def run_blender(dump):
             ir, msg = export_bin.extract_ir(cases.options(sorting, overrides))
             assert ir is not None, msg
             ir = json.loads(json.dumps(ir))  # same types as the stored IR (tuples -> lists)
-            status = check(key, expected.get(key, "MISSING"), ir)
+            want = expected.get(key, "MISSING")
+            # children without a number: joint 0, main's fixtures have -1 (cases.joint_default)
+            status = check(key, want, ir, None if want in ("REJECT", "MISSING") or dump
+                           else cases.fixture_bin(key, writer))
             if dump:
                 dump_ir(key, ir)
-            elif status == "PASS" and ir != load_ir(key):
+            elif status == "PASS" and ir != cases.joint_default(load_ir(key)):
                 status = "FAIL bytes match but the IR differs from tests/fixtures/ir"
             results.append((key, status))
     results += [(k, "FAIL listed in expected.txt but not a case") for k in expected if k not in seen]

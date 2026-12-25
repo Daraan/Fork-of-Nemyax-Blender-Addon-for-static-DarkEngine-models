@@ -660,7 +660,8 @@ def subobject_ir(sub):
         "parent": sub.parent.index if sub.parent else None,
         "matrix": [list(row) for row in sub.matrix],
         "motion": {"type": MOTION_NAMES[sub.motion_type], "min": sub.min, "max": sub.max},
-        "joint": int(isjoint['number']) if isjoint else -1,
+        # a moving part without a number in its name: joint 0 (the lowest; parts may share a number)
+        "joint": int(isjoint['number']) if isjoint else (-1 if sub.parent is None else 0),
         "vhots": [{"id": i, "pos": list(p)} for i, p in sub.vhots],
         "vertices": [v.co[:] for v in bm.verts],
         "normals": [v.normal[:] for v in bm.verts],

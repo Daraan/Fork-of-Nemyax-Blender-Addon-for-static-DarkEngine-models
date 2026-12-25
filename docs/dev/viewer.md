@@ -24,16 +24,27 @@ Textures can be `.pcx` (tested), or `.gif`, `.tga`, `.tif`, `.lbm`, `.cel` (list
 |---|---|
 | arrows, or `i` `k` `j` `l` | turn the model |
 | `w` `s`, `a` `d`, `q` `e` | move the model; `+` / `-` zoom |
-| `m` | next draw mode: textured, solid (one colour per polygon), wireframe, texture page |
+| `m` | next draw mode: textured, solid (one colour per polygon), wireframe, a fourth step that looks like wireframe |
+| `[` | textures: perspective / linear. Linear draws polygons as triangle fans |
 | `` ` `` | reverse the drawing order |
 | `x` | move the joints: off, limits from the file, fixed range |
 | `7` | lighting on / full bright |
 | `1` `2`, `3` `4`, `5` `6` | light: harshness, heading, pitch |
 | `b` / `v` | background colour |
+| `r` | 640x480 or 800x600 |
+| `P` | screenshot `viewNNN.pcx` in the current folder |
 | `y` | extra information (vhots, light vectors, bounding box, UVs) |
 | `h` | next model, when several files were given |
 
 `View.exe -h` in a console prints the full list.
+
+## Higher resolution
+
+Put `res 800 600` in a text file `view.cfg` in the folder you start from. 1024x768 and 1600x1200 work too.
+Another file name: `View.exe -cNAME MODEL.bin`.
+
+Direct3D (full screen) is unstable and shows nothing more, so we do not use it. If you want it anyway, put
+`res 800 600` and then `display d3d 0` in the file, and leave out `-dd3d`. Higher sizes and the `r` key fail there.
 
 ## What to look at
 
@@ -47,7 +58,8 @@ Textures can be `.pcx` (tested), or `.gif`, `.tga`, `.tif`, `.lbm`, `.cel` (list
 Do not trust it for:
 
 - Glass. It is drawn opaque.
-- Polygons with more than 32 corners. They crash the viewer. That says nothing about NewDark.
+- Polygons with 32 corners or a few less. They can crash the viewer when the screen edge cuts them. More than 32
+  always do in the filled modes. That says nothing about NewDark.
 - Joints without a number (`@s01...` in the object name). They have no value of their own in the file, so
   the viewer may show them half open even at rest.
 
@@ -95,3 +107,17 @@ it sets the camera directly in the running program.
 
 It finds both known faults: `doors_f` v7e against the fixed file differs only with the doors open, seen from
 below. `banners_p` against `banners_f` differs seen from the post's side (`--views="-90,5"`).
+
+## Reading the program
+
+When a run cannot answer a question, `tools/viewer/disasm.py` shows the code. It runs nothing.
+
+```bash
+python -I tools/viewer/disasm.py --viewer PATH/View.exe --symbols "(?i)scrn|joint"
+python -I tools/viewer/disasm.py --viewer PATH/View.exe _CommandDispatch 404c80-404d00
+```
+
+- Where to start: `_AppMain@8` handles the keys, the table `_commands` names the `:` commands, `_md_...` draws models.
+- A line in `view.cfg` is run like a command typed after `:`.
+- The output is part of the program: keep it outside the repository.
+

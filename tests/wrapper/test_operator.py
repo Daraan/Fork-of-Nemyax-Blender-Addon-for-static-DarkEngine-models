@@ -85,8 +85,8 @@ def report():
 for name in ("cube_opaque", "mixed", "crossing_planes", "nested_glass_boxes", "subobjects",
              "subobjects_joints", "dtrees_3b_lod", "features", "features_off"):
     result, path = export(name)
-    with open(path, "rb") as f, open(os.path.join(cases.FIXTURES_DIR, name + ".none.bin"), "rb") as g:
-        same = f.read() == g.read()
+    with open(path, "rb") as f:  # main's fixture with joint 0 for unnumbered children
+        same = f.read() == cases.fixture_bin(name + ".none", export_bin.writer)
     lines = report()["lines"]
     text = "\n".join(lines)
     check(result == {"FINISHED"} and same, f"{name}: tree/none == {name}.none.bin")
@@ -317,6 +317,20 @@ if m and os.path.exists(ORDER_CHECK):
           f"dtrees order_check: wrong pairs = report pairs {m.group(1)}: {line.strip()}")
 else:
     print("[op] SKIP dtrees order_check (not built: cargo build --release in tools/order_check)")
+
+# 1f. joint numbers from the names: two parts may share one (they move together, e.g. a crane);
+# a moving part without a number gets 0, the root keeps -1. Written as such, not renumbered.
+objs = {o.name: o for o in load_model.build_scene(os.path.join(cases.MODELS_DIR, "subobjects.json"))}
+objs["arm"].name, objs["lever"].name = "@s03arm", "@s03lever"
+ir, msg = export_bin.extract_ir(cases.options("none"))
+joints = {s["name"]: s["joint"] for s in ir["subobjects"]} if ir else msg
+path = os.path.join(out_dir, "joints.bin")
+result = bpy.ops.export_scene.dark_bin(filepath=path, **cases.options("none"))
+with open(path, "rb") as f:
+    parms = [s["parm"] for s in export_bin.binreader.read_bin(f.read())["subobjects"]]
+check(joints == {"base": -1, "@s03arm": 3, "arma": 0, "armb": 0, "door": 0, "knob": 0, "@s03lever": 3}
+      and result == {"FINISHED"} and parms == [s["joint"] for s in ir["subobjects"]],
+      f"joints: shared number 3 kept, unnumbered parts 0, root -1: {joints}, file {parms}")
 
 # 2. legacy sort still reports
 by_name["cube_opaque"][0]()

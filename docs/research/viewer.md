@@ -15,7 +15,8 @@ Date: 2026-12-25. Branch `research/viewer`. How to use the program: [dev/viewer.
 - It has no depth test in its normal display. It walks the node tree exactly as `format.md` describes.
 - It repeats all six DromEd verdicts of the user that we compared (section 3).
 - It hides back faces by **both** tests: the stored plane and the corner order.
-- Triangle fans start at the **first stored corner**. The textured mode does not use a fan at all.
+- Triangle fans start at the **first stored corner**. The textured mode it starts in does not
+  use a fan at all; after `[` (linear) it does. Details: [nonplanar-view.md](nonplanar-view.md).
 - The shader (FLAT, GOURAUD, PHONG) is **not** in the polygon type. It is in the corner normals.
 - `trans` in the material is opacity. This agrees with our exporter.
 - Side finding: our exporter writes joint number -1 for moving parts without a number (section 8).
@@ -35,7 +36,7 @@ Date: 2026-12-25. Branch `research/viewer`. How to use the program: [dev/viewer.
   `.tif`, `.lbm` and `.cel` are accepted by **[code]**.
 - Versions: 3 and 4 load **[seen]**. Below 3 is rejected **[code]**.
 
-We did not run the Direct3D displays. They can switch the screen mode.
+Direct3D was tried later, with the user's permission (section 10).
 
 ## 3. Drawing order
 
@@ -66,8 +67,11 @@ Compared with the user's DromEd verdicts:
 - **Folded polygons [seen]:** `np_fold` at 100°: the merged polygons vanish as a whole when the stored plane turns away.
 - **Fan [seen]:** `np_crown` in solid mode: only piece 1 is right. The fan starts at the first stored corner.
 - **Textured mode [seen]:** no piece of `np_crown` is right. The outline is filled as if it were convex.
-- **Direct3D [code]:** a triangle fan from the first corner. Whether it also tests the corner order is open.
-- **Corner limit [seen]:** 32 corners work. Every size we tried from 33 to 128 crashes the software renderer.
+  After `[` (linear textures) it is a fan like in solid mode.
+- **Direct3D [seen]:** `np_cull` hides the same pieces as the software display (front and back view), and
+  `np_crown` has the same shapes. So: both tests, and a fan from the first stored corner.
+- **Corner limit [seen]:** 32 corners work until the screen edge cuts the polygon: that adds corners.
+  Every size we tried from 33 to 128 crashes the filled modes. Wireframe still draws 64.
 - **Merged round shapes [seen]:** `np_ball_m` has gaps in its outline in textured mode. `np_cyl_m` looks fine.
 
 For the non-planar plan: this program is one more reason to keep faces planar and convex. It does not
@@ -140,7 +144,22 @@ It cannot decide for NewDark:
 Its answers to the first two groups are a good first guess, because NewDark comes from the same code base.
 The DromEd probes stay necessary.
 
-## 10. Not checked
+## 10. Direct3D
 
-- Direct3D displays, `.cmp` files, slide joints in a picture.
+Run on 2026-12-26, then stopped at the user's request: the display takes over the whole screen and interrupts
+work. **Not worth repeating.** It gave no new answer, and it is not NewDark's renderer.
+
+- **Start [seen]:** `-dd3d` gives 640x480. It needs about 4 seconds. The desktop came back after every run,
+  also after crashes.
+- **Resolution [seen]:** a command file with `res 800 600` and then `display d3d 0`, without `-dd3d`, gave
+  800x600 in 3 of 4 starts. The fourth stopped with "Failed to load device texture from sysmem texture".
+  1024x768 and 1600x1200 crashed or quit. So did the `r` key.
+- **Unstable [seen]:** some starts show an "Assertion Failed" box about texture memory. Cancel ignores it.
+- **Textures [seen, one file]:** textured mode drew our placeholder textures black. Solid mode works.
+- **Screenshot [seen]:** the `P` key writes `viewNNN.pcx`, also in Direct3D.
+
+## 11. Not checked
+
+- In Direct3D: depth buffer (`zd3d`), corner limit, translucency.
+- `.cmp` files, slide joints in a picture.
 - Drag and drop itself. A start with a full path from another folder worked, which should be the same.
