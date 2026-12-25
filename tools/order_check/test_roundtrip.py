@@ -129,6 +129,11 @@ class Look(unittest.TestCase):
         self.assertEqual(len(order), len(set(order)))
         self.assertLess(len(order), len(self.model["polygons"]))
 
+    def test_a_face_that_starts_with_three_corners_on_one_line_has_a_normal(self):
+        pts = [[0, 0, 1], [1, 0, 1], [2, 0, 1], [2, 2, 1], [0, 2, 1]]
+        self.assertEqual(bin_look.face_normal(pts), [0, 0, 1])
+        self.assertEqual(bin_look.face_normal(pts[::-1]), [0, 0, -1])
+
     @unittest.skipUnless(os.path.exists(TOOL), "build tools/order_check first")
     def test_the_posed_check_at_rest_is_the_plain_check(self):
         code, out = check(self.model, "--rays")
