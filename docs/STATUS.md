@@ -495,6 +495,10 @@ this).
   (C: 26 of 60 random placements). **User approved the fix (2026-12-25), C does it.** C is under review:
   send C nothing until C messages the orchestrator, then brief. **User (2026-12-25): "outer faces later" shall be built too, after the fix** (C, rule in relaxed lists).
 
+- **D merged 6703cb2**, verified: wrapper suite, Blender 4.5.18 + 5.3.1 exit 0. Real-core DTrees ladder fits at
+  step 3, about 18-23 s total at the 5 s budget (D's timing).
+- Bug (E): installing a zip over an old one keeps the old core (same wheel version). D fixing in tools/.
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
