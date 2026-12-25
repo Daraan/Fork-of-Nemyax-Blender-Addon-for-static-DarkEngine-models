@@ -461,6 +461,10 @@ this).
   replaces v7 files. All _f/_x: hard 0, ray errors 0.
 - **User verdict (2026-12-25):** doors_p and banners_p wrong (lamp always on top; expected for partial).
   cyclic_p, cross, cube: all variants look identical. Joints and v7d not tested yet.
+- **User verdict (2026-12-25, later):** mixedvg f/x ok, p lamp over solid (partial, expected). v7d: v0 and
+  v5 ok, v4 slightly off in a central plane. subobj/subjoint: f = x, p bad, knob by design. **doors: all
+  render incorrect in some way seen from below the door part** (checker: 0 pairs, 0 rays on v7e doors).
+  Asked: v7 or v7e files, what exactly is wrong. Asked approval for proposal (b) with v5 as fallback.
 
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
