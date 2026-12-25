@@ -407,7 +407,7 @@ as a fatal error, or as a plain message if it is a warning.
 | `SLIVER` | These polygons have fragments below 1 % of the face's area (section 8). `counts.slivers` counts the fragments. |
 | `EPSILON_BAND` | The certificate found violations only inside the thick plane. |
 | `SUBOBJECT_BASIS` | These subobjects have a `subobj_basis` that is not a rotation; it was used as given (3.2). |
-| `SUBOBJECT_MOTION` | These moving subobjects are ordered for their rest pose only: the volume their joint sweeps runs into a face of the parent (`polys`) or into another child (5.4). |
+| `SUBOBJECT_MOTION` | The volume the joint of these moving subobjects sweeps runs into a face of the parent (`polys`) or into another child (5.4). Two entries are possible, told apart by `msg`: ordered for every pose in which the subobject stays on its rest side of the faces in `polys`; or ordered for the rest pose only. |
 | `SUBOBJECT_UNORDERED` | For these subobjects no order against the parent's faces or the other children is right from every side, not even at rest: typically the child runs through a face. They are drawn where the builder's list put them, or after all polygons on a fork chain (5.4). |
 | `SUBOBJECT_ORDER` | The certificate found pairs of faces in two subobjects that are drawn in a wrong order (`self_check.cross_subobject`, joints at rest); `polys` = the faces. A warning, not an error: see below. |
 
@@ -804,8 +804,19 @@ The rule (for `greedy`, `lookahead`, `restarts`, `auto`):
   above 4096 points is replaced by its bounding box.
 - **When no order exists.** A sweep that runs into a face of the parent (the swept points cross
   the face's plane and no tested direction separates them from the face) or into another child
-  cannot be ordered. That child is then ordered for its **rest pose**, with the warning
-  `SUBOBJECT_MOTION`. If a subobject still ends with a child on a cycle that no plane resolves,
+  cannot be ordered as it is.
+  - *Into a face that has the child's rest pose on one side:* the swept volume is cut back to
+    that side of the face's plane (exactly: the points kept plus every crossing of the plane
+    between a point kept and a point cut off). The child is then ordered for every pose in
+    which it stays on that side. The face passed least far is taken first, and the test is
+    repeated until nothing is in the way. This is the usual case: a door that fits its frame
+    grazes the frame with a corner while it turns (the corner's radius is a little more than
+    the door's height), and must keep the order for the rest of its swing. Warning
+    `SUBOBJECT_MOTION` with the faces.
+  - *Into a face the child rests on both sides of, or into another child:* the child is
+    ordered for its **rest pose** only. Warning `SUBOBJECT_MOTION`, second wording.
+
+  If a subobject still ends with a child on a cycle that no plane resolves,
   all its moving children fall back to the rest pose and the build is redone once. A child that
   cannot be ordered even at rest (it runs through a face) gets `SUBOBJECT_UNORDERED`; several
   such children in one list hang on a fork chain as in the legacy layout.
@@ -821,11 +832,22 @@ between subobjects, joints at rest):
 The 21 left on subobjects are all between the door and its knob: the knob sticks through the
 door's face, which no order can draw right (`SUBOBJECT_UNORDERED`). With the joints passed, the
 arm and the lever get `SUBOBJECT_MOTION`: their turn dips 0.03 and 0.01 into the top of the
-base. The door slides clear and is ordered over its whole way.
+base, so they are ordered for every pose above it (same tree as for the rest pose, 412 node
+bytes). The door slides clear and is ordered over its whole way.
+
+twin_doors (bench model: two leaves flush in a frame, each turning a quarter about its bottom
+edge) showed why the rest pose is not enough (DromEd, 2026-12-25, door open: the frame was
+painted over the leaf in front of it). A leaf's top corner passes 0.0025 into the lintel's
+bottom face. Ordered for the rest pose, the frame's outer faces came after the leaves in one
+list: 380 node bytes, right only when shut. With the sweep cut back at the lintel, planes
+along the posts and the lintel keep frame and leaves apart for every angle: 530 node bytes, no
+extra cut. `tests/children.rs` checks open poses with the certificate and the rays.
 
 Limits: the check of a sweep against a face tests 13 fixed directions and the normals of the
 child's faces, not every separating axis, so it can fall back to the rest pose where an order
 exists. A plane between a child and the faces around it is only found if it cuts none of them.
+In the poses where a child does pass the face that limits it (the door's corner in the lintel),
+the part beyond the face is drawn in the wrong order.
 The engine facts this rests on are listed in section 12.
 
 ### 5.5 Emission
@@ -874,7 +896,8 @@ every subobject is checked on its own, as before 2026-12-24.
   direction. The fork's own list is checked as a before-list.
 
 Violations between two subobjects are also counted apart (`cross_total`, the tool's "across
-subobjects"). Poses other than the rest pose are not checked.
+subobjects"). Poses other than the rest pose are not checked by the tool or the self-check; a
+test can pass the checker a model with the child's matrix turned (`tests/children.rs`).
 
 A pass proves the order correct for every viewpoint, under the traversal model and the occ()
 model. Violations are listed as pairs, in two classes: *hard* (violated by more than the band)

@@ -129,33 +129,99 @@ fn apart(a: &[V3], b: &[V3], dirs: &[V3], eps: f64) -> bool {
     })
 }
 
-/// Children whose swept volume cannot be ordered: it runs through a polygon of the parent
-/// (those are returned) or into another child. They are ordered for their rest pose instead.
+/// More point pairs than this across a plane: the volume is clipped as its bounding box.
+const MAX_PAIRS: usize = 1 << 20;
+
+/// Corner points of the part of the hull of `pts` on one side of a plane: `side` 1.0 keeps
+/// the front, -1.0 the back. Every point of the hull on the plane lies between two of `pts`
+/// on opposite sides, so those crossings and the points kept span exactly that part.
+fn clip(pts: &[V3], pl: &[f64; 4], side: f64) -> Vec<V3> {
+    let mut pts = pts.to_vec();
+    let split = |pts: &[V3]| -> (Vec<V3>, Vec<V3>) { pts.iter().partition(|p| side * dist(pl, p) >= 0.0) };
+    let (mut keep, mut cut) = split(&pts);
+    if keep.len() * cut.len() > MAX_PAIRS {
+        pts.truncate(0);
+        pts.extend(keep.iter().chain(&cut));
+        let (lo, hi) = pts.iter().fold(([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]), |(lo, hi), p| ([0, 1, 2].map(|k| lo[k].min(p[k])), [0, 1, 2].map(|k| hi[k].max(p[k]))));
+        pts = (0..8).map(|c| [0, 1, 2].map(|k| if c >> k & 1 == 0 { lo[k] } else { hi[k] })).collect();
+        (keep, cut) = split(&pts);
+    }
+    let mut out = keep.clone();
+    for a in &keep {
+        for b in &cut {
+            let (da, db) = (dist(pl, a), dist(pl, b));
+            let t = da / (da - db);
+            out.push([0, 1, 2].map(|k| a[k] + t * (b[k] - a[k])));
+        }
+    }
+    shrink(&mut out);
+    out
+}
+
+/// What stands in the way of the moving children (core.md 5.4).
+#[derive(Debug, Default, PartialEq)]
+pub struct Blocked {
+    /// Children ordered for their rest pose only, each with the parent's polygons its swept
+    /// volume runs through (none: it runs into another child).
+    pub at_rest: Vec<(u32, Vec<u32>)>,
+    /// Children whose swept volume was cut back to their rest side of these polygons of the
+    /// parent; `Volume::swept` holds what is left.
+    pub limited: Vec<(u32, Vec<u32>)>,
+}
+
+/// Finds the moving children whose swept volume cannot be ordered as it is: it runs through a
+/// polygon of the parent or into another child.
+///
+/// A polygon that has the child's rest pose on one side cuts the volume back to that side: the
+/// child is then ordered for every pose in which it stays there. A door that grazes its frame
+/// on the way keeps the rest of its swing. The polygon passed least far is tried first. A
+/// child that rests on both sides of a polygon in its way, or meets another child, is ordered
+/// for its rest pose.
+///
 /// `sets[s]`: the polygons of subobject s that take part in the ordering; `eps`: the thick
 /// plane's half-width per subobject; `dev`: the warp per polygon.
-pub fn blocked(m: &Mesh, vols: &[Volume], planes: &[[f32; 4]], sets: &[Vec<u32>], eps: &[f64], dev: &[f64]) -> Vec<(u32, Vec<u32>)> {
+pub fn blocked(m: &Mesh, vols: &mut [Volume], planes: &[[f32; 4]], sets: &[Vec<u32>], eps: &[f64], dev: &[f64]) -> Blocked {
     let s_count = m.subobjects.len();
     let fixed = fixed_directions();
-    let mut out: Vec<(u32, Vec<u32>)> = Vec::new();
+    let mut out = Blocked::default();
     let mut rest_only = vec![false; s_count];
     for c in 0..s_count {
-        let (Some(cloud), Ok(parent)) = (&vols[c].swept, usize::try_from(m.subobjects[c].parent)) else { continue };
+        let (Some(mut cloud), Ok(parent)) = (vols[c].swept.clone(), usize::try_from(m.subobjects[c].parent)) else { continue };
         let dirs: Vec<V3> = fixed.iter().chain(&vols[c].dirs).copied().collect();
-        let mut hit = Vec::new();
-        for &p in &sets[parent] {
-            let (pl, w) = (planes[p as usize].map(|x| x as f64), eps[parent] + dev[p as usize]);
-            // only a face whose plane the volume crosses is in the way
-            if !(cloud.iter().any(|x| dist(&pl, x) > w) && cloud.iter().any(|x| dist(&pl, x) < -w)) {
-                continue;
-            }
-            let face: Vec<V3> = m.loop_vertex[m.poly_loop_start[p as usize] as usize..m.poly_loop_start[p as usize + 1] as usize].iter().map(|&v| m.vertices[v as usize].map(|x| x as f64)).collect();
-            if !apart(&face, cloud, &dirs, w) {
-                hit.push(p);
-            }
+        let band = |p: u32| (planes[p as usize].map(|x| x as f64), eps[parent] + dev[p as usize]);
+        let in_the_way = |cloud: &[V3]| -> Vec<u32> {
+            let hit = |&&p: &&u32| {
+                let (pl, w) = band(p);
+                // only a face whose plane the volume crosses is in the way
+                if !(cloud.iter().any(|x| dist(&pl, x) > w) && cloud.iter().any(|x| dist(&pl, x) < -w)) {
+                    return false;
+                }
+                let face: Vec<V3> = m.loop_vertex[m.poly_loop_start[p as usize] as usize..m.poly_loop_start[p as usize + 1] as usize].iter().map(|&v| m.vertices[v as usize].map(|x| x as f64)).collect();
+                !apart(&face, cloud, &dirs, w)
+            };
+            sets[parent].iter().filter(hit).copied().collect()
+        };
+        let first = in_the_way(&cloud);
+        let (mut hits, mut limits) = (first.clone(), Vec::new());
+        while !hits.is_empty() {
+            // the side the child rests on, and how far the volume reaches past the plane
+            let passed = |&p: &u32| {
+                let (pl, w) = band(p);
+                let side = [1.0, -1.0].into_iter().find(|s| vols[c].rest.iter().all(|x| s * dist(&pl, x) >= -w) && vols[c].rest.iter().any(|x| s * dist(&pl, x) > w))?;
+                Some((cloud.iter().map(|x| -side * dist(&pl, x)).fold(0.0, f64::max), p, side))
+            };
+            let Some((_, p, side)) = hits.iter().filter(|p| !limits.contains(*p)).filter_map(passed).min_by(|a, b| a.0.total_cmp(&b.0)) else { break };
+            cloud = clip(&cloud, &band(p).0, side);
+            limits.push(p);
+            hits = in_the_way(&cloud);
         }
-        if !hit.is_empty() {
+        if !hits.is_empty() {
             rest_only[c] = true;
-            out.push((c as u32, hit));
+            out.at_rest.push((c as u32, first));
+        } else if !limits.is_empty() {
+            limits.sort_unstable();
+            vols[c].swept = Some(cloud);
+            out.limited.push((c as u32, limits));
         }
     }
     let now = |c: usize, rest_only: &[bool]| if rest_only[c] { &vols[c].rest } else { vols[c].swept.as_ref().unwrap_or(&vols[c].rest) };
@@ -170,13 +236,14 @@ pub fn blocked(m: &Mesh, vols: &[Volume], planes: &[[f32; 4]], sets: &[Vec<u32>]
                 for c in [a, b] {
                     if vols[c].swept.is_some() && !rest_only[c] {
                         rest_only[c] = true;
-                        out.push((c as u32, Vec::new()));
+                        out.at_rest.push((c as u32, Vec::new()));
                     }
                 }
             }
         }
     }
-    out.sort();
+    out.at_rest.sort();
+    out.limited.retain(|l| !rest_only[l.0 as usize]);
     out
 }
 
@@ -214,6 +281,22 @@ mod tests {
         assert!(hull.iter().all(|q| (q[1] * q[1] + q[2] * q[2]).sqrt() <= r / (FRAC_PI_4 / 2.0).cos() + 1e-12 && q[0] == p[0]));
         // a pose outside the range is outside the hull
         assert!(outside(&hull, &[p[0], -p[1], -p[2]]) > 0.1);
+    }
+
+    #[test]
+    fn clipping_keeps_exactly_the_part_of_the_hull_on_one_side() {
+        // a tetrahedron with its tip above the plane z = 1
+        let pts = [[0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [0.0, 4.0, 0.0], [0.0, 0.0, 4.0]];
+        let cut = clip(&pts, &[0.0, 0.0, 1.0, -1.0], -1.0);
+        assert!(cut.iter().all(|p| p[2] <= 1.0 + 1e-12), "{cut:?}");
+        // the cut face is the triangle (0,0,1) (3,0,1) (0,3,1): its corner (3,0,1) is in the part
+        // kept, and moving the tip straight down onto the plane would not give it
+        assert!(outside(&cut, &[3.0, 0.0, 1.0]) < 1e-9 && outside(&cut, &[0.0, 3.0, 1.0]) < 1e-9);
+        // nothing is added: a point outside the tetrahedron stays outside
+        assert!(outside(&cut, &[2.0, 2.0, 1.0]) > 0.1);
+        // the other side: the tip alone
+        let tip = clip(&pts, &[0.0, 0.0, 1.0, -1.0], 1.0);
+        assert!(tip.iter().all(|p| p[2] >= 1.0 - 1e-12) && outside(&tip, &[0.0, 0.0, 4.0]) < 1e-9 && outside(&tip, &[0.0, 0.0, 0.5]) > 0.1);
     }
 
     #[test]
