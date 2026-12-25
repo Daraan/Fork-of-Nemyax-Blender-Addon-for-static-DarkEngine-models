@@ -534,6 +534,63 @@ except RuntimeError as e:  # an operator's error report
     result = {"CANCELLED", str(e).strip().splitlines()[0]}
 check("CANCELLED" in result and not os.path.exists(path), f"empty material slot, no sort: refused {result}")
 
+
+def plane_mesh(name, mats, face_mats):
+    me = bpy.data.meshes.new(name)
+    me.from_pydata([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (2, 0, 0), (2, 1, 0)], [],
+                   [(0, 1, 2, 3), (1, 4, 5, 2)])
+    for m in mats:
+        me.materials.append(m)
+    for p, i in zip(me.polygons, face_mats):
+        p.material_index = i
+    obj = bpy.data.objects.new(name, me)
+    bpy.context.collection.objects.link(obj)
+    return obj
+
+
+def refused(names):
+    """Export with no sort; returns (result, path)."""
+    path = os.path.join(out_dir, names + ".bin")
+    try:
+        result = bpy.ops.export_scene.dark_bin(filepath=path, **cases.options("none"))
+    except RuntimeError as e:
+        result = {"CANCELLED", str(e).strip().splitlines()[0]}
+    return result, path
+
+
+# slots [empty, wood]: the face in the empty slot has no material, although slot number 0 exists
+# in the file's material list; refused, naming the object
+load_model.clear_scene()
+plane_mesh("EmptyFirst", [None, material("wood2")], [0, 1])
+result, path = refused("empty_first")
+check("CANCELLED" in result and not os.path.exists(path) and any("EmptyFirst" in r for r in result),
+      f"slots [empty, wood], face in the empty slot: refused naming the object {result}")
+# an object without any slot next to one with a material: refused too
+load_model.clear_scene()
+plane_mesh("Wooden", [material("wood3")], [0, 0])
+bare = plane_mesh("Bare", [], [0, 0])
+bare.location.x = 3
+result, path = refused("bare")
+check("CANCELLED" in result and any("Bare" in r for r in result) and not any("Wooden" in r for r in result),
+      f"object without material next to one with: refused naming it {result}")
+# a material only modifier faces use (Solidify rim, material offset 1) is collected and written
+load_model.clear_scene()
+obj = plane_mesh("Rim", [material("stone"), material("rimwood")], [0, 0])
+mod = obj.modifiers.new("solid", "SOLIDIFY")
+mod.thickness, mod.material_offset_rim = 0.2, 1
+ir, msg = export_bin.extract_ir(cases.options("none"))
+names = [m["name"] for m in ir["materials"]] if ir else []
+rim = sum(p["mat"] == names.index("rimwood") for p in ir["subobjects"][0]["polygons"]) if "rimwood" in names else 0
+check(ir is not None and names == ["stone", "rimwood"] and rim == 6,
+      f"Solidify rim material collected: {msg} {names}, {rim} rim faces")
+result, path = refused("rim")
+check(result == {"FINISHED"} and os.path.exists(path), f"Solidify rim material: written {result}")
+# a scene without any material keeps working (every face material 0, the file's default)
+load_model.clear_scene()
+plane_mesh("NoMats", [], [0, 0])
+result, path = refused("no_mats")
+check(result == {"FINISHED"} and os.path.exists(path), f"scene without materials: written {result}")
+
 # 5. darkbsp missing: clean refusal
 saved = sys.modules.get("darkbsp")
 sys.modules["darkbsp"] = None  # import darkbsp -> ImportError

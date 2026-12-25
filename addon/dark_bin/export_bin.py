@@ -126,15 +126,13 @@ SRC_LAYER = "dark_src"  # int face layer: index into face_src, only when face_sr
 
 
 def get_mesh(obj, materials, face_src=None, triangulate=()): # and tweak materials
-    mat_slot_lookup = {}
-    for i in range(len(obj.material_slots)):
-        maybe_mat = obj.material_slots[i].material
-        if maybe_mat and (maybe_mat in materials):
-            mat_slot_lookup[i] = materials.index(maybe_mat)
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    mat_slot_lookup = {}  # slots of the evaluated object: modifiers may add materials
+    for i, slot in enumerate(obj.evaluated_get(depsgraph).material_slots):
+        if slot.material and (slot.material.original in materials):
+            mat_slot_lookup[i] = materials.index(slot.material.original)
     bm = bmesh.new()
-    #bm.from_object(obj, bpy.context.scene)
-    # Old code gave depsgraph wanted error just inserted not sure what this is about.
-    bm.from_object(obj, bpy.context.evaluated_depsgraph_get())
+    bm.from_object(obj, depsgraph)
     if face_src is not None:
         # Remember (object, face index) per face. Face indices are those of the evaluated mesh:
         # equal to the user's faces only without topology-changing modifiers.
@@ -158,6 +156,8 @@ def get_mesh(obj, materials, face_src=None, triangulate=()): # and tweak materia
             f.material_index = mat_slot_lookup[orig_mat]
             for c in f.loops:
                 c[uvs].uv[1] = 1.0 - c[uvs].uv[1]
+        else:  # no material: only in a model without any (extract_ir refuses the others)
+            f.material_index = 0
     return bm
 
 
@@ -384,18 +384,23 @@ def prep_subs(all_objs, materials, use_origin, sorting, face_src=None, triangula
 
 
 def gather_materials(objs):
-    """Materials used by the objects' polygons: first use over objects (name order), then
-    slot order. Empty slots are skipped (main crashed on them later)."""
-    ms = {}
+    """(materials, names): the materials of the objects' evaluated faces (modifiers included),
+    first use over objects (name order), then slot order; and the names of the objects with a
+    face that has no material (empty slot, or no slot at all)."""
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    ms, missing = {}, []
     for o in objs:
-        mat_indexes = set()
-        for f in o.data.polygons:
-            mat_indexes.add(f.material_index)
-        slots = o.material_slots
-        for mi in sorted(mat_indexes):
+        ev = o.evaluated_get(depsgraph)
+        used = sorted({f.material_index for f in ev.to_mesh().polygons})
+        ev.to_mesh_clear()
+        slots = ev.material_slots
+        if any(mi >= len(slots) or not slots[mi].material for mi in used):
+            missing.append(o.name)
+        for mi in used:
             if mi < len(slots) and slots[mi].material:
-                ms[slots[mi].material] = None
-    return list(ms)
+                # the original: an evaluated copy can miss a custom property set since the last update
+                ms[slots[mi].material.original] = None
+    return list(ms), missing
 
 
 def get_objs_toexport(export_filter):
@@ -650,7 +655,10 @@ def extract_ir(options, face_ids=None, triangulate=()):
     objs = get_objs_toexport(options['export_filter'])
     if not objs:
         return None, "Nothing to export."
-    materials = gather_materials(objs)
+    materials, no_material = gather_materials(objs)
+    if materials and no_material:  # never by the raw slot number: that is another material
+        return None, ("Faces of " + ", ".join(no_material) + " have no material (empty material"
+                      " slot, or no slot). Assign a material to them. Export cancelled.")
     face_src = [] if face_ids is not None else None
     root_sub, bbox = prep_subs(
         objs,
@@ -674,12 +682,6 @@ def extract_ir(options, face_ids=None, triangulate=()):
     ir["subobjects"][0]["matrix"] = [[float(i == j) for j in range(4)] for i in range(4)]
     for s in subs:
         s.mesh.free()
-    # get_mesh keeps the slot number of a face whose slot gives no material of the file
-    count = max(1, len(materials))
-    bad = [s["name"] for s in ir["subobjects"] if any(p["mat"] >= count for p in s["polygons"])]
-    if bad:
-        return None, ("Faces of " + ", ".join(bad) + " use a material slot that is empty or used "
-                      "only by a modifier's faces. Assign a material to them. Export cancelled.")
     if options.get('fix_zero_normals', writer.FIX_ZERO_NORMALS):
         ir = writer.fix_zero_normals(ir)
     # before any BSP build, so the tree contains the copies; face_ids follow the copies
