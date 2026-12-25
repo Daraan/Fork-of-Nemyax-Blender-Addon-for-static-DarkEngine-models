@@ -506,6 +506,11 @@ this).
   tests/README.md. Proposal: viewport split-plane overlay (not approved).
 - C is in its own code review (9 findings, fixes uncommitted); user talks to it. Still send C nothing until it messages.
 
+- **C review fixes merged b32ccdc**, verified: core 113, wrapper suite, Blender 4.5.18 + 5.3.1 exit 0; order_check
+  one unreproduced failure (29/1, then 8 clean runs; suspect shared temp file in cli.rs, told C). Zip rebuilt.
+- Briefed: C foliage-child fix then outer-faces-later; D material slots. E follow-up after C's task 2: tree_tiers
+  examples in results.md, tools.md, docs-media.md, export_variants.py are stale. v5 files tiers_r0, chandel_r0 obsolete.
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
