@@ -529,6 +529,13 @@ this).
   option (check against F's planned 'Flat only' export option); exporter may write custom normals; no GIF; no
   metadata record; samples searched online (441 public fan-mission models in %TEMP%). Not approved to build yet.
 
+- **H View.exe merged** (docs/research/viewer.md, docs/dev/viewer.md). View.exe (1998, not NewDark) repeats 6 of the
+  user's DromEd verdicts; checks order and joints quickly. Shader not in polygon type; >32 corners crashes it.
+- Possible exporter bug (H): a moving child without @sNN in its name is written with joint -1; View.exe then reads
+  outside its joint table and shows doors half open. Not confirmed for DromEd. Fix not approved.
+- F planar_tol: root cause = warp margin also used for unrelated faces. F implementing B (report pairs + faces);
+  C (cut more, changes sizes) is the user's call.
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
@@ -548,4 +555,4 @@ this).
 | E  | done, session:1b493131-19e1-4eb3-abfd-28137db121ed | docs/dev-guide (squash-merged) | developer guide |
 | F  | working, session:4aa942af-033e-4804-b991-96248415b661 | research/nonplanar | planar_tol silent-wrong-picture fix (user: C is archived, another session does it) |
 | G  | done, session:88c8f80e-b7cc-4e77-94c4-576506726cd6 | plan/bin-import (merged) | plan complete; implementation not approved |
-| H  | working (Opus high) | research/viewer | user-supplied View.exe (.bin renderer): inspect, run, what it tells; binary stays out of the repo |
+| H  | done, session:70fd15ae-18df-4a55-9fcc-753321b3d5d1 | research/viewer (merged) | View.exe findings + guide |
