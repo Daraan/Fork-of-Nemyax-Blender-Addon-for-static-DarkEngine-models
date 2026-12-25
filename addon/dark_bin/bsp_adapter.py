@@ -129,7 +129,9 @@ def build(ir, mode=None, strategy="auto", time_budget_s=5.0, preset="H0",
         params["sweep_planes"] = float(sweep_planes)
     params.update(relaxed or {})  # keys omitted on the first build: default output unchanged
     options = bsp.Options(mode=mode or bsp.DEFAULT_MODE, strategy=strategy,
-                          time_budget_ms=round(budget * 1000), planar_tol=float(planar_tol),
+                          time_budget_ms=round(budget * 1000),
+                          # Blender's float32 0.1 is a little over the core's limit
+                          planar_tol=min(float(planar_tol), MAX_PLANAR_TOL),
                           traversal=bsp.Traversal(name=preset, **PRESETS[preset]),
                           params=params)
     mesh = bsp.Mesh(**mesh_buffers(ir, bsp.FLAG_TRANSLUCENT))

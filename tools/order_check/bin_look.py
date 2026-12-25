@@ -54,6 +54,11 @@ def unit(a):
     return [x / length for x in a]
 
 
+def face_normal(pts):
+    """Newell's method: the first three corners can lie on one line."""
+    return unit([sum(cross(sub(a, pts[0]), sub(b, pts[0]))[k] for a, b in zip(pts[1:], pts[2:])) for k in range(3)])
+
+
 def load(path):
     with open(path, "rb") as f:
         return bin2json.convert(f.read())
@@ -148,7 +153,7 @@ def paint(m, eye, size):
     """Rows of (r, g, b): the last drawn front face under each pixel."""
     owner = poly_subobject(m)
     world = [[to_root(m, owner[i], m["vertices"][v]) for v in p["verts"]] for i, p in enumerate(m["polygons"])]
-    normal = [unit(cross(sub(pts[1], pts[0]), sub(pts[2], pts[0]))) for pts in world]
+    normal = [face_normal(pts) for pts in world]
     rank = {p: i for i, p in enumerate(draw_order(m, eye))}
     fwd = unit(sub([0, 0, 0], eye))
     right = unit(cross(fwd, [0.0, 0.0, 1.0] if abs(fwd[2]) < 0.99 else [0.0, 1.0, 0.0]))
@@ -185,7 +190,7 @@ def wrong_pairs(m, seconds):
     """{(first drawn, later drawn): eye} for pairs in which the first hides the second."""
     owner, rnd, end = poly_subobject(m), random.Random(1), time.time() + seconds
     world = [[to_root(m, owner[i], m["vertices"][v]) for v in p["verts"]] for i, p in enumerate(m["polygons"])]
-    normal = [unit(cross(sub(pts[1], pts[0]), sub(pts[2], pts[0]))) for pts in world]
+    normal = [face_normal(pts) for pts in world]
 
     def reach(p, q):  # how far face q gets from face p's plane
         return max(abs(dot(normal[p], sub(x, world[p][0]))) for x in world[q])

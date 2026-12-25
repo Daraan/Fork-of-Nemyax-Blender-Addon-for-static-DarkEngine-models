@@ -165,18 +165,18 @@ def _view(name, buf, kind):
         mv = memoryview(buf)
     except TypeError:
         raise ValueError(f"darkbsp mesh: {name} is not a buffer") from None
-    if mv.ndim != 1 or not mv.c_contiguous:
-        mv = memoryview(mv.tobytes())  # copies; non-contiguous input is rare
     size = 1 if kind == "B" else 4
     fmt = mv.format.lstrip("@=<")
     if size == 4 and mv.itemsize == 1 and fmt in ("B", "b", "c"):
         if mv.nbytes % 4:
             raise ValueError(f"darkbsp mesh: {name}: {mv.nbytes} bytes is not a multiple of 4")
-        return memoryview(bytes(mv)).cast(kind)  # raw bytes are little-endian
+        return memoryview(mv.tobytes()).cast(kind)  # raw bytes are little-endian
     ok = ("f",) if kind == "f" else ("B", "b") if kind == "B" else ("I", "i", "L", "l")
     if mv.itemsize != size or fmt not in ok:
         raise ValueError(f"darkbsp mesh: {name}: buffer format {mv.format!r}, item size "
                          f"{mv.itemsize}; expected {'float32' if kind == 'f' else f'{size * 8}-bit integers'}")
+    if not mv.c_contiguous:
+        return memoryview(mv.tobytes()).cast(kind)  # copies; non-contiguous input is rare
     return mv.cast("B").cast(kind)
 
 

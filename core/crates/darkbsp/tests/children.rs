@@ -291,6 +291,25 @@ fn a_door_flush_in_its_frame_is_ordered_for_its_swing_and_not_only_shut() {
 }
 
 #[test]
+fn the_relaxed_rule_does_not_trade_a_childs_order_for_a_few_bytes() {
+    // small flaps among crossing cards: where greedy orders every flap, lookahead must too
+    for seed in [9, 20] {
+        let mut rng = darkbsp::strategy::Rng(seed);
+        let cards = darkbsp::generate::cards(14, seed);
+        let root: Vec<Vec<[f32; 3]>> = cards.vertices.chunks(4).map(|c| c.to_vec()).collect();
+        let flap = vec![vec![[-0.06, -0.06, -0.018], [0.06, -0.06, 0.018], [0.06, 0.06, 0.018], [-0.06, 0.06, -0.018]]];
+        let flaps: Vec<_> = (0..3).map(|_| (flap.clone(), at([0, 1, 2].map(|_| (1.8 * rng.unit() - 0.9) as f32)))).collect();
+        let m = family(&root, &flaps);
+        for s in [StrategyName::Greedy, StrategyName::Lookahead] {
+            let mut o = opts(Mode::Full, s);
+            o.time_budget_ms = 120_000;
+            o.params.insert("cut_rule".into(), 1.0);
+            assert_eq!(warned(&run(&m, &o), "SUBOBJECT_UNORDERED"), Vec::<u64>::new(), "seed {seed} {s:?}");
+        }
+    }
+}
+
+#[test]
 fn the_twin_doors_model_is_right_with_its_leaves_open() {
     let path = format!("{}/../../../bench/models/twin_doors.json", env!("CARGO_MANIFEST_DIR"));
     let (m, o) = (OwnedMesh::load(path).expect("bench model"), greedy());

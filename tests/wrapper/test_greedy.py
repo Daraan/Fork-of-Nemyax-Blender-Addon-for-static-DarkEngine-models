@@ -29,7 +29,7 @@ import re
 import subprocess
 import sys
 import tempfile
-from struct import pack
+from struct import pack, unpack
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -397,6 +397,10 @@ def main():
     print(f"darkbsp {darkbsp.version()} {darkbsp.BACKEND} from {darkbsp.__file__} ({where})")
     for name in ("cyclic_quads", "mixed", "foliage_cluster"):
         run(name, ir_for(name))
+
+    # Blender hands the slider's maximum over as float32: a little more than 0.1
+    _, rep = bsp_adapter.build(ir_for("cube_opaque"), planar_tol=unpack("<f", pack("<f", 0.1))[0])
+    check(rep["ok"], "planar_tol: the slider's maximum is accepted")
 
     ir = ir_for("crossing_planes", double_sided=True)
     res, rep, m, _ = run("dbl_cross", ir)
