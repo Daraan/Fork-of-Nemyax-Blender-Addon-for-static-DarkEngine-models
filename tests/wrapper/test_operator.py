@@ -524,6 +524,16 @@ ir = mat_ir(m, custom_props=False, bright_faces=False)
 check(ir["alpha"] == 1.0 and ir["emission"] == 0.0 and "bright" not in ir,
       f"custom_props / bright_faces off: {ir}")
 
+# a material name as texture name: without the number Blender adds to a copy, but only behind an
+# image extension
+for principled in (True, False):
+    for name, want in (("wood.gif", "wood.gif"), ("wood.gif.001", "wood.gif"), ("Wood.PNG.1000", "Wood.PNG"),
+                       ("wood.001", "wood.001"), ("wood.old.001", "wood.old.001"), ("a.gif.b", "a.gif.b")):
+        m = material(name, principled)
+        got = [mat_ir(m, node_texture=n)["name"] for n in (True, False)]
+        check(m.name == name and got == [want] * 2, f"material {name}, Principled {principled}: texture name {got}")
+        bpy.data.materials.remove(m)
+
 m = bpy.data.materials.new("no_tree")
 if m.node_tree is None:  # 4.5 only; 5.x always creates a node tree
     m["ILLUM"] = 0.4

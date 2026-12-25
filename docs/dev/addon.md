@@ -20,7 +20,7 @@ General options:
 | Option | Default | What it does |
 |---|---|---|
 | Use Alpha, Use Emission | on | Header flags: use the file's transparency and illumination values |
-| Use image instead of material name | on | Writes the Base Color image's name as the texture name |
+| Use image instead of material name | on | Writes the Base Color image's name as the texture name. Off, or without an image: the material name, without Blender's number after an image extension (`wood.gif.001` gives `wood.gif`) |
 | Double-sided (DBL) | on | Material property `DBL`: adds a turned copy of each face before the sort |
 | Unlit faces (bright) | on | Material property `bright`: writes unlit polygons |
 | TRANSP / ILLUM properties | on | Reads alpha and illumination from these properties if a material has no Principled BSDF |

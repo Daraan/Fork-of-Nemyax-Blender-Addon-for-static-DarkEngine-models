@@ -579,6 +579,8 @@ def material_ir(m, options):
     """Name, alpha, emission and flags of a material. Principled values as main read them;
     without a Principled-like shader (no 'Emission Color' input) the NewDark Toolkit custom
     properties TRANSP and ILLUM, as the WIP branch did (option 'custom_props')."""
+    # Blender numbers copies: the material wood.gif.001 still means the texture wood.gif
+    name = re.sub(r"(\.(gif|pcx|tga|png|dds|bmp|jpg))\.\d+$", r"\1", m.name, flags=re.IGNORECASE)
     shader = _surface_shader(m)
     shaders = shader.inputs if shader is not None else None
     if shaders is None or 'Emission Color' not in shaders:
@@ -586,10 +588,9 @@ def material_ir(m, options):
             alpha, emission = float(m.get('TRANSP', 1.0)), float(m.get('ILLUM', 0.0))
         else:  # main crashed here; the Principled defaults
             alpha, emission = 1.0, 0.0
-        ir = {"name": m.name, "alpha": alpha, "emission": emission,
+        ir = {"name": name, "alpha": alpha, "emission": emission,
               "transparent": 0.0 < alpha < 1.0}
     else:
-        name = m.name
         if options['node_texture'] and 'Base Color' in shaders:
             image_name = None
             input_links = shaders["Base Color"].links
