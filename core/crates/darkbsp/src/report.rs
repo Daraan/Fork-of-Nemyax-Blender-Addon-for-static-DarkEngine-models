@@ -253,7 +253,7 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
             opaque.push(polys.iter().filter(|p| !ordered(p)).copied().collect());
             let cuts_before = geo.cuts;
             let mut env = Env { geo: &mut geo, flags: m.poly_flags, eps: val.eps[s], subobject: s as u32, own_lists: o.traversal.own_lists,
-                                free_planes: param(o, "free_planes", 0.0) >= 1.0, sweep_planes: param(o, "sweep_planes", 0.0).clamp(0.0, 2.0) as u8, relaxed, stats: &mut stats };
+                                free_planes: param(o, "free_planes", 0.0) >= 1.0, sweep_planes: param(o, "sweep_planes", 0.0).clamp(0.0, 2.0) as u8, relaxed, outer: Vec::new(), stats: &mut stats };
             trees.push(strategy.build(set, &mut env));
             sub_cuts.push((geo.cuts - cuts_before) as u64);
         }

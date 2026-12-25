@@ -4,7 +4,7 @@
 //! before a farther one. It proves nothing; it catches what the occlusion model may miss.
 //!
 //! Eyes lie outside the subobject's bounding sphere, at 1.3 and 2.5 radii, on a Fibonacci
-//! sphere. A subobject is looked at together with the subobjects it calls, all joints at rest. Polygons are treated as flat on their stored planes and culled when back-facing.
+//! sphere, or (`raster_inside`) evenly spread in its bounding box. A subobject is looked at together with the subobjects it calls, all joints at rest. Polygons are treated as flat on their stored planes and culled when back-facing.
 //! Hits within a small margin of a polygon's outline are ignored.
 
 use std::collections::HashSet;
@@ -22,6 +22,9 @@ pub struct RasterVerdict {
     pub bad_views: usize,
     /// Rays on which some nearer polygon is drawn before a farther one.
     pub error_pixels: u64,
+    /// Those of them on which the nearest polygon is not the last one drawn: what is wrong even
+    /// where every face is opaque.
+    pub top_errors: u64,
     /// Distinct (nearer polygon that is drawn first, farther polygon drawn after it), sorted,
     /// at most `MAX_LISTED`.
     pub pairs: Vec<(u32, u32)>,
@@ -96,8 +99,25 @@ fn draw(m: &Model, w: &World, t: &Traversal, mut node: usize, eye: &V, depth: us
     }
 }
 
-/// Casts `size` x `size` rays from each of `views` eye points per subobject.
+/// Casts `size` x `size` rays from each of `views` eye points per subobject, all outside it.
 pub fn raster(m: &Model, t: &Traversal, views: usize, size: usize) -> RasterVerdict {
+    cast(m, t, views, size, false)
+}
+
+/// The same from eye points spread evenly inside the subobject's bounding box, with the rays
+/// going in all directions.
+pub fn raster_inside(m: &Model, t: &Traversal, views: usize, size: usize) -> RasterVerdict {
+    cast(m, t, views, size, true)
+}
+
+/// Point `k` of `n` spread evenly on the unit sphere (Fibonacci).
+fn on_sphere(k: usize, n: usize) -> V {
+    let z = 1.0 - (2 * k + 1) as f64 / n as f64;
+    let (ring, phi) = ((1.0 - z * z).sqrt(), k as f64 * 2.399963229728653);
+    [ring * phi.cos(), ring * phi.sin(), z]
+}
+
+fn cast(m: &Model, t: &Traversal, views: usize, size: usize, inside: bool) -> RasterVerdict {
     let q = m.poly_plane.len();
     let w = World::new(m, t.plane_d_sign);
     let (pts, plane) = (&w.pts, &w.plane);
@@ -129,11 +149,15 @@ pub fn raster(m: &Model, t: &Traversal, views: usize, size: usize) -> RasterVerd
         // warped faces is reported.
         let tol = 1e-4 * r + 2.0 * warp;
         for k in 0..views {
-            let z = 1.0 - (2 * k + 1) as f64 / views as f64;
-            let (ring, phi) = ((1.0 - z * z).sqrt(), k as f64 * 2.399963229728653);
-            let dir = [ring * phi.cos(), ring * phi.sin(), z];
+            let dir = on_sphere(k, views);
             let far = if k % 2 == 0 { 2.5 * r } else { 1.3 * r };
-            let eye = [0, 1, 2].map(|i| c[i] + far * dir[i]);
+            let eye = if inside {
+                // the additive sequence of the generalised golden ratio fills a box evenly
+                let step = [0.8191725133961645, 0.6710436067037893, 0.5497004779019703];
+                [0, 1, 2].map(|i| lo[i] + (0.5 + (k + 1) as f64 * step[i]).fract() * (hi[i] - lo[i]))
+            } else {
+                [0, 1, 2].map(|i| c[i] + far * dir[i])
+            };
             let mut order = Vec::new();
             draw(m, &w, t, root, &eye, 0, &mut order);
             for (i, &p) in order.iter().enumerate() {
@@ -141,14 +165,15 @@ pub fn raster(m: &Model, t: &Traversal, views: usize, size: usize) -> RasterVerd
             }
             let visible: Vec<usize> = order.iter().map(|&p| p as usize).filter(|&p| dist(p, &eye) > 0.0).collect();
             let fwd = dir.map(|x| -x);
-            let right = unit(&cross(&fwd, &if z.abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] }));
+            let right = unit(&cross(&fwd, &if dir[2].abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] }));
             let up = cross(&right, &fwd);
             let tan = 1.02 * r / (far * far - r * r).sqrt();
             let (mut bad, mut hits) = (false, Vec::new());
             for py in 0..size {
                 for px in 0..size {
+                    // from outside a grid over the bounding sphere, from inside all round
                     let (x, y) = (tan * ((2 * px + 1) as f64 / size as f64 - 1.0), tan * ((2 * py + 1) as f64 / size as f64 - 1.0));
-                    let rd = unit(&[0, 1, 2].map(|i| fwd[i] + x * right[i] + y * up[i]));
+                    let rd = if inside { on_sphere(py * size + px, size * size) } else { unit(&[0, 1, 2].map(|i| fwd[i] + x * right[i] + y * up[i])) };
                     hits.clear();
                     for &p in &visible {
                         let n = [plane[p][0], plane[p][1], plane[p][2]];
@@ -162,29 +187,31 @@ pub fn raster(m: &Model, t: &Traversal, views: usize, size: usize) -> RasterVerd
                         // On the inner side of every edge, whichever way round the vertices are
                         // listed: a .bin lists them clockwise seen from the front, the core's
                         // result counter-clockwise.
-                        let inside = [1.0, -1.0].iter().any(|turn| {
+                        let hit_it = [1.0, -1.0].iter().any(|turn| {
                             (0..poly.len()).all(|i| {
                                 let edge = sub(&poly[(i + 1) % poly.len()], &poly[i]);
                                 turn * dot(&cross(&edge, &sub(&hit, &poly[i])), &n) >= tol * dot(&edge, &edge).sqrt()
                             })
                         });
-                        if s > 0.0 && inside {
+                        if s > 0.0 && hit_it {
                             hits.push((s, p as u32));
                         }
                     }
                     hits.sort_by(|a, b| a.0.total_cmp(&b.0));
-                    let mut wrong = false;
+                    let (mut wrong, mut top) = (false, false);
                     for a in 0..hits.len() {
                         for b in a + 1..hits.len() {
                             let ((sn, near), (sf, far_poly)) = (hits[a], hits[b]);
                             let sensitive = !t.zbuffer_opaque || m.poly_translucent[near as usize];
                             if sf - sn > tol && sensitive && rank[near as usize] < rank[far_poly as usize] {
                                 wrong = true;
+                                top |= a == 0;
                                 pairs.insert((near, far_poly));
                             }
                         }
                     }
                     out.error_pixels += wrong as u64;
+                    out.top_errors += top as u64;
                     bad |= wrong;
                 }
             }
