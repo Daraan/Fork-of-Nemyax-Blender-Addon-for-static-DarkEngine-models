@@ -68,7 +68,7 @@ def to_ir(model, use_trans=True, use_illum=True):
             motion["type"] = "rotate"  # main: a child without a constraint rotates (limits 0)
         subs.append({
             "name": s["name"], "parent": parent, "matrix": s["matrix"], "motion": motion,
-            "joint": -1, "vhots": s["vhots"], "vertices": vs,
+            "joint": -1 if parent is None else 0, "vhots": s["vhots"], "vertices": vs,
             "normals": [_normalise(a) for a in acc],
             "polygons": [{"v": p["v"], "mat": p["mat"], "uv": [[u, 1.0 - v] for u, v in p["uv"]],
                           "normal": n} for p, n in zip(s["polygons"], normals)],

@@ -1,6 +1,8 @@
 """Export cases shared by capture_fixtures.py and test_regression.py (run inside Blender)."""
 
 import glob
+import gzip
+import json
 import os
 
 import bpy
@@ -23,6 +25,27 @@ FEATURES_OFF = {"double_sided": False, "bright_faces": False, "custom_props": Fa
 
 # Real model: one small tree from DTrees292.blend (leaves + trunk LODs of tree "3b").
 DTREES_KEEP = {"3bLeavesLod2", "3bTrunkLod"}
+
+
+def joint_default(ir):
+    """The IR with joint 0 for every child whose name has no number. The fixtures are main's
+    output, which writes -1 there; the exporter writes 0 (user, 2026-12-25). Root unchanged."""
+    ir = json.loads(json.dumps(ir))
+    for s in ir["subobjects"]:
+        if s["parent"] is not None and s["joint"] == -1:
+            s["joint"] = 0
+    return ir
+
+
+def stored_ir(key):
+    with gzip.open(os.path.join(FIXTURES_DIR, "ir", key + ".json.gz"), "rb") as g:
+        return json.loads(g.read())
+
+
+def fixture_bin(key, writer):
+    """Expected bytes of fixture `key`: rebuilt by `writer` from the stored IR with joint_default.
+    test_regression's plain-Python run checks that the stored IR gives the fixture bytes."""
+    return writer.build_bin(joint_default(stored_ir(key)))
 
 
 def _json(name):

@@ -76,6 +76,15 @@ Materials:
 
 If a step fails, no file is written.
 
+## Joint numbers
+
+Every child object is a moving part (it rotates unless it has a *Limit Location* constraint). The
+number in its name is its joint: `@s03arm` is joint 3. The first number after `@` counts.
+
+- Several parts may share a number. They then move together, for example the parts of a crane.
+- A part without a number in its name gets joint 0, the lowest.
+- The root part keeps -1.
+
 ## Report and warnings
 
 The panel shows the last export. The system console shows the same lines in full length.
