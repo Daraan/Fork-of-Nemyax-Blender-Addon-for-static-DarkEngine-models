@@ -11,8 +11,8 @@ Two rules decide which matching pairs are real cuts:
   Exception: a cut can end at an existing vertex. Its pieces then keep a cut vertex at the other
   end of the edge, which no original face has, so _leftovers joins them.
 - "loose", for other tools (BSP.exe): the vertex order says nothing there. A join counts if a
-  corner lies on a straight line afterwards and the result is convex. Their files number the
-  materials from 1, ours from 0.
+  corner lies on a straight line afterwards and the result is convex. Our files
+  number the materials from 0, no other file we saw does (441 fan-mission models).
 """
 
 import math

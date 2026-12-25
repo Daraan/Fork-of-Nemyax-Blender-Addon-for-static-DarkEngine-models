@@ -180,7 +180,7 @@ What an import does (`import_bin.do_import`):
 - Files of other tools (BSP.exe): these tools leave fewer traces. Two pieces are joined only if a corner disappears
   in a straight edge. There is no proof that every join is right.
 - Files of the old *BSP* sort have no tree. Use *Merge flat faces*.
-- `unsplit.py` tells the tools apart by the material numbers. Ours start at 0, all others we saw start at 1.
+- `unsplit.py` tells the tools apart by the material numbers. Ours start at 0, no other file we saw does.
 - Details and numbers: [the plan](../plans/bin-import.md#3-unsplit-exact-reversal).
 
 ### What to know

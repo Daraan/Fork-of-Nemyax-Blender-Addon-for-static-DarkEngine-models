@@ -419,7 +419,7 @@ default. No question is open.
 ## 10. What was built, and what changed on the way
 
 - **Telling the tools apart:** by material numbers, not by counting blocked joins. That guess failed on uncut models of
-  our own. All 441 foreign models number their materials from 1, ours start at 0.
+  our own. Ours start at 0. None of the 441 foreign models does.
 - **A new case:** a cut can end at an existing vertex of another face. The vertex rule then refused a real cut
   (`twin_doors`, rotated). A second look at faces that still hold a cut vertex solves it.
 - **Results of the final code** (17 models): every variant and setting comes back completely, bit for bit, except
