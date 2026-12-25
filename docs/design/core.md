@@ -759,9 +759,20 @@ of its area.
   A set that no plane splits further becomes one list, although it may hold a cycle; `lookahead`
   charges it 37 bytes per conflict edge on a cycle (if a child subobject is on one, as much as
   without the rule: a child's order is not traded for bytes).
-- **List order is the usual one**: a valid draw order where one exists, ties and the members of a
-  cycle in input order. "Outer faces later" as the tie rule was measured with this cut rule on
-  DTrees (2026-12-25) and gained nothing: 5124 wrong rays against 5024 with input order.
+- **List order: outer faces later** (the user, 2026-12-25). In a list without a cycle the usual
+  valid order holds, ties in input order. Faces on a cycle have no right order; among them the
+  one with more faces of the subobject behind its plane is drawn later (`Env::outer`,
+  `Node::order`), ties in input order. It is a count, not a distance, so a decal and its wall tie
+  and the decal stays on top. The edges inside a cycle are ignored: breaking the cycle at the
+  innermost face and following the edges from there was worse than input order (DTrees, wrong rays
+  773 with input order, 789 that way, 747 as built).
+  - A child on a cycle is taken out of such a list and placed where the fewest faces are wrong
+    (`place_child`, 5.4).
+  - The gain is small, because few faces are stuck: with greedy, 4 lists on foliage_cluster and 67
+    on DTrees (`min_part` 0.05), each with 2 to 4 of them. Nearly all wrong pairs are between a
+    face kept whole and the faces beyond the plane. Choosing the side of such a face by how far
+    out it is, instead of by its centre, was tried in six variants and dropped: on DTrees all six
+    gave more wrong rays from outside (787 to 2089 against 747).
 - It applies to `greedy`, `lookahead`, `restarts` and `auto`. `none`, the baselines and the stub
   ignore it and echo `cut_rule` 0. Partial mode applies it to the translucent faces.
 - Termination: every candidate plane has a member on each side. A piece that a plane has cut lies
@@ -775,12 +786,12 @@ Measured with `auto`, 5 s, full mode. "Rays" = wrong ones of the bench's 48 × 4
 
 | Model | Rule 0: cuts, polygon / node bytes | Rule 1, `min_part` 0: cuts, bytes, wrong pairs, rays | Rule 1, `min_part` 0.05 |
 |---|---|---|---|
-| bottles_in_crate | 4, 2538 / 654 | 0, 2390 / 496, 24, 33 | same |
+| bottles_in_crate | 4, 2538 / 654 | 0, 2390 / 496, 24, 31 | same |
 | chandelier | 12, 2984 / 782 | 12, 2984 / 782, 0, 0 | same |
 | shrub | 26, 1850 / 622 | 22, 1702 / 614, 8, 31 | same |
 | tree_tiers | 8, 1060 / 228 | 8, 1060 / 228, 0, 0 | same |
-| foliage_cluster | 293, 12691 / 6958 | 142, 7104 / 4256, 1190, 426 | 119, 6253 / 3960, 1338, 626 |
-| dtrees_3b_lod | 4319, 188474 / 66708, over | 1067, 69128 / 30054, 127467, 707, **over** | 822, 60063 / 30414, 110035, 773, **fits** |
+| foliage_cluster | 293, 12691 / 6958 | 142, 7104 / 4256, 1190, 424 | 119, 6253 / 3960, 1338, 625 |
+| dtrees_3b_lod | 4319, 188474 / 66708, over | 1067, 69128 / 30054, 127414, 690, **over** | 822, 60063 / 30414, 109993, 747, **fits** |
 
 The other bench models (banners, fence, glass_table, lantern, potted_plant, twin_doors, window)
 come out the same under both rules with 0 wrong pairs. The rule does not pay on small models,
@@ -1032,8 +1043,8 @@ the two branches of a fork are drawn in file order.
   → reader → tool. It passes for `greedy` on six test models, the one with child subobjects
   included.
 - The raster check of 6.2 is `raster()` in `src/raster.rs`, in a smaller form than planned: eye
-  points on a Fibonacci sphere at 1.3 and 2.5 bounding radii (none inside the model, none per
-  split plane), a grid of rays instead of a rasteriser, no image output. For each ray it compares
+  points on a Fibonacci sphere at 1.3 and 2.5 bounding radii (`raster_inside()`: spread in the
+  bounding box instead; none per split plane), a grid of rays instead of a rasteriser, no image output. For each ray it compares
   the replayed draw order with the real depth order of the polygons hit. Hits within a small
   margin of a polygon's outline are ignored; without that, one grazing ray along the shared edge
   of two warped faces of DTrees was reported, a case the certificate counts as band, not hard.

@@ -85,6 +85,10 @@ pub struct Env<'a> {
     /// a face that lies on the plane, and only if the smaller piece holds at least this share of
     /// its area (`params.min_part`). Otherwise it stays whole. None: every straddler is cut.
     pub relaxed: Option<f64>,
+    /// Per input polygon, only under the relaxed cut rule: how many faces of the subobject lie
+    /// behind its plane. The more, the further out it is and the later it is drawn where no
+    /// order is right. Set by `conflict_driven` at the root.
+    pub outer: Vec<u32>,
     pub stats: &'a mut Stats,
 }
 
@@ -261,7 +265,7 @@ impl<'a> Node<'a> {
         // Every plane left runs through a child. Cut faces to give it a region of its own, if
         // that makes its order right, or if the faces need more planes anyway. Not under the
         // relaxed cut rule, which is there to save cuts.
-        if stop && child_cycle && node.candidates.is_empty() && env.relaxed.is_none() && (node.children_are_clear(env) || node.set_aside(env.geo).is_some()) {
+        if stop && child_cycle && node.candidates.is_empty() && env.relaxed.is_none() && (node.children_are_clear(env) || node.set_aside(env).is_some()) {
             node.add_child_planes(env);
         }
         node
@@ -309,20 +313,21 @@ impl<'a> Node<'a> {
     }
 
     /// For a set that no plane splits any further: the children on its cycles and everything
-    /// else, if one list of all would break the order of the faces. The faces then get their
-    /// own tree and the children are placed in it (`place_child`).
-    fn set_aside(&self, geo: &Geo) -> Option<(Vec<PolyId>, Vec<PolyId>)> {
+    /// else, if one list of all would break the order of the faces (always under the relaxed cut
+    /// rule). The faces then get their own tree and the children are placed in it
+    /// (`place_child`).
+    fn set_aside(&self, env: &Env<'_>) -> Option<(Vec<PolyId>, Vec<PolyId>)> {
         let held = |m: usize| self.child[m] && self.cyclic[m];
         if !(0..self.set.len()).any(held) {
             return None;
         }
         let all: Vec<usize> = (0..self.set.len()).collect();
-        let key = |i: usize| (geo.polys[self.set[i] as usize].src, self.set[i]);
+        let key = |i: usize| (env.geo.polys[self.set[i] as usize].src, self.set[i]);
         let mut rank = vec![0; all.len()];
         for (r, i) in self.graph.topo(&all, key).into_iter().enumerate() {
             rank[i] = r;
         }
-        let broken = all.iter().any(|&i| !held(i) && self.graph.succ[i].iter().any(|&j| !held(j as usize) && rank[j as usize] < rank[i]));
+        let broken = env.relaxed.is_some() || all.iter().any(|&i| !held(i) && self.graph.succ[i].iter().any(|&j| !held(j as usize) && rank[j as usize] < rank[i]));
         let ids = |kids: bool| all.iter().filter(|&&m| held(m) == kids).map(|&m| self.set[m]).collect();
         broken.then(|| (ids(true), ids(false)))
     }
@@ -498,9 +503,21 @@ impl<'a> Node<'a> {
     }
 
     /// The given members as polygon ids in a valid draw order (ties by source, then id).
-    pub fn order(&self, geo: &Geo, members: &[usize]) -> Vec<PolyId> {
-        let key = |i: usize| (geo.polys[self.set[i] as usize].src, self.set[i]);
-        self.graph.topo(members, key).into_iter().map(|i| self.set[i]).collect()
+    ///
+    /// Members on a cycle have none. Under the relaxed cut rule, which leaves such lists on
+    /// purpose, the order among them is then by `Env::outer` alone: outer faces are drawn later.
+    /// (Breaking the cycle at the innermost face and following the edges from there is worse:
+    /// one wrong step drags the rest along.)
+    pub fn order(&self, env: &Env<'_>, members: &[usize]) -> Vec<PolyId> {
+        let src = |i: usize| env.geo.polys[self.set[i] as usize].src;
+        let order = if env.relaxed.is_some() && members.iter().any(|&i| self.cyclic[i]) {
+            let succ = (0..self.graph.n).map(|i| self.graph.succ[i].iter().copied().filter(|&j| self.group[j as usize] != self.group[i]).collect()).collect();
+            let between = Graph { n: self.graph.n, cls: Vec::new(), succ, edges: 0 };
+            between.topo(members, |i| (env.outer.get(src(i) as usize).copied().unwrap_or(0), src(i), self.set[i]))
+        } else {
+            self.graph.topo(members, |i| (src(i), self.set[i]))
+        };
+        order.into_iter().map(|i| self.set[i]).collect()
     }
 
     /// Splits the middle by the candidate's plane, cutting the straddlers (those that the
@@ -562,6 +579,9 @@ pub fn conflict_driven(set: Vec<PolyId>, env: &mut Env<'_>, top: bool, stop: boo
     let node = Node::new(&set, env, stop);
     env.stats.census.seconds[0] += node.graph_seconds;
     env.stats.census.seconds[1] += t.elapsed().as_secs_f64() - node.graph_seconds;
+    if top && env.relaxed.is_some() {
+        env.outer = outerness(&set, env);
+    }
     if top {
         env.stats.conflict_edges += node.graph.edges;
         env.stats.cyclic_sccs += node.sccs;
@@ -626,7 +646,7 @@ pub fn conflict_driven(set: Vec<PolyId>, env: &mut Env<'_>, top: bool, stop: boo
     if node.candidates.is_empty() {
         // acyclic, or stuck
         if node.sccs > 0 {
-            if let Some((children, rest)) = node.set_aside(env.geo) {
+            if let Some((children, rest)) = node.set_aside(env) {
                 let alone = node.child.iter().filter(|&&c| c).count() == 1;
                 drop(node);
                 let mut tree = conflict_driven(rest, env, false, stop, pick);
@@ -641,7 +661,7 @@ pub fn conflict_driven(set: Vec<PolyId>, env: &mut Env<'_>, top: bool, stop: boo
             }
             stuck(&node, env);
         }
-        return Tree::List(node.order(env.geo, &all));
+        return Tree::List(node.order(env, &all));
     }
     let t = Instant::now();
     let chosen = pick(&node, env);
@@ -662,9 +682,9 @@ pub fn conflict_driven(set: Vec<PolyId>, env: &mut Env<'_>, top: bool, stop: boo
     env.stats.census.seconds[3] += t.elapsed().as_secs_f64();
     if neg.is_empty() || pos.is_empty() {
         stuck(&node, env);
-        return Tree::List(node.order(env.geo, &all));
+        return Tree::List(node.order(env, &all));
     }
-    let (before, after) = (node.order(env.geo, &node.before), node.order(env.geo, &node.after));
+    let (before, after) = (node.order(env, &node.before), node.order(env, &node.after));
     drop(node);
     Tree::Split {
         plane,
@@ -673,6 +693,20 @@ pub fn conflict_driven(set: Vec<PolyId>, env: &mut Env<'_>, top: bool, stop: boo
         before,
         after,
     }
+}
+
+/// `Env::outer` for the faces of `set`. A count, not a distance, so that a decal and the wall it
+/// lies on tie whatever the rounding, and keep their input order.
+fn outerness(set: &[PolyId], env: &Env<'_>) -> Vec<u32> {
+    let geo = &*env.geo;
+    let faces: Vec<&Poly> = set.iter().map(|&p| &geo.polys[p as usize]).filter(|p| geo.child(p).is_none()).collect();
+    let centres: Vec<V3> = faces.iter().map(|p| [0, 1, 2].map(|k| p.verts.iter().map(|&v| geo.pos[v as usize][k]).sum::<f64>() / p.verts.len() as f64)).collect();
+    let mut out = vec![0; geo.first_child as usize];
+    for f in faces {
+        let (plane, w) = (&geo.planes[f.src as usize], env.eps + geo.dev[f.src as usize]);
+        out[f.src as usize] = centres.iter().filter(|c| dist(plane, c) < -w).count() as u32;
+    }
+    out
 }
 
 /// Puts a child that no order fits into the tree of the other members, at the place where the
@@ -904,7 +938,7 @@ fn greedy_cost(set: &[PolyId], env: &mut Env<'_>, depth: usize) -> u64 {
         if node.sccs == 0 {
             return 0;
         }
-        return match node.set_aside(env.geo) {
+        return match node.set_aside(env) {
             Some((_, rest)) => {
                 drop(node);
                 UNCUTTABLE + greedy_cost(&rest, env, depth)
@@ -1048,7 +1082,7 @@ impl Strategy for Restarts {
             let base: &Geo = env.geo;
             let one = |i: usize| {
                 let (mut geo, mut stats) = (base.clone(), Stats::default());
-                let mut e = Env { geo: &mut geo, flags, eps, subobject, own_lists, free_planes, sweep_planes, relaxed, stats: &mut stats };
+                let mut e = Env { geo: &mut geo, flags, eps, subobject, own_lists, free_planes, sweep_planes, relaxed, outer: Vec::new(), stats: &mut stats };
                 let tree = if i == 0 {
                     conflict_driven(set.clone(), &mut e, true, true, &mut greedy_pick)
                 } else {

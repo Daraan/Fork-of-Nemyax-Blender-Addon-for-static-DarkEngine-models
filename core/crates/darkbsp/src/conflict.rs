@@ -153,7 +153,7 @@ impl Graph {
     /// A draw order of the nodes in `members` that respects every edge between them. Ties go
     /// to the smaller `key` (input order), so decals stay above their base. If the members
     /// hold a cycle, it is broken at the smallest key; the caller counts that as unresolved.
-    pub fn topo(&self, members: &[usize], key: impl Fn(usize) -> (u32, u32)) -> Vec<usize> {
+    pub fn topo<K: Ord + Copy>(&self, members: &[usize], key: impl Fn(usize) -> K) -> Vec<usize> {
         let mut inside = vec![false; self.n];
         for &i in members {
             inside[i] = true;
@@ -166,7 +166,7 @@ impl Graph {
                 }
             }
         }
-        let mut ready: BinaryHeap<Reverse<((u32, u32), usize)>> =
+        let mut ready: BinaryHeap<Reverse<(K, usize)>> =
             members.iter().filter(|&&i| indeg[i] == 0).map(|&i| Reverse((key(i), i))).collect();
         let mut done = vec![false; self.n];
         let mut out = Vec::with_capacity(members.len());
