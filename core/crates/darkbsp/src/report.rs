@@ -207,13 +207,14 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     let with_children = matches!(o.strategy, StrategyName::Auto | StrategyName::Greedy | StrategyName::Lookahead | StrategyName::Restarts)
         && param(o, "child_order", 1.0) >= 1.0;
     let ordered = |p: &&u32| o.mode == Mode::Full || m.poly_flags[**p as usize] & FLAG_TRANSLUCENT != 0;
-    let vols = if with_children { child::volumes(m, &val.planes) } else { Vec::new() };
-    // moving children whose sweep cannot be ordered are ordered for their rest pose
-    let mut at_rest: Vec<(u32, Vec<u32>)> = if with_children {
+    let mut vols = if with_children { child::volumes(m, &val.planes) } else { Vec::new() };
+    // A moving child whose sweep runs into the parent is ordered as far as the face it meets,
+    // or for its rest pose if that cannot be done.
+    let child::Blocked { mut at_rest, limited } = if with_children {
         let sets: Vec<Vec<u32>> = by_sub.iter().map(|polys| polys.iter().filter(ordered).copied().collect()).collect();
-        child::blocked(m, &vols, &val.planes, &sets, &val.eps, &val.dev)
+        child::blocked(m, &mut vols, &val.planes, &sets, &val.eps, &val.dev)
     } else {
-        Vec::new()
+        child::Blocked::default()
     };
 
     let attempt = |strategy: &dyn Strategy, at_rest: &[(u32, Vec<u32>)]| -> Built {
@@ -306,6 +307,14 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
         polys.sort_unstable();
         polys.dedup();
         warnings.push(sub_entry("SUBOBJECT_MOTION", &subs, &polys, "ordered for the rest pose only; the joint's sweep runs into a face of the parent or into another child"));
+    }
+    let limited: Vec<&(u32, Vec<u32>)> = limited.iter().filter(|l| at_rest.iter().all(|r| r.0 != l.0)).collect();
+    if !limited.is_empty() {
+        let subs: Vec<u32> = limited.iter().map(|l| l.0).collect();
+        let mut polys: Vec<u32> = limited.iter().flat_map(|l| l.1.clone()).collect();
+        polys.sort_unstable();
+        polys.dedup();
+        warnings.push(sub_entry("SUBOBJECT_MOTION", &subs, &polys, "the joint's sweep runs into a face of the parent; ordered for every pose in which the subobject stays on its rest side of that face"));
     }
     if !stats.children_stuck.is_empty() {
         let mut subs = stats.children_stuck.clone();

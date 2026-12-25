@@ -231,3 +231,74 @@ fn a_grandchild_counts_as_part_of_its_parent() {
     assert_eq!(before(&m), 0);
     assert_eq!(before(&family(&[wall], &[child])), 1);
 }
+
+/// A box with its six faces looking outward.
+fn cuboid(lo: [f32; 3], hi: [f32; 3]) -> Vec<Vec<[f32; 3]>> {
+    let mut out = Vec::new();
+    for axis in 0..3 {
+        let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+        for (at, flip) in [(hi[axis], false), (lo[axis], true)] {
+            let mut face: Vec<[f32; 3]> = [[lo[u], lo[v]], [hi[u], lo[v]], [hi[u], hi[v]], [lo[u], hi[v]]]
+                .iter()
+                .map(|c| {
+                    let mut p = [0.0; 3];
+                    (p[axis], p[u], p[v]) = (at, c[0], c[1]);
+                    p
+                })
+                .collect();
+            if flip {
+                face.reverse();
+            }
+            out.push(face);
+        }
+    }
+    out
+}
+
+/// The mesh with each listed child turned by an angle about its joint (its own x axis).
+fn posed(m: &OwnedMesh, turns: &[(usize, f32)]) -> OwnedMesh {
+    let mut m = m.clone();
+    for &(c, angle) in turns {
+        let (b, (s, co)) = (m.subobjects[c].basis, angle.sin_cos());
+        let rx = [[1.0, 0.0, 0.0], [0.0, co, -s], [0.0, s, co]];
+        m.subobjects[c].basis = [0, 1, 2].map(|i| [0, 1, 2].map(|j| (0..3).map(|k| b[i][k] * rx[k][j]).sum()));
+    }
+    m
+}
+
+#[test]
+fn a_door_flush_in_its_frame_is_ordered_for_its_swing_and_not_only_shut() {
+    // Two posts and a lintel; the leaf fills the opening and turns about its bottom edge. Its
+    // top corner grazes the lintel on the way (by 0.0025), so the swing does run into the
+    // lintel's bottom face. That must not cost the order against the posts and the lintel for
+    // every other angle (DromEd, 2026-12-25: the frame was painted over the open leaf).
+    let mut frame = cuboid([-1.2, -0.1, 0.0], [-1.0, 0.1, 2.2]);
+    frame.extend(cuboid([1.0, -0.1, 0.0], [1.2, 0.1, 2.2]));
+    frame.extend(cuboid([-1.0, -0.1, 2.0], [1.0, 0.1, 2.2]));
+    let hinge = Subobject { motion: 1, range: [0.0, std::f32::consts::FRAC_PI_2], ..at([0.0; 3]) };
+    let (m, o) = (family(&frame, &[(cuboid([-1.0, -0.1, 0.0], [1.0, 0.1, 2.0]), hinge)]), greedy());
+    let out = run(&m, &o);
+    for angle in [0.0, 0.3, 0.8, 1.2, 1.5] {
+        let open = posed(&m, &[(1, angle)]);
+        let v = check(&open, &out, &o);
+        assert!(v.hard_total == 0 && v.structure.is_empty(), "leaf at {angle}: {} hard, first {:?}", v.hard_total, v.hard.first());
+        assert_eq!(rays(&open, &out, &o).error_pixels, 0, "leaf at {angle}");
+    }
+    // the report still names the face that limits the swing: the lintel's bottom
+    assert_eq!(warned(&out, "SUBOBJECT_MOTION"), vec![1]);
+    assert_eq!(out.report["warnings"][0]["polys"], serde_json::json!([17]));
+    assert_eq!(count(&out, "cuts"), 0);
+}
+
+#[test]
+fn the_twin_doors_model_is_right_with_its_leaves_open() {
+    let path = format!("{}/../../../bench/models/twin_doors.json", env!("CARGO_MANIFEST_DIR"));
+    let (m, o) = (OwnedMesh::load(path).expect("bench model"), greedy());
+    let out = run(&m, &o);
+    for (left, right) in [(0.0, 0.0), (0.4, 0.4), (1.0, 1.0), (1.5, 1.5), (0.0, 1.2), (0.9, 0.3)] {
+        let open = posed(&m, &[(1, left), (2, right)]);
+        let v = check(&open, &out, &o);
+        assert!(v.hard_total == 0 && v.structure.is_empty(), "leaves at {left}, {right}: {} hard, first {:?}", v.hard_total, v.hard.first());
+        assert_eq!(rays(&open, &out, &o).error_pixels, 0, "leaves at {left}, {right}");
+    }
+}

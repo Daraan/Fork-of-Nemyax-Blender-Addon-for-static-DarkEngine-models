@@ -16,6 +16,7 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path[:0] = [HERE, os.path.join(REPO, "addon", "dark_bin"), os.path.join(REPO, "core", "python")]
 
 import bin2json  # noqa: E402
+import bin_look  # noqa: E402
 import bsp_adapter  # noqa: E402
 import bsp_encode  # noqa: E402
 
@@ -94,6 +95,44 @@ class RoundTrip(unittest.TestCase):
                 model_ir = ir(name)
                 res, _ = bsp_adapter.build(model_ir, mode="full", strategy="greedy")
                 self.assertEqual(ray_errors(bin2json.convert(bsp_encode.encode(model_ir, res))), 0)
+
+
+class Look(unittest.TestCase):
+    """bin_look.py: the node table, turned joints, the painter picture."""
+
+    def setUp(self):
+        self.model = bin_look.load(os.path.join(FIXTURES, "subobjects.none.bin"))
+
+    def test_the_node_table_has_one_line_per_node(self):
+        lines = bin_look.nodes(self.model)
+        self.assertEqual(len(lines), len(self.model["nodes"]))
+        self.assertTrue(lines[0].startswith("0 subobj a 0"), lines[0])
+
+    def test_a_quarter_turn_about_x_sends_the_childs_y_axis_to_where_its_z_axis_was(self):
+        before = self.model["subobjects"][1]["matrix"]
+        after = bin_look.turned(self.model, [1.5707963267948966])["subobjects"][1]["matrix"]
+        for r in range(3):
+            self.assertAlmostEqual(after[4 * r + 1], before[4 * r + 2])
+            self.assertAlmostEqual(after[4 * r + 2], -before[4 * r + 1])
+            self.assertEqual((after[4 * r], after[4 * r + 3]), (before[4 * r], before[4 * r + 3]))
+        self.assertEqual(bin_look.turned(self.model, [])["subobjects"], self.model["subobjects"])
+
+    def test_the_picture_shows_the_root_and_a_child_and_later_faces_lie_on_top(self):
+        rows = bin_look.paint(self.model, [3.0, -6.0, 4.0], 24)
+        seen = {px for row in rows for px in row}
+        self.assertEqual((len(rows), len(rows[0])), (24, 24))
+        self.assertIn((225, 225, 225), seen)                              # background
+        self.assertTrue(any(c[2] > c[0] for c in seen - {(225, 225, 225)}), seen)   # a root face
+        self.assertTrue(any(c[0] > c[2] for c in seen), seen)             # a child face
+        # the draw order holds front faces only, each once
+        order = bin_look.draw_order(self.model, [3.0, -6.0, 4.0])
+        self.assertEqual(len(order), len(set(order)))
+        self.assertLess(len(order), len(self.model["polygons"]))
+
+    @unittest.skipUnless(os.path.exists(TOOL), "build tools/order_check first")
+    def test_the_posed_check_at_rest_is_the_plain_check(self):
+        code, out = check(self.model, "--rays")
+        self.assertEqual(bin_look.check_pose(self.model, TOOL, [0.0]), out.strip().splitlines()[-1])
 
 
 if __name__ == "__main__":
