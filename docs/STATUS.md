@@ -487,6 +487,13 @@ this).
   a positive joint value unknown. Checker only so far.
 - **v5 core briefed to C** (2026-12-25, interface above).
 
+- **v5 core merged** (2026-12-25). Verified by me: core 108, order_check 30, wheel, core python, roundtrip,
+  wrapper suite, Blender 4.5.18 + 5.3.1: all exit 0. DTrees fits only at min_part 0.05 (C's numbers, not
+  rerun by me): 60063 polygon bytes, 7.9 % of face pairs may be wrong. Zip test files `dark_bin_v5.zip`;
+  no DromEd check yet. "Outer faces later" not built (no gain measured on DTrees): user's call.
+- Open bug (rule 0): a child subobject inside dense foliage can give SELF_CHECK_FAILED and cancel the export
+  (C: 26 of 60 random placements). Fix not approved yet.
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
@@ -501,6 +508,6 @@ this).
 | B2 | done | none | `docs/research/algorithms.md` |
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
 | A  | done (S0 session, stopped) | cleanup/a 580a6d8 | merged into task branch |
-| C  | working, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 61e3402 (merged) | v5 core side (cut_rule, min_part) |
-| D  | idle, session:986a2000-640b-4c23-a231-adc45f750a05 | addon/wrapper f5514fa (merged, review fixes, verified by orchestrator) | adopt an over-before-cut flag if C adds one |
+| C  | idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp (merged) | v5 core done |
+| D  | working, session:986a2000-640b-4c23-a231-adc45f750a05 | addon/wrapper | over_before_cuts + real-core ladder test |
 | E  | working, session:1b493131-19e1-4eb3-abfd-28137db121ed | docs/dev-guide | developer docs with screenshots and clips (user request 2026-12-25) |
