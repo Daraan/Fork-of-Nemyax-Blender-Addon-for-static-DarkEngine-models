@@ -191,7 +191,9 @@ pub fn blocked(m: &Mesh, vols: &mut [Volume], planes: &[[f32; 4]], sets: &[Vec<u
     for c in 0..s_count {
         let (Some(mut cloud), Ok(parent)) = (vols[c].swept.clone(), usize::try_from(m.subobjects[c].parent)) else { continue };
         let dirs: Vec<V3> = fixed.iter().chain(&vols[c].dirs).copied().collect();
-        let band = |p: u32| (planes[p as usize].map(|x| x as f64), eps[parent] + dev[p as usize]);
+        // a face's warp does not widen its plane for a child (core.md 8.1); a warp below eps is
+        // rounding and counts, as it always did
+        let band = |p: u32| (planes[p as usize].map(|x| x as f64), eps[parent] + if dev[p as usize] <= eps[parent] { dev[p as usize] } else { 0.0 });
         let in_the_way = |cloud: &[V3]| -> Vec<u32> {
             let hit = |&&p: &&u32| {
                 let (pl, w) = band(p);

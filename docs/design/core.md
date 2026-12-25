@@ -405,11 +405,11 @@ as a fatal error, or as a plain message if it is a warning.
 | `DEPTH_MODE_MISMATCH` | `traversal.depth` was set by hand and disagrees with `mode` (section 2). |
 | `TIME_BUDGET_CLAMPED` | `time_budget_ms` was above 120000 and was clamped. |
 | `TIME_BUDGET_REACHED` | `lookahead`, asked for by name or run as the search of `auto`, ran out of `time_budget_ms`; the rest of the tree was built with greedy picks (5.3). With `auto` it is reported even if greedy's own result was kept. |
-| `OFF_PLANE` | These faces are warped by more than ε but within `planar_tol`; they were kept. The order near them is right only up to their warp (8.1). |
+| `OFF_PLANE` | These faces are warped by more than ε but within `planar_tol`; they were kept. Each is ordered as if it were flat on its plane, so a pair with such a face is ordered right only up to its warp (8.1). |
 | `T_JUNCTION` | Cuts left T-vertices on these polygons (section 8): `polys` are the polygons that have a cut vertex inside one of their edges. `counts.t_junctions` counts the (vertex, edge) cases. |
 | `SLIVER` | These polygons have fragments below 1 % of the face's area (section 8). `counts.slivers` counts the fragments. |
 | `ORDER_RELAXED` | Only with `cut_rule` 1, then always and once (also when a budget error follows), if the self-check ran. `pairs` (integer, 0 possible) = pairs of written faces that may be drawn in the wrong order (6.1); `polys` = the faces in them. |
-| `EPSILON_BAND` | The certificate found violations only inside the thick plane: warped faces were kept, and the order is right only up to their warp (8.1). If the second pass of 8.1 finds pairs of faces that may be drawn in the wrong order, `msg` gives their number and `polys` their faces, without the faces that `ORDER_RELAXED` or `SUBOBJECT_ORDER` already name; otherwise `polys` is empty. |
+| `EPSILON_BAND` | The certificate found violations only inside the band of 8.1: warped faces that reach across a plane by less than their own warp. If the second pass of 8.1 finds pairs of faces that may be drawn in the wrong order, `msg` gives their number and `polys` their faces, without the faces that `ORDER_RELAXED` or `SUBOBJECT_ORDER` already name; otherwise `polys` is empty. |
 | `SUBOBJECT_BASIS` | These subobjects have a `subobj_basis` that is not a rotation; it was used as given (3.2). |
 | `SUBOBJECT_MOTION` | The volume the joint of these moving subobjects sweeps runs into a face of the parent (`polys`) or into another child (5.4). Two entries are possible, told apart by `msg`: ordered for every pose in which the subobject stays on its rest side of the faces in `polys`; or ordered for the rest pose only. |
 | `SUBOBJECT_UNORDERED` | For these subobjects no order against the parent's faces or the other children is right from every side, not even at rest: typically the child runs through a face. They are drawn where the fewest faces are wrong, or after all polygons on a fork chain (5.4). The order of the parent's own faces is not affected. |
@@ -1278,7 +1278,7 @@ values balance, and not rebuilding graph and ratings at every node.
 
 | Issue | Handling |
 |---|---|
-| Plane classification | Thick planes: a vertex is on the plane if its distance is at most ε (plus the warp of the two faces involved, 8.1). Automatic ε = max(1e-5 × bounding radius, a few f32 ulps at the model extent). f64 arithmetic on f32 inputs. A polygon straddles only with vertices beyond both +ε and −ε. |
+| Plane classification | Thick planes: a vertex is on the plane if its distance is at most ε (plus the polygon's own warp, 8.1). Automatic ε = max(1e-5 × bounding radius, a few f32 ulps at the model extent). f64 arithmetic on f32 inputs. A polygon straddles only with vertices beyond both +ε and −ε. |
 | Input precision | Blender stores coordinates as 32-bit floats, about 7 significant digits. The core reads exactly those values and computes in f64, so its own rounding is far below the input's. What is left is the input: ε covers f32 rounding, `planar_tol` covers faces that are warped in the model itself (8.1). |
 | Plane drift | Planes are fixed once per input polygon. Fragments inherit them. |
 | Cracks at cuts | Canonical edge direction and a shared vertex pool (3.4). |
@@ -1310,45 +1310,70 @@ default rests on this one model. 0 means strict (ε only); the accepted range is
 Convexity is tested on the polygon projected onto its plane. The core's test is the one that
 counts: the wrapper should not run a stricter test of its own before the call.
 
-**Classification: the vertices decide, inside a band that hides the warp.** A vertex of polygon B
-is on the plane of polygon A when its distance is at most
+**Classification: a warped face is placed as if it were flat.** A vertex of polygon B is on the
+plane of polygon A when its distance is at most
 
-> w(A, B) = ε + dev(A) + dev(B)
+> w(A, B) = ε + dev(B)
 
-The same w is used in occ() (5.1), in partitioning and in cutting; it replaces the plain ε
-everywhere. For flat faces it is ε. What it buys:
+Rule since 2026-12-26. Before it was ε + dev(A) + dev(B): the warp of A widened A's plane for
+every face near it, and faces inside that band got no cut and no order (the bug this replaces).
+A dev of at most ε counts on both sides as before, so a model without warped faces builds bit
+for bit as before.
 
+The same w is used in occ() (5.1), in partitioning and in cutting. For a flat B it is ε,
+whatever A is. What it gives:
+
+- A flat face is judged exactly against every plane, also against the plane of a warped face.
+  So two flat faces are always ordered exactly, however warped the faces around them are.
 - A polygon is always on its own plane, so the termination argument of 5.2 holds.
-- Vertices that a neighbour shares with a warped face A are on A's plane. Without that, every
-  neighbour would straddle A's plane and be cut into slivers.
 - A warped polygon classified with dev(B) of slack behaves like its flat projection, so a plane
-  crosses its outline at most twice and the convex cut stays valid.
+  crosses its outline at most twice and the convex cut stays valid. That is my reasoning, not a
+  proof: `internal.uncuttable` counts the cases where it fails, and is 0 on every model measured.
 - Cut vertices lie on real edges. A fragment is never further off the plane than its source, so
   it inherits the source's plane and dev, and nothing is tested again.
 
-**The price.** The order is right only up to the band, and the band does not bound the depth of
-an error (corrected 2026-12-25; the text before said "two surfaces closer together than w").
+There is no rule for faces that touch. A neighbour that shares a corner of A lying off A's plane
+is cut by A's plane like any other face (if it is flat), or counts as on it (if that corner is
+within its own warp). Tried and dropped, measured on the sphere below:
 
-- A polygon that reaches less than w across the plane of a warped face A counts as lying on one
-  side of it. It is not cut and gets no order against the faces on the other side. That holds for
-  every polygon near A's plane, not only for A's neighbours, and also for two flat faces.
-- Such a pair can be drawn in the wrong order however far apart the two faces are. What can show
-  is the strip that reaches across the plane, at most w deep.
+- The old band kept between faces that share a corner: most band cases are such neighbours, and
+  the simulated wrong pairs fell from 124 to 106 only.
+- No slack at all where a warped face crosses a plane cleanly: 544 cuts instead of 280, and the
+  same simulated picture (0.016 % against 0.018 % of the pixels).
+
+**The price.** A warped face B is ordered and cut as the flat polygon on its stored plane. Its
+real surface is up to dev(B) away from that.
+
+- A part of B that reaches less than dev(B) across a plane is not cut off, and B counts as lying
+  on one side.
+- So a pair with at least one warped face can be drawn in the wrong order. What can show is a
+  strip at most dev(B) deep, but the two faces can be far apart in depth.
+- Models with warped faces get more cuts than before, because their flat neighbours are now cut.
 - Simulated with the painter model H0 (section 2), not seen in DromEd, on a noisy sphere whose
-  triangles were merged into warped fans (190 faces,
-  `core/tests/fixtures/warped_rock.json`, `planar_tol` 0.1, worst dev 0.036): 0.08 % of
-  the pixels of 60 views show a farther face, up to 0.4 radius behind the right one. The same
-  sphere with warps inside the default 0.01: 3 pixels. So there is no safe value of `planar_tol`
-  above 0, only smaller strips.
-- With the DTrees numbers w is at most 0.016 units.
+  triangles were merged into warped fans (190 faces, `core/tests/fixtures/warped_rock.json`,
+  `planar_tol` 0.1, worst dev 0.036), 200 views:
+
+  | | old rule | this rule |
+  |---|---|---|
+  | pixels that show a farther face | 0.080 % | 0.018 % |
+  | wrong pairs seen | 248 | 107 |
+  | of them two flat faces | 12 | 0 |
+  | cuts | 107 | 280 |
+  | polygon / node bytes | 10113 / 3616 | 16394 / 6662 |
+
+  The same sphere with warps inside the default 0.01: 31 pixels before, 2 now. So there is no
+  safe value of `planar_tol` above 0, only smaller errors.
+- With the DTrees numbers w is at most 0.008 units.
 - Tolerated faces with dev > ε are listed in the `OFF_PLANE` warning, and `counts.max_off_plane`
   gives the largest dev.
 - An exact order needs flat faces: `planar_tol` 0, and triangulate what `NOT_PLANAR` then names.
 
 **The checker** measures dev itself, from the emitted vertices against each polygon's stored
-plane, and applies the same w. A split plane takes the dev of the polygons that store that plane.
-Violations inside w count as epsilon band, not as hard, so a tolerated face does not fail the
-self-check.
+plane, and applies the same w: a polygon may reach across a plane by ε plus its own dev. Its dev
+is the largest of all polygons that store the same plane, because the fragments of one face
+share the dev of the whole face. The warp of the face that owns the plane gives nothing.
+Violations between ε and w count as epsilon band, not as hard, so a tolerated face does not fail
+the self-check.
 
 **The second pass.** A band count above 0 is not left as a bare number:
 
@@ -1357,11 +1382,13 @@ self-check.
 - Its wrong pairs (6.1), minus those of the first pass, are the pairs the band lets through.
   `EPSILON_BAND` gives their number in `msg` and their faces in `polys` (faces that
   `ORDER_RELAXED` or `SUBOBJECT_ORDER` already name are left out).
-- The number is an upper count for flat faces: every pair an eye could see wrong, however thin
-  the strip. On the sphere above it names 3336 pairs and 188 of 190 faces; the simulation showed
-  124 pairs in 60 views.
-- It judges every face as flat on its stored plane. For a warped face that plane is only near the
-  surface, so pairs with a warped face can be missing or too many. Zero pairs is no proof.
+- Every such pair has at least one warped face: two flat faces are judged the same in both
+  passes.
+- The number is an upper count: every pair an eye could see wrong if each face were flat on its
+  stored plane, however thin the strip. On the sphere above it names 2934 pairs and 186 of 190
+  faces (old rule: 3336 and 188); the simulation showed 107 pairs in 200 views.
+- For a warped face the stored plane is only near the surface, so pairs with a warped face can
+  be missing or too many. Zero pairs is no proof.
 - `self_check.epsilon_band`, `self_check.hard` and `ok` are as before. The file is written.
 - The ray check (6.3) does not see these pairs: it skips hits closer than
   1e-4 r + 2 × (largest dev in the subobject) to an outline or to each other.

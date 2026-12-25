@@ -145,15 +145,29 @@ impl Geo {
         if self.child(poly).is_some() { &self.cloud } else { &self.pos }
     }
 
-    /// Half-width of the thick plane of input polygon `plane_src` for a polygon of source
-    /// `poly_src`: w = eps + dev(A) + dev(B). For flat faces it is eps (core.md 8.1).
-    pub fn band(&self, plane_src: u32, poly_src: u32, eps: f64) -> f64 {
-        eps + self.dev[plane_src as usize] + self.dev[poly_src as usize]
+    /// Half-width of the thick plane of a face for `poly` (core.md 8.1). `plane_dev`: the warp
+    /// of the face whose plane it is, 0 for a free plane.
+    ///
+    /// - eps, plus the plane's warp if that is below eps: rounding, not shape, and it counts as
+    ///   it always did.
+    /// - The polygon's own warp. A warped face is placed as if it were flat on its plane, so a
+    ///   corner within its warp of a plane counts as on that plane. This keeps the face on its
+    ///   own plane, and lets a saddle next to a plane almost parallel to it cross that plane at
+    ///   most twice, as its flat projection does.
+    /// - Nothing else. The warp of a face does not widen its plane for any other face, not
+    ///   even for a neighbour that shares a corner lying off the plane.
+    pub fn width(&self, plane_dev: f64, poly: &Poly, eps: f64) -> f64 {
+        eps + if plane_dev <= eps { plane_dev } else { 0.0 } + self.dev[poly.src as usize]
+    }
+
+    /// `width` for the plane of input polygon `plane_src` (or a free plane's id).
+    fn width_of(&self, plane_src: u32, poly: &Poly, eps: f64) -> f64 {
+        self.width(self.dev[plane_src as usize], poly, eps)
     }
 
     /// Per vertex: +1 in front of the plane, -1 behind, 0 on it.
     pub fn signs(&self, plane_src: u32, poly: &Poly, eps: f64) -> Vec<i8> {
-        self.signs_at(&self.planes[plane_src as usize], self.band(plane_src, poly.src, eps), poly)
+        self.signs_at(&self.planes[plane_src as usize], self.width_of(plane_src, poly, eps), poly)
     }
 
     /// `signs` against any plane, with half-width `w`.
@@ -170,7 +184,7 @@ impl Geo {
 
     /// FRONT | BACK bits of the polygon against the plane; 0 = on the plane.
     pub fn classify(&self, plane_src: u32, poly: &Poly, eps: f64) -> u8 {
-        let (pl, w) = (&self.planes[plane_src as usize], self.band(plane_src, poly.src, eps));
+        let (pl, w) = (&self.planes[plane_src as usize], self.width_of(plane_src, poly, eps));
         let (pos, mut c) = (self.points(poly), 0);
         for &v in &poly.verts {
             let d = dist(pl, &pos[v as usize]);
@@ -528,8 +542,47 @@ mod tests {
         g.planes[1] = [0.0, 0.0, 1.0, 0.0];
         g.dev[1] = 0.004;
         assert_eq!(g.classify(1, &g.polys[1].clone(), 1e-6), 0);
-        // and against the flat polygon 0's plane z = 0 it is on-plane too, not a straddler
+        // and against the flat polygon 0's plane z = 0 it is on-plane too, not a straddler:
+        // all of it is within its own warp of that plane
         assert_eq!(g.classify(0, &g.polys[1].clone(), 1e-6), 0);
+    }
+
+    #[test]
+    fn the_warp_of_a_face_does_not_widen_its_plane_for_another_face() {
+        // polygon 1 is warped by 0.004 around z = 0 (a saddle); polygon 0 is flat, 0.002 below
+        let mut g = geo(&[[0.0, 0.0, 0.004], [2.0, 0.0, -0.004], [2.0, 1.0, 0.004], [0.0, 1.0, -0.004]]);
+        (g.planes[1], g.dev[1]) = ([0.0, 0.0, 1.0, 0.0], 0.004);
+        for v in 0..4 {
+            g.pos[v][2] = -0.002;
+        }
+        g.planes[0] = [0.0, 0.0, 1.0, 0.002];
+        // before 2026-12-26 this was 0: anything within a face's warp lay on its plane
+        assert_eq!(g.classify(1, &g.polys[0].clone(), 1e-6), BACK);
+        // The saddle is 0.006 over the flat one's plane at two corners and 0.002 under it at the
+        // other two: four crossings, no clean cut at eps. Its own warp is its slack, and the
+        // two low corners count as on the plane.
+        assert_eq!(Geo::cut_plan(&g.signs_at(&g.planes[0], 1e-6, &g.polys[1])), None);
+        assert_eq!(g.classify(0, &g.polys[1].clone(), 1e-6), FRONT);
+        assert!(g.cut(0, 1, 1e-6, 0).is_none());
+        assert_eq!(g.uncuttable, 0);
+    }
+
+    #[test]
+    fn a_warped_face_is_cut_where_it_crosses_a_plane_by_more_than_its_warp() {
+        // polygon 1 stands in y = 0, warped by 0.004 in y, and crosses polygon 0 (z = 0) twice
+        let mut g = geo(&[[0.0, 0.004, -1.0], [2.0, -0.004, -1.0], [2.0, 0.004, 1.0], [0.0, -0.004, 1.0]]);
+        g.dev[1] = 0.004;
+        assert_eq!(g.classify(1, &g.polys[1].clone(), 1e-6), 0);
+        let (f, b) = g.cut(0, 1, 1e-6, 0).unwrap();
+        // the cut is made in the plane itself: each fragment is on one side
+        assert_eq!((g.classify(0, &g.polys[f as usize].clone(), 1e-6), g.classify(0, &g.polys[b as usize].clone(), 1e-6)), (FRONT, BACK));
+        // a corner 0.003 under the plane is within the face's warp of 0.004 and counts as on
+        // it; a corner 0.005 under it does not
+        g.pos[4][2] = -0.003;
+        g.pos[5][2] = 0.5;
+        assert_eq!(g.classify(0, &g.polys[1].clone(), 1e-6), FRONT);
+        g.pos[4][2] = -0.005;
+        assert_eq!(g.classify(0, &g.polys[1].clone(), 1e-6), FRONT | BACK);
     }
 
     #[test]

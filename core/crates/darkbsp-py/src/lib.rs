@@ -60,9 +60,9 @@ fn self_check(mesh: &Mesh, o: &Options, out: &mut Output) {
         epsilon: o.epsilon,
     };
     let v = certify(&model, &traversal);
-    // The band is an allowance, not a proof: a face that reaches less than the band across a
-    // warped face's plane got no order against the faces beyond it, however far away they are
-    // (core.md 8.1). The second pass, with no allowance, names the pairs that it lets through.
+    // The band is an allowance, not a proof (core.md 8.1). Only a warped face has one, as wide
+    // as its own warp: it is ordered as if it were flat on its plane. The second pass, with no
+    // allowance, names the pairs this can draw wrong.
     let (mut band_pairs, mut band_polys) = (0, Vec::new());
     if v.band > 0 {
         let flat = certify_flat(&model, &traversal);
@@ -111,9 +111,9 @@ fn self_check(mesh: &Mesh, o: &Options, out: &mut Output) {
     }
     if v.band > 0 {
         let msg = if band_pairs > 0 {
-            format!("{band_pairs} pair(s) of faces may be drawn in the wrong order, seen from some side: warped faces were kept, and the order is right only up to their warp")
+            format!("{band_pairs} pair(s) of faces may be drawn in the wrong order, seen from some side: one face of each pair is warped, and a warped face is ordered as if it were flat on its plane")
         } else {
-            format!("{} pair(s) are ordered only up to the warp of their faces", v.band)
+            format!("{} warped face(s) or fragment(s) are ordered as if they were flat on their plane", v.band)
         };
         r["warnings"].as_array_mut().unwrap().push(json!({ "code": "EPSILON_BAND", "polys": band_polys, "msg": msg }));
     }
