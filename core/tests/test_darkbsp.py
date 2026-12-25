@@ -540,5 +540,85 @@ class NativeOrdering(unittest.TestCase):
             self.assertEqual(getattr(a, f).tobytes(), getattr(b, f).tobytes(), f)
 
 
+def draw_order(r, eye):
+    """The output polygons in the order H0 draws them for `eye` (one subobject, no forks or calls)."""
+    out = []
+
+    def walk(n):
+        s, e, nb = r.node_list_start[n], r.node_list_start[n + 1], r.node_before[n]
+        if r.node_type[n] == 0:
+            out.extend(r.node_list[s:e])
+            return
+        a, b, c, d = r.node_plane[4 * n:4 * n + 4]
+        assert r.node_type[n] == 1 and (a, b, c), n
+        out.extend(r.node_list[s:s + nb])
+        front = a * eye[0] + b * eye[1] + c * eye[2] + d > 0
+        for child in (r.node_a[n], r.node_b[n])[::1 if front else -1]:
+            walk(child)
+        out.extend(r.node_list[s + nb:e])
+
+    walk(r.subobj_node[0] + 1)
+    return out
+
+
+def drawn_wrong(r, faces, margin=1e-3):
+    """Pairs of input faces, both exactly flat, that the result draws in the wrong order for
+    some eye. No tolerance band: a point x of the face drawn first lies `margin` in front of
+    the other face's plane, a point y of the other lies `margin` behind the first one's, and the
+    eye looks along y -> x from beyond x. It sees both fronts and x hides y."""
+    def plane(f):  # Newell
+        n = [sum((p[(k + 1) % 3] - q[(k + 1) % 3]) * (p[(k + 2) % 3] + q[(k + 2) % 3]) for p, q in zip(f, f[1:] + f[:1])) for k in range(3)]
+        size = math.hypot(*n)
+        n = [x / size for x in n]
+        return n + [-sum(n[k] * sum(p[k] for p in f) / len(f) for k in range(3))]
+
+    def dist(pl, p):
+        return pl[0] * p[0] + pl[1] * p[1] + pl[2] * p[2] + pl[3]
+
+    def beyond(pts, pl, side):  # centre of the part of a convex polygon where side * dist > margin
+        h = [side * dist(pl, p) - margin for p in pts]
+        part = []
+        for i in range(len(pts)):
+            j = (i + 1) % len(pts)
+            if h[i] > 0:
+                part.append(pts[i])
+            if h[i] * h[j] < 0:
+                t = h[i] / (h[i] - h[j])
+                part.append([pts[i][k] + t * (pts[j][k] - pts[i][k]) for k in range(3)])
+        return [sum(p[k] for p in part) / len(part) for k in range(3)] if part else None
+
+    planes = [plane(f) for f in faces]
+    flat = [max(abs(dist(pl, p)) for p in f) < 1e-6 for f, pl in zip(faces, planes)]
+    verts = [c for f in faces for c in f] + [r.new_vertices[i:i + 3] for i in range(0, len(r.new_vertices), 3)]
+    polys = [(q, r.poly_source[q], [verts[v] for v in r.loop_vertex[r.poly_loop_start[q]:r.poly_loop_start[q + 1]]])
+             for q in range(len(r.poly_source)) if flat[r.poly_source[q]]]
+    wrong = set()
+    for i, si, pi in polys:
+        for j, sj, pj in polys:
+            x = beyond(pi, planes[sj], 1) if si != sj else None
+            y = beyond(pj, planes[si], -1) if x else None
+            if y:
+                order = draw_order(r, [x[k] + 10 * (x[k] - y[k]) for k in range(3)])
+                if order.index(i) < order.index(j):
+                    wrong.add((si, sj))
+    return wrong
+
+
+@unittest.skipUnless(darkbsp.BACKEND == "native", "needs the native module")
+class WarpedFaces(unittest.TestCase):
+    """Warped faces that `planar_tol` keeps make the order near them inexact (core.md 8.1)."""
+
+    def test_a_pair_drawn_wrong_because_of_warped_faces_is_reported_with_its_faces(self):
+        with open(os.path.join(HERE, "fixtures", "warped_rock.json")) as f:
+            m = json.load(f)
+        faces = [[m["vertices"][i] for i in f] for f in m["faces"]]
+        r = darkbsp.build(quad_mesh(faces), darkbsp.Options(strategy="greedy", planar_tol=0.1))
+        wrong = drawn_wrong(r, faces)
+        # today's builder leaves such pairs; a builder that orders them right may drop this line
+        self.assertTrue(wrong, "the fixture no longer shows the effect")
+        named = {p for w in r.report["warnings"] if w["code"] == "EPSILON_BAND" for p in w["polys"]}
+        self.assertEqual({p for pair in wrong for p in pair} - named, set(), f"drawn wrong: {sorted(wrong)}")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

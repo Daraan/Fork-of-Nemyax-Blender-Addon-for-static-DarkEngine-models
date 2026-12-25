@@ -458,8 +458,21 @@ fn auto_eps(c: &Check, polys: &[u32]) -> f64 {
 }
 
 /// The static certificate. A verdict with `ok()` proves the draw order correct for every
-/// viewpoint, under `t` and the occlusion model of core.md 5.1.
+/// viewpoint, under `t` and the occlusion model of core.md 5.1, up to the warp of the faces:
+/// what only their warp explains is counted in `band` and is no violation (core.md 8.1).
 pub fn certify(m: &Model, t: &Traversal) -> Verdict {
+    run(m, t, true)
+}
+
+/// The certificate with no allowance for warp: every face is taken as flat on its stored plane.
+/// What `certify` counts in `band` is a violation here, so `wrong` holds the pairs that the
+/// band lets through. For a warped face the stored plane is itself only near the surface: a
+/// clean verdict proves nothing about the faces that are warped.
+pub fn certify_flat(m: &Model, t: &Traversal) -> Verdict {
+    run(m, t, false)
+}
+
+fn run(m: &Model, t: &Traversal, warp: bool) -> Verdict {
     let mut out = Verdict::default();
     let q = m.poly_plane.len();
     let n = m.node_type.len();
@@ -483,6 +496,9 @@ pub fn certify(m: &Model, t: &Traversal) -> Verdict {
     let own: Vec<f64> = (0..q)
         .map(|p| {
             let (a, b) = (m.poly_loop_start[p] as usize, m.poly_loop_start[p + 1] as usize);
+            if !warp {
+                return 0.0;
+            }
             m.loop_vertex[a..b].iter().map(|&v| dist(&plane[p], &pos[v as usize]).abs()).fold(0.0, f64::max)
         })
         .collect();
