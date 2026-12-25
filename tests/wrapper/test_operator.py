@@ -453,6 +453,29 @@ if m.node_tree is None:  # 4.5 only; 5.x always creates a node tree
 else:
     print("[op] SKIP material without node tree (this Blender always creates one)")
 
+# a face in an empty material slot: refused by every sort, not written with a material number
+# that the file does not have
+def empty_slot():
+    load_model.clear_scene()
+    me = bpy.data.meshes.new("E")
+    me.from_pydata([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (2, 0, 0), (2, 1, 0)], [],
+                   [(0, 1, 2, 3), (1, 4, 5, 2)])
+    me.materials.append(material("wood"))
+    me.materials.append(None)
+    me.polygons[1].material_index = 1
+    bpy.context.collection.objects.link(bpy.data.objects.new("E", me))
+
+
+by_name["empty_slot"] = (empty_slot, {})
+result, path = export("empty_slot")
+check("CANCELLED" in result and not os.path.exists(path), f"empty material slot, tree: refused {result}")
+path = os.path.join(out_dir, "empty_slot_legacy.bin")
+try:
+    result = bpy.ops.export_scene.dark_bin(filepath=path, **cases.options("none"))
+except RuntimeError as e:  # an operator's error report
+    result = {"CANCELLED", str(e).strip().splitlines()[0]}
+check("CANCELLED" in result and not os.path.exists(path), f"empty material slot, no sort: refused {result}")
+
 # 5. darkbsp missing: clean refusal
 saved = sys.modules.get("darkbsp")
 sys.modules["darkbsp"] = None  # import darkbsp -> ImportError

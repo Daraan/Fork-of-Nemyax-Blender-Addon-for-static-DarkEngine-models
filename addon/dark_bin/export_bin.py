@@ -674,6 +674,12 @@ def extract_ir(options, face_ids=None, triangulate=()):
     ir["subobjects"][0]["matrix"] = [[float(i == j) for j in range(4)] for i in range(4)]
     for s in subs:
         s.mesh.free()
+    # get_mesh keeps the slot number of a face whose slot gives no material of the file
+    count = max(1, len(materials))
+    bad = [s["name"] for s in ir["subobjects"] if any(p["mat"] >= count for p in s["polygons"])]
+    if bad:
+        return None, ("Faces of " + ", ".join(bad) + " use a material slot that is empty or used "
+                      "only by a modifier's faces. Assign a material to them. Export cancelled.")
     if options.get('fix_zero_normals', writer.FIX_ZERO_NORMALS):
         ir = writer.fix_zero_normals(ir)
     # before any BSP build, so the tree contains the copies; face_ids follow the copies
