@@ -86,7 +86,7 @@ Files in `addon/dark_bin/`:
 - [The BSP core](bsp-core.md): how it orders and cuts, strategies, parameters, joints
 - [Results side by side](results.md): pictures, numbers, missing DromEd screenshots
 - [Helper tools](tools.md): checker, `.bin` inspection, benchmark
-- [Checking a model with View.exe](viewer.md): the quick look before DromEd
+- [Checking a model with View.exe](viewer.md): the original 1998 `.bin` viewer as a quick look before DromEd
 - [Build, test, package](build-and-test.md): all commands
 - [How the pictures and clips were made](docs-media.md): scripts and their limits
 

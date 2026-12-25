@@ -523,7 +523,23 @@ this).
   shaders are FLAT/GOURAUD/PHONG and the used one must be written into the .bin. Phase 2 not approved; waits for
   DromEd probe round 1 (dark_bin_nonplanar_v2.zip; v1 superseded, detach needs user OK).
 - **G plan merged** (docs/plans/bin-import.md); Section 5 filled. Implementation not approved.
-- F side finding, unfixed, user's call: planar_tol near 0.1 can give a wrong picture with a passing self-check.
+- F side finding, fix assigned to F: planar_tol near 0.1 can give a wrong picture with a passing self-check.
+
+- **Importer, user answers (in G's session):** undo cuts on by default; merge flat faces = import only, no export
+  option (check against F's planned 'Flat only' export option); exporter may write custom normals; no GIF; no
+  metadata record; samples searched online (441 public fan-mission models in %TEMP%). Not approved to build yet.
+
+- **H View.exe merged** (docs/research/viewer.md, docs/dev/viewer.md). View.exe (1998, not NewDark) repeats 6 of the
+  user's DromEd verdicts; checks order and joints quickly. Shader not in polygon type; >32 corners crashes it.
+- Possible exporter bug (H): a moving child without @sNN in its name is written with joint -1; View.exe then reads
+  outside its joint table and shows doors half open. Not confirmed for DromEd. Fix not approved.
+- F planar_tol: root cause = warp margin also used for unrelated faces. F implementing B (report pairs + faces);
+  C (cut more, changes sizes) is the user's call.
+
+- **2026-12-25, user in G's session:** "For the importer make custom normals optional, else import flat. Build the
+  importer". G builds plan stages 1, 2, 4 (as import options) plus the rule for foreign files; not stage 3.
+- **H tools/viewer/shots.py merged** (user asked in H's session): contact sheets and pixel diff of .bin files in
+  View.exe; works only with the one known build (SHA-256 check). Not run by me.
 
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
@@ -539,8 +555,9 @@ this).
 | B2 | done | none | `docs/research/algorithms.md` |
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
 | A  | done (S0 session, stopped) | cleanup/a 580a6d8 | merged into task branch |
-| C  | idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp (merged) | v5 core done |
+| C  | archived by the user (2026-12-25) | core/bsp (merged) | core work moves to other sessions |
 | D  | working, session:986a2000-640b-4c23-a231-adc45f750a05 | addon/wrapper | over_before_cuts + real-core ladder test |
 | E  | done, session:1b493131-19e1-4eb3-abfd-28137db121ed | docs/dev-guide (squash-merged) | developer guide |
-| F  | done, session:4aa942af-033e-4804-b991-96248415b661 | research/nonplanar (merged) | phase 1 report; phase 2 needs user go |
-| G  | done, session:88c8f80e-b7cc-4e77-94c4-576506726cd6 | plan/bin-import (merged) | plan complete; implementation not approved |
+| F  | working, session:4aa942af-033e-4804-b991-96248415b661 | research/nonplanar | planar_tol silent-wrong-picture fix (user: C is archived, another session does it) |
+| G  | working, session:88c8f80e-b7cc-4e77-94c4-576506726cd6 | plan/bin-import | building the importer (user, in G's session) |
+| H  | done, session:70fd15ae-18df-4a55-9fcc-753321b3d5d1 | research/viewer (merged) | View.exe findings, guide, tools/viewer/shots.py |
