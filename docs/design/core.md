@@ -185,7 +185,7 @@ class Options:
     node_limit: int = 65535
     self_check: bool = True  # run the static certificate (6.1) on the result
     traversal: Traversal = Traversal()
-    params: Mapping[str, float] = field(default_factory=dict)   # restarts, top_k, temperature, lookahead_width, lookahead_depth (5.3)
+    params: Mapping[str, float] = field(default_factory=dict)   # restarts, top_k, temperature, lookahead_width, lookahead_depth, free_planes, sweep_planes, cut_rule, min_part (5.3); child_order (5.4)
 
 def build(mesh: Mesh, options: Options = Options()) -> Result: ...
 def version() -> str: ...
@@ -359,10 +359,12 @@ often no polygon plane).
   "built": true,                    // false: no build was done, all Result arrays are empty
   "backend": "native", "version": "0.1.0",
   "mode": "full", "strategy_used": "greedy", "seed": 0, "restarts_done": 0,
+  "cut_rule": 0.0,                  // the rule that was applied: 1.0 = relaxed (5.3). Always there, failed builds too
   "traversal": { "name": "H0", ... },          // full echo
   "budgets": { "pgon_bytes": 1924, "pgon_limit": 65535,
                "node_bytes": 214,  "node_limit": 65535,
-               "verts": 208, "vert_limit": 65535, "fits": true },
+               "verts": 208, "vert_limit": 65535, "fits": true,
+               "over_before_cuts": false },   // true: the input's own polygon bytes exceed pgon_limit, no cut rule can help
   "counts": { "polys_in": 50, "polys_out": 52, "cuts": 2, "verts_new": 4,
               "split_nodes": 3, "fork_nodes": 0, "raw_nodes": 4, "call_nodes": 0,
               "depth_max": 3, "depth_mean": 2.1, "conflict_edges": 17, "cyclic_sccs": 1,
@@ -393,7 +395,7 @@ as a fatal error, or as a plain message if it is a warning.
 | `NODE_BUDGET` | Node bytes over `node_limit`. | true | none |
 | `TOO_MANY_POLYS` | More than 65535 output polygons. | true | none |
 | `TOO_MANY_VERTS` | More than 65535 vertices. | true | none |
-| `SELF_CHECK_FAILED` | The certificate found hard violations. `polys` = the polygons in the violating pairs. Never raised for `strategy = "none"`: that strategy keeps the input order by request, so its result is not certified and `self_check` is null. | true | none |
+| `SELF_CHECK_FAILED` | The certificate found hard violations. `polys` = the polygons in the violating pairs. With `cut_rule` 1 only a broken node structure raises it; wrong pairs are reported as `ORDER_RELAXED`. Never raised for `strategy = "none"`: that strategy keeps the input order by request, so its result is not certified and `self_check` is null. | true | none |
 
 | Warning code | Meaning |
 |---|---|
@@ -405,6 +407,7 @@ as a fatal error, or as a plain message if it is a warning.
 | `OFF_PLANE` | These faces are warped by more than ε but within `planar_tol`; they were kept (8.1). |
 | `T_JUNCTION` | Cuts left T-vertices on these polygons (section 8): `polys` are the polygons that have a cut vertex inside one of their edges. `counts.t_junctions` counts the (vertex, edge) cases. |
 | `SLIVER` | These polygons have fragments below 1 % of the face's area (section 8). `counts.slivers` counts the fragments. |
+| `ORDER_RELAXED` | Only with `cut_rule` 1, then always and once (also when a budget error follows), if the self-check ran. `pairs` (integer, 0 possible) = pairs of written faces that may be drawn in the wrong order (6.1); `polys` = the faces in them. |
 | `EPSILON_BAND` | The certificate found violations only inside the thick plane. |
 | `SUBOBJECT_BASIS` | These subobjects have a `subobj_basis` that is not a rotation; it was used as given (3.2). |
 | `SUBOBJECT_MOTION` | The volume the joint of these moving subobjects sweeps runs into a face of the parent (`polys`) or into another child (5.4). Two entries are possible, told apart by `msg`: ordered for every pose in which the subobject stays on its rest side of the faces in `polys`; or ordered for the rest pose only. |
@@ -739,6 +742,47 @@ The core therefore writes +0.0 for every zero component of a free plane, normal 
 `plane_d_sign` is applied). A free normal that differs from a polygon's normal in the last bit
 still costs its own entry.
 
+**Relaxed cut rule** (`params.cut_rule = 1`, 0 by default; the user, 2026-12-25). For models whose
+correct tree does not fit the format. The wrapper asks for it by itself after a budget error; the
+core never switches it on. The tree is built as always, with one difference: a face that lies
+across the split plane is cut only if it **really crosses the face that gave the plane** (both
+cover a common stretch of the line their planes share, `Geo::touches`). If only the infinite
+plane runs through it, the face stays whole and goes to the side of its centre. `params.min_part`
+(0 to 0.5, default 0) also keeps a face whole if the smaller piece would hold less than that share
+of its area.
+
+- A face kept whole can be drawn in the wrong order against faces on the other side of the plane.
+  The report counts those pairs (`ORDER_RELAXED`, 6.1). They are never an error.
+- A plane is rated as if the face were cut, so planes that keep every order are still preferred.
+  A set that no plane splits further becomes one list, although it may hold a cycle; `lookahead`
+  charges it 37 bytes per conflict edge on a cycle.
+- **List order is the usual one**: a valid draw order where one exists, ties and the members of a
+  cycle in input order. "Outer faces later" as the tie rule was measured with this cut rule on
+  DTrees (2026-12-25) and gained nothing: 5124 wrong rays against 5024 with input order.
+- It applies to `greedy`, `lookahead`, `restarts` and `auto`. `none`, the baselines and the stub
+  ignore it and echo `cut_rule` 0. Partial mode applies it to the translucent faces.
+- Termination: every candidate plane has a member on each side. A piece that a plane has cut lies
+  on one side of it for good, so the cuts are finite in number, and between two cuts both sets are
+  strictly smaller.
+- **Child subobjects** are ordered as in 5.4 and never cut. A parent's face kept whole can be wrong
+  against a child too; `pairs` includes that, `SUBOBJECT_ORDER` does not. `pairs` also includes
+  the pairs that are wrong with any rule (a knob through its door).
+
+Measured with `auto`, 5 s, full mode. "Rays" = wrong ones of the bench's 48 × 40 × 40:
+
+| Model | Rule 0: cuts, polygon / node bytes | Rule 1, `min_part` 0: cuts, bytes, wrong pairs, rays | Rule 1, `min_part` 0.05 |
+|---|---|---|---|
+| bottles_in_crate | 4, 2538 / 654 | 0, 2390 / 496, 24, 33 | same |
+| chandelier | 12, 2984 / 782 | 11, 2947 / 830, 9, 3 | same |
+| shrub | 26, 1850 / 622 | 22, 1702 / 614, 8, 31 | same |
+| tree_tiers | 8, 1060 / 228 | 7, 1023 / 326, 33, 335 | same |
+| foliage_cluster | 293, 12691 / 6958 | 142, 7104 / 4256, 1190, 426 | 119, 6253 / 3960, 1338, 626 |
+| dtrees_3b_lod | 4319, 188474 / 66708, over | 1067, 69128 / 30054, 127467, 707, **over** | 822, 60063 / 30414, 110035, 773, **fits** |
+
+The other bench models (banners, fence, glass_table, lantern, potted_plant, twin_doors, window)
+come out the same under both rules with 0 wrong pairs. The rule does not pay on small models,
+which fit anyway; it is a fallback, not a default.
+
 ### 5.4 Modes and hierarchy
 
 - **Full mode.** Every polygon is order-sensitive. This is the default and it stays the default:
@@ -894,6 +938,19 @@ every subobject is checked on its own, as before 2026-12-24.
 - **Fork nodes** (3.3) give their two branches no order: the plane that decides it is not in
   the model. Required: no polygon of one branch can occlude one of the other, in either
   direction. The fork's own list is checked as a before-list.
+
+**Pairs that may be drawn wrong** (`wrong`, `wrong_total`, `wrong_polys`; the tool's "wrong
+pairs"). `hard` is a pass / fail measure: it also counts a polygon that lies across a split plane,
+once per plane, whether or not that does any harm. For a tree that is wrong on purpose (the relaxed
+cut rule of 5.3) the checker counts pairs instead: two polygons for which **some eye position
+exists from which the one drawn first hides the other**. In lists that is the static relation. Across
+a split plane, with i drawn first for eyes on side S: some point x of i lies in front of j's
+plane and some point y of j behind i's, and the ray from y through x gets to side S beyond x (x is
+on S, or y is on the other side and further from the plane than x). Every eye position counts, also
+one inside the model, so the number is an upper bound for what a player can see. Fragments of one
+input face count as faces of their own. Tests: every pair the rays see wrong is among the counted
+ones (`tests/relaxed.rs`), and `bin_look.py eyes`, a random search for eye positions, found one for
+every counted pair of the four small models in the table of 5.3.
 
 Violations between two subobjects are also counted apart (`cross_total`, the tool's "across
 subobjects"). Poses other than the rest pose are not checked by the tool or the self-check; a
@@ -1309,6 +1366,7 @@ milestones. The stock-file half of M7 waits for the user's files and does not bl
 | 9 | Design approved? | Yes, 2026-12-24: "Approve the design; C can go ahead." | status line |
 | 10 | Only `none` and `greedy` first? | No: "Plan to build all." | 5.3, M3 to M5 |
 | 11 | Partial mode after the depth-test probe? | "Keep the partial as a weaker option." `full` stays the default. This replaces the second half of row 3. | section 2 "Probe result", 3.2 `DEFAULT_MODE`, 5.4, risk 3 |
+| 12 | A model whose correct tree does not fit? | Build v5 (cut only where faces really cross) as an automatic fallback and warn with the number of possibly wrong pairs (2026-12-25). Trees without any cut (v4) are rejected. | 5.3 "Relaxed cut rule" |
 
 Also decided: the Python writer's support for real split nodes, and the interpolation of fragment
 attributes from the derivation table, belong to the wrapper session D (section 1, section 9).

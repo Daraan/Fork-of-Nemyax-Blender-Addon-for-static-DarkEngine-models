@@ -81,7 +81,22 @@ pub struct Env<'a> {
     /// Also try such planes along the normals of the node's faces and 13 fixed directions,
     /// at the offset that cuts nothing (`params.sweep_planes`).
     pub sweep_planes: u8,
+    /// Relaxed cut rule (`params.cut_rule = 1`): a straddler is cut only if it really crosses
+    /// the face that gave the plane, and only if the smaller piece holds at least this share of
+    /// its area (`params.min_part`). Otherwise it stays whole. None: every straddler is cut.
+    pub relaxed: Option<f64>,
     pub stats: &'a mut Stats,
+}
+
+impl Env<'_> {
+    /// Whether a straddler of input polygon `plane_src`'s plane stays whole under the relaxed
+    /// cut rule and goes to the side of its centre. It may then be drawn in the wrong order.
+    fn kept_whole(&self, plane_src: u32, poly: &Poly) -> bool {
+        // the whole input face that gave the plane: arena entry `plane_src`
+        self.relaxed.is_some_and(|min_part| {
+            !self.geo.touches(&self.geo.polys[plane_src as usize], poly, self.eps) || (min_part > 0.0 && self.geo.minor_share(plane_src, poly) < min_part)
+        })
+    }
 }
 
 /// One ordering approach. Receives the order-sensitive polygons of one subobject.
@@ -199,6 +214,11 @@ impl<'a> Node<'a> {
                             Some(plan) => cut_bytes(poly.verts.len(), &plan, env.flags[poly.src as usize] & FLAG_UNTEXTURED != 0),
                             None => UNCUTTABLE,
                         };
+                        // rated like a cut, so a plane that keeps every order is still preferred
+                        if env.kept_whole(src, poly) {
+                            if env.geo.centroid_side(src, poly) >= 0.0 { cand.pos += 1 } else { cand.neg += 1 }
+                            continue;
+                        }
                         cand.cuts += 1;
                         cand.neg += 1;
                         cand.pos += 1;
@@ -362,7 +382,8 @@ impl<'a> Node<'a> {
         self.keep_free(found);
     }
 
-    /// -1 / +1: the side a middle member goes to; 0: it straddles and would be cut.
+    /// -1 / +1: the side a middle member goes to; 0: it straddles and would be cut (or, under
+    /// the relaxed cut rule, stays whole: `cuts`).
     pub fn side(&self, geo: &Geo, cand: &Candidate, member: usize) -> i8 {
         if let Some(free) = &cand.free {
             return free.side[member];
@@ -374,6 +395,12 @@ impl<'a> Node<'a> {
             0 => facing(geo, self.set[cand.member], self.set[member]),
             _ => 0,
         }
+    }
+
+    /// Whether the plane would cut the member.
+    fn cuts(&self, env: &Env<'_>, cand: &Candidate, member: usize) -> bool {
+        // a free plane cuts nothing, so the plane is that of a member's face
+        self.side(env.geo, cand, member) == 0 && !env.kept_whole(env.geo.polys[self.set[cand.member] as usize].src, &env.geo.polys[self.set[member] as usize])
     }
 
     /// Conflict edges between cyclic members that the plane separates. More is better: fewer
@@ -396,8 +423,9 @@ impl<'a> Node<'a> {
         self.graph.topo(members, key).into_iter().map(|i| self.set[i]).collect()
     }
 
-    /// Splits the middle by the candidate's plane, cutting the straddlers: the plane's id in
-    /// the kernel, the negative side and the positive side.
+    /// Splits the middle by the candidate's plane, cutting the straddlers (those that the
+    /// relaxed cut rule does not keep whole): the plane's id in the kernel, the negative side
+    /// and the positive side.
     pub fn partition(&self, cand: &Candidate, env: &mut Env<'_>) -> (u32, Vec<PolyId>, Vec<PolyId>) {
         let set = self.set;
         let plane = match &cand.free {
@@ -406,18 +434,18 @@ impl<'a> Node<'a> {
         };
         let (mut neg, mut pos) = (Vec::new(), Vec::new());
         for &m in &self.middle {
-            match self.side(env.geo, cand, m) {
-                1 => pos.push(set[m]),
-                -1 => neg.push(set[m]),
-                _ => match env.geo.cut(plane, set[m], env.eps, env.subobject) {
-                    Some((f, b)) => {
-                        pos.push(f);
-                        neg.push(b);
-                    }
-                    None => {
-                        if env.geo.centroid_side(plane, &env.geo.polys[set[m] as usize]) >= 0.0 { pos.push(set[m]) } else { neg.push(set[m]) }
-                    }
-                },
+            let side = self.side(env.geo, cand, m);
+            let parts = if side == 0 && !env.kept_whole(plane, &env.geo.polys[set[m] as usize]) { env.geo.cut(plane, set[m], env.eps, env.subobject) } else { None };
+            match (side, parts) {
+                (1, _) => pos.push(set[m]),
+                (-1, _) => neg.push(set[m]),
+                (_, Some((f, b))) => {
+                    pos.push(f);
+                    neg.push(b);
+                }
+                (_, None) => {
+                    if env.geo.centroid_side(plane, &env.geo.polys[set[m] as usize]) >= 0.0 { pos.push(set[m]) } else { neg.push(set[m]) }
+                }
             }
         }
         (plane, neg, pos)
@@ -529,7 +557,8 @@ pub fn conflict_driven(set: Vec<PolyId>, env: &mut Env<'_>, top: bool, stop: boo
     if env.stats.census.on {
         census_node(&node, cand, env);
     }
-    for &m in node.middle.iter().filter(|&&m| cand.free.is_none() && node.side(env.geo, cand, m) == 0) {
+    let cut: Vec<usize> = node.middle.iter().copied().filter(|&m| node.cuts(env, cand, m)).collect();
+    for m in cut {
         let face = &env.geo.polys[set[cand.member] as usize];
         // the whole input face that gave the plane: arena entry `src`
         env.stats.cuts_touching += env.geo.touches(&env.geo.polys[face.src as usize], &env.geo.polys[set[m] as usize], env.eps) as usize;
@@ -562,7 +591,7 @@ fn census_node(node: &Node, cand: &Candidate, env: &mut Env<'_>) {
 fn census_of(node: &Node, cand: &Candidate, env: &Env<'_>, c: &mut Census) {
     let (geo, set) = (&*env.geo, node.set);
     let poly = |m: usize| -> &Poly { &geo.polys[set[m] as usize] };
-    let cut: Vec<usize> = node.middle.iter().copied().filter(|&m| node.side(geo, cand, m) == 0).collect();
+    let cut: Vec<usize> = node.middle.iter().copied().filter(|&m| node.cuts(env, cand, m)).collect();
     c.split_nodes += 1;
     c.multi_group_nodes += (node.sccs > 1) as usize;
     if cut.is_empty() {
@@ -677,12 +706,22 @@ pub struct Lookahead {
     pub deadline: Instant,
 }
 
+/// What a set costs that no plane splits any further although it holds a cycle: nothing may
+/// be left that way, except under the relaxed cut rule, where it counts by the conflict edges
+/// on its cycles, each like a quad cut in two (without the new vertices).
+fn stuck_cost(node: &Node, env: &Env<'_>) -> u64 {
+    if env.relaxed.is_none() {
+        return UNCUTTABLE;
+    }
+    37 * (0..node.graph.n).filter(|&i| node.cyclic[i]).map(|i| node.graph.succ[i].iter().filter(|&&j| node.group[j as usize] == node.group[i]).count() as u64).sum::<u64>()
+}
+
 /// Cut bytes greedy spends on `set` within `depth` further levels. Cuts stay in `env.geo`;
 /// the caller rolls them back.
 fn greedy_cost(set: &[PolyId], env: &mut Env<'_>, depth: usize) -> u64 {
     let node = Node::new(set, env, true);
     if node.candidates.is_empty() {
-        return if node.sccs > 0 { UNCUTTABLE } else { 0 };
+        return if node.sccs > 0 { stuck_cost(&node, env) } else { 0 };
     }
     let cand = &node.candidates[greedy_pick(&node, env)];
     if depth == 0 {
@@ -811,12 +850,12 @@ impl Strategy for Restarts {
         "restarts"
     }
     fn build(&self, set: Vec<PolyId>, env: &mut Env<'_>) -> Tree {
-        let (flags, eps, subobject, own_lists, free_planes, sweep_planes) = (env.flags, env.eps, env.subobject, env.own_lists, env.free_planes, env.sweep_planes);
+        let (flags, eps, subobject, own_lists, free_planes, sweep_planes, relaxed) = (env.flags, env.eps, env.subobject, env.own_lists, env.free_planes, env.sweep_planes, env.relaxed);
         let (best, done) = {
             let base: &Geo = env.geo;
             let one = |i: usize| {
                 let (mut geo, mut stats) = (base.clone(), Stats::default());
-                let mut e = Env { geo: &mut geo, flags, eps, subobject, own_lists, free_planes, sweep_planes, stats: &mut stats };
+                let mut e = Env { geo: &mut geo, flags, eps, subobject, own_lists, free_planes, sweep_planes, relaxed, stats: &mut stats };
                 let tree = if i == 0 {
                     conflict_driven(set.clone(), &mut e, true, true, &mut greedy_pick)
                 } else {

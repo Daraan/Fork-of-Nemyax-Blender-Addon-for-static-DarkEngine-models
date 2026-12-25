@@ -173,11 +173,16 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     }
     let t_validate = ms(t0);
     let input_bytes: u64 = (0..p_count).map(rec_size).sum();
+    let over_before_cuts = input_bytes > o.pgon_limit as u64;
+    // `none` and the baselines keep their own rules
+    let conflict_driven = matches!(o.strategy, StrategyName::Auto | StrategyName::Greedy | StrategyName::Lookahead | StrategyName::Restarts);
+    let relaxed = (conflict_driven && param(o, "cut_rule", 0.0) >= 1.0).then(|| param(o, "min_part", 0.0).clamp(0.0, 0.5));
     let mode = serde_json::to_value(o.mode).unwrap();
     let base = |ok: bool, built: bool, budgets: Value, counts: Value, per_sub: Value, timing: Value, internal: Value, warnings: Vec<Value>, errors: Vec<Value>| {
         json!({
             "ok": ok, "built": built, "backend": "native", "version": VERSION, "mode": mode,
             "strategy_used": strategy.name(), "seed": o.seed, "restarts_done": 0,
+            "cut_rule": if relaxed.is_some() { 1.0 } else { 0.0 },
             "traversal": o.traversal, "budgets": budgets, "counts": counts, "per_subobject": per_sub,
             "timing_ms": timing, "self_check": Value::Null, "internal": internal,
             "warnings": warnings, "errors": errors,
@@ -195,7 +200,7 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     if !errors.is_empty() {
         // no build, every array empty (core.md 3.3)
         let budgets = json!({ "pgon_bytes": input_bytes, "pgon_limit": o.pgon_limit, "node_bytes": 0,
-            "node_limit": o.node_limit, "verts": v_count, "vert_limit": 65535, "fits": false });
+            "node_limit": o.node_limit, "verts": v_count, "vert_limit": 65535, "fits": false, "over_before_cuts": over_before_cuts });
         let report = base(false, false, budgets, counts(0, 0, 0, [0; 4], (0, 0.0), &Stats::default(), [0; 2]), json!([]),
                           json!({ "validate": t_validate, "total": ms(t0) }), Value::Null, warnings, errors);
         return Ok(Output { report, ..Default::default() });
@@ -204,8 +209,7 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     // Child subobjects are ordered inside their parent's tree as volumes (core.md 5.4). Not
     // for `none` and the baselines, which keep the legacy layout; `params.child_order = 0`
     // asks for that layout too.
-    let with_children = matches!(o.strategy, StrategyName::Auto | StrategyName::Greedy | StrategyName::Lookahead | StrategyName::Restarts)
-        && param(o, "child_order", 1.0) >= 1.0;
+    let with_children = conflict_driven && param(o, "child_order", 1.0) >= 1.0;
     let ordered = |p: &&u32| o.mode == Mode::Full || m.poly_flags[**p as usize] & FLAG_TRANSLUCENT != 0;
     let mut vols = if with_children { child::volumes(m, &val.planes) } else { Vec::new() };
     // A moving child whose sweep runs into the parent is ordered as far as the face it meets,
@@ -249,7 +253,7 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
             opaque.push(polys.iter().filter(|p| !ordered(p)).copied().collect());
             let cuts_before = geo.cuts;
             let mut env = Env { geo: &mut geo, flags: m.poly_flags, eps: val.eps[s], subobject: s as u32, own_lists: o.traversal.own_lists,
-                                free_planes: param(o, "free_planes", 0.0) >= 1.0, sweep_planes: param(o, "sweep_planes", 0.0).clamp(0.0, 2.0) as u8, stats: &mut stats };
+                                free_planes: param(o, "free_planes", 0.0) >= 1.0, sweep_planes: param(o, "sweep_planes", 0.0).clamp(0.0, 2.0) as u8, relaxed, stats: &mut stats };
             trees.push(strategy.build(set, &mut env));
             sub_cuts.push((geo.cuts - cuts_before) as u64);
         }
@@ -274,7 +278,7 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     let (mut used, restarts_done, mut time_up) = (strategy.name(), built.stats.restarts_done, built.stats.time_up);
     // auto: search only if greedy is over a budget that the input itself fits. The search is
     // lookahead alone: restarts gained 2-3 % where lookahead gained 14-20 % (core.md 7.1)
-    if o.strategy == StrategyName::Auto && over(&built) > 0 && input_bytes <= o.pgon_limit as u64 && o.time_budget_ms > 0 {
+    if o.strategy == StrategyName::Auto && over(&built) > 0 && !over_before_cuts && o.time_budget_ms > 0 {
         let searched = attempt(&lookahead(o, deadline), &at_rest);
         time_up = searched.stats.time_up;
         if (over(&searched), searched.e.pgon_bytes) < (over(&built), built.e.pgon_bytes) {
@@ -292,7 +296,7 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
         errors.push(entry("TOO_MANY_CORNERS", &e.too_many_corners, "a fragment has more than 255 corners".into()));
     }
     if e.pgon_bytes > o.pgon_limit as u64 {
-        let before = if input_bytes > o.pgon_limit as u64 { ", over before any cut" } else { "" };
+        let before = if over_before_cuts { ", over before any cut" } else { "" };
         errors.push(entry("PGON_BUDGET", &[], format!("{}/{} bytes{before}", e.pgon_bytes, o.pgon_limit)));
     }
     if e.node_bytes > o.node_limit as u64 {
@@ -337,7 +341,7 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     }
     let ok = errors.is_empty();
     let budgets = json!({ "pgon_bytes": e.pgon_bytes, "pgon_limit": o.pgon_limit, "node_bytes": e.node_bytes,
-        "node_limit": o.node_limit, "verts": verts, "vert_limit": 65535, "fits": ok });
+        "node_limit": o.node_limit, "verts": verts, "vert_limit": 65535, "fits": ok, "over_before_cuts": over_before_cuts });
     let depth_max = e.sub_depth.iter().copied().max().unwrap_or(0);
     let depth_mean = if e.leaves > 0 { e.leaf_depth_sum as f64 / e.leaves as f64 } else { 0.0 };
     let per_sub: Vec<Value> = (0..s_count)

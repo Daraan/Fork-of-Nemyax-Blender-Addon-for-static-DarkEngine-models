@@ -321,6 +321,33 @@ impl Geo {
         a1.min(b1) - a0.max(b0) > eps * len(&dir)
     }
 
+    /// The share of the polygon's area on the side of the plane that holds less of it, 0 to 0.5.
+    pub fn minor_share(&self, plane_src: u32, poly: &Poly) -> f64 {
+        let pts: Vec<V3> = poly.verts.iter().map(|&v| self.pos[v as usize]).collect();
+        let d: Vec<f64> = pts.iter().map(|p| dist(&self.planes[plane_src as usize], p)).collect();
+        let mut front = Vec::new();
+        for i in 0..pts.len() {
+            let j = (i + 1) % pts.len();
+            if d[i] >= 0.0 {
+                front.push(pts[i]);
+            }
+            if d[i] * d[j] < 0.0 {
+                let t = d[i] / (d[i] - d[j]);
+                front.push([0, 1, 2].map(|k| pts[i][k] + t * (pts[j][k] - pts[i][k])));
+            }
+        }
+        let area = |q: &[V3]| -> f64 {
+            (1..q.len().saturating_sub(1))
+                .map(|i| {
+                    let (u, v) = (sub(&q[i], &q[0]), sub(&q[i + 1], &q[0]));
+                    0.5 * len(&[u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]])
+                })
+                .sum()
+        };
+        let (whole, part) = (area(&pts), area(&front));
+        (part.min(whole - part) / whole).max(0.0)
+    }
+
     /// Adds a split plane that is no polygon's plane (a free plane) and returns its id. Ids
     /// below the number of input polygons are polygon planes.
     pub fn add_plane(&mut self, pl: [f64; 4]) -> u32 {
@@ -412,6 +439,14 @@ mod tests {
         let far: Vec<V3> = QUAD.iter().map(|p| [p[0] + 20.0, p[1], p[2]]).collect();
         let g = geo(&far);
         assert_eq!((g.classify(0, &g.polys[1], 1e-6), g.touches(&g.polys[0], &g.polys[1], 1e-6)), (FRONT | BACK, false));
+    }
+
+    #[test]
+    fn the_minor_share_is_the_smaller_piece_of_a_cut_whichever_side_it_is_on() {
+        for (lo, hi, want) in [(-1.0, 1.0, 0.5), (-1.0, 3.0, 0.25), (-3.0, 1.0, 0.25), (0.0, 1.0, 0.0), (1.0, 2.0, 0.0)] {
+            let g = geo(&[[0.0, 0.0, lo], [2.0, 0.0, lo], [2.0, 0.0, hi], [0.0, 0.0, hi]]);
+            assert!((g.minor_share(0, &g.polys[1]) - want).abs() < 1e-12, "{lo}..{hi}");
+        }
     }
 
     #[test]

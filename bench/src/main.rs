@@ -15,8 +15,9 @@ use darkbsp::{FLAG_TRANSLUCENT, Mode, Options, Output, StrategyName, build};
 use order_check::{Model, Traversal, certify, raster};
 use serde_json::{Value, json};
 
-/// Certificate (hard, band, structure) and raster check (rays with a wrong order).
-fn check(m: &OwnedMesh, out: &Output, o: &Options) -> (i64, i64, i64, i64) {
+/// Certificate (hard, band, structure), raster check (rays with a wrong order) and the pairs of
+/// written faces that may be drawn in the wrong order.
+fn check(m: &OwnedMesh, out: &Output, o: &Options) -> (i64, i64, i64, i64, i64) {
     let vertices: Vec<[f32; 3]> = m.vertices.iter().chain(&out.new_vertices).copied().collect();
     let poly_plane: Vec<[f32; 4]> = out.poly_source.iter().map(|&s| out.input_planes[s as usize]).collect();
     let translucent: Vec<bool> = out.poly_source.iter().map(|&s| m.poly_flags[s as usize] & FLAG_TRANSLUCENT != 0).collect();
@@ -38,7 +39,7 @@ fn check(m: &OwnedMesh, out: &Output, o: &Options) -> (i64, i64, i64, i64) {
             epsilon: o.epsilon,
         };
     let v = certify(&model, &traversal);
-    (v.hard_total as i64, v.band as i64, v.structure.len() as i64, raster(&model, &traversal, 48, 40).error_pixels as i64)
+    (v.hard_total as i64, v.band as i64, v.structure.len() as i64, raster(&model, &traversal, 48, 40).error_pixels as i64, v.wrong_total as i64)
 }
 
 fn main() {
@@ -80,7 +81,7 @@ fn main() {
     }
     let mut jsonl = String::new();
     let mut md = String::from(
-        "| model | mode | strategy | faces in | faces out | cuts | new verts | pgon bytes | node bytes | splits | depth | hard | band | ok | ms | cuts touching | pairs straddling each other | of those touching | cuts needed at least | ray errors |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");
+        "| model | mode | strategy | faces in | faces out | cuts | new verts | pgon bytes | node bytes | splits | depth | hard | band | ok | ms | cuts touching | pairs straddling each other | of those touching | cuts needed at least | ray errors | wrong pairs |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");
     for path in &models {
         // "gen:soup:N:SEED", "gen:cards:N:SEED" and "gen:ring:N" are generated, not read
         let spec = path.to_string_lossy().to_string();
@@ -108,11 +109,12 @@ fn main() {
                 let out = build(&mesh.as_mesh(), &o).expect("well-formed model");
                 let ms = t.elapsed().as_secs_f64() * 1000.0;
                 let r = &out.report;
-                let (hard, band, structure, ray_errors) = if r["built"] == true { check(&mesh, &out, &o) } else { (-1, -1, -1, -1) };
+                let (hard, band, structure, ray_errors, wrong_pairs) = if r["built"] == true { check(&mesh, &out, &o) } else { (-1, -1, -1, -1, -1) };
                 let (c, b) = (&r["counts"], &r["budgets"]);
                 let codes: Vec<&str> = r["errors"].as_array().unwrap().iter().filter_map(|e| e["code"].as_str()).collect();
-                let ok = if r["ok"] == true && hard == 0 && structure == 0 { "yes".to_string() } else { format!("NO {}", codes.join(",")) };
-                writeln!(md, "| {name} | {mode} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {hard} | {band} | {ok} | {ms:.0} | {} | {} | {} | {} | {ray_errors} |",
+                // under the relaxed cut rule wrong pairs are expected and counted, not a failure
+                let ok = if r["ok"] == true && (hard == 0 || r["cut_rule"] == 1.0) && structure == 0 { "yes".to_string() } else { format!("NO {}", codes.join(",")) };
+                writeln!(md, "| {name} | {mode} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {hard} | {band} | {ok} | {ms:.0} | {} | {} | {} | {} | {ray_errors} | {wrong_pairs} |",
                     strategy, c["polys_in"], c["polys_out"], c["cuts"], c["verts_new"],
                     b["pgon_bytes"], b["node_bytes"], c["split_nodes"], c["depth_max"],
                     r["internal"]["cuts_touching"], r["internal"]["mutual_pairs"], r["internal"]["mutual_touching"], r["internal"]["min_cuts"]).unwrap();
@@ -120,7 +122,7 @@ fn main() {
                     "counts": c, "budgets": b, "internal": r["internal"], "errors": codes,
                     "warnings": r["warnings"].as_array().unwrap().iter().filter_map(|w| w["code"].as_str()).collect::<Vec<_>>(),
                     "strategy_used": r["strategy_used"], "restarts_done": r["restarts_done"], "seed": seed, "time_budget_ms": time_ms, "params": params,
-                    "check": { "hard": hard, "band": band, "structure": structure, "ray_errors": ray_errors }, "ms": ms });
+                    "check": { "hard": hard, "band": band, "structure": structure, "ray_errors": ray_errors, "wrong_pairs": wrong_pairs }, "ms": ms });
                 writeln!(jsonl, "{row}").unwrap();
             }
         }

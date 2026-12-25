@@ -79,7 +79,18 @@ fn self_check(mesh: &Mesh, o: &Options, out: &mut Output) {
     let r = &mut out.report;
     r["self_check"] = json!({ "relative_to": t.name, "hard": within, "cross_subobject": v.cross_total, "epsilon_band": v.band, "structure": v.structure });
     r["timing_ms"]["check"] = json!(t0.elapsed().as_secs_f64() * 1000.0);
-    if within > 0 || !v.structure.is_empty() {
+    // Under the relaxed cut rule a wrong pair is part of the deal, never an error. The count is
+    // reported even if it is 0: without the entry a caller cannot tell "none" from "unknown".
+    let relaxed = r["cut_rule"] == 1.0;
+    if relaxed {
+        let mut polys: Vec<u32> = v.wrong_polys.iter().map(|&q| out.poly_source[q as usize]).collect();
+        polys.sort_unstable();
+        polys.dedup();
+        let q = out.poly_source.len();
+        let msg = format!("{} of {} pairs of written faces may be drawn in the wrong order, seen from some side (a face was cut only where it really crosses another)", v.wrong_total, q * q.saturating_sub(1) / 2);
+        r["warnings"].as_array_mut().unwrap().push(json!({ "code": "ORDER_RELAXED", "pairs": v.wrong_total, "polys": polys, "msg": msg }));
+    }
+    if (within > 0 && !relaxed) || !v.structure.is_empty() {
         let msg = format!("{within} ordering violation(s), {} structure error(s) under traversal {}", v.structure.len(), t.name);
         r["errors"].as_array_mut().unwrap().push(json!({ "code": "SELF_CHECK_FAILED", "polys": inside, "msg": msg }));
         r["ok"] = Value::Bool(false);
