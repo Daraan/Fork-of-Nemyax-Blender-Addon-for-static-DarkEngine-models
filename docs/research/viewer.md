@@ -15,7 +15,8 @@ Date: 2026-12-25. Branch `research/viewer`. How to use the program: [dev/viewer.
 - It has no depth test in its normal display. It walks the node tree exactly as `format.md` describes.
 - It repeats all six DromEd verdicts of the user that we compared (section 3).
 - It hides back faces by **both** tests: the stored plane and the corner order.
-- Triangle fans start at the **first stored corner**. The textured mode does not use a fan at all.
+- Triangle fans start at the **first stored corner**. The textured mode it starts in does not
+  use a fan at all; after `[` (linear) it does. Details: [nonplanar-view.md](nonplanar-view.md).
 - The shader (FLAT, GOURAUD, PHONG) is **not** in the polygon type. It is in the corner normals.
 - `trans` in the material is opacity. This agrees with our exporter.
 - Side finding: our exporter writes joint number -1 for moving parts without a number (section 8).
@@ -66,8 +67,10 @@ Compared with the user's DromEd verdicts:
 - **Folded polygons [seen]:** `np_fold` at 100°: the merged polygons vanish as a whole when the stored plane turns away.
 - **Fan [seen]:** `np_crown` in solid mode: only piece 1 is right. The fan starts at the first stored corner.
 - **Textured mode [seen]:** no piece of `np_crown` is right. The outline is filled as if it were convex.
+  After `[` (linear textures) it is a fan like in solid mode.
 - **Direct3D [code]:** a triangle fan from the first corner. Whether it also tests the corner order is open.
-- **Corner limit [seen]:** 32 corners work. Every size we tried from 33 to 128 crashes the software renderer.
+- **Corner limit [seen]:** 32 corners work until the screen edge cuts the polygon: that adds corners.
+  Every size we tried from 33 to 128 crashes the filled modes. Wireframe still draws 64.
 - **Merged round shapes [seen]:** `np_ball_m` has gaps in its outline in textured mode. `np_cyl_m` looks fine.
 
 For the non-planar plan: this program is one more reason to keep faces planar and convex. It does not
