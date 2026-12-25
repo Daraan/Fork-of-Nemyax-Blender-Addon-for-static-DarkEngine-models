@@ -427,6 +427,9 @@ this).
 - Proposals awaiting the user: (a) D treats alpha-channel / replacement textures as translucent; (b) core
   optional per-face "order-free group" (Mesh contract change); (c) first a DromEd look: shrub /
   foliage_cluster exported with Sort = Don't sort and leaves1.
+- User chose (c) (2026-12-25). Package v7c attached (`dark_bin_testpkg_2026-12-25_v7c.zip`): shrub and
+  foliage, `_s` sorted (tree, Full; byte-identical to v7 `_f`) and `_u` Don't sort, material leaves1.
+  order_check: shrub_u hard 20, foliage_u hard 693, both `_s` hard 0. Awaiting the DromEd verdict.
 
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
