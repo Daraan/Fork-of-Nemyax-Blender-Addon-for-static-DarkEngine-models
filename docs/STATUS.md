@@ -511,6 +511,9 @@ this).
 - Briefed: C foliage-child fix then outer-faces-later; D material slots. E follow-up after C's task 2: tree_tiers
   examples in results.md, tools.md, docs-media.md, export_variants.py are stale. v5 files tiers_r0, chandel_r0 obsolete.
 
+- **C task 1 merged (4f1973f)**, verified: core 116, order_check 30, wrapper suite, Blender 4.5.18 + 5.3.1 exit 0.
+  The foliage-child cancel bug is fixed. C now on outer-faces-later. F asked the user which "three shaders".
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
