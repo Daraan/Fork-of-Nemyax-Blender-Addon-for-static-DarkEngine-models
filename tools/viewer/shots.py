@@ -247,6 +247,9 @@ def shoot(api, folder, file, model, args):
         viewer.wait()
         viewer.put(DRAW_MODE, "<i", MODES[args.mode])
         viewer.put(BACK_TO_FRONT, "<B", not args.reverse)
+        for sub in model["subobjects"]:
+            if sub["type"] and not -1 <= sub["parm"] < 16:  # the viewer uses it as a table index without a check
+                raise RuntimeError(f"joint number {sub['parm']}")
         for part in args.joints:
             viewer.pose(part)
             for view in args.views:
