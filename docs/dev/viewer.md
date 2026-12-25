@@ -31,10 +31,20 @@ Textures can be `.pcx` (tested), or `.gif`, `.tga`, `.tif`, `.lbm`, `.cel` (list
 | `7` | lighting on / full bright |
 | `1` `2`, `3` `4`, `5` `6` | light: harshness, heading, pitch |
 | `b` / `v` | background colour |
+| `r` | 640x480 or 800x600 |
+| `P` | screenshot `viewNNN.pcx` in the current folder |
 | `y` | extra information (vhots, light vectors, bounding box, UVs) |
 | `h` | next model, when several files were given |
 
 `View.exe -h` in a console prints the full list.
+
+## Higher resolution
+
+Put `res 800 600` in a text file `view.cfg` in the folder you start from. 1024x768 and 1600x1200 work too.
+Another file name: `View.exe -cNAME MODEL.bin`.
+
+Direct3D (full screen) is unstable and shows nothing more, so we do not use it. If you want it anyway, put
+`res 800 600` and then `display d3d 0` in the file, and leave out `-dd3d`. Higher sizes and the `r` key fail there.
 
 ## What to look at
 
