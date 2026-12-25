@@ -107,3 +107,17 @@ it sets the camera directly in the running program.
 
 It finds both known faults: `doors_f` v7e against the fixed file differs only with the doors open, seen from
 below. `banners_p` against `banners_f` differs seen from the post's side (`--views="-90,5"`).
+
+## Reading the program
+
+When a run cannot answer a question, `tools/viewer/disasm.py` shows the code. It runs nothing.
+
+```bash
+python -I tools/viewer/disasm.py --viewer PATH/View.exe --symbols "(?i)scrn|joint"
+python -I tools/viewer/disasm.py --viewer PATH/View.exe _CommandDispatch 404c80-404d00
+```
+
+- Where to start: `_AppMain@8` handles the keys, the table `_commands` names the `:` commands, `_md_...` draws models.
+- A line in `view.cfg` is run like a command typed after `:`.
+- The output is part of the program: keep it outside the repository.
+
