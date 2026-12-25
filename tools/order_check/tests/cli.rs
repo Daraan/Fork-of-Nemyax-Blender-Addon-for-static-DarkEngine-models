@@ -1,6 +1,7 @@
 //! The command-line tool: a model as JSON in, a verdict per traversal model out.
 
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// A quad in the plane x = 0 facing +x, and a quad in y = 0 that it cuts into two halves.
 /// Split node on x = 0: the half behind is in the `behind` child, the quad and the other half
@@ -21,9 +22,12 @@ const MODEL: &str = r#"{
 }"#;
 
 fn run(args: &[&str]) -> (i32, String) {
-    let path = std::env::temp_dir().join(format!("order_check_cli_{}.json", std::process::id()));
+    // the tests run side by side: each call has its own file
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+    let path = std::env::temp_dir().join(format!("order_check_cli_{}_{}.json", std::process::id(), CALLS.fetch_add(1, Ordering::Relaxed)));
     std::fs::write(&path, MODEL).unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_order_check")).arg(&path).args(args).output().unwrap();
+    std::fs::remove_file(&path).unwrap();
     (out.status.code().unwrap(), String::from_utf8(out.stdout).unwrap())
 }
 

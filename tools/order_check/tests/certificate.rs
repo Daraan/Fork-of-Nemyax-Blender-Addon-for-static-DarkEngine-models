@@ -1,5 +1,5 @@
 //! Hand-built node tables: the certificate must accept correct orders and catch wrong ones.
-use order_check::{Model, NO_POLY, Traversal, certify, raster};
+use order_check::{Model, NO_POLY, Traversal, certify, raster, raster_inside};
 
 /// Two parallel quads facing +z: A at z = 0, B at z = 1. B is nearer for every eye that sees
 /// both, so the only correct static order is A, B.
@@ -418,4 +418,44 @@ fn wrong_pairs_in_lists_and_forks_are_counted_once_and_a_clean_tree_has_none() {
     let mut f = across(wall(-3.0, 2.0), WALL, quad(1.0), [0.0, 0.0, 1.0, -1.0]);
     f.poly_translucent = vec![false, true];
     assert_eq!(certify(&f.model(), &Traversal { zbuffer_opaque: true, ..Traversal::h0() }).wrong_total, 0);
+}
+
+/// Three quads facing +z at z = 0, 1 and 2, in one list. The third is wide enough to be in
+/// front of the others from almost everywhere.
+fn three_quads(list: &[u32]) -> Fixture {
+    let mut f = Fixture::one_list(list);
+    f.vertices.extend(quad(2.0).map(|p| [8.0 * p[0], 8.0 * p[1], p[2]]));
+    f.loop_vertex.extend(8..12);
+    f.poly_loop_start.push(12);
+    f.poly_plane.push([0.0, 0.0, 1.0, -2.0]);
+    f.poly_translucent.push(true);
+    f
+}
+
+#[test]
+fn the_ray_check_tells_a_wrong_face_on_top_from_a_wrong_one_below_it() {
+    let h0 = Traversal::h0();
+    // farthest, middle, nearest: right
+    let r = raster(&three_quads(&[0, 1, 2]).model(), &h0, 64, 32);
+    assert_eq!((r.error_pixels, r.top_errors), (0, 0));
+    // the two farther ones swapped: wrong only through the nearest face
+    let r = raster(&three_quads(&[1, 0, 2]).model(), &h0, 64, 32);
+    assert!(r.top_errors < r.error_pixels / 4, "{} of {}", r.top_errors, r.error_pixels);
+    // the nearest one drawn first
+    let r = raster(&three_quads(&[2, 0, 1]).model(), &h0, 64, 32);
+    assert!(r.top_errors > r.error_pixels / 2 && r.error_pixels > 0, "{} of {}", r.top_errors, r.error_pixels);
+}
+
+#[test]
+fn the_ray_check_can_look_from_inside_the_model() {
+    let h0 = Traversal::h0();
+    let r = raster_inside(&three_quads(&[0, 1, 2]).model(), &h0, 64, 32);
+    assert_eq!((r.views, r.error_pixels), (64, 0));
+    // the topmost quad drawn first: every eye inside is below it and sees its back, which is
+    // culled, so only the view from outside is wrong
+    let wrong = three_quads(&[2, 0, 1]);
+    assert_eq!(raster_inside(&wrong.model(), &h0, 64, 32).error_pixels, 0);
+    assert!(raster(&wrong.model(), &h0, 64, 32).error_pixels > 0);
+    // the lower two swapped: wrong from between the upper two
+    assert!(raster_inside(&three_quads(&[1, 0, 2]).model(), &h0, 64, 32).error_pixels > 0);
 }
