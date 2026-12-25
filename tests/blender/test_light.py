@@ -1,11 +1,13 @@
-"""Light normals per corner and the material shader setting (run inside Blender 4.5 / 5.3):
+"""Light normals per corner: the export option Shading and the material override (run inside
+Blender 4.5 / 5.3):
 
     blender -b --factory-startup --python-exit-code 1 --python tests/blender/test_light.py
 
-As in Blender / Flat / Gouraud / Phong on a cube, the Blender mesh left alone, custom normals
+Smooth / Flat / From Blender and the material values on a cube, the Blender mesh left alone,
+rotated, scaled and mirrored objects (root and child), modifiers, repaired faces, custom normals
 through every sort (cut corners interpolated), and import -> export (Don't sort) giving back the
-light normals and joint numbers of the file. Prints light-table and file sizes, default against
-the old vertex normals. Uses addon/dark_bin from the repo and the fixtures.
+light normals and joint numbers of the file. Prints light-table and file sizes per sort, default
+against the old vertex normals. Uses addon/dark_bin from the repo and the fixtures.
 """
 
 import math
@@ -28,6 +30,7 @@ from dark_bin import bin_to_ir, binreader, writer  # noqa: E402
 dark_bin.register()
 TMP = tempfile.mkdtemp()
 OPTIONS = {**cases.OPTIONS, "vertex_normals": False, "sorting": "none"}
+NATIVE = darkbsp.BACKEND == "native"
 failures = []
 
 
@@ -65,23 +68,45 @@ def worst(data, want):
     return max((n - want(co, n)).length for _, co, n in corners(data))
 
 
-def material(name, shader="BLENDER"):
+def faces(data):
+    """(largest distance light normal - polygon normal, smallest dot(polygon centre - subobject
+    centre, polygon normal)): 0 and > 0 for a flat-lit convex body with its faces turned outwards."""
+    ir = bin_to_ir.to_ir(binreader.read_bin(data))
+    off, out = 0.0, 1.0
+    for s in ir["subobjects"]:
+        vs = [mu.Vector(v) for v in s["vertices"]]
+        mid = sum(vs, mu.Vector()) / len(vs)
+        for p in s["polygons"]:
+            n = mu.Vector(p["normal"])
+            off = max([off] + [(mu.Vector(ln) - n).length for ln in p["ln"]])
+            out = min(out, (sum((vs[v] for v in p["v"]), mu.Vector()) / len(p["v"]) - mid).dot(n))
+    return off, out
+
+
+def unit(data):
+    """Largest |length - 1| of a written light normal (packing: 1/256 per component)."""
+    return max(abs(mu.Vector(bin_to_ir.unpack_light(r[2])).length - 1)
+               for r in binreader.read_bin(data)["lights"])
+
+
+def material(name, shader="FOLLOW"):
     mat = bpy.data.materials.new(name)
     mat.dark_shader = shader
     return mat
 
 
-def cube(shader="BLENDER", smooth=False):
-    reset()
-    me = bpy.data.meshes.new("cube")
+def cube(shader="FOLLOW", smooth=False, name="cube", clear=True):
+    if clear:
+        reset()
+    me = bpy.data.meshes.new(name)
     bm = bmesh.new()
     bmesh.ops.create_cube(bm, size=2.0)
     bm.to_mesh(me)
     bm.free()
     for p in me.polygons:
         p.use_smooth = smooth
-    me.materials.append(material("stone", shader))
-    obj = bpy.data.objects.new("cube", me)
+    me.materials.append(material("stone", shader) if clear else bpy.data.materials["stone"])
+    obj = bpy.data.objects.new(name, me)
     bpy.context.scene.collection.objects.link(obj)
     return obj
 
@@ -97,41 +122,93 @@ def corner_normal(co, n):
     return co.normalized()  # the smooth normal of a cube corner: all three faces, equal angles
 
 
-def test_cube():
-    cube()
-    check(worst(export(), face_normal) < 0.01, "As in Blender, flat cube: face normal per corner")
-    old = export(vertex_normals=True)
-    check(worst(old, corner_normal) < 0.01, "vertex normals (old exporter): smooth even on a flat cube")
-    obj = cube(smooth=True)
-    check(worst(export(), corner_normal) < 0.01, "As in Blender, smooth cube: shared corner normal")
-    obj.data.materials[0].dark_shader = "FLAT"
-    check(worst(export(), face_normal) < 0.01, "Flat on a smooth cube: face normal per corner")
-    check(all(p.use_smooth for p in obj.data.polygons) and not obj.data.has_custom_normals,
-          "the Blender mesh is left smooth, no custom normals added")
-    obj = cube("GOURAUD")
-    gouraud = export()
-    check(worst(gouraud, corner_normal) < 0.01, "Gouraud on a flat cube: smooth normals")
-    check(all(not p.use_smooth for p in obj.data.polygons), "the Blender mesh stays flat")
-    obj.data.materials[0].dark_shader = "PHONG"
-    check(export() == gouraud, "Phong writes the same bytes as Gouraud")
-    for e in obj.data.edges:  # the top face's edges sharp
-        e.use_edge_sharp = all(obj.data.vertices[v].co.z > 0 for v in e.vertices)
-    check(worst(export(), top_hard) < 0.01, "Gouraud, sharp edges around the top: they stay hard")
-    for e in obj.data.edges:
-        e.use_edge_sharp = False
-    top = material("top", "FLAT")
-    obj.data.materials.append(top)
-    for p in obj.data.polygons:
-        p.material_index = int(p.normal.z > 0.5)
-    check(worst(export(), top_hard) < 0.01, "a Flat face beside Gouraud faces: not smoothed across")
-
-
 def top_hard(co, n):
     if co.z < 0:
         return co.normalized()
     if n.z > 0.5:
         return mu.Vector((0.0, 0.0, 1.0))
     return mu.Vector((co.x, co.y, 0.0)).normalized()  # the two side faces only
+
+
+def test_cube():
+    obj = cube()
+    check(worst(export(), corner_normal) < 0.01, "Smooth (default), flat cube: smooth normals")
+    check(all(not p.use_smooth for p in obj.data.polygons), "the Blender mesh stays flat")
+    check(worst(export(shading="FLAT"), face_normal) < 0.01, "Flat: face normal per corner")
+    check(worst(export(shading="BLENDER"), face_normal) < 0.01, "From Blender, flat cube: face normals")
+    check(worst(export(vertex_normals=True), corner_normal) < 0.01, "vertex normals (old exporter)")
+    obj = cube(smooth=True)
+    check(worst(export(shading="BLENDER"), corner_normal) < 0.01, "From Blender, smooth cube: smooth")
+    check(worst(export(shading="FLAT"), face_normal) < 0.01, "Flat on a smooth cube: face normals")
+    check(all(p.use_smooth for p in obj.data.polygons) and not obj.data.has_custom_normals,
+          "the Blender mesh is left smooth, no custom normals added")
+    mat = obj.data.materials[0]
+    for shader, want in (("FLAT", face_normal), ("BLENDER", corner_normal)):
+        mat.dark_shader = shader
+        check(worst(export(), want) < 0.01, f"material {shader} overrides Smooth")
+    obj = cube("GOURAUD")
+    gouraud = export(shading="FLAT")
+    check(worst(gouraud, corner_normal) < 0.01, "material Gouraud overrides Flat: smooth")
+    obj.data.materials[0].dark_shader = "PHONG"
+    check(export(shading="FLAT") == gouraud, "Phong writes the same bytes as Gouraud")
+    obj = cube()
+    for e in obj.data.edges:  # the top face's edges sharp
+        e.use_edge_sharp = all(obj.data.vertices[v].co.z > 0 for v in e.vertices)
+    check(worst(export(), top_hard) < 0.01, "Smooth, sharp edges around the top: they stay hard")
+    for e in obj.data.edges:
+        e.use_edge_sharp = False
+    obj.data.materials.append(material("top", "FLAT"))
+    for p in obj.data.polygons:
+        p.material_index = int(p.normal.z > 0.5)
+    check(worst(export(), top_hard) < 0.01, "a Flat face beside smooth faces: not smoothed across")
+
+
+def test_transforms():
+    """Light normals follow rotation, non-uniform and mirrored scale; faces stay turned outwards."""
+    for scale in ((2.0, 1.0, 0.5), (-2.0, 1.0, 0.5), (-1.0, -1.0, -1.0)):
+        obj = cube()
+        obj.rotation_euler, obj.scale = (0.3, 0.2, 0.5), scale
+        for shading in ("FLAT", "BLENDER"):
+            off, out = faces(export(shading=shading))
+            check(off < 0.01 and out > 0, f"root, scale {scale}, {shading}: face normals, outwards"
+                                          f" ({off:.4f}, {out:.3f})")
+        obj.data.polygons.foreach_set("use_smooth", [True] * 6)
+        ok = all(n.dot(co) > 0 for _, co, n in corners(export()))
+        check(ok, f"root, scale {scale}, Smooth: light normals point outwards")
+        obj.data.polygons.foreach_set("use_smooth", [False] * 6)
+        root = cube(name="base", clear=False)
+        root.location = (5.0, 0.0, 0.0)
+        obj.parent = root
+        off, out = faces(export(shading="BLENDER", use_origin="World"))
+        check(off < 0.01 and out > 0, f"child, scale {scale}: face normals in its own space ({off:.4f}, {out:.3f})")
+
+
+def test_modifiers():
+    obj = cube(smooth=True)
+    obj.modifiers.new("tri", 'TRIANGULATE')
+    data = export(shading="BLENDER")
+    check(len(binreader.read_bin(data)["polygons"]) == 12 and worst(data, corner_normal) < 0.01,
+          "Triangulate modifier, From Blender: the evaluated mesh's smooth normals")
+    check(faces(export(shading="FLAT"))[0] < 0.01, "and Flat: each triangle's own normal")
+    obj = cube(smooth=True)
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+    if bpy.ops.object.shade_auto_smooth() != {'FINISHED'}:  # needs the bundled asset
+        print("SKIP Smooth by Angle: shade_auto_smooth not available here")
+        return
+    for shading in ("BLENDER", "SMOOTH"):
+        check(worst(export(shading=shading), face_normal) < 0.01,
+              f"Smooth by Angle (30 degrees) on a cube, {shading}: the edges it makes sharp stay hard")
+
+
+def test_repair():
+    if not NATIVE:
+        print("SKIP repair: no native darkbsp")
+        return
+    crossing(warp=0.2)
+    data = export(sorting="tree", shading="FLAT", bsp_repair=True)
+    n = len(binreader.read_bin(data)["polygons"])
+    check(faces(data)[0] < 0.01 and n > 2, f"repaired (triangulated) faces, Flat: each piece's own normal ({n})")
 
 
 def lean(co, n):
@@ -141,11 +218,11 @@ def lean(co, n):
     return mu.Vector((math.copysign(1.0, n.x), 0.0, 0.3 * co.z)).normalized()
 
 
-def crossing():
+def crossing(warp=0.0):
     """Two quads crossing each other, so a BSP sort must cut them, with custom normals."""
     reset()
     me = bpy.data.meshes.new("cross")
-    me.from_pydata([(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0),
+    me.from_pydata([(-1, -1, 0), (1, -1, warp), (1, 1, 0), (-1, 1, 0),
                     (0, -1, -1), (0, 1, -1), (0, 1, 1), (0, -1, 1)], [], [(0, 1, 2, 3), (4, 5, 6, 7)])
     me.materials.append(material("glass"))
     for p in me.polygons:
@@ -160,14 +237,14 @@ def test_sorts():
     crossing()
     for sorting, extra in (("none", {}), ("vgs", {}), ("bsp", {}),
                            ("tree", {"bsp_mode": "full", "bsp_strategy": "greedy"})):
-        if sorting == "tree" and darkbsp.BACKEND != "native":
+        if sorting == "tree" and not NATIVE:
             print("SKIP tree sort: no native darkbsp")
             continue
-        data = export(**{"sorting": sorting, **extra})
+        data = export(**{"sorting": sorting, "shading": "BLENDER", **extra})
         pieces = len(binreader.read_bin(data)["polygons"])
         cut = sorting in ("bsp", "tree")
         check(worst(data, lean) < 0.02 and (pieces > 2) == cut,
-              f"{sorting}: custom normals kept, cut corners interpolated ({pieces} polygons)")
+              f"{sorting}, From Blender: custom normals kept, cut corners interpolated ({pieces} polygons)")
 
 
 def packed(data):
@@ -203,35 +280,51 @@ def test_round_trip():
         assert bpy.ops.import_scene.dark_bin(filepath=path) == {'FINISHED'}
         with open(path, "rb") as f:
             want, joints = packed(f.read())
-        got, got_joints = packed(export(name, use_origin="World"))
+        got, got_joints = packed(export(name, use_origin="World"))  # default options
         off = [k for k in want if got.get(k) != want[k]]
         err = max((mu.Vector(bin_to_ir.unpack_light(got[k])) - mu.Vector(bin_to_ir.unpack_light(want[k]))).length
                   for k in off if k in got) if off else 0.0
-        # Blender keeps custom normals a little coarser: a value can round to the next 1/256
+        # not always exact: a packed value is not quite unit length, and the normal Blender keeps
+        # can round to the neighbouring 1/256 step
         check(err < 2 / 256 and joints == got_joints and got.keys() == want.keys(),
               f"{name}: import, export: light normals {len(off)} of {len(want)} corners off (worst {err:.4f}),"
               f" joints {got_joints == joints}")
+    reset()
+    bpy.ops.import_scene.dark_bin(filepath=path, custom_normals=False)
+    check(all(m.dark_shader == "FOLLOW" for m in bpy.data.materials),
+          "imported without custom normals: materials follow the export option")
 
 
 def test_growth():
-    print("[light] model: lights / bytes, vertex normals -> As in Blender (default)")
+    """Every case and sort: same outcome as the old vertex normals, unit light normals, sizes."""
+    print("[light] model, sort: lights / bytes, vertex normals -> Smooth (default)")
+    sorts = [("none", {}), ("vgs", {}), ("bsp", {})] + ([("tree", {})] if NATIVE else [])
     for name, setup, overrides in cases.cases():
         setup()
-        sizes = []
-        for vn in (True, False):
-            try:
-                data = export("growth", **{**overrides, "vertex_normals": vn})
-            except RuntimeError as e:
-                print(f"[light]   {name}: refused, {e}")
-                break
-            sizes.append((len(binreader.read_bin(data)["lights"]), len(data)))
-        if len(sizes) < 2:
-            continue
-        print(f"[light]   {name}: {sizes[0][0]} / {sizes[0][1]} -> {sizes[1][0]} / {sizes[1][1]}")
+        for sorting, extra in sorts:
+            sizes = []
+            for vn in (True, False):
+                try:
+                    data = export("growth", **{**overrides, **extra, "sorting": sorting, "vertex_normals": vn})
+                except RuntimeError as e:
+                    sizes.append(str(e).split("\n")[0][-60:])
+                    continue
+                sizes.append((len(binreader.read_bin(data)["lights"]), len(data), unit(data), data))
+            if isinstance(sizes[0], str) or isinstance(sizes[1], str):
+                check(isinstance(sizes[0], str) == isinstance(sizes[1], str), f"{name} {sorting}: same outcome {sizes}")
+                continue
+            check(sizes[1][2] < 0.01, f"{name} {sorting}: light normals unit length ({sizes[1][2]:.4f})")
+            flat = ""
+            if sorting == "none":
+                data = export("growth", **{**overrides, "sorting": sorting, "shading": "FLAT"})
+                flat = f", Flat {len(binreader.read_bin(data)['lights'])} / {len(data)}"
+            same = "same bytes" if sizes[0][3] == sizes[1][3] else "other bytes"
+            print(f"[light]   {name}, {sorting}: {sizes[0][0]} / {sizes[0][1]} -> {sizes[1][0]} / {sizes[1][1]}"
+                  f" ({same}){flat}")
 
 
 print("[light] blender", bpy.app.version_string, "darkbsp", darkbsp.BACKEND)
-for test in (test_cube, test_sorts, test_round_trip, test_growth):
+for test in (test_cube, test_transforms, test_modifiers, test_repair, test_sorts, test_round_trip, test_growth):
     test()
 print(f"test_light: {len(failures)} failed")
 for f in failures:

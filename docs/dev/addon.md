@@ -24,6 +24,7 @@ General options:
 | Double-sided (DBL) | on | Material property `DBL`: adds a turned copy of each face before the sort |
 | Unlit faces (bright) | on | Material property `bright`: writes unlit polygons |
 | TRANSP / ILLUM properties | on | Reads alpha and illumination from these properties if a material has no Principled BSDF |
+| Shading | Smooth | Light normals: Smooth, Flat or From Blender ([shading](shading.md)) |
 | Positive zero in normals | on | Writes −0.0 as 0.0. Off gives the old exporter's bytes |
 | Sort | By vertex group | See the next table |
 | Origin | Bounding Box center | Where the model's origin goes |
@@ -60,38 +61,12 @@ Materials:
 *Partial* gives smaller files. In NewDark it is wrong wherever opaque faces overlap
 ([picture](results.md#unsorted-partial-full)).
 
-## Shader of a material
+## Shading
 
-Each material has a *Shader* setting in *Material Properties > Dark BIN*. It decides the
-light normal written for each corner of the material's faces. It changes only the file, never the
-Blender mesh.
-
-| Shader | Light normal per corner |
-|---|---|
-| As in Blender (default) | The normal Blender shows: flat or smooth faces, sharp edges, custom normals |
-| Flat | The face normal, even if Blender shows the face smooth |
-| Gouraud | Smooth: averaged over the neighbouring Gouraud and Phong faces, even if Blender shows them flat. Sharp edges and faces of other shaders stay hard |
-| Phong | Same as Gouraud |
-
-- Gouraud and Phong write the same bytes. No `.bin` field is known to tell them apart ([viewer.md §5](../research/viewer.md));
-  the names are a guess. The polygon type is the same for all four.
-- Cut faces (BSP sorts) get light normals interpolated from the cut edge's corners.
-- An imported model keeps its light normals: the importer sets them as custom normals, and *As in
-  Blender* writes them again (to within one 1/256 step of the packed value).
-
-What changes for existing models: the old exporter wrote one normal per vertex, the average over
-all faces at the vertex. A flat-shaded mesh was therefore lit smooth in the game. Now it is lit flat,
-as in Blender, and the light table grows. Test models, lights / bytes before and after (Don't sort):
-
-| Model | Lights | Bytes |
-|---|---|---|
-| cube_opaque | 8 → 24 | 779 → 907 |
-| subobjects | 56 → 168 | 4582 → 5478 |
-| dtrees_3b_lod | 1900 → 3110 | 73198 → 82878 |
-| foliage_cluster, features, big_* | unchanged | unchanged |
-
-Smooth-shaded meshes without sharp edges keep their size. The export operator has a hidden option
-`vertex_normals` that writes the old vertex normals. The fixture tests use it (`tests/blender/cases.py`).
+The export option *Shading* decides the light normals in the file: *Smooth* (default, like the old
+exporter), *Flat*, or *From Blender* (exactly what Blender shows, custom normals too). A material can
+override it in *Material Properties > Dark BIN*. The mesh is never changed.
+How this works and what is unproven: [shading.md](shading.md).
 
 ## What an export does
 
@@ -203,7 +178,7 @@ steps with the real core.
 |---|---|---|
 | Group in new collection | on | Puts the model into its own collection |
 | Undo BSP cuts | on | Joins the pieces of faces that a BSP tree has cut |
-| Custom normals | on | Takes the light normals of the file as custom normals. Off: flat shading |
+| Custom normals | on | Takes the light normals of the file as custom normals and sets the new materials to *From Blender*, so an export writes them again. Off: flat shading |
 | Merge flat faces | off | Also merges flat neighbours if material, texture and light run on. Results stay convex |
 | Double-sided faces to DBL | off | Keeps the front face and sets the material property `DBL`. Only if every face of the material has a back with the same UVs |
 | Use fancy replace0.gif | on | A test pattern for the `replace0` to `replace3` textures |
@@ -230,10 +205,9 @@ What an import does (`import_bin.do_import`):
 
 ### What to know
 
-- **The exporter does not write custom normals yet.** An imported model that is exported again gets Blender's vertex
-  normals.
-- The joint number is kept as the object property `dark_joint`. The exporter does not read it yet. It takes the number
-  from the name.
+- An imported model that is exported again keeps its light normals ([shading](shading.md#imported-models)).
+- The joint number is kept as the object property `dark_joint`. The exporter reads it first, before the name
+  ([joint numbers](#joint-numbers)).
 - A material of the scene is reused only if its values are the same as in the file. Otherwise a new one is made.
 - Textures are searched in `txt` and `txt16` beside the file, with any extension. Blender cannot read GIF and PCX
   files, so these give a placeholder if there is no other file.

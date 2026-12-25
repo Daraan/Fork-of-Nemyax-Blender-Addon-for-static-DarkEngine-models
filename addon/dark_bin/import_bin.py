@@ -183,6 +183,8 @@ def make_material(want, file_path, options, lines):
                         tex.label = ""
             return mat
     mat = bpy.data.materials.new(want["name"])
+    if options['custom_normals']:  # the file's light normals are the mesh's custom normals: export them
+        mat.dark_shader = "BLENDER"
     if mat.name != want["name"]:
         lines.append(f"Material {want['name']} exists with other values. New one: {mat.name}")
     if mat.node_tree is None:  # Blender < 5.0
