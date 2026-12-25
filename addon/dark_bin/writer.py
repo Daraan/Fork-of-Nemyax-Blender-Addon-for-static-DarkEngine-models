@@ -338,8 +338,7 @@ def _encode_nodes(subs, children, records):
 
 def _share_slots(materials):
     """({material index: slot}, one material per slot). Materials that give the same record, such
-    as the lit and the bright one of a texture, share a slot. As two slots the second would get
-    another texture name (encode_names)."""
+    as the lit and the bright one of a texture, share a slot."""
     slots, first, out = {}, {}, []
     for i, m in enumerate(materials):
         key = (m["name"], m["alpha"], min(1.0, m.get("emission", 0.0)))
@@ -352,8 +351,11 @@ def _share_slots(materials):
 
 def _encode_materials(materials):
     names = [m["name"] for m in materials] or ["oh_bugger"]
-    mats = b"".join(n + b"\x00" + pack("B", i) + bytes(8)
-                    for i, n in enumerate(encode_names(names, 16)))
+    # the name is the texture file: materials of one texture keep it, only different names that
+    # are equal after 16 characters get a number
+    unique = list(dict.fromkeys(names))
+    encoded = dict(zip(unique, encode_names(unique, 16)))
+    mats = b"".join(encoded[n] + b"\x00" + pack("B", i) + bytes(8) for i, n in enumerate(names))
     if materials:
         aux = b"".join(_floats([m["alpha"], min([1.0, m.get("emission", 0.0)])])
                        for m in materials)
