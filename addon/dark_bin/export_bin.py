@@ -768,9 +768,13 @@ def _export_tree(file_path, options):
                 bin_bytes = bsp_encode.encode(ir, res)
             except (writer.BinLimitError, bsp_encode.EncodeError) as e:
                 err = e
-        # every BinLimitError is a size limit (65535 budgets, or a 16-bit field overflowing)
-        too_big = bsp_adapter.size_failed(report) or isinstance(err, writer.BinLimitError)
-        if not too_big or len(tried) == len(bsp_adapter.RELAXED_STEPS):
+        # only the chunk budgets: other overflows (over 255 materials, vhots or subobjects) do
+        # not shrink with fewer cuts
+        too_big = bsp_adapter.size_failed(report) or isinstance(err, writer.BudgetError)
+        if (not too_big or len(tried) == len(bsp_adapter.RELAXED_STEPS)
+                or report.get("budgets", {}).get("over_before_cuts")  # no cut rule can help
+                # the core did not apply the last step (no echo; strategy none or a baseline)
+                or tried and float(report.get("cut_rule", 0.0)) != tried[-1]["cut_rule"]):
             break
         tried.append(bsp_adapter.RELAXED_STEPS[len(tried)])
         res, report = bsp_adapter.build(ir, *args, relaxed=tried[-1])
@@ -783,6 +787,9 @@ def _export_tree(file_path, options):
         confirmed = float(report.get("cut_rule", 0.0)) == tried[-1]["cut_rule"]
         note = (f" Relaxed order tried too ({rule})." if confirmed else
                 f" Relaxed order requested too ({rule}), but this core did not confirm it.")
+    elif report.get("budgets", {}).get("over_before_cuts"):
+        note = (" The faces alone are over the polygon limit before any cut, so no cut rule can"
+                " help (relaxed order not tried): use fewer or merged faces.")
     if not report.get("ok"):
         _set_report(report, face_ids=face_ids)
         first = (report.get("errors") or [{"code": "NOT_OK", "msg": ""}])[0]
