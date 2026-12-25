@@ -440,6 +440,16 @@ this).
   User rule: if order cannot be fully correct, outer leaves should be drawn later. User approved a
   measure + test-file step (not the contract change): C briefed to compare V0 sorted, V1 unsorted, V2
   outer-last, V3 BSP only where no cut, V4 = V3 + outer-last, and export v7d files to `%TEMP%\dark_bin_v7d`.
+- **C v7d done (2026-12-25; scratch/order-free 5c61f24, local, not for merge; core/bsp unchanged).**
+  Sidedness: centroid outer-last fails (foliage normals random; as bad as unsorted). Rule used instead:
+  drawn later the more faces lie behind its plane. "BSP only where no cut" literally = no plane exists.
+  Built: v2 one list, v4 tree without cuts (face across a plane stays whole), v5 cut only where faces
+  really cross (+ 5 % min piece for DTrees). Wrong rays vs unsorted / polygon bytes: shrub(double) v4 63 %
+  888, v5 0.6 % 1702; foliage v4 49 % 1850, v5 12 % 7104 (v0 10952-12691); DTrees v4 44 % 29721, v5 20 %
+  60063 (fits; v0 188474 does not). Pair counts spot-checked by me (foliage v4/v5, dtrees v4, shrubd v5).
+  Package v7d attached (`dark_bin_testpkg_2026-12-25_v7d.zip`); user to compare v0 / v4 / v5.
+  Side findings, C briefed to fix on core/bsp: order_check ray check on .bin always 0 (winding;
+  pair check unaffected); shrub.json back faces dropped by mesh.validate (generator fix).
 
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
@@ -455,5 +465,5 @@ this).
 | B2 | done | none | `docs/research/algorithms.md` |
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
 | A  | done (S0 session, stopped) | cleanup/a 580a6d8 | merged into task branch |
-| C  | idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 74f2a6c | working: foliage variants + v7d files (throwaway patch) |
+| C  | idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 74f2a6c | working: ray-check winding fix, shrub back faces |
 | D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper 676d032 | merged; idle |
