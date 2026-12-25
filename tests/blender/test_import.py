@@ -265,6 +265,34 @@ def test_textures():
     os.remove(os.path.join(folder, "txt16", "wood.png"))
     load(path)
     check(bpy.data.images["wood.gif"].source == 'GENERATED', "only a GIF: placeholder")
+    img = bpy.data.images.new("x", 4, 4)
+    img.filepath_raw, img.file_format = os.path.join(folder, "txt16", "wood.png"), 'PNG'
+    img.save()
+    load(path, clear=False)
+    img = bpy.data.images["wood.gif"]
+    check(img.source == 'FILE' and tuple(img.size) == (4, 4) and "wood.gif.001" not in bpy.data.images
+          and all(n.image == img and not n.label for m in bpy.data.materials for n in m.node_tree.nodes
+                  if n.bl_idname == 'ShaderNodeTexImage'),
+          "texture added later, imported again: it replaces the placeholder")
+    # files that Blender cannot read; it loads them without an error, with size 0 x 0
+    for ext in ("bin", "mtl", "pcx"):
+        with open(os.path.join(folder, "txt16", "wood." + ext), "wb") as f:
+            f.write(b"no picture")
+    load(path)
+    check(tuple(bpy.data.images["wood.gif"].size) == (4, 4), "wood.mtl and wood.pcx beside wood.png: the PNG is loaded")
+    os.rename(os.path.join(folder, "txt16", "wood.png"), os.path.join(folder, "txt16", "wood.keep"))
+    reset()
+    lines, _ = dark_bin.import_bin.do_import(path, {})
+    check([i.source for i in bpy.data.images] == ['GENERATED'] and any("cannot read" in ln for ln in lines),
+          f"only unreadable files: placeholder, reported {lines}")
+    os.rename(os.path.join(folder, "txt16", "wood.keep"), os.path.join(folder, "txt16", "wood.png"))
+    # the placeholder's name is taken by an image from a file
+    reset()
+    img = bpy.data.images.load(os.path.join(folder, "txt16", "wood.png"))
+    img.name = "wood.gif"
+    os.remove(os.path.join(folder, "txt16", "wood.png"))
+    lines, _ = dark_bin.import_bin.do_import(path, {})
+    check(any("name is taken" in ln for ln in lines), f"placeholder under another name: reported {lines}")
 
 
 def test_subobjects():

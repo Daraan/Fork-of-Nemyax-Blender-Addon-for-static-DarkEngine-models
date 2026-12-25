@@ -226,11 +226,33 @@ def test_loose():
     check(stats["rule"] == "loose" and back == len(want), "loose rule brings shuffled foliage back")
 
 
+def test_crossed_square():
+    """A square cut twice, both cuts ending at vertices of its neighbours: four pieces whose joins
+    follow from each other in one pass of _leftovers. This raised StopIteration."""
+    flat = [[(0, 1, 0), (.2, 2, 0), (-.2, 2, 0)], [(0, -1, 0), (-.2, -2, 0), (.2, -2, 0)],
+            [(1, 0, 0), (2, -.2, 0), (2, .2, 0)], [(-1, 0, 0), (-2, .2, 0), (-2, -.2, 0)]]
+    cards = [[(0, -1, -1), (0, 1, -1), (0, 1, 1), (0, -1, 1)], [(-1, 0, -1), (1, 0, -1), (1, 0, 1), (-1, 0, 1)]]
+    square = [(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)]
+    quads = flat + cards + [square]
+    points = sorted({p for q in quads for p in q})
+    ir = next(copy.deepcopy(ir) for name, ir in models() if name == "cube_opaque")
+    ir["subobjects"] = ir["subobjects"][:1]
+    ir["subobjects"][0].update(
+        vertices=[[f32(c) for c in p] for p in points], normals=[[0.0, 0.0, 1.0]] * len(points),
+        polygons=[{"v": [points.index(p) for p in q], "uv": [[f32(p[0] + p[2]), f32(p[1])] for p in q], "mat": 0}
+                  for q in quads])
+    _, source, _, polys, stats, _ = run(renormal(ir), PLAIN["sweep"])
+    print(f"crossed square: {stats}")
+    check(list(source).count(6) == 4, "the square is in 4 pieces")
+    check(len(polys) < len(source) and not swallowed(source, polys), f"crossed square: {stats}")
+
+
 if darkbsp.BACKEND != "native":
     print("FAIL test_unsplit needs the native darkbsp: bash core/build_wheel.sh")
     sys.exit(1)
 test_models()
 test_dtrees()
 test_loose()
+test_crossed_square()
 print(f"test_unsplit: {len(failures)} failed")
 sys.exit(bool(failures))

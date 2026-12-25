@@ -48,7 +48,7 @@ class ImportDarkBin(bpy.types.Operator, ImportHelper):
         name="Double-sided faces to DBL",
         default=False,
         description="Keep only the front of double-sided faces and give the material the property"
-                    " DBL. Only for materials whose faces all have a back")
+                    " DBL. Only for materials whose faces all have a back with the same UVs")
     support_3ds_export: BoolProperty(
         name="(Experimental) Oldschool VHots+Axis",
         default=False,
@@ -277,11 +277,13 @@ class SelectDarkBinPolys(bpy.types.Operator):
                 name, fi = face_ids[int(tok)]
                 want.setdefault(name, set()).add(fi)
         objs = [bpy.data.objects.get(n) for n in want]
-        # export filter "all" also takes objects outside the view layer: they cannot be made active
-        objs = [o for o in objs if o is not None and o.type == 'MESH' and o.name in context.view_layer.objects]
+        # export filter "all" also takes hidden objects and objects outside the view layer: they
+        # cannot enter edit mode
+        objs = [o for o in objs if o is not None and o.type == 'MESH' and o.name in context.view_layer.objects
+                and o.visible_get()]
         if not objs:
             self.report({'WARNING'}, "No faces found for these ids (scene changed since export,"
-                                     " or the objects are not in this view layer?)")
+                                     " or the objects are hidden or not in this view layer?)")
             return {'CANCELLED'}
         if context.object and context.object.mode != 'OBJECT':
             bpy.ops.object.mode_set(mode='OBJECT')

@@ -34,9 +34,7 @@ Two findings that the probe list does not ask about:
 
 - All modes above were run on all seven files. Linear and solid always gave the same outline.
 - Lighting changes the brightness only, never the shape.
-- **Not run:** the Direct3D modes (`-dd3d`, `:display d3d`, `:display zd3d`). They always take over the whole
-  screen (read in the program). Also read there, not seen: a fan from the first corner. What hides back faces
-  there is open.
+- **Direct3D** was run later for `np_cull` and `np_crown`: the same verdicts ([viewer.md](viewer.md), section 10).
 
 Method: whole files first. Then each piece alone, with the same camera as its control piece, and the
 differing pixels counted. "Same" below means 0 differing pixels in the outline.
@@ -157,6 +155,6 @@ renderers as well. If there are two, look at 1 to 3 in both.
 
 ## 9. Not checked
 
-- Direct3D modes (full screen). By hand: `View.exe -dd3d FILE.bin`.
+- The other probes in Direct3D, and the depth-buffer display.
 - Rounds 2 and 3.
 - How large the jump at the screen edge is for merges of 12° or 25°.

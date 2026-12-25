@@ -399,6 +399,27 @@ except RuntimeError as e:  # a WARNING report does not raise; an exception would
     sel = {"RAISED", str(e).splitlines()[0]}
 check(sel == {"CANCELLED"}, f"select_polys on an object outside the view layer: cancelled ({sel})")
 bpy.context.scene.collection.objects.link(obj)
+# a hidden object cannot enter edit mode: left out, no error
+obj.hide_set(True)
+try:
+    sel = bpy.ops.dark_bin.select_polys(ids=",".join(map(str, ids[0])))
+except RuntimeError as e:
+    sel = {"RAISED", str(e).splitlines()[0]}
+check(sel == {"CANCELLED"}, f"select_polys on a hidden object: cancelled ({sel})")
+obj.hide_set(False)
+second = bpy.data.objects.new("second", obj.data.copy())
+bpy.context.scene.collection.objects.link(second)
+second.hide_set(True)
+keep_ids = report()["face_ids"]
+report()["face_ids"] = [(obj.name, 0), (second.name, 0)]
+try:
+    sel = bpy.ops.dark_bin.select_polys(ids="0,1")
+except RuntimeError as e:
+    sel = {"RAISED", str(e).splitlines()[0]}
+check(sel == {"FINISHED"}, f"select_polys on a visible and a hidden object: the visible one ({sel})")
+if bpy.context.object.mode != 'OBJECT':
+    bpy.ops.object.mode_set(mode="OBJECT")
+report()["face_ids"] = keep_ids
 
 # planar but concave L-shaped hexagon: NOT_CONVEX, repaired into 4 triangles
 def concave():

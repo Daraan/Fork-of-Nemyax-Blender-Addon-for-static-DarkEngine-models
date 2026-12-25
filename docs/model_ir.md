@@ -135,6 +135,8 @@ Everything main computed in Python, reproduced exactly:
 - header radius, max polygon radius and node spheres. main used mathutils (float32) for these;
   the writer emulates it (`_mag32`), checked against mathutils on 200k random vectors;
 - names (ASCII, truncated, de-duplicated), material and subobject records, header offsets.
+  Materials with the same name, alpha and emission share one slot (main wrote `wood.gif` and
+  `wood.gif1`). So the lit and the `bright` material of one texture both keep its name.
 
 `writer.BinLimitError` is raised when a field overflows: a polygon starting after byte 65535
 of the polygon chunk, more than 65535 vertices / lights / UVs / normals, more than 255
