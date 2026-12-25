@@ -71,9 +71,27 @@ Rules for step 2:
 
 For agents:
 
-- Run a scratch copy in the temp directory. Do not commit or upload the program or parts of it.
-- Capture only the viewer's own window. Stop only the process you started.
-- Textures: give each material a placeholder image, in a patched copy of the `.bin` whose material names
-  end in `.pcx`. Without that, file dialogs block the run.
-- The capture script used for the research is not in the repository. It takes fixed views of many models in
-  under a minute. It could become a tool under `tools/`; that is not decided.
+- Use `tools/viewer/shots.py` (next section). Look at the sheet, not only at the numbers.
+- Do not commit or upload the program or parts of it.
+
+## Pictures by script
+
+```bash
+python -I tools/viewer/shots.py --viewer PATH/View.exe --out sheet.png OLD.bin NEW.bin
+python -I tools/viewer/shots.py --viewer PATH/View.exe --out doors.png OLD.bin NEW.bin --joints 0 0.5 1 \
+    --views="25,-20 0,-20 205,20"
+```
+
+- The sheet has a row per model and joint position, and a column per view.
+- It prints how many pixels differ from the first model, per view. 0 = the same picture.
+- A difference is not an error by itself: the new file may be the better one. A real cut can also move a few pixels.
+- `--mode solid` shows single polygons. `--reverse` draws in the wrong order on purpose, as a counter-check.
+- `--joints 0 0.5 1` are parts of the joint range in the file. Without it all joints stand at 0.
+- Exit code 1: a model crashed the viewer or did not load. Its row is blank and the reason is printed.
+
+The script works on copies in the temp directory and gives every material a placeholder texture, so no file
+dialog appears. Viewer windows open for a few seconds. It accepts only the known build of View.exe, because
+it sets the camera directly in the running program.
+
+It finds both known faults: `doors_f` v7e against the fixed file differs only with the doors open, seen from
+below. `banners_p` against `banners_f` differs seen from the post's side (`--views="-90,5"`).
