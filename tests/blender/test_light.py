@@ -193,9 +193,12 @@ def test_modifiers():
     obj = cube(smooth=True)
     bpy.context.view_layer.objects.active = obj
     obj.select_set(True)
-    if bpy.ops.object.shade_auto_smooth() != {'FINISHED'}:  # needs the bundled asset
-        print("SKIP Smooth by Angle: shade_auto_smooth not available here")
-        return
+    if bpy.ops.object.shade_auto_smooth() != {'FINISHED'}:  # 4.5 headless: the asset is not loaded
+        path = os.path.join(bpy.utils.system_resource('DATAFILES'), "assets", "geometry_nodes", "smooth_by_angle.blend")
+        with bpy.data.libraries.load(path) as (src, dst):
+            dst.node_groups = ["Smooth by Angle"]
+        obj.modifiers.new("Smooth by Angle", 'NODES').node_group = dst.node_groups[0]
+        print("[light] Smooth by Angle: node group appended from", path)
     for shading in ("BLENDER", "SMOOTH"):
         check(worst(export(shading=shading), face_normal) < 0.01,
               f"Smooth by Angle (30 degrees) on a cube, {shading}: the edges it makes sharp stay hard")
@@ -209,6 +212,9 @@ def test_repair():
     data = export(sorting="tree", shading="FLAT", bsp_repair=True)
     n = len(binreader.read_bin(data)["polygons"])
     check(faces(data)[0] < 0.01 and n > 2, f"repaired (triangulated) faces, Flat: each piece's own normal ({n})")
+    data = export(sorting="tree", shading="BLENDER", bsp_repair=True)
+    n = len(binreader.read_bin(data)["polygons"])
+    check(worst(data, lean) < 0.02 and n > 2, f"repaired faces, From Blender: custom normals kept ({n})")
 
 
 def lean(co, n):
@@ -284,11 +290,19 @@ def test_round_trip():
         off = [k for k in want if got.get(k) != want[k]]
         err = max((mu.Vector(bin_to_ir.unpack_light(got[k])) - mu.Vector(bin_to_ir.unpack_light(want[k]))).length
                   for k in off if k in got) if off else 0.0
-        # not always exact: a packed value is not quite unit length, and the normal Blender keeps
-        # can round to the neighbouring 1/256 step
+        # not always exact, one 1/256 step at most: a packed value is not quite unit length (made
+        # unit, it can round to the next step), and Blender stores a custom normal within a fraction
+        # of a degree of its own smooth normal as that smooth normal
         check(err < 2 / 256 and joints == got_joints and got.keys() == want.keys(),
               f"{name}: import, export: light normals {len(off)} of {len(want)} corners off (worst {err:.4f}),"
               f" joints {got_joints == joints}")
+    for m in bpy.data.materials:  # a matching material that follows the export option ...
+        m.dark_shader = "FOLLOW"
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.dark_bin(filepath=path)
+    new = [o for o in bpy.data.objects if o not in before and o.type == 'MESH']
+    check(all(s.material.dark_shader == "BLENDER" for o in new for s in o.material_slots),
+          "... is not reused: a new import keeps From Blender")
     reset()
     bpy.ops.import_scene.dark_bin(filepath=path, custom_normals=False)
     check(all(m.dark_shader == "FOLLOW" for m in bpy.data.materials),
@@ -318,7 +332,12 @@ def test_growth():
             if sorting == "none":
                 data = export("growth", **{**overrides, "sorting": sorting, "shading": "FLAT"})
                 flat = f", Flat {len(binreader.read_bin(data)['lights'])} / {len(data)}"
-            same = "same bytes" if sizes[0][3] == sizes[1][3] else "other bytes"
+            same = "same bytes"
+            if sizes[0][3] != sizes[1][3]:
+                a, b = packed(sizes[0][3])[0], packed(sizes[1][3])[0]
+                d = [(mu.Vector(bin_to_ir.unpack_light(a[k])) - mu.Vector(bin_to_ir.unpack_light(b[k]))).length
+                     for k in a if k in b and a[k] != b[k]]
+                same = f"{len(d)} of {len(a)} corners differ, worst {max(d, default=0):.4f}"
             print(f"[light]   {name}, {sorting}: {sizes[0][0]} / {sizes[0][1]} -> {sizes[1][0]} / {sizes[1][1]}"
                   f" ({same}){flat}")
 

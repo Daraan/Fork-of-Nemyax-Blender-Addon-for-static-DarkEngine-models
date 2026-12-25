@@ -28,9 +28,16 @@ The export dialog has the option **Shading**:
 | Flat | Every face evenly lit, even if Blender shows it smooth |
 | From Blender (expert) | Exactly what Blender shows: flat and smooth faces, sharp edges, *Smooth by Angle*, custom normals |
 
-*Smooth* is what the old exporter wrote: on the test models the files are the same, byte for byte
-in most cases. Use *From Blender* when you have set up the shading in Blender and want to see it
-in the game as it is.
+*Smooth* is close to what the old exporter wrote. On the test models the files have the same size
+and mostly the same bytes. The differences:
+
+- Edges marked sharp (also by *Smooth by Angle*) now stay hard. The old exporter ignored them.
+- With the old *BSP* sort, corners made by a cut get the light of the cut edge, as with the BSP tree,
+  so a cut does not change the shading. The old exporter gave them a new average (on `mixed` 16 of 108 corners
+  changed, on `nested_glass_boxes` 56 of 104).
+- Rounding: a few corners differ by one step of 1/256 (the DTrees tree: 7 of 3114).
+
+Use *From Blender* when you have set up the shading in Blender and want to see it in the game as it is.
 
 A material can use its own shading instead: **Material Properties > Dark BIN > Shading**.
 
@@ -71,7 +78,9 @@ These are three ways a renderer lights a face:
 
 The importer stores the file's light normals as custom normals and sets the materials it creates to
 **From Blender**. An export with the default settings writes the same light normals again. Very
-rarely a value comes back one step (1/256) off, because the stored numbers are rounded.
+rarely a value comes back one step (1/256) off: the file's value is not exactly of length 1, and
+Blender keeps a custom normal that is within a fraction of a degree of its own smooth normal as that
+smooth normal. On the test files: 4 of 488 corners.
 
 With the import option *Custom normals* off, the mesh is shaded flat and the materials stay on
 *Follow export option*: the export dialog then decides.

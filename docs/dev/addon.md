@@ -63,7 +63,7 @@ Materials:
 
 ## Shading
 
-The export option *Shading* decides the light normals in the file: *Smooth* (default, like the old
+The export option *Shading* decides the light normals in the file: *Smooth* (default, close to the old
 exporter), *Flat*, or *From Blender* (exactly what Blender shows, custom normals too). A material can
 override it in *Material Properties > Dark BIN*. The mesh is never changed.
 How this works and what is unproven: [shading.md](shading.md).
