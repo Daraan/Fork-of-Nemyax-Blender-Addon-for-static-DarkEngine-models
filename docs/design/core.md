@@ -405,11 +405,11 @@ as a fatal error, or as a plain message if it is a warning.
 | `DEPTH_MODE_MISMATCH` | `traversal.depth` was set by hand and disagrees with `mode` (section 2). |
 | `TIME_BUDGET_CLAMPED` | `time_budget_ms` was above 120000 and was clamped. |
 | `TIME_BUDGET_REACHED` | `lookahead`, asked for by name or run as the search of `auto`, ran out of `time_budget_ms`; the rest of the tree was built with greedy picks (5.3). With `auto` it is reported even if greedy's own result was kept. |
-| `OFF_PLANE` | These faces are warped by more than ε but within `planar_tol`; they were kept (8.1). |
+| `OFF_PLANE` | These faces are warped by more than ε but within `planar_tol`; they were kept. The order near them is right only up to their warp (8.1). |
 | `T_JUNCTION` | Cuts left T-vertices on these polygons (section 8): `polys` are the polygons that have a cut vertex inside one of their edges. `counts.t_junctions` counts the (vertex, edge) cases. |
 | `SLIVER` | These polygons have fragments below 1 % of the face's area (section 8). `counts.slivers` counts the fragments. |
 | `ORDER_RELAXED` | Only with `cut_rule` 1, then always and once (also when a budget error follows), if the self-check ran. `pairs` (integer, 0 possible) = pairs of written faces that may be drawn in the wrong order (6.1); `polys` = the faces in them. |
-| `EPSILON_BAND` | The certificate found violations only inside the thick plane. |
+| `EPSILON_BAND` | The certificate found violations only inside the thick plane: warped faces were kept, and the order is right only up to their warp (8.1). If the second pass of 8.1 finds pairs of faces that may be drawn in the wrong order, `msg` gives their number and `polys` their faces; otherwise `polys` is empty. |
 | `SUBOBJECT_BASIS` | These subobjects have a `subobj_basis` that is not a rotation; it was used as given (3.2). |
 | `SUBOBJECT_MOTION` | The volume the joint of these moving subobjects sweeps runs into a face of the parent (`polys`) or into another child (5.4). Two entries are possible, told apart by `msg`: ordered for every pose in which the subobject stays on its rest side of the faces in `polys`; or ordered for the rest pose only. |
 | `SUBOBJECT_UNORDERED` | For these subobjects no order against the parent's faces or the other children is right from every side, not even at rest: typically the child runs through a face. They are drawn where the fewest faces are wrong, or after all polygons on a fork chain (5.4). The order of the parent's own faces is not affected. |
@@ -1033,10 +1033,11 @@ the two branches of a fork are drawn in file order.
 ### 6.3a The tool, as built
 
 - `tools/order_check/src/main.rs`: `order_check MODEL.json [--sweep] [--d-sign -1]
-  [--front-first] [--list-reverse] [--zbuffer-opaque] [--epsilon X] [--rays] [--verbose]`. Exit
+  [--front-first] [--list-reverse] [--zbuffer-opaque] [--epsilon X] [--flat] [--rays]
+  [--verbose]`. Exit
   code 0 if the order is correct under the chosen traversal model, 1 if not, 2 on a bad file.
   `--sweep` prints all eight combinations of plane sign, child order and list order. `--rays`
-  adds the raster check.
+  adds the raster check. `--flat` gives warp no allowance (8.1, the second pass).
 - `MODEL.json` is "order-check-model/1": `vertices`, `polygons` (`verts`, `plane`,
   `translucent`), `nodes` (`type`, `a`, `b`, `plane`, `list`, `before`; an all-zero plane on a
   split node marks a fork), `subobj_node`, and optionally `subobjects` (`parent`, and `matrix`:
@@ -1325,15 +1326,40 @@ everywhere. For flat faces it is ε. What it buys:
 - Cut vertices lie on real edges. A fragment is never further off the plane than its source, so
   it inherits the source's plane and dev, and nothing is tested again.
 
-**The price.** The order is guaranteed only up to the band: two surfaces closer together than w
-may be drawn in the wrong order. With the DTrees numbers that is at most 0.016 units. Tolerated
-faces with dev > ε are listed in the `OFF_PLANE` warning, and `counts.max_off_plane` gives the
-largest dev.
+**The price.** The order is right only up to the band, and the band does not bound the depth of
+an error (corrected 2026-12-25; the text before said "two surfaces closer together than w").
+
+- A polygon that reaches less than w across the plane of a warped face A counts as lying on one
+  side of it. It is not cut and gets no order against the faces on the other side. That holds for
+  every polygon near A's plane, not only for A's neighbours, and also for two flat faces.
+- Such a pair can be drawn in the wrong order however far apart the two faces are. What can show
+  is the strip that reaches across the plane, at most w deep.
+- Measured on a noisy sphere whose triangles were merged into warped fans (190 faces,
+  `core/tests/fixtures/warped_rock.json`, `planar_tol` 0.1, worst dev 0.036): 0.08 % of
+  the pixels of 60 views show a farther face, up to 0.4 radius behind the right one. The same
+  sphere with warps inside the default 0.01: 3 pixels. So there is no safe value of `planar_tol`
+  above 0, only smaller strips.
+- With the DTrees numbers w is at most 0.016 units.
+- Tolerated faces with dev > ε are listed in the `OFF_PLANE` warning, and `counts.max_off_plane`
+  gives the largest dev.
+- An exact order needs flat faces: `planar_tol` 0, and triangulate what `NOT_PLANAR` then names.
 
 **The checker** measures dev itself, from the emitted vertices against each polygon's stored
 plane, and applies the same w. A split plane takes the dev of the polygons that store that plane.
 Violations inside w count as epsilon band, not as hard, so a tolerated face does not fail the
 self-check.
+
+**The second pass.** A band count above 0 is not left as a bare number:
+
+- The self-check runs the certificate again with dev = 0 for every face (`certify_flat`;
+  `order_check --flat`). What was band is a violation there.
+- Its wrong pairs (6.1), minus those of the first pass, are the pairs the band lets through.
+  `EPSILON_BAND` gives their number in `msg` and their faces in `polys`.
+- It judges every face as flat on its stored plane. For a warped face that plane is only near the
+  surface, so pairs with a warped face can be missing or too many. Zero pairs is no proof.
+- `self_check.epsilon_band`, `self_check.hard` and `ok` are as before. The file is written.
+- The ray check (6.3) does not see these pairs: it skips hits closer than
+  1e-4 r + 2 × (largest dev in the subobject) to an outline or to each other.
 
 ---
 

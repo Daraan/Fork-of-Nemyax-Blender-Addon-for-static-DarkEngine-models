@@ -5,7 +5,7 @@
 //! the checker (`order_check`) never depend on each other.
 
 use darkbsp::{EyeFrontFirst, FLAG_TRANSLUCENT, ListOrder, Mesh, Options, Output, StrategyName, Subobject};
-use order_check::{Model, NO_POLY, Traversal, certify};
+use order_check::{Model, NO_POLY, Traversal, certify, certify_flat};
 use serde_json::{Value, json};
 
 fn err(msg: String) -> String {
@@ -35,32 +35,42 @@ fn self_check(mesh: &Mesh, o: &Options, out: &mut Output) {
     let translucent: Vec<bool> = out.poly_source.iter().map(|&s| mesh.poly_flags[s as usize] & FLAG_TRANSLUCENT != 0).collect();
     let t = &o.traversal;
     let (subobj_parent, subobj_matrix) = mesh.placement();
-    let v = certify(
-        &Model {
-            vertices: &vertices,
-            poly_loop_start: &out.poly_loop_start,
-            loop_vertex: &out.loop_vertex,
-            poly_plane: &poly_plane,
-            poly_translucent: &translucent,
-            node_type: &out.node_type,
-            node_a: &out.node_a,
-            node_b: &out.node_b,
-            node_plane: &out.node_plane,
-            node_list_start: &out.node_list_start,
-            node_list: &out.node_list,
-            node_before: &out.node_before,
-            subobj_node: &out.subobj_node,
-            subobj_parent: &subobj_parent,
-            subobj_matrix: &subobj_matrix,
-        },
-        &Traversal {
-            plane_d_sign: t.plane_d_sign,
-            eye_front_first_behind: t.eye_front_first == EyeFrontFirst::Behind,
-            list_reverse: t.list_order == ListOrder::Reverse,
-            zbuffer_opaque: t.zbuffer_opaque(o.mode),
-            epsilon: o.epsilon,
-        },
-    );
+    let model = Model {
+        vertices: &vertices,
+        poly_loop_start: &out.poly_loop_start,
+        loop_vertex: &out.loop_vertex,
+        poly_plane: &poly_plane,
+        poly_translucent: &translucent,
+        node_type: &out.node_type,
+        node_a: &out.node_a,
+        node_b: &out.node_b,
+        node_plane: &out.node_plane,
+        node_list_start: &out.node_list_start,
+        node_list: &out.node_list,
+        node_before: &out.node_before,
+        subobj_node: &out.subobj_node,
+        subobj_parent: &subobj_parent,
+        subobj_matrix: &subobj_matrix,
+    };
+    let traversal = Traversal {
+        plane_d_sign: t.plane_d_sign,
+        eye_front_first_behind: t.eye_front_first == EyeFrontFirst::Behind,
+        list_reverse: t.list_order == ListOrder::Reverse,
+        zbuffer_opaque: t.zbuffer_opaque(o.mode),
+        epsilon: o.epsilon,
+    };
+    let v = certify(&model, &traversal);
+    // The band is an allowance, not a proof: a face that reaches less than the band across a
+    // warped face's plane got no order against the faces beyond it, however far away they are
+    // (core.md 8.1). The second pass, with no allowance, names the pairs that it lets through.
+    let (mut band_pairs, mut band_polys) = (0, Vec::new());
+    if v.band > 0 {
+        let flat = certify_flat(&model, &traversal);
+        band_pairs = flat.wrong_total.saturating_sub(v.wrong_total);
+        band_polys = flat.wrong_polys.iter().filter(|q| v.wrong_polys.binary_search(q).is_err()).map(|&q| out.poly_source[q as usize]).collect();
+        band_polys.sort_unstable();
+        band_polys.dedup();
+    }
     // A violation between two subobjects (a child against its parent's faces or against
     // another child, joints at rest) is a warning: such a file was written before without a
     // word, and a child that runs through a face has no right order at all. `hard` keeps its
@@ -100,8 +110,12 @@ fn self_check(mesh: &Mesh, o: &Options, out: &mut Output) {
         r["warnings"].as_array_mut().unwrap().push(json!({ "code": "SUBOBJECT_ORDER", "polys": between, "msg": msg }));
     }
     if v.band > 0 {
-        let msg = format!("{} pair(s) are ordered only up to the warp of their faces", v.band);
-        r["warnings"].as_array_mut().unwrap().push(json!({ "code": "EPSILON_BAND", "polys": [], "msg": msg }));
+        let msg = if band_pairs > 0 {
+            format!("{band_pairs} pair(s) of faces may be drawn in the wrong order, seen from some side: warped faces were kept, and the order is right only up to their warp")
+        } else {
+            format!("{} pair(s) are ordered only up to the warp of their faces", v.band)
+        };
+        r["warnings"].as_array_mut().unwrap().push(json!({ "code": "EPSILON_BAND", "polys": band_polys, "msg": msg }));
     }
 }
 
