@@ -1,6 +1,6 @@
 # Plan: `.bin` to Blender import, with "unsplit"
 
-Status: plan, 2026-12-25. Nothing is implemented. One part is pending (section 5, session F's numbers).
+Status: plan, 2026-12-25. Nothing is implemented.
 
 ## 1. Short answer
 
@@ -14,7 +14,7 @@ Status: plan, 2026-12-25. Nothing is implemented. One part is pending (section 5
 - **Are heuristics needed too?** Yes, for old-exporter files and probably for stock files. This should be a separate
   step that the user starts.
 - **Large flat n-gons first, split later?** Leave it to the user, as already decided (STATUS, "User answers", 6).
-  Session F's numbers are still missing.
+  It saves nothing on models built from quads. It pays only for triangulated meshes (section 5).
 
 Recommendation: rewrite the importer on top of `binreader.py`, undo exact cuts by default, and add a "Merge flat
 faces" operator.
@@ -135,6 +135,8 @@ Rows 1 to 5 sum 17 models with three core settings each: greedy, greedy with fre
   merges per row that the vertex rule leaves.
 - **Faces triangulated by "Repair bad faces"** before the build. The tree does not know about them.
 - **Old *BSP* sort.** Its files have no tree of the cuts, and each fragment has its own `d`.
+- **Files written with the planned "Merge faces" option** (`docs/research/nonplanar.md`, section 8). A merged polygon
+  gets its own normal and `d`, so the exact method will not match it. This follows from that plan; nothing is built yet.
 - **Stock and BSP.exe files:** unknown. If their fragments do not share normal index and `d`, the exact method finds
   nothing. The vertex rule may also not hold.
 
@@ -188,10 +190,60 @@ Not recommended now. If the ambiguous cases ever matter:
 
 ## 5. Large flat n-gons before the tree
 
-**Pending: session F measures the coplanar-merge baseline** (`docs/research/nonplanar.md`, branch
-`research/nonplanar`). To be filled in: models, faces, bytes, cuts, merge rules.
+Numbers and rules in the first two parts are from `docs/research/nonplanar.md`, section 4 (`tools/nonplanar/merge.py`).
+They were not measured again here.
 
-A by-product of section 3, not a pre-merge test (17 models, greedy):
+### Merge rules used there
+
+- Two faces merge if they have the same material, and the same UV and light normal at every shared corner.
+- Same plane: normals within 0.02°, corners off the common plane by at most 1e-6 of the merged face's diameter.
+- They share one unbroken chain of edges. Corners inside the chain vanish, so no new T-junction appears.
+- The result is convex, with at most 255 corners.
+- UV rule, two variants:
+  - **strict:** one straight (affine) UV map fits the whole result. The picture cannot change.
+  - **corners:** equal UVs at the shared corners are enough. This also brings back quads whose UVs are not affine, such
+    as the sides of a barrel.
+
+### Result
+
+**0 % saved** on all 11 `bench/models`, 8 `tests/models`, DTrees and every solid built from quads.
+
+Triangulated solids, merged first, then built (greedy, full mode):
+
+| Model | UV rule | Faces before | Faces after the tree | Cuts | Polygon bytes | Node bytes |
+|---|---|---|---|---|---|---|
+| cylinder | no merge | 60 | 60 | 0 | 1860 | 142 |
+| | strict or corners | 18 | 18 | 0 | 810 | 58 |
+| barrel | no merge | 164 | 164 | 0 | 5084 | 350 |
+| | strict | 146 | 146 | 0 | 4634 | 314 |
+| | corners | 74 | 74 | 0 | 2834 | 170 |
+| sphere 16 x 8 | no merge or strict | 224 | 224 | 0 | 6944 | 470 |
+| | corners | 128 | 128 | 0 | 4544 | 278 |
+| bevelled box | no merge | 44 | 44 | 0 | 1364 | 110 |
+| | strict or corners | 26 | 26 | 0 | 914 | 74 |
+| column | no merge | 92 | 150 | 58 | 4830 | 872 |
+| | strict | 62 | 113 | 51 | 3821 | 1198 |
+| | corners | 38 | 78 | 40 | 2814 | 728 |
+| torus | no merge or strict | 256 | 380 | 124 | 12218 | 2232 |
+| | corners | 128 | 221 | 93 | 7847 | 2064 |
+
+- Each merge saves 25 polygon bytes and 2 node bytes before the tree is built.
+- Merging first also saves cuts: 58 to 40 (column), 124 to 93 (torus).
+- Node bytes can still grow: the column with the strict rule went from 872 to 1198.
+- "corners" gives back the quads the solid was made of. It does not beat a model built from quads.
+- Limits: these solids are synthetic. DTrees is the only real model. Nothing was looked at in DromEd.
+
+### Merging after the tree is no replacement
+
+- There, cut pieces were merged pair by pair in any order. Few came back: column 38 faces, 78 pieces, 60 to 76 after
+  merging.
+- The reason is the same as in section 3: T-junctions. "Undo BSP cuts" avoids it by going up the tree and dropping
+  straight cut corners.
+- The planned export option "Merge faces: Flat only" also runs after the tree. So it can save bytes, but no cuts.
+
+### By-product of section 3
+
+Not a pre-merge test. 17 models, greedy:
 
 | Same shapes, modelled as | Faces before | Faces after the tree |
 |---|---|---|
@@ -199,17 +251,17 @@ A by-product of section 3, not a pre-merge test (17 models, greedy):
 | triangulated | 1074 | 1730 |
 | each quad cut into 4 | 2028 | 2586 |
 
-- Fewer input faces gave fewer output faces.
+- It points the same way: fewer input faces gave fewer output faces.
 - The tree added 372, 656 and 558 faces. So a finer mesh gets more extra faces in total, but fewer per input face.
 
-Expected limits (from the format and the core, not measured):
+### Proposal
 
-- The core needs convex faces, at most 255 corners. So: merge, then split into convex parts.
-- Merging removes vertices, and with them their light normals. Curved shading and vertex detail can change.
-- UVs must continue in the same direction (section 4.1).
-
-Proposal: no automatic pre-merge in the exporter. The operator of stage 4 gives the user the same result, visible
-before export. Reconsider when F's numbers are here.
+- **No automatic pre-merge in the exporter.** Most models gain nothing, and the user already decided this.
+- The operator of stage 4 does it on request. The result is visible before export.
+- It uses the **strict** UV rule, because Limited Dissolve also removes straight corners. With the "corners" rule that
+  could change the texture (the mirrored UV trap in section 4.1).
+- For triangulated quads that strict refuses (barrel, sphere, torus), Blender's own "Tris to Quads" may do. Not tested.
+- Merging removes vertices, and with them their light normals. The operator keeps them by default (stage 4).
 
 ## 6. Automatic or user choice
 
@@ -281,10 +333,11 @@ Each stage can be merged alone. No new package is needed.
 - `dark_bin.merge_flat_faces`, on selected objects, with undo. Options: angle, "keep light normals" (on), "convex
   only" (on).
 - Uses Blender's `dissolve_limit` and `connect_verts_concave`.
-- New code only for the guards: temporary seams where the UV direction or the light normals change. `SEAM` must be in
-  the delimit set for this. The user's own seams are restored.
+- New code only for the guards: temporary seams where the UV map (strict rule, section 5) or the light
+  normals change. `SEAM` must be in the delimit set for this. The user's own seams are restored.
 - Also here: the import option for `DBL` pairs.
-- Tests: mirrored UVs stay, an L-shape gives convex faces, old-exporter fixtures give the numbers of section 4.1.
+- Tests: mirrored UVs stay, an L-shape gives convex faces, old-exporter fixtures give the numbers of section 4.1. The
+  triangulated cylinder and bevelled box come back to 18 and 26 faces (section 5).
 - Done when: these tests pass in both Blender versions, and undo restores the mesh.
 
 ### Stage 5: foreign files
@@ -300,7 +353,8 @@ Order: 1, 2, 3. Stage 4 can run beside 2 or 3. Stage 5 starts when files arrive.
 
 1. Can you give us a few stock or BSP.exe `.bin` files (outside the repo)? Best: one with glass, one with a joint.
 2. Shall "Undo BSP cuts" be on by default? Recommended: yes.
-3. Is "Merge flat faces" as a separate operator enough, or do you also want it as an export option?
+3. Is "Merge flat faces" as a separate operator enough? Recommended: yes. An export option would only help
+   triangulated models (section 5).
 4. May the exporter write custom normals (stage 3)? Models that already have custom normals will then export
    differently.
 5. Do you need GIF textures? If yes, that is an extra task (a small decoder of our own).
@@ -308,7 +362,8 @@ Order: 1, 2, 3. Stage 4 can run beside 2 or 3. Stage 5 starts when files arrive.
 
 ## 9. Open or unverified
 
-- Session F's numbers (section 5).
+- "Tris to Quads" as the way back for triangulated quads (section 5).
+- Pre-merge on real triangulated models. Section 5 has synthetic solids only.
 - All of stage 5: stock files, BSP.exe files, v3, `vcall`.
 - Whether NewDark ignores bytes after `mod_size`.
 - Whether DromEd cares about the extension in a texture name (problem 10).
