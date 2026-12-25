@@ -89,6 +89,7 @@ Files in `addon/dark_bin/`:
 - [Results side by side](results.md): pictures, numbers, missing DromEd screenshots
 - [Helper tools](tools.md): checker, `.bin` inspection, benchmark
 - [Checking a model with View.exe](viewer.md): the original 1998 `.bin` viewer as a quick look before DromEd
+- [Non-flat faces and n-gons](nonplanar.md): what they would save, what is still open
 - [Build, test, package](build-and-test.md): all commands
 - [How the pictures and clips were made](docs-media.md): scripts and their limits
 
