@@ -525,6 +525,10 @@ this).
 - **G plan merged** (docs/plans/bin-import.md); Section 5 filled. Implementation not approved.
 - F side finding, fix assigned to F: planar_tol near 0.1 can give a wrong picture with a passing self-check.
 
+- **Importer, user answers (in G's session):** undo cuts on by default; merge flat faces = import only, no export
+  option (check against F's planned 'Flat only' export option); exporter may write custom normals; no GIF; no
+  metadata record; samples searched online (441 public fan-mission models in %TEMP%). Not approved to build yet.
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
