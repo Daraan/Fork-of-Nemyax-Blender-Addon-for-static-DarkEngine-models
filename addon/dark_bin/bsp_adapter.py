@@ -37,6 +37,11 @@ DEFAULT_FREE_PLANES = False
 # normals (2, slower). 0 = off; the core has no level above MAX_SWEEP_PLANES.
 DEFAULT_SWEEP_PLANES = 0
 MAX_SWEEP_PLANES = 2
+# Automatic fallback when the tree is over the size budgets (user, 2026-12-25): retry with
+# params.cut_rule 1 (cut a face only where it really crosses another one; a face lying across a
+# split plane stays whole), then also min_part (no cut leaving a piece under this area share).
+RELAXED_STEPS = ({"cut_rule": 1.0, "min_part": 0.0}, {"cut_rule": 1.0, "min_part": 0.05})
+SIZE_CODES = ("PGON_BUDGET", "NODE_BUDGET")
 RESULT_FIELDS = (
     "new_vertices", "new_vert_src", "new_vert_t", "new_vert_subobject",
     "poly_loop_start", "loop_vertex", "loop_corner", "poly_source", "poly_offset",
@@ -111,8 +116,9 @@ def mesh_buffers(ir, flag_translucent):
 
 def build(ir, mode=None, strategy="auto", time_budget_s=5.0, preset="H0",
           planar_tol=DEFAULT_PLANAR_TOL, free_planes=DEFAULT_FREE_PLANES,
-          sweep_planes=DEFAULT_SWEEP_PLANES):
+          sweep_planes=DEFAULT_SWEEP_PLANES, relaxed=None):
     """Run darkbsp.build on the IR. Returns (result as a dict of lists, report dict).
+    `relaxed`: one of RELAXED_STEPS, or None for today's cut rule.
     Raises ImportError if darkbsp is missing."""
     bsp = load()
     if bsp is None:
@@ -121,6 +127,7 @@ def build(ir, mode=None, strategy="auto", time_budget_s=5.0, preset="H0",
     params = {"free_planes": 1.0} if free_planes else {}
     if sweep_planes:  # key omitted at 0: default output unchanged
         params["sweep_planes"] = float(sweep_planes)
+    params.update(relaxed or {})  # keys omitted on the first build: default output unchanged
     options = bsp.Options(mode=mode or bsp.DEFAULT_MODE, strategy=strategy,
                           time_budget_ms=round(budget * 1000), planar_tol=float(planar_tol),
                           traversal=bsp.Traversal(name=preset, **PRESETS[preset]),
@@ -135,10 +142,36 @@ def build(ir, mode=None, strategy="auto", time_budget_s=5.0, preset="H0",
     report["wall_ms"] = wall_ms
     report["free_planes"] = bool(free_planes)
     report["sweep_planes"] = int(sweep_planes)
+    if relaxed:
+        report["relaxed"] = dict(relaxed)
     for w in report.get("warnings", []):  # SUBOBJECT_MOTION / _UNORDERED / _BASIS name them
         if "subobjects" in w:
             w["names"] = [ir["subobjects"][s]["name"] for s in w["subobjects"]]
     return out, report
+
+
+def size_failed(report):
+    """True if the build failed on the size budgets alone (then the relaxed cut rule may help)."""
+    codes = {e.get("code") for e in report.get("errors", [])}
+    return not report.get("ok") and bool(codes) and codes <= set(SIZE_CODES)
+
+
+def relaxed_rule(step):
+    return f"cut rule: crossing only, min part {step['min_part'] * 100:g} %"
+
+
+def relaxed_line(report):
+    """The report line for a file written with a relaxed step, else None."""
+    step = report.get("relaxed")
+    if not step:
+        return None
+    if float(report.get("cut_rule", 0.0)) != step["cut_rule"]:  # core without the echo
+        return ("Order relaxed to fit the size limit, but the core did not confirm the relaxed"
+                f" cut rule: face pairs drawn in the wrong order unknown ({relaxed_rule(step)})")
+    w = next((w for w in report.get("warnings", []) if w.get("code") == "ORDER_RELAXED"), {})
+    pairs = w.get("pairs", "an unknown number of")
+    return (f"Order relaxed to fit the size limit: {pairs} face pairs may be drawn in the wrong"
+            f" order ({relaxed_rule(step)})")
 
 
 def repairable_polys(report):

@@ -8,7 +8,7 @@ Default: registers addon/dark_bin from the repo. --installed: uses the installed
 `darkbsp` is the extension's (--installed) or core/python's (native if built, else the stub), so
 "tree" export with strategy "none" must equal the `.none.bin` fixtures byte for byte.
 The features cases cover the WIP material switches (DBL copies go through the core; operator
-switches off); material_ir is checked on linked-emission and custom-property materials. Also: report fields, over-budget refusal, non-planar repair (on / off), face selection by
+switches off); material_ir is checked on linked-emission and custom-property materials. Also: report fields, over-budget refusal, relaxed-order fallback (darkbsp.build wrapped), non-planar repair (on / off), face selection by
 polygon id, and a clean refusal when darkbsp is missing.
 """
 
@@ -141,6 +141,133 @@ check(default is True and len(normals) == 6
       and not any(math.copysign(1, c) < 0 and c == 0 for n in normals for c in n),
       f"-0.0 fix default on (property {default}): {len(normals)} normals, no -0.0")
 
+# 1d. relaxed order fallback (user 2026-12-25): a tree over the size limits is retried with
+# params cut_rule 1, min_part 0, then min_part 0.05; any other failure is not retried.
+# darkbsp.build is wrapped: real result, report edited per call, options.params recorded
+# (ladder.kept: the other options per call, which must not change).
+class Edited:
+    def __init__(self, res, rep):
+        self._res, self.report = res, rep
+
+    def __getattr__(self, key):
+        return getattr(self._res, key)
+
+
+def ladder(name, plan, encode_errors=(), setup=True, **props):
+    """Export `name` with plan[i](report) applied to the report of build call i and
+    encode_errors[i] (an exception or None) raised by encode call i. Returns result, path, params."""
+    real_build, real_encode, calls, encodes = darkbsp.build, export_bin.bsp_encode.encode, [], []
+
+    def build(mesh, options):
+        res = real_build(mesh, options)
+        rep = dict(res.report)
+        if len(calls) < len(plan) and plan[len(calls)]:
+            plan[len(calls)](rep)
+        calls.append(dict(options.params))
+        ladder.kept.append((options.strategy, str(options.mode), options.time_budget_ms,
+                            options.planar_tol, options.traversal.name,
+                            sorted((k, v) for k, v in options.params.items() if k not in STEP3)))
+        return Edited(res, rep)
+
+    def encode(ir, res):
+        err = encode_errors[len(encodes)] if len(encodes) < len(encode_errors) else None
+        encodes.append(1)
+        if err:
+            raise err
+        return real_encode(ir, res)
+
+    ladder.kept = []
+    darkbsp.build, export_bin.bsp_encode.encode = build, encode
+    try:
+        result, path = export(name, setup, **props)
+    finally:
+        darkbsp.build, export_bin.bsp_encode.encode = real_build, real_encode
+    return result, path, calls
+
+
+def over(rep):
+    rep.update(ok=False, errors=[{"code": "PGON_BUDGET", "polys": [], "msg": "70000/65535 bytes"}])
+
+
+def over_echo(rep):  # a core that applied the relaxed rule and is still over
+    over(rep)
+    rep["cut_rule"] = 1.0
+
+
+def relaxed(pairs=None, echo=True):
+    def edit(rep):
+        if echo:
+            rep["cut_rule"] = 1.0
+        if pairs is not None:
+            rep["warnings"] = list(rep.get("warnings", [])) + [
+                {"code": "ORDER_RELAXED", "msg": "faces left whole across a split plane",
+                 "pairs": pairs, "polys": [0, 1]}]
+    return edit
+
+
+STEP2, STEP3 = {"cut_rule": 1.0, "min_part": 0.0}, {"cut_rule": 1.0, "min_part": 0.05}
+result, path, calls = ladder("cube_opaque", [over, relaxed(7)])
+s = report()
+line = ("warning: Order relaxed to fit the size limit: 7 face pairs may be drawn in the wrong order"
+        " (cut rule: crossing only, min part 0 %)")
+check(result == {"FINISHED"} and os.path.exists(path) and calls == [{}, STEP2] and line in s["lines"]
+      and s["relaxed"] == line[len("warning: "):] and ("ORDER_RELAXED", [0, 1]) in s["items"]
+      and any(ln.startswith("polygon bytes: ") for ln in s["lines"]),
+      f"relaxed step 2 fits: written, warning: {calls} {s['lines'][-2:]}")
+result, path, calls = ladder("cube_opaque", [over, over, relaxed(3)])
+check(result == {"FINISHED"} and calls == [{}, STEP2, STEP3]
+      and "3 face pairs may be drawn in the wrong order (cut rule: crossing only, min part 5 %)" in report()["relaxed"],
+      f"relaxed step 3 fits: {calls} {report()['relaxed']}")
+result, path, calls = ladder("cube_opaque", [over, over, over_echo])
+note = "Relaxed order tried too (cut rule: crossing only, min part 0 % and 5 %)."
+check("CANCELLED" in result and not os.path.exists(path) and calls == [{}, STEP2, STEP3]
+      and any(note in r for r in result) and note in report()["lines"] and report()["relaxed"] is None
+      and any("PGON_BUDGET" in ln for ln in report()["lines"]),
+      f"still over after step 3: cancelled, relaxed rule named: {result} {report()['lines'][-2:]}")
+result, path, calls = ladder("cube_opaque", [over, over, over])
+check("CANCELLED" in result and calls == [{}, STEP2, STEP3] and any(
+      ln.startswith("Relaxed order requested too") and ln.endswith("but this core did not confirm it.")
+      for ln in report()["lines"]), f"still over, no cut_rule echo: not claimed as tried: {report()['lines'][-1:]}")
+result, path, calls = ladder("cube_opaque", [lambda rep: rep.update(ok=False, errors=[
+    {"code": "NODE_BUDGET", "polys": [], "msg": "70000/65535 bytes"}]), relaxed(2)])
+check(result == {"FINISHED"} and calls == [{}, STEP2], f"NODE_BUDGET: retried {calls}")
+result, path, calls = ladder("subobjects", [over, over, relaxed(4)], bsp_strategy="greedy", bsp_mode="partial",
+                             bsp_free_planes=True, bsp_sweep_planes=1, bsp_time_budget=2.0)
+kept = ladder.kept
+check(result == {"FINISHED"} and len(kept) == 3 and kept[0] == kept[1] == kept[2] and kept[0][0] == "greedy"
+      and "partial" in kept[0][1].lower() and kept[0][2] == 2000
+      and kept[0][5] == [("free_planes", 1.0), ("sweep_planes", 1.0)],
+      f"other options kept on every step: {kept}")
+result, path, calls = ladder("cube_opaque", [over, relaxed()])
+check(result == {"FINISHED"} and "an unknown number of face pairs" in report()["relaxed"],
+      f"no ORDER_RELAXED warning: pairs unknown: {report()['relaxed']}")
+result, path, calls = ladder("cube_opaque", [over, relaxed(5, echo=False)])
+check(result == {"FINISHED"} and "did not confirm" in report()["relaxed"],
+      f"no cut_rule echo: not confirmed: {report()['relaxed']}")
+result, path, calls = ladder("cube_opaque", [], [export_bin.writer.BinLimitError("over budget: node bytes")])
+check(result == {"FINISHED"} and calls == [{}, STEP2], f"encoder over a limit: retried {calls}")
+result, path, calls = ladder("cube_opaque", [], [export_bin.writer.BinLimitError("over budget: node bytes")] * 3)
+check("CANCELLED" in result and not os.path.exists(path) and calls == [{}, STEP2, STEP3]
+      and any("node bytes. Relaxed order requested too" in r for r in result)
+      and any(ln.startswith("error: WRITER") for ln in report()["lines"]),
+      f"encoder over a limit on every step: cancelled {result}")
+result, path, calls = ladder("cube_opaque", [], [export_bin.bsp_encode.EncodeError("bad node")])
+check("CANCELLED" in result and calls == [{}], f"encoder inconsistency: not retried {calls}")
+for codes in (["DEGENERATE"], ["PGON_BUDGET", "TOO_MANY_CORNERS"]):  # a size error among others too
+    def fail(rep, codes=codes):
+        rep.update(ok=False, errors=[{"code": c, "polys": [0], "msg": ""} for c in codes])
+    result, path, calls = ladder("cube_opaque", [fail])
+    check("CANCELLED" in result and calls == [{}] and report()["relaxed"] is None
+          and not any("Relaxed order" in ln for ln in report()["lines"]), f"{codes}: not retried {calls}")
+(obj,) = load_model.build_scene(os.path.join(cases.MODELS_DIR, "cube_opaque.json"))
+obj.data.vertices[0].co *= 0.7  # non-planar: repair first, then the ladder on the repaired copy
+result, path, calls = ladder("cube_opaque", [None, over, relaxed(1)], setup=False)
+check(result == {"FINISHED"} and calls == [{}, {}, STEP2]
+      and any(c == "REPAIRED" for c, _ in report()["items"]) and "1 face pairs" in report()["relaxed"],
+      f"repair, then relaxed: REPAIRED kept {calls} {report()['items']}")
+export("cube_opaque")
+check(report()["relaxed"] is None, "next export: relaxed warning reset")
+
 # 2. legacy sort still reports
 by_name["cube_opaque"][0]()
 bpy.ops.export_scene.dark_bin(filepath=os.path.join(out_dir, "legacy.bin"), **cases.options("vgs"))
@@ -148,7 +275,9 @@ check(report()["lines"][0].startswith("backend: none (legacy sort)"), f"legacy r
 
 # 3. over budget: refused, numbers reported
 result, path = export("big_over_total")
-check("CANCELLED" in result and not os.path.exists(path), f"big_over_total refused ({result})")
+check("CANCELLED" in result and not os.path.exists(path)  # "tried" or "requested": core-dependent
+      and any(ln.startswith("Relaxed order ") for ln in report()["lines"]),
+      f"big_over_total refused, relaxed rule tried ({result})")
 check(any("polygon bytes: 65564 / 65535  OVER" in ln for ln in report()["lines"]),
       f"big_over_total report: {report()['lines'][:3]}")
 
