@@ -770,8 +770,13 @@ def _export_tree(file_path, options):
         res, report = bsp_adapter.build(ir, *args, relaxed=tried[-1])
         if repaired:
             report.setdefault("warnings", []).append(repaired)
-    note = (" Relaxed order tried too (cut rule: crossing only, min part "
-            + " and ".join(f"{s['min_part'] * 100:g} %" for s in tried) + ")." if tried else "")
+    note = ""
+    if tried:
+        rule = ("cut rule: crossing only, min part "
+                + " and ".join(f"{s['min_part'] * 100:g} %" for s in tried))
+        confirmed = float(report.get("cut_rule", 0.0)) == tried[-1]["cut_rule"]
+        note = (f" Relaxed order tried too ({rule})." if confirmed else
+                f" Relaxed order requested too ({rule}), but this core did not confirm it.")
     if not report.get("ok"):
         _set_report(report, face_ids=face_ids)
         first = (report.get("errors") or [{"code": "NOT_OK", "msg": ""}])[0]
@@ -779,7 +784,7 @@ def _export_tree(file_path, options):
     elif err is not None:
         report.setdefault("errors", []).append({"code": "WRITER", "polys": [], "msg": str(err)})
         _set_report(report, face_ids=face_ids)
-        msg = f"Export cancelled: {err}{note}"
+        msg = f"Export cancelled: {err}" + (f".{note}" if note else "")
     else:
         with open(file_path, 'wb') as f:
             f.write(bin_bytes)
