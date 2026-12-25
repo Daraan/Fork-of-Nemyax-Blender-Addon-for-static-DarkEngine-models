@@ -544,3 +544,4 @@ this).
 | E  | done, session:1b493131-19e1-4eb3-abfd-28137db121ed | docs/dev-guide (squash-merged) | developer guide |
 | F  | done, session:4aa942af-033e-4804-b991-96248415b661 | research/nonplanar (merged) | phase 1 report; phase 2 needs user go |
 | G  | done, session:88c8f80e-b7cc-4e77-94c4-576506726cd6 | plan/bin-import (merged) | plan complete; implementation not approved |
+| H  | working (Opus high) | research/viewer | user-supplied View.exe (.bin renderer): inspect, run, what it tells; binary stays out of the repo |
