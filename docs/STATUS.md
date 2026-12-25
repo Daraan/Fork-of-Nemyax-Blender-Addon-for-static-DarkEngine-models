@@ -567,6 +567,6 @@ this).
 | C  | archived by the user (2026-12-25) | core/bsp (merged) | core work moves to other sessions |
 | D  | working, session:986a2000-640b-4c23-a231-adc45f750a05 | addon/wrapper | Shading Smooth/Flat/From Blender + material override, user docs (user, 2026-12-26) |
 | E  | done, session:1b493131-19e1-4eb3-abfd-28137db121ed | docs/dev-guide (squash-merged) | developer guide |
-| F  | working, session:4aa942af-033e-4804-b991-96248415b661 | research/nonplanar | real planarity fix (user, 2026-12-26) |
+| F  | working, session:4aa942af-033e-4804-b991-96248415b661 | research/nonplanar | planarity fix, then optional merge step at export (phase 2, user 2026-12-26) |
 | G  | done, session:88c8f80e-b7cc-4e77-94c4-576506726cd6 | plan/bin-import (merged) | importer + 9 review fixes |
 | H  | done, session:70fd15ae-18df-4a55-9fcc-753321b3d5d1 | research/viewer (merged) | shots.py, disasm.py, Direct3D notes |
