@@ -282,10 +282,15 @@ fed in. Wrong pixels are again our model: tree walked as traversal H0 says, per-
   - Each cut reshapes a folded polygon (see "Cutting" above).
   - The wide band hides real conflicts. The core's self-check reports 0 hard errors and 653 pairs
     inside the band for the rock.
-  - Of the rock's 5.2 %, most is surface moved by 1 to 8 % of the radius; 0.3 % / 1.0 % is off by
-    more than 8 %, which is a clear order error.
+  - The rock's 5.2 % is measured against the unmerged shape, so it is almost all moved surface
+    (cut folded faces), not order. Corrected 2026-12-25: painter against a depth buffer of the
+    **same** file gives 0.08 % of pixels with a farther face on top (124 face pairs in 60 views,
+    up to 0.4 radius too deep). The "0.3 % / 1.0 % clear order error" of the first version was
+    too high.
   - Faces folded more than 0.1 are refused (rock at fan 25: `NOT_PLANAR`).
-  - Side finding for C: `planar_tol` near 0.1 can give a wrong picture while the self-check passes.
+  - Side finding, now fixed in the report: with warped faces kept, a pair of faces can be drawn
+    in the wrong order while the self-check passes, also at the default `planar_tol` (smaller).
+    The `EPSILON_BAND` warning now names the pairs and faces (`core.md` 8.1).
 - **Tree first, then fans** (a 60-line sketch in `bsp_effect.py`): faces and cut pieces in the same
   list of one node are merged into fans, if no face drawn between them must stay between them
   (the conflict test of `core.md` 5.1 on the flat parts). Under the per-triangle rule the order

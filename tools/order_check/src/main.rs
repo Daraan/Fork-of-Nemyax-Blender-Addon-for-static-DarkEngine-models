@@ -1,7 +1,7 @@
 //! Command-line front end of the checker.
 //!
 //! `order_check MODEL.json [--sweep] [--d-sign -1] [--front-first] [--list-reverse]
-//!                         [--zbuffer-opaque] [--epsilon X] [--rays] [--verbose]`
+//!                         [--zbuffer-opaque] [--epsilon X] [--flat] [--rays] [--verbose]`
 //!
 //! MODEL.json is the file-level node table ("order-check-model/1"; `bin2json.py` writes it from
 //! a `.bin`). With its optional list "subobjects" (parent and 3x4 matrix into the parent's
@@ -11,7 +11,7 @@
 //! file built by the original tools, the combination with (near) zero violations is the
 //! engine's convention.
 
-use order_check::{Model, NO_POLY, Traversal, certify, raster};
+use order_check::{Model, NO_POLY, Traversal, certify, certify_flat, raster};
 use serde_json::Value;
 
 #[derive(Default)]
@@ -84,18 +84,20 @@ fn load(path: &str) -> Result<Owned, String> {
 }
 
 fn usage() -> ! {
-    eprintln!("usage: order_check MODEL.json [--sweep] [--d-sign -1] [--front-first] [--list-reverse] [--zbuffer-opaque] [--epsilon X] [--rays] [--verbose]");
+    eprintln!("usage: order_check MODEL.json [--sweep] [--d-sign -1] [--front-first] [--list-reverse] [--zbuffer-opaque] [--epsilon X] [--flat] [--rays] [--verbose]");
     std::process::exit(2)
 }
 
 fn main() {
-    let (mut path, mut sweep, mut verbose, mut rays, mut t) = (None, false, false, false, Traversal::h0());
+    let (mut path, mut sweep, mut verbose, mut rays, mut flat, mut t) = (None, false, false, false, false, Traversal::h0());
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--sweep" => sweep = true,
             "--verbose" => verbose = true,
             "--rays" => rays = true,
+            // no allowance for warp: what is "band" otherwise counts as a violation
+            "--flat" => flat = true,
             "--front-first" => t.eye_front_first_behind = false,
             "--list-reverse" => t.list_reverse = true,
             "--zbuffer-opaque" => t.zbuffer_opaque = true,
@@ -136,7 +138,7 @@ fn main() {
     let mut ok = true;
     println!("{} polygons, {} nodes, {} subobjects", m.poly_plane.len(), m.node_type.len(), m.subobj_node.len());
     for t in &variants {
-        let v = certify(&model, t);
+        let v = if flat { certify_flat(&model, t) } else { certify(&model, t) };
         ok &= v.ok();
         let seen = if rays {
             let r = raster(&model, t, 64, 48);

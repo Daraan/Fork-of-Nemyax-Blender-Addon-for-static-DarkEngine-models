@@ -1,5 +1,5 @@
 //! Hand-built node tables: the certificate must accept correct orders and catch wrong ones.
-use order_check::{Model, NO_POLY, Traversal, certify, raster, raster_inside};
+use order_check::{Model, NO_POLY, Traversal, certify, certify_flat, raster, raster_inside};
 
 /// Two parallel quads facing +z: A at z = 0, B at z = 1. B is nearer for every eye that sees
 /// both, so the only correct static order is A, B.
@@ -212,6 +212,10 @@ fn a_flat_fragment_inherits_the_warp_of_the_polygons_that_share_its_plane() {
     let v = certify(&f.model(), &Traversal::h0());
     assert_eq!(v.hard.len(), 0, "{v:?}");
     assert!(v.band >= 1, "{v:?}");
+    // The band is no proof. A1 and B are both flat and A1, drawn first, hides B: with no
+    // allowance for warp the pair is named.
+    let flat = certify_flat(&f.model(), &Traversal::h0());
+    assert_eq!((flat.wrong.as_slice(), flat.band), (&[(0, 1)][..], 0), "{flat:?}");
 }
 
 // ---- the raster check: rays from many eye points, draw order against real depth order ----
