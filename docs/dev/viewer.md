@@ -8,13 +8,15 @@ a look in DromEd. What was tested, and how: [research/viewer.md](../research/vie
 
 1. Put `View.exe` in a folder of its own, outside this repository.
 2. Put the `.bin` and its textures together in one folder.
-3. Drag the `.bin` onto `View.exe`, or run `View.exe path\to\MODEL.bin`. It runs on Windows 11 as it is.
-4. If it asks for a texture file, press Cancel, once per texture. The model then shows a coloured
-   checker pattern. Press `m` once for solid colours.
+3. Run `View.exe path\to\MODEL.bin`. It runs on Windows 11 as it is. Dragging the `.bin` onto `View.exe`
+   should do the same, but was not tried.
+4. If it asks for a texture file, press Cancel, once per texture. The model then shows a pattern
+   like coloured noise. Press `m` once for solid colours.
 
-It asks when a material name has no file with exactly that name. Our test models always ask: their
-material names have no extension. Textures can be `.gif`, `.pcx`, `.tga`, `.tif`, `.lbm` or `.cel`.
-`.bmp` did not work.
+It asks when there is no file with exactly the material's name. Our test models always ask: their material
+names have no extension. A Blender material with an image exports the image's name, for example `wood.png`.
+Textures can be `.pcx` (tested), or `.gif`, `.tga`, `.tif`, `.lbm`, `.cel` (listed in the program). `.png` and
+`.bmp` give the noise pattern without a question. Solid colours always work.
 
 ## Keys
 
@@ -60,7 +62,8 @@ Do not trust it for:
 Rules for step 2:
 
 - Compare two files, old and new, from the same views. Include one known-bad file, so that a clean picture
-  means something. `zwrong.bin` / `zright.bin` are such a pair.
+  means something. `zwrong.bin` / `zright.bin` are such a pair
+  (in `dark_bin_testpkg_2026-12-24_v7.zip`, attached to the task).
 - Write "seen in View.exe", never "works in the engine".
 - If View.exe and DromEd disagree, DromEd wins. Note the case in `research/viewer.md`.
 - If View.exe and `order_check` disagree, one of them has a wrong rule. Find out which before going on.

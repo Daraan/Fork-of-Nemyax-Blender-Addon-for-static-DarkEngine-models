@@ -13,7 +13,7 @@ Date: 2026-12-25. Branch `research/viewer`. How to use the program: [dev/viewer.
 
 - It runs on Windows 11, and it loads every `.bin` of ours that we tried.
 - It has no depth test in its normal display. It walks the node tree exactly as `format.md` describes.
-- It repeats four of the user's DromEd verdicts. One case, `banners_p`, showed no difference in our four views.
+- It repeats all six DromEd verdicts of the user that we compared (section 3).
 - It hides back faces by **both** tests: the stored plane and the corner order.
 - Triangle fans start at the **first stored corner**. The textured mode does not use a fan at all.
 - The shader (FLAT, GOURAUD, PHONG) is **not** in the polygon type. It is in the corner normals.
@@ -29,8 +29,9 @@ Date: 2026-12-25. Branch `research/viewer`. How to use the program: [dev/viewer.
 - Other options **[code]**: `-ppal.gif` or `-upal.gif` palette, `-m`, `-dd3d` Direct3D, `-cFILE` command file.
 - Commands typed after `:` or read from `view.cfg` **[code]**: load, fov, range, model, display, alpha, sun and others.
 - Textures **[seen]**: it looks beside the `.bin` and in the folder named by the variable `RAW`. If one is missing,
-  it opens a file dialog. Cancel gives a checker pattern.
-- Texture formats **[seen]**: `.pcx` works, `.bmp` does not, although the help lists it. `.gif`, `.tga`,
+  it opens a file dialog. After Cancel it draws a built-in pattern that looks like coloured noise.
+- Texture formats **[seen]**: `.pcx` works. `.png` and `.bmp` do not, although the help lists `.bmp`. They give the
+  built-in pattern without a question. `.gif`, `.tga`,
   `.tif`, `.lbm` and `.cel` are accepted by **[code]**.
 - Versions: 3 and 4 load **[seen]**. Below 3 is rejected **[code]**.
 
@@ -55,9 +56,9 @@ Compared with the user's DromEd verdicts:
 | `feat` v6 / v7 | flap painted over card / right | the same |
 | `shrub_u` / `shrub_s` | wrong / right | the same |
 | `mixedvg_p` / `mixedvg_f` | wrong / right | the same |
-| `banners_p` / `banners_f` | wrong / no complaint | no difference in 4 views; more views needed |
-| `doors`, old order | frame painted over the open leaf | the same |
-| `doors`, new order (`dark_bin_doors_fix.zip`) | open when this was written | right at 0°, 45° and 90°, 3 views each |
+| `banners_p` / `banners_f` | lamp always on top / no complaint | the same: in `_p` a banner covers the nearer post, seen from the post's side |
+| `doors_f` v7e | frame painted over the open leaf, seen from below | the same, at 45° and 90° |
+| `doors_f`, `doors_bf` from `dark_bin_doors_fix.zip` | no verdict yet | right at 0°, 45° and 90° (`_bf` also at -90°), 4 views each |
 
 ## 4. Polygons with more than three corners
 
@@ -102,6 +103,10 @@ Conclusion:
 ## 7. Joints
 
 - Rotation turns the part around its local x axis. Slide moves it along that axis **[code; turning also seen]**.
+- A positive angle turns by the right-hand rule: with the axis along +x, the top (+z) moves towards -y **[seen]**.
+  This is the axis our design assumes. Whether NewDark turns the same way is still open.
+- The leaves of `twin_doors` therefore fold down around their lower edge, like a drawbridge. The test model
+  has its x axis lying flat. For a normal door the part's own x axis must point up, along the hinge.
 - `subjoint_f`: joints 1 to 6 each follow their own value **[seen]**.
 
 ## 8. Side finding: joint number -1
@@ -139,4 +144,3 @@ The DromEd probes stay necessary.
 
 - Direct3D displays, `.cmp` files, slide joints in a picture.
 - Drag and drop itself. A start with a full path from another folder worked, which should be the same.
-- More views of `banners_p`.
