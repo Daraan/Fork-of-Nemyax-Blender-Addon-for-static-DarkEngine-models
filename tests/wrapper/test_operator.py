@@ -534,6 +534,62 @@ for principled in (True, False):
         check(m.name == name and got == [want] * 2, f"material {name}, Principled {principled}: texture name {got}")
         bpy.data.materials.remove(m)
 
+# the same for image names; two different pictures of one name: a warning, and the user can fix it
+def image_material(name, img):
+    m = material(name)
+    tex = m.node_tree.nodes.new("ShaderNodeTexImage")
+    tex.image = img
+    m.node_tree.links.new(tex.outputs["Color"], m.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
+    return m
+
+
+def two_images():
+    load_model.clear_scene()
+    for img in list(bpy.data.images):
+        bpy.data.images.remove(img)
+    me = bpy.data.meshes.new("T")
+    me.from_pydata([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (2, 0, 0), (2, 1, 0)], [],
+                   [(0, 1, 2, 3), (1, 4, 5, 2)])
+    for i, name in enumerate(("left.png", "right.png")):
+        img = bpy.data.images.new("wood.gif", 4, 4)
+        img.source, img.filepath = "FILE", os.path.join(out_dir, name)
+        me.materials.append(image_material(name, img))
+        me.polygons[i].material_index = i
+    bpy.context.collection.objects.link(bpy.data.objects.new("T", me))
+
+
+by_name["two_images"] = (two_images, {})
+
+
+def names_written(**props):
+    """(texture names in the file, warnings about them), the same with and without the tree."""
+    got = []
+    for sorting in ("tree", "none"):
+        path = os.path.join(out_dir, "two_images.bin")
+        bpy.ops.export_scene.dark_bin(filepath=path, **dict(cases.options(sorting), **props))
+        with open(path, "rb") as f:
+            m = export_bin.binreader.read_bin(f.read())
+        got.append(([bytes(r[0]).split(b"\0")[0].decode() for r in m["materials"]],
+                    [ln for ln in report()["lines"] if "wood.gif" in ln]))
+    check(got[0] == got[1], f"texture names, tree and no sort alike: {got}")
+    return got[0]
+
+
+two_images()
+check(sorted(i.name for i in bpy.data.images) == ["wood.gif", "wood.gif.001"], "two images, the second numbered")
+names, warnings = names_written()
+check(names == ["wood.gif"] and len(warnings) == 1 and warnings[0].startswith("warning: ")
+      and "wood.gif.001" in warnings[0], f"two pictures called wood.gif: one shared slot, one warning {names} {warnings}")
+names, warnings = names_written(node_texture=False)
+check(names == ["left.png", "right.png"] and not warnings, f"fix 1, own material names: {names} {warnings}")
+bpy.data.images["wood.gif.001"].name = "oak.gif"
+names, warnings = names_written()
+check(names == ["wood.gif", "oak.gif"] and not warnings, f"fix 2, image renamed: {names} {warnings}")
+bpy.data.images["oak.gif"].name = "wood.gif.001"
+bpy.data.images["wood.gif.001"].filepath = bpy.data.images["wood.gif"].filepath
+names, warnings = names_written()
+check(names == ["wood.gif"] and not warnings, f"the same picture twice: no warning {names} {warnings}")
+
 m = bpy.data.materials.new("no_tree")
 if m.node_tree is None:  # 4.5 only; 5.x always creates a node tree
     m["ILLUM"] = 0.4

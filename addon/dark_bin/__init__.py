@@ -246,6 +246,8 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             self.report({'WARNING'}, long_name)
         if export_bin.LAST_REPORT["relaxed"]:  # tree over the size limits, relaxed cut rule used
             self.report({'WARNING'}, export_bin.LAST_REPORT["relaxed"])
+        for line in export_bin.LAST_REPORT["textures"]:
+            self.report({'WARNING'}, line)
         for line in lines:
             print("[dark_bin]", line)
         self.report({'INFO'}, "\n".join(lines))

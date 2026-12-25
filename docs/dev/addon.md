@@ -20,7 +20,7 @@ General options:
 | Option | Default | What it does |
 |---|---|---|
 | Use Alpha, Use Emission | on | Header flags: use the file's transparency and illumination values |
-| Use image instead of material name | on | Writes the Base Color image's name as the texture name. Off, or without an image: the material name, without Blender's number after an image extension (`wood.gif.001` gives `wood.gif`) |
+| Use image instead of material name | on | Writes the Base Color image's name as the texture name. Off, or without an image: the material name. See "Texture names" below |
 | Double-sided (DBL) | on | Material property `DBL`: adds a turned copy of each face before the sort |
 | Unlit faces (bright) | on | Material property `bright`: writes unlit polygons |
 | TRANSP / ILLUM properties | on | Reads alpha and illumination from these properties if a material has no Principled BSDF |
@@ -59,6 +59,18 @@ Materials:
 
 *Partial* gives smaller files. In NewDark it is wrong wherever opaque faces overlap
 ([picture](results.md#unsorted-partial-full)).
+
+### Texture names
+
+The texture name is the name of the Base Color image in Blender, not its file path. Blender adds a number if a name is
+taken. The export leaves it out behind an image extension: `wood.gif.001` is written as `wood.gif`. `wood.001` stays,
+because the number may be part of the name. The same holds for material names.
+
+If two different pictures get the same name, the export writes it for both and warns. To choose the names yourself:
+
+- rename the image in Blender, or
+- switch off *Use image instead of material name* and name the materials. A material without an image always uses its
+  own name.
 
 ## What an export does
 

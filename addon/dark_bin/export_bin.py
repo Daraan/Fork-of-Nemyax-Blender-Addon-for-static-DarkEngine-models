@@ -575,12 +575,40 @@ def _flag(m, key):
     return key in m and bool(m[key])
 
 
+def texture_name(name):
+    """Name of a Blender image or material as texture name. Blender numbers copies: wood.gif.001
+    still means wood.gif. Only behind an image extension: the number in wood.001 may be meant."""
+    return re.sub(r"(\.(gif|pcx|tga|png|dds|bmp|jpg))\.\d+$", r"\1", name, flags=re.IGNORECASE)
+
+
+def _base_image(m, options):
+    """The image that gives the texture name, None: the material name does."""
+    shader = _surface_shader(m)
+    if not options['node_texture'] or shader is None or not {'Emission Color', 'Base Color'} <= set(shader.inputs.keys()):
+        return None
+    links = shader.inputs["Base Color"].links
+    node = links[0].from_node if links else None
+    return node.image if node and node.bl_idname == 'ShaderNodeTexImage' else None
+
+
+def texture_clashes(materials, options):
+    """Warnings about different pictures that get the same texture name, such as the images
+    wood.gif and wood.gif.001 from two folders."""
+    pictures = {}  # texture name -> {file (or image name, without a file): image name}
+    for img in (_base_image(m, options) for m in materials):
+        if img:
+            path = os.path.normcase(bpy.path.abspath(img.filepath, library=img.library))
+            pictures.setdefault(texture_name(img.name), {}).setdefault(path or img.name, img.name)
+    return [f"{len(imgs)} different images are written as texture {name}: {', '.join(imgs.values())}."
+            " To keep them apart, rename an image, or switch off \"Use image instead of material name\""
+            for name, imgs in pictures.items() if len(imgs) > 1]
+
+
 def material_ir(m, options):
     """Name, alpha, emission and flags of a material. Principled values as main read them;
     without a Principled-like shader (no 'Emission Color' input) the NewDark Toolkit custom
     properties TRANSP and ILLUM, as the WIP branch did (option 'custom_props')."""
-    # Blender numbers copies: the material wood.gif.001 still means the texture wood.gif
-    name = re.sub(r"(\.(gif|pcx|tga|png|dds|bmp|jpg))\.\d+$", r"\1", m.name, flags=re.IGNORECASE)
+    name = texture_name(m.name)
     shader = _surface_shader(m)
     shaders = shader.inputs if shader is not None else None
     if shaders is None or 'Emission Color' not in shaders:
@@ -592,14 +620,9 @@ def material_ir(m, options):
               "transparent": 0.0 < alpha < 1.0}
     else:
         if options['node_texture'] and 'Base Color' in shaders:
-            image_name = None
-            input_links = shaders["Base Color"].links
-            if len(input_links):
-                inputNode = input_links[0].from_node
-                if inputNode.bl_idname == 'ShaderNodeTexImage' and inputNode.image:
-                    image_name = inputNode.image.name
-            if image_name:
-                name = image_name
+            image = _base_image(m, options)
+            if image:
+                name = texture_name(image.name)
             else:
                 print("No image node or image found for", m.name)
         # Blender 4.0+: 'Emission Color' and 'Emission Strength' (2.83: 'Emission', strength 1)
@@ -660,6 +683,7 @@ def extract_ir(options, face_ids=None, triangulate=()):
     if materials and no_material:  # never by the raw slot number: that is another material
         return None, ("Faces of " + ", ".join(no_material) + " have no material (empty material"
                       " slot, or no slot). Assign a material to them. Export cancelled.")
+    LAST_REPORT["textures"] = texture_clashes(materials, options)
     face_src = [] if face_ids is not None else None
     root_sub, bbox = prep_subs(
         objs,
@@ -707,21 +731,22 @@ def name_warning(file_path):
 
 
 # Report of the last export, for the operator and the "Dark BIN" panel: "lines" (text),
-# "items" (code, polygon ids) to select, "face_ids" (object name, face index) per polygon id.
-LAST_REPORT = {"lines": [], "items": [], "face_ids": [], "relaxed": None}
+# "items" (code, polygon ids) to select, "face_ids" (object name, face index) per polygon id,
+# "textures" (texture_clashes).
+LAST_REPORT = {"lines": [], "items": [], "face_ids": [], "relaxed": None, "textures": []}
 
 
 def _set_report(report, data=None, face_ids=()):
     summary = binreader.summary(binreader.read_bin(data)) if data else None
     LAST_REPORT.update(
-        lines=bsp_adapter.report_lines(report, summary),
+        lines=bsp_adapter.report_lines(report, summary) + ["warning: " + t for t in LAST_REPORT["textures"]],
         items=[(e.get("code", "?"), list(e.get("polys", [])))
                for kind in ("errors", "warnings") for e in report.get(kind, []) if e.get("polys")],
         face_ids=list(face_ids))
 
 
 def do_export(file_path, options):
-    LAST_REPORT.update(lines=[], items=[], face_ids=[], relaxed=None)
+    LAST_REPORT.update(lines=[], items=[], face_ids=[], relaxed=None, textures=[])
     if options['sorting'] == 'tree':
         return _export_tree(file_path, options)
     ir, msg = extract_ir(options)
