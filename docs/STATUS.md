@@ -416,6 +416,18 @@ this).
 - **User decision (2026-12-24):** exporter warns (does not refuse) when the file name without extension is
   longer than 15 characters. D built it (676d032, merged; test_operator 4.5.18 + 5.3.1, test_features, test_encode, test_greedy, regression verified by me). Dialog hint untested with the GUI open.
 
+### Solid/translucent evaluation (C, 2026-12-25; asked by the user in C's session; no code change)
+- Already used: FLAG_TRANSLUCENT (0 < material alpha < 1) in partial mode and the checker only; full mode
+  ignores it (needed: no depth test inside an object). Lossless gain in full mode: none.
+- Gap (wrapper): alpha-channel textures with material alpha 1.0 count as opaque (DTrees leaves3), so partial
+  mode leaves them unordered. Full mode unaffected.
+- Lossy option "faces of one translucent material need no order among themselves": foliage_cluster 293 to 0
+  cuts (19649 to 1972 bytes), shrub 26 to 0, chandelier 12 to 0. DTrees: leaves unordered against all ~50 KB
+  (fits); leaf-leaf free only ~157 KB (does not fit). Leaf-vs-bark order is the main cost.
+- Proposals awaiting the user: (a) D treats alpha-channel / replacement textures as translucent; (b) core
+  optional per-face "order-free group" (Mesh contract change); (c) first a DromEd look: shrub /
+  foliage_cluster exported with Sort = Don't sort and leaves1.
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
@@ -430,5 +442,5 @@ this).
 | B2 | done | none | `docs/research/algorithms.md` |
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
 | A  | done (S0 session, stopped) | cleanup/a 580a6d8 | merged into task branch |
-| C  | idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 6f6ab31 | merged |
+| C  | idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 74f2a6c | merged; translucent evaluation reported |
 | D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper 676d032 | merged; idle |
