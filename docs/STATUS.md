@@ -514,6 +514,8 @@ this).
 - **C task 1 merged (4f1973f)**, verified: core 116, order_check 30, wrapper suite, Blender 4.5.18 + 5.3.1 exit 0.
   The foliage-child cancel bug is fixed. C now on outer-faces-later. F asked the user which "three shaders".
 
+- **D material fix merged (28d955d)**, verified: wrapper suite, Blender 4.5.18 + 5.3.1 exit 0; zip rebuilt and attached.
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
