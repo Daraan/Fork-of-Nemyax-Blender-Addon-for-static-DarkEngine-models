@@ -429,7 +429,11 @@ this).
   foliage_cluster exported with Sort = Don't sort and leaves1.
 - User chose (c) (2026-12-25). Package v7c attached (`dark_bin_testpkg_2026-12-25_v7c.zip`): shrub and
   foliage, `_s` sorted (tree, Full; byte-identical to v7 `_f`) and `_u` Don't sort, material leaves1.
-  order_check: shrub_u hard 20, foliage_u hard 693, both `_s` hard 0. Awaiting the DromEd verdict.
+  order_check: shrub_u hard 20, foliage_u hard 693, both `_s` hard 0.
+- **User verdict v7c (2026-12-25):** shrub_u wrong from one side (back leaves over front); foliage_u fine.
+  User rule: if order cannot be fully correct, outer leaves should be drawn later. User approved a
+  measure + test-file step (not the contract change): C briefed to compare V0 sorted, V1 unsorted, V2
+  outer-last, V3 BSP only where no cut, V4 = V3 + outer-last, and export v7d files to `%TEMP%\dark_bin_v7d`.
 
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
@@ -445,5 +449,5 @@ this).
 | B2 | done | none | `docs/research/algorithms.md` |
 | S0 | done | spike/wheel-smoke | merged; the same session now runs A |
 | A  | done (S0 session, stopped) | cleanup/a 580a6d8 | merged into task branch |
-| C  | idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 74f2a6c | merged; translucent evaluation reported |
+| C  | idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp 74f2a6c | working: foliage variants + v7d files (throwaway patch) |
 | D  | done, idle (session:986a2000-640b-4c23-a231-adc45f750a05) | addon/wrapper 676d032 | merged; idle |
