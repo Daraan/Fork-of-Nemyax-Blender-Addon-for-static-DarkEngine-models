@@ -8,7 +8,7 @@ Default: registers addon/dark_bin from the repo. --installed: uses the installed
 `darkbsp` is the extension's (--installed) or core/python's (native if built, else the stub), so
 "tree" export with strategy "none" must equal the `.none.bin` fixtures byte for byte.
 The features cases cover the WIP material switches (DBL copies go through the core; operator
-switches off); material_ir is checked on linked-emission and custom-property materials. Also: report fields, over-budget refusal, non-planar repair (on / off), face selection by
+switches off); material_ir is checked on linked-emission and custom-property materials. Also: report fields, over-budget refusal, relaxed-order fallback (darkbsp.build wrapped), non-planar repair (on / off), face selection by
 polygon id, and a clean refusal when darkbsp is missing.
 """
 
