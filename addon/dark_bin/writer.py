@@ -195,10 +195,11 @@ class _Offsets:
         self.v = self.uv = self.lt = self.n = self.f = 0
 
 
-def _encode_geometry(sub, offs, bright_mats=frozenset()):
+def _encode_geometry(sub, offs, bright_mats, slots):
     """Vertex, UV, light, normal and polygon bytes of one subobject. Index numbering is main's:
     first occurrence over vertex order (vertices) or polygon/corner order (the rest).
-    Polygons of a material in bright_mats are written unlit (type without PGON_LIT)."""
+    Polygons of a material in bright_mats are written unlit (type without PGON_LIT).
+    slots: material index -> material slot in the file (_share_slots)."""
     vertices = sub["vertices"]
     vnormals = sub["normals"]
     polys = sub["polygons"]
@@ -213,7 +214,7 @@ def _encode_geometry(sub, offs, bright_mats=frozenset()):
     uv_index = {}
     corner_lt = []
     for p in polys:
-        mat = pack("<H", p["mat"])
+        mat = pack("<H", slots.get(p["mat"], p["mat"]))  # a model without materials: number as it is
         lts = []
         # "ln": optional per-corner light normals (BSP fragments), else the vertex normals
         for vi, uv, ln in zip(p["v"], p["uv"], p.get("ln") or [vnormals[i] for i in p["v"]]):
@@ -238,8 +239,8 @@ def _encode_geometry(sub, offs, bright_mats=frozenset()):
 
     records = []
     for fi, (p, lts) in enumerate(zip(polys, corner_lt)):
-        tx = p["mat"]
-        ptype = PGON_TMAP | (0 if tx in bright_mats else PGON_LIT)
+        tx = slots.get(p["mat"], p["mat"])
+        ptype = PGON_TMAP | (0 if p["mat"] in bright_mats else PGON_LIT)
         n_idx = offs.n + n_index[pack("<3f", *p["normal"])]
         # "d": optional plane constant (BSP fragments keep their source polygon's plane)
         d = p["d"] if "d" in p else find_d(p["normal"], [vertices[i] for i in p["v"]])
@@ -335,6 +336,20 @@ def _encode_nodes(subs, children, records):
 
 # --- materials, subobjects, header -----------------------------------------------------------
 
+def _share_slots(materials):
+    """({material index: slot}, one material per slot). Materials that give the same record, such
+    as the lit and the bright one of a texture, share a slot. As two slots the second would get
+    another texture name (encode_names)."""
+    slots, first, out = {}, {}, []
+    for i, m in enumerate(materials):
+        key = (m["name"], m["alpha"], min(1.0, m.get("emission", 0.0)))
+        if key not in first:
+            first[key] = len(out)
+            out.append(m)
+        slots[i] = first[key]
+    return slots, out
+
+
 def _encode_materials(materials):
     names = [m["name"] for m in materials] or ["oh_bugger"]
     mats = b"".join(n + b"\x00" + pack("B", i) + bytes(8)
@@ -415,7 +430,8 @@ def _build_bin(ir, encode_nodes=None):
     children, prev_sibling = _tree(subs)
     offs = _Offsets()
     bright = frozenset(i for i, m in enumerate(ir["materials"]) if m.get("bright"))
-    geos = [_encode_geometry(s, offs, bright) for s in subs]
+    slots, materials = _share_slots(ir["materials"])
+    geos = [_encode_geometry(s, offs, bright, slots) for s in subs]
     records = [g["records"] for g in geos]
     if encode_nodes is None:
         nodes_bs, node_offs = _encode_nodes(subs, children, records)
@@ -425,7 +441,7 @@ def _build_bin(ir, encode_nodes=None):
         if pgon_bytes > PGON_LIMIT or len(nodes_bs) > NODE_LIMIT:
             raise BudgetError(f"over budget: polygon bytes {pgon_bytes}/{PGON_LIMIT},"
                               f" node bytes {len(nodes_bs)}/{NODE_LIMIT}")
-    mats_bs, aux_bs = _encode_materials(ir["materials"])
+    mats_bs, aux_bs = _encode_materials(materials)
     names = encode_names([s["name"] for s in subs], 8)
     subs_bs = _encode_subobjects(subs, children, prev_sibling, geos, node_offs, names)
     vhots_bs = b"".join(pack("<I", vh["id"]) + _floats(list(vh["pos"]))
@@ -448,7 +464,7 @@ def _build_bin(ir, encode_nodes=None):
         offsets[key] = pos
         pos += len(data)
     offsets["end"] = pos
-    counts = {"faces": offs.f, "verts": offs.v, "subs": len(subs), "mats": len(ir["materials"]),
+    counts = {"faces": offs.f, "verts": offs.v, "subs": len(subs), "mats": len(materials),
               "vhots": sum(len(s.get("vhots", [])) for s in subs)}
     header = _encode_header(ir, names[0], counts, max(_max_poly_radius(s) for s in subs), offsets)
     return header + b"".join(data for _, data in chunks)

@@ -13,6 +13,7 @@ except ImportError:  # plain-Python tests import the module directly
 MOTION_NAMES = {0: "none", 1: "rotate", 2: "slide"}
 PGON_TMAP = 0x03
 PGON_LIT = 0x18
+PGON_COLOUR_MODE, PGON_PALETTE = 0x60, 0x20
 USE_TRANS, USE_ILLUM = 1, 2  # header mat_flags
 
 
@@ -118,10 +119,12 @@ class _Materials:
 
     def get(self, p):
         slot, lit = p["data"], bool(p["type"] & PGON_LIT)
-        key = (slot, lit)
+        # not textured, palette mode: data is a colour of the palette, which the file does not have
+        palette = p["type"] & 7 != PGON_TMAP and p["type"] & PGON_COLOUR_MODE == PGON_PALETTE
+        key = (slot, lit, palette)
         if key not in self.index:
             self.index[key] = len(self.out)
-            record, aux = self.slots.get(slot, (None, ()))
+            record, aux = (None, ()) if palette else self.slots.get(slot, (None, ()))
             alpha = aux[0] if len(aux) > 1 and self.flags & USE_TRANS else 1.0
             ir = {"name": text(record[0]) if record else f"color{slot}",
                   # 0 means "not translucent"; Blender's 0 would hide the face
@@ -238,9 +241,14 @@ def layers(polygons):
     return layer
 
 
-def _reversed_pair(a, b):
+def _reversed_pair(p, q):
+    """The same corners the other way round, with the same UV: DBL copies the front's UV."""
+    a, b = p["v"], q["v"]
     k = b.index(a[0])
-    return a == (b[k::-1] + b[:k:-1])
+    if a != b[k::-1] + b[:k:-1]:
+        return False
+    uv = dict(zip(b, q.get("uv", ())))
+    return all(abs(s - t) < 1e-4 for v, w in zip(a, p.get("uv", ())) for s, t in zip(w, uv.get(v, w)))
 
 
 def pairs_to_double_sided(ir):
@@ -249,11 +257,12 @@ def pairs_to_double_sided(ir):
     todo, single = [], set()
     for s in ir["subobjects"]:
         polys = s["polygons"]
-        for i, (p, g, lay) in enumerate(zip(polys, _twins(polys), layers(polys))):
+        layer = layers(polys)
+        for i, (p, g) in enumerate(zip(polys, _twins(polys))):
             if (len(g) != 2 or polys[g[0]]["mat"] != polys[g[1]]["mat"]
-                    or not _reversed_pair(polys[g[0]]["v"], polys[g[1]]["v"])):
+                    or not _reversed_pair(polys[g[0]], polys[g[1]])):
                 single.add(p["mat"])
-            elif lay:
+            elif layer[i] != min(layer[j] for j in g):  # a pair can lie on layers 1 and 2
                 todo.append((s, i, p["mat"]))
     todo = [t for t in todo if t[2] not in single]
     for s, i, mat in reversed(todo):

@@ -91,6 +91,15 @@ def test_materials():
     check(sum("untextured" in q for q in ir["subobjects"][0]["polygons"]) == 1, "untextured polygon")
     p["data"] = 77  # no such material
     check(any(x["name"] == "color77" for x in bin_to_ir.to_ir(m)["materials"]), "unknown slot")
+    p["type"], p["data"] = 0x39, 0  # palette colour 0, not material 0
+    check(any(x["name"] == "color0" for x in bin_to_ir.to_ir(m)["materials"]), "palette colour is no material slot")
+    # one texture with lit and unlit faces: two materials in the IR, one slot in the file
+    m = binreader.read_bin(read("cube_opaque.none"))
+    m["polygons"][0]["type"] &= ~0x18
+    ir = bin_to_ir.to_ir(m)
+    new = binreader.read_bin(writer.build_bin(ir))
+    check(len(ir["materials"]) == len(m["materials"]) + 1 and content(new)[0] == content(m)[0]
+          and new["materials"] == m["materials"] and new["aux"] == m["aux"], "lit and unlit share the material slot")
 
 
 def test_short_header():
@@ -129,6 +138,18 @@ def test_double_sided():
           and len({p["front"] for p in ir["subobjects"][0]["polygons"]}) == 1, "pairs to DBL")
     ir = {"materials": [{}], "subobjects": [{"polygons": box()[:-1]}]}
     check(bin_to_ir.pairs_to_double_sided(ir) == 0 and ir["materials"] == [{}], "one face without a back: no DBL")
+    # a pair beside three faces on the same corners: neither of its faces is on layer 0
+    polys = [{"v": v, "mat": 0} for v in ([0, 1, 5, 4], [1, 2, 6, 5], [1, 2, 6, 5], [5, 6, 2, 1])]
+    polys += [{"v": v, "mat": 1} for v in ([2, 3, 7, 6], [6, 7, 3, 2])]
+    ir = {"materials": [{}, {}], "subobjects": [{"polygons": polys}]}
+    check(0 not in bin_to_ir.layers(polys)[4:], "pair without a face on layer 0")
+    check(bin_to_ir.pairs_to_double_sided(ir) == 1
+          and [p["mat"] for p in ir["subobjects"][0]["polygons"]].count(1) == 1, "one face of the pair stays")
+    uv = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
+    for back, n in ((uv[::-1], 1), ([[1.0 - u, w] for u, w in uv[::-1]], 0)):
+        polys = [{"v": [0, 1, 2, 3], "uv": uv, "mat": 0}, {"v": [3, 2, 1, 0], "uv": back, "mat": 0}]
+        ir = {"materials": [{}], "subobjects": [{"polygons": polys}]}
+        check(bin_to_ir.pairs_to_double_sided(ir) == n, f"back with {'the same' if n else 'another'} UV: {n} removed")
 
 
 def test_damaged():
