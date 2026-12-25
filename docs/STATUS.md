@@ -522,7 +522,7 @@ this).
 - **F phase 1 merged** (docs/research/nonplanar.md, tools/nonplanar/). User (in F's session, 2026-12-25): the three
   shaders are FLAT/GOURAUD/PHONG and the used one must be written into the .bin. Phase 2 not approved; waits for
   DromEd probe round 1 (dark_bin_nonplanar_v2.zip; v1 superseded, detach needs user OK).
-- **G plan merged** (docs/plans/bin-import.md); G filling section 5. Implementation not approved.
+- **G plan merged** (docs/plans/bin-import.md); Section 5 filled. Implementation not approved.
 - F side finding, unfixed, user's call: planar_tol near 0.1 can give a wrong picture with a passing self-check.
 
 ## Open questions
@@ -543,4 +543,4 @@ this).
 | D  | working, session:986a2000-640b-4c23-a231-adc45f750a05 | addon/wrapper | over_before_cuts + real-core ladder test |
 | E  | done, session:1b493131-19e1-4eb3-abfd-28137db121ed | docs/dev-guide (squash-merged) | developer guide |
 | F  | done, session:4aa942af-033e-4804-b991-96248415b661 | research/nonplanar (merged) | phase 1 report; phase 2 needs user go |
-| G  | working, session:88c8f80e-b7cc-4e77-94c4-576506726cd6 | plan/bin-import (merged) | section 5 from F numbers |
+| G  | done, session:88c8f80e-b7cc-4e77-94c4-576506726cd6 | plan/bin-import (merged) | plan complete; implementation not approved |
