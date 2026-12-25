@@ -1,7 +1,7 @@
 """Research tool: what does today's BSP core do with merged (warped) polygons?
 (docs/research/nonplanar.md)
 
-    PY -I tools/nonplanar/bsp_effect.py CORE_PYTHON_DIR
+    PY -I tools/nonplanar/bsp_effect.py CORE_PYTHON_DIR [--coplanar]
 
 PY: a Python 3.11+ with NumPy (see simulate.py). CORE_PYTHON_DIR holds the darkbsp package with a
 built _native.pyd (core/python of a worktree where the core was built). Nothing is changed there.
@@ -140,8 +140,63 @@ def row(name, label, mesh, reference):
                   flush=True)
 
 
+def from_tree(data):
+    """A merge.Mesh of the polygons of a written .bin. Corners match if UV and light index match."""
+    raw = simulate.binreader.read_bin(data)
+    verts, marks, polys = [], [], []
+    for q in raw["polygons"]:
+        base = len(verts)
+        verts += [raw["vertices"][v] for v in q["verts"]][::-1]
+        marks += [[float(lt), 0.0, 0.0] for lt in q["lights"]][::-1]  # the light index stands in for the normal
+        polys.append({"v": list(range(base, base + q["num"])), "mat": q["data"],
+                      "uv": [raw["uvs"][u] for u in q["uvs"]][::-1]})
+    mesh = merge.Mesh({"vertices": verts, "polygons": polys, "normals": marks})
+    assert len(mesh.regions) == len(polys)
+    for r, q in zip(mesh.regions, raw["polygons"]):  # a piece keeps its face's stored normal: exact test
+        r["parts"] = [tuple(raw["normals"][q["norm"]])]
+    return mesh
+
+
+def coplanar_baseline():
+    """Coplanar merging only (no folded polygon): before the tree, and of a tree's cut pieces."""
+    print("\nCoplanar merging, convex results only. strict = UVs fit one affine map; corners = UVs equal at the"
+          " shared corners.")
+    print(f"{'model':<16} {'merge':<10} {'faces':>5} {'bytes':>6} | {'out':>5} {'cuts':>5} {'pgon B':>6} {'node B':>6}"
+          f" {'T-junctions':>11}")
+    for make in (solids.cylinder, solids.barrel, solids.uv_sphere, solids.beveled_box, solids.column, solids.torus):
+        source = solids.triangulated(make())
+        for label, run in (("none", None), ("strict", True), ("corners", False)):
+            mesh = merge.Mesh(source)
+            if run is not None:
+                mesh.coplanar(affine=run)
+            st = mesh.stats()
+            _, rep = bsp_adapter.build(to_ir(mesh), mode="full", strategy="greedy")
+            c, b = rep["counts"], rep["budgets"]
+            print(f"{source['name']:<16} {label:<10} {st['faces']:>5} {st['bytes']:>6} | {c['polys_out']:>5} {c['cuts']:>5}"
+                  f" {b['pgon_bytes']:>6} {b['node_bytes']:>6} {c['t_junctions']:>11}", flush=True)
+    print("\nCut pieces of a tree merged back (same stored normal, convex result), whole model, lists ignored.")
+    print("A piece whose neighbour was cut again has no full edge in common with it (T-vertex): those stay apart.")
+    print(f"{'model':<8} {'faces in':>8} {'bytes':>6} | {'pieces':>6} {'bytes':>6} | {'strict':>6} {'bytes':>6} | {'corners':>7} {'bytes':>6}")
+    for make in (solids.column, solids.torus, solids.rock):
+        source = make()
+        first = merge.Mesh(source)
+        ir = to_ir(first)
+        res, _ = bsp_adapter.build(ir, mode="full", strategy="greedy")
+        data = bsp_encode.encode(ir, res)
+        cells = []
+        for affine in (True, False):
+            pieces = from_tree(data)
+            before = pieces.stats()
+            pieces.coplanar(tol=1e-4, affine=affine)
+            cells.append(f"{pieces.stats()['faces']:>7} {pieces.stats()['bytes']:>6}")
+        print(f"{source['name']:<8} {first.stats()['faces']:>8} {first.stats()['bytes']:>6} | {before['faces']:>6}"
+              f" {before['bytes']:>6} |{' |'.join(cells)}", flush=True)
+
+
 def main():
     print(f"backend: {bsp_adapter.load().BACKEND}")
+    if "--coplanar" in sys.argv:
+        return coplanar_baseline()
     print(f"{'model':<10} {'input':<14} {'faces':>5} {'bytes':>6} {'angle':>5} | {'out':>5} {'cuts':>5} {'pgon B':>6}"
           f" {'node B':>6} {'off pl.':>7} | {'plane':>13} {'wind':>13}  warnings")
     for make in (solids.cylinder, solids.barrel, solids.uv_sphere, solids.icosphere, solids.column, solids.torus,

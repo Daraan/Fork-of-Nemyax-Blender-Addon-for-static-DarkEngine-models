@@ -220,12 +220,15 @@ class Mesh:
             fresh += 1
         self.regions = list(regs.values())
 
-    def coplanar(self, convex=True, max_corners=255):
+    def coplanar(self, convex=True, max_corners=255, affine=True, tol=1e-6):
+        """affine=False drops the one-affine-UV-map rule: equal UVs at the shared corners are
+        enough. Then the texture inside a merged face can depend on the fan's start corner.
+        tol: allowed off-plane distance / diameter (float32 cut pieces need about 1e-4)."""
         def accept(m, r1, r2):
             n = r1["parts"][0]
             if len(m["loop"]) > max_corners or angle(n, r2["parts"][0]) > 0.02:
                 return None
-            if self.shape(m)[2] > 1e-6 or not self.affine_uv(r1, r2):
+            if self.shape(m)[2] > tol or (affine and not self.affine_uv(r1, r2)):
                 return None
             if convex and not self.convex(m["loop"], n):
                 return None
@@ -320,6 +323,10 @@ class Mesh:
         self.regions = out + [r for i, r in enumerate(regs) if i not in used]
 
     # --- results -------------------------------------------------------------------------------
+
+    def straight_corners(self):
+        """Corners that lie on a straight edge of their polygon (6 bytes each)."""
+        return sum(sum(abs(t) < 1e-9 for t in self.turns(r["loop"], self.shape(r)[0])) for r in self.regions)
 
     def stats(self):
         polys = self.regions

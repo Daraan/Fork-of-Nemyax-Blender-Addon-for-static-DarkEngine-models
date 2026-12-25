@@ -145,6 +145,59 @@ Reading:
 Not measured: dropping corners that lie on a straight edge (6 bytes per polygon that has the
 corner). It needs all neighbours to drop the same corner, or it opens a T-junction.
 
+### Coplanar baseline in detail
+
+Rules of `Mesh.coplanar` (greedy, pair by pair, not optimal):
+
+- Same material. Same UV and same light normal at every corner of the shared edges.
+- Same plane: normals within 0.02°, every corner within 1e-6 of the diameter of the common plane.
+- The two faces share exactly one unbroken chain of edges. Vertices inside the chain vanish. They
+  were surrounded by the two faces, so no neighbour loses a corner: **no new T-junction**.
+- The two end corners of the chain stay, also when they now lie on a straight edge.
+- **Convex results only.**
+- UV rule "strict": all corners of the result fit one affine map from position to UV (1e-3). Then
+  the texture is the same from any hub. UV rule "corners": equal UVs at the shared corners are
+  enough. That is what a Blender quad exported today already is.
+
+Triangulated solids, merged, then built with the core (greedy, full mode, default `planar_tol`;
+`bsp_effect.py --coplanar`):
+
+| Model | UV rule | Faces | Bytes | Tree: faces | Cuts | Polygon bytes | Node bytes | T-junctions |
+|---|---|---|---|---|---|---|---|---|
+| cylinder, triangles | none | 60 | 1860 | 60 | 0 | 1860 | 142 | 0 |
+| | strict or corners | 18 | 810 | 18 | 0 | 810 | 58 | 0 |
+| barrel, triangles | none | 164 | 5084 | 164 | 0 | 5084 | 350 | 0 |
+| | strict | 146 | 4634 | 146 | 0 | 4634 | 314 | 0 |
+| | corners | 74 | 2834 | 74 | 0 | 2834 | 170 | 0 |
+| sphere 16 x 8, triangles | none or strict | 224 | 6944 | 224 | 0 | 6944 | 470 | 0 |
+| | corners | 128 | 4544 | 128 | 0 | 4544 | 278 | 0 |
+| bevelled box, triangles | none | 44 | 1364 | 44 | 0 | 1364 | 110 | 0 |
+| | strict or corners | 26 | 914 | 26 | 0 | 914 | 74 | 0 |
+| column, triangles | none | 92 | 2852 | 150 | 58 | 4830 | 872 | 20 |
+| | strict | 62 | 2102 | 113 | 51 | 3821 | 1198 | 18 |
+| | corners | 38 | 1502 | 78 | 40 | 2814 | 728 | 20 |
+| torus, triangles | none or strict | 256 | 7936 | 380 | 124 | 12218 | 2232 | 47 |
+| | corners | 128 | 4736 | 221 | 93 | 7847 | 2064 | 41 |
+
+- Merging before the tree also saves cuts: column 58 to 40, torus 124 to 93.
+- "strict" refuses every trapezoid with a rectangular UV map (barrel, sphere, torus sides).
+  "corners" brings back the quads the model was made of.
+
+Cut pieces of a finished tree, merged back over the whole model (same stored normal, convex result):
+
+| Model | Faces in | Bytes | Pieces after the tree | Bytes | Merged back, strict | Bytes | Merged back, corners | Bytes |
+|---|---|---|---|---|---|---|---|---|
+| column | 38 | 1502 | 78 | 2814 | 76 | 2764 | 60 | 2364 |
+| torus | 128 | 4736 | 221 | 7847 | 218 | 7772 | 186 | 6972 |
+| rock | 320 | 9920 | 612 | 20094 | 536 | 18194 | 536 | 18194 |
+
+- Pair-by-pair merging does not undo the cuts. Reason: a piece whose neighbour was cut again has
+  no whole edge in common with it (a T-vertex sits on the edge). Rock: 292 cuts, 232 neighbour
+  pairs with a whole common edge, 76 of them convex.
+- To get the original faces back, an importer must group pieces by plane and trace the outline,
+  or drop straight corners first. Pieces of one face carry the same normal index and `d` in our
+  exports; other faces on the same plane carry them too.
+
 ## 5. Render risk
 
 **Our model, not the engine** (`tools/nonplanar/simulate.py`). It paints one face list in file order,
@@ -198,8 +251,9 @@ than 1 % of the model radius, or it is missing, or extra. Mean / worst of 150 vi
 
 ### Measured with today's core
 
-`tools/nonplanar/bsp_effect.py`; greedy, full mode, `planar_tol` 0.1. Core binary: the
-`_native.pyd` found in C's worktree on 2026-12-25 (worktree at `c870a2d`; not rebuilt by me).
+`tools/nonplanar/bsp_effect.py`; greedy, full mode, `planar_tol` 0.1. Core: built in this
+worktree with `bash core/build_wheel.sh` after merging `kepler/task-468f2bca` at `e532014`
+(merge commit `4bf9e31`). A first run with the binary from C's worktree gave the same numbers.
 The core refuses concave outlines and faces more than 0.1 off plane, so only convex fans could be
 fed in. Wrong pixels are again our model: tree walked as traversal H0 says, per-triangle rule.
 
@@ -367,7 +421,9 @@ python -I tools/nonplanar/probes.py "$OUT"          # the DromEd files
 PY=<blender>/4.5/python/bin/python.exe              # any Python 3.11+ with NumPy
 "$PY" -I tools/nonplanar/simulate.py risk           # section 5 (about 3 minutes)
 "$PY" -I tools/nonplanar/simulate.py look "$OUT/expected" "$OUT"
-"$PY" -I tools/nonplanar/bsp_effect.py <worktree with a built core>/core/python   # section 6
+bash core/build_wheel.sh                            # the core, for the next two lines
+"$PY" -I tools/nonplanar/bsp_effect.py core/python              # section 6
+"$PY" -I tools/nonplanar/bsp_effect.py core/python --coplanar   # section 4, coplanar baseline
 ```
 
 - Nothing here was seen in DromEd. Sections 5 and 6 are our model.
