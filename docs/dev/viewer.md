@@ -87,7 +87,7 @@ python -I tools/viewer/shots.py --viewer PATH/View.exe --out doors.png OLD.bin N
 - A difference is not an error by itself: the new file may be the better one. A real cut can also move a few pixels.
 - `--mode solid` shows single polygons. `--reverse` draws in the wrong order on purpose, as a counter-check.
 - `--joints 0 0.5 1` are parts of the joint range in the file. Without it all joints stand at 0.
-- Exit code 1: a model crashed the viewer or did not load. Its row is blank and the reason is printed.
+- Exit code 1: a model crashed the viewer or did not load. Its row is magenta and the reason is printed.
 
 The script works on copies in the temp directory and gives every material a placeholder texture, so no file
 dialog appears. Viewer windows open for a few seconds. It accepts only the known build of View.exe, because
