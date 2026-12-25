@@ -492,7 +492,8 @@ this).
   rerun by me): 60063 polygon bytes, 7.9 % of face pairs may be wrong. Zip test files `dark_bin_v5.zip`;
   no DromEd check yet. "Outer faces later" not built (no gain measured on DTrees): user's call.
 - Open bug (rule 0): a child subobject inside dense foliage can give SELF_CHECK_FAILED and cancel the export
-  (C: 26 of 60 random placements). Fix not approved yet.
+  (C: 26 of 60 random placements). **User approved the fix (2026-12-25), C does it.** C is under review:
+  send C nothing until C messages the orchestrator, then brief. "Outer faces later": user has not answered.
 
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
