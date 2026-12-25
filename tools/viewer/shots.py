@@ -36,7 +36,8 @@ SHA256 = "6bc3fc990892d6cf5ec69f71e7a23272e04e7514fbc10af3498dc2dfcc21a4d4"
 CAM_ANGLES, CAM_POS = 0x490CE0, 0x490D10
 OBJ_ANGLES, OBJ_POS = 0x490CF0, 0x490DC0
 DRAW_MODE, BACK_TO_FRONT = 0x464840, 0x45CA9C
-JOINTS_MOVE, JOINT_VALUES = 0x451EA0, 0x464728  # joint -1 lands in the slot before the table
+JOINTS_MOVE, JOINT_CLOCK, JOINT_SPEED = 0x451EA0, 0x464720, 0x451EBC
+JOINT_NONE = 0x464724  # value of joint -1: the slot before the table, which nothing clears
 
 WINDOW_CLASS = "LookingGlass"
 WINDOW = (646, 509)
@@ -93,7 +94,8 @@ def windows_api():
     gdi.SelectObject.argtypes = [wt.HDC, wt.HGDIOBJ]
     gdi.DeleteObject.argtypes = [wt.HGDIOBJ]
     gdi.GetDIBits.argtypes = [wt.HDC, wt.HBITMAP, wt.UINT, wt.UINT, ctypes.c_void_p, ctypes.c_void_p, wt.UINT]
-    kernel.WriteProcessMemory.argtypes = [wt.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p]
+    for access in (kernel.WriteProcessMemory, kernel.ReadProcessMemory):
+        access.argtypes = [wt.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p]
     # Without this, display scaling changes the size of the window.
     user.SetProcessDpiAwarenessContext(ctypes.c_void_p(-1))
     return user, gdi, kernel
@@ -108,6 +110,7 @@ class Viewer:
         self.process = subprocess.Popen([os.path.join(folder, "View.exe"), model], cwd=folder, env=env,
                                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.window = None
+        self.settings = {}  # address: bytes, everything put() wrote
 
     def wait(self, seconds=8):
         end = time.time() + seconds
@@ -147,10 +150,22 @@ class Viewer:
         return found
 
     def put(self, address, fmt, *values):
-        data = struct.pack(fmt, *values)
+        self.settings[address] = struct.pack(fmt, *(v + 0 for v in values))  # + 0: the viewer turns -0.0 into 0.0
+        self.write(address)
+
+    def write(self, address):
+        data = self.settings[address]
         if not self.kernel.WriteProcessMemory(int(self.process._handle), address, data, len(data), None):
             self.check()
             raise ctypes.WinError(ctypes.get_last_error())
+
+    def kept(self, address):
+        data = self.settings[address]
+        found = ctypes.create_string_buffer(len(data))
+        if not self.kernel.ReadProcessMemory(int(self.process._handle), address, found, len(data), None):
+            self.check()
+            raise ctypes.WinError(ctypes.get_last_error())
+        return found.raw == data
 
     def look(self, model, azimuth, elevation, distance):
         """Azimuth 0 = seen from -y, positive walks towards +x. Distance in model radii."""
@@ -163,18 +178,29 @@ class Viewer:
         self.put(CAM_POS, "<3f", -away * math.cos(tilt), 0, away * math.sin(tilt))
         self.put(CAM_ANGLES, "<3H", 0, angle(tilt), 0)
 
-    def pose(self, model, part):
+    def pose(self, part):
         """Every joint at `part` of its range in the file, or at 0 if None."""
-        self.put(JOINTS_MOVE, "<B", 0)
-        for sub in model["subobjects"]:
-            value = 0.0 if part is None else sub["min"] + part * (sub["max"] - sub["min"])
-            if sub["type"] and not -1 <= sub["parm"] < 16:
-                raise RuntimeError(f"joint number {sub['parm']}")
-            slot = JOINT_VALUES + 4 * sub["parm"]
-            if sub["type"] == 1:
-                self.put(slot, "<Hxx", angle(value))
-            elif sub["type"] == 2:
-                self.put(slot, "<f", value)
+        self.put(JOINT_NONE, "<i", 0)
+        self.put(JOINT_SPEED, "<f", 0)
+        if part is None:
+            self.put(JOINTS_MOVE, "<B", 0)  # the viewer now sets all numbered joints to 0 in every frame
+        else:
+            del self.settings[JOINT_NONE]  # the viewer calculates it, like all others
+            self.put(JOINT_CLOCK, "<H", angle(math.asin(2 * part - 1)))  # it swings as a sine from min to max
+            self.put(JOINTS_MOVE, "<B", 1)
+
+    def picture(self):
+        """grab() with the settings of put(). A viewer that is still starting overwrites them with its own.
+        They never come back by themselves, so if they are right after the capture, they were right in it."""
+        for _ in range(5):
+            time.sleep(SETTLE)
+            rows = self.grab()
+            lost = [address for address in self.settings if not self.kept(address)]
+            if not lost:
+                return rows
+            for address in lost:
+                self.write(address)
+        raise RuntimeError("the viewer does not keep the view settings")
 
     def grab(self):
         """The rows of the cropped picture, as RGB bytes."""
@@ -222,11 +248,10 @@ def shoot(api, folder, file, model, args):
         viewer.put(DRAW_MODE, "<i", MODES[args.mode])
         viewer.put(BACK_TO_FRONT, "<B", not args.reverse)
         for part in args.joints:
-            viewer.pose(model, part)
+            viewer.pose(part)
             for view in args.views:
                 viewer.look(model, *view, args.distance)
-                time.sleep(SETTLE)
-                pictures[part, view] = viewer.grab()
+                pictures[part, view] = viewer.picture()
     except (RuntimeError, OSError) as error:
         return {}, str(error)  # the picture before a crash can be empty and would mislead
     finally:
@@ -236,6 +261,13 @@ def shoot(api, folder, file, model, args):
 
 def changed(a, b):
     return sum(p[i:i + 3] != q[i:i + 3] for p, q in zip(a, b) if p != q for i in range(0, len(p), 3))
+
+
+def joint_part(text):
+    value = float(text)
+    if not 0 <= value <= 1:
+        raise ValueError
+    return value
 
 
 def view_list(text):
@@ -255,7 +287,7 @@ def main():
                     help="degrees; azimuth 0 = from -y, 90 = from +x. With = if the first number is negative: --views='-25,20 0,5'")
     ap.add_argument("--mode", choices=MODES, default="textured",
                     help="solid gives each polygon its own colour by its place in the file, so do not compare files with it")
-    ap.add_argument("--joints", nargs="+", type=float, default=[None], metavar="PART",
+    ap.add_argument("--joints", nargs="+", type=joint_part, default=[None], metavar="PART",
                     help="joint positions as parts of the range in the file, 0 = min, 1 = max (default: value 0)")
     ap.add_argument("--reverse", action="store_true", help="draw front to back, as a counter-check")
     ap.add_argument("--distance", type=float, default=2.0, help="from the centre, in model radii")
