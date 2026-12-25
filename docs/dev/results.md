@@ -85,12 +85,26 @@ exported relaxed on purpose.
 - The script chose the eye with the most wrong pixels it found.
 - In a dense bush with one texture the errors are hard to see without the magenta.
 
-![Tree tiers strict and relaxed](media/relaxed_tiers.png)
+![Bottles in a crate strict and relaxed](media/relaxed_bottles.png)
 
-*`tree_tiers`: 28 polygons strict, 27 relaxed.*
+*`bottles_in_crate`: 66 polygons strict, 62 relaxed (no cuts).*
 
-- On a simple shape the errors are easy to see.
-- The rule saves almost nothing here, so it is only a fallback.
+- On a simple shape the errors are easy to see: the bottles are painted over the front rim of the crate.
+- 24 face pairs can be drawn in the wrong order. 11 of the checker's 64 views show an error.
+- The rule saves only 4 polygons here, so it is only a fallback.
+
+Where no order is right, the core draws [outer faces later](bsp-core.md#list-order-under-the-relaxed-rule).
+The gain is small. Wrong rays in the written files, before and after that rule (600 eyes, 64 x 64 rays each,
+from [core.md](../design/core.md)):
+
+| Model | Seen from outside | Seen from inside the bounding box |
+|---|---|---|
+| DTrees | 25384 to 24509 | 63548 to 61468 |
+| bottles_in_crate | 910 to 891 | 268 to 419 |
+| subobjects | 6496 to 4216 | 5477 to 8896 |
+| foliage_cluster | 13003 to 13047 | 36868 to 36952 |
+
+The file sizes are the same with and without the rule.
 
 ## DromEd screenshots still missing
 

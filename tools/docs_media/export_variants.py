@@ -33,11 +33,10 @@ VARIANTS = {
 MODELS = {
     "tests/models/mixed.json": ("unsorted", "old_bsp", "partial", "full"),
     "tests/models/foliage_cluster.json": ("old_bsp", "qbsp", "greedy", "lookahead", "relaxed0", "relaxed5"),
-    "bench/models/tree_tiers.json": ("full", "relaxed0"),
     "bench/models/shrub.json": ("unsorted", "old_bsp", "qbsp", "greedy", "lookahead"),
     "bench/models/lantern.json": ("unsorted", "partial", "full"),
     "bench/models/potted_plant.json": ("unsorted", "old_bsp", "partial", "full"),
-    "bench/models/bottles_in_crate.json": ("full", "free"),
+    "bench/models/bottles_in_crate.json": ("full", "free", "relaxed0"),
     "bench/models/twin_doors.json": ("unsorted", "partial", "full"),
 }
 

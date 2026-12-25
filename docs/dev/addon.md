@@ -145,7 +145,7 @@ Measured on this tree with the default strategy:
 | 2 | 69128 |
 | 3 | 60063, fits |
 
-- 110035 of 1395285 face pairs (7.9 %) can be drawn in the wrong order from some side.
+- 109993 of 1395285 face pairs (7.9 %) can be drawn in the wrong order from some side.
 - All three builds took about 22 s with the default 5 s budget, and about 11 s with budget 0.
 
 A file from step 2 or 3 always carries a warning with the number of pairs.
