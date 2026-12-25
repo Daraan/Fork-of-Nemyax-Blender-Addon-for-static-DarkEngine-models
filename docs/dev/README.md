@@ -77,12 +77,14 @@ Files in `addon/dark_bin/`:
 | `bsp_encode.py` | Core result to node bytes |
 | `writer.py` | IR to `.bin` bytes |
 | `binreader.py` | `.bin` bytes to a dict |
-| `import_bin.py` | The importer |
+| `import_bin.py` | The importer: IR to scene |
+| `bin_to_ir.py` | `binreader` dict to IR |
+| `unsplit.py` | Undoes BSP cuts |
 | `testmodel.py` | Test JSON to IR |
 
 ## Pages
 
-- [The add-on](addon.md): export dialog, report, warnings, size limits
+- [The add-on](addon.md): export dialog, report, warnings, import, size limits
 - [The BSP core](bsp-core.md): how it orders and cuts, strategies, parameters, joints
 - [Results side by side](results.md): pictures, numbers, missing DromEd screenshots
 - [Helper tools](tools.md): checker, `.bin` inspection, benchmark
