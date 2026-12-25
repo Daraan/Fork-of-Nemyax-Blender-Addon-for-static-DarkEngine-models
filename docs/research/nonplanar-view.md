@@ -14,7 +14,7 @@ Date: 2026-12-25. Branch `research/viewer`. Files: `dark_bin_nonplanar_v2.zip`. 
 | `np_crown` | centre of the fan | **first stored corner** (piece 1), except in the default texture mode: no piece is right |
 | `np_crown`, extra step | concave shape cut by the screen edge | **breaks**, also up close |
 | `np_fold` | hidden as a whole or by triangle | both: as a whole by the stored plane, then triangle by triangle |
-| `np_ngon*` | corner limit | **32 after cutting**. 32 corners crash as soon as the screen edge cuts one off |
+| `np_ngon*` | corner limit | **32 after cutting**. The 32-corner disc crashes when the screen edge cuts off exactly one corner |
 
 Two findings that the probe list does not ask about:
 
@@ -104,7 +104,8 @@ Sheet `np_view_fold.png`. Rows 1 to 3: start mode, control, pieces 2, 3. Rows 4 
 - **Seen, linear and solid:** piece 2 is the same as the control from 0° to 85°. Piece 3 is not, except at 0°.
 - **Expected at 100°:** near half still visible = hidden triangle by triangle. Gone = hidden by the stored plane.
 - **Seen, all modes:** pieces 2 and 3 are gone at 95°, 100° and 120°. The control still shows its near half.
-- At 70° to 85° the far half faces away, and it is not drawn. So the corner-order test works per triangle.
+- The corner-order test works per triangle. `np_fan` shows it: from the side, one half of piece 1 faces away and
+  would stick out past the other. It is not drawn, exactly as in the control.
 - **Verdict (View.exe only): confirms `np_cull`.** One plane hides the whole polygon, then each triangle is tested.
 
 For the error estimate in `nonplanar.md`: with both tests, a part seen from behind is never painted. Only the other
@@ -120,9 +121,10 @@ Sheet `np_view_ngon.png`. Rows: start mode, linear, solid.
 | 64 (`np_ngon64`) | crash | complete |
 | 128 (`np_ngon128`) | crash | crash |
 
-- Each screen edge that cuts off one corner adds one corner. So we made more discs and cut them:
+- A screen edge that cuts off exactly one corner puts two in its place: one more than before. A deeper cut removes
+  more corners and does no harm, so the crash comes and goes with the position. We made more discs and cut them so:
 
-| Disc | Not cut | One edge | Two edges |
+| Disc | Not cut | One corner cut off | Two corners, by two edges |
 |---|---|---|---|
 | 30 corners | fine | fine | fine |
 | 31 corners | fine | fine | **crash** (33 corners) |
@@ -140,7 +142,7 @@ All of round 1 is still open for NewDark. But the run can be shorter:
 | 1 | `np_cull`, **front high only** | back-face rule: decides the angle limit | one view is enough, each rule gives another answer: 1 3 4, 1 2 4, 1 4, or all |
 | 2 | `np_crown` from the front | fan centre: a wrong one breaks every merged face | |
 | 3 | `np_crown`, the right piece pushed over **all four** screen edges, then very close | concave and folded faces at the edge | only right and top failed here, so one edge is not enough |
-| 4 | `np_ngon`, the 32-corner disc cut by a screen edge | corner limit | **save first: it may crash.** Load `np_ngon64` and `128` only if this works |
+| 4 | `np_ngon`, the 32-corner disc moved slowly over a screen edge | corner limit | **save first: it may crash.** Load `np_ngon64` and `128` only if this works |
 
 Can be skipped at first:
 

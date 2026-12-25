@@ -48,8 +48,8 @@ Textures can be `.pcx` (tested), or `.gif`, `.tga`, `.tif`, `.lbm`, `.cel` (list
 Do not trust it for:
 
 - Glass. It is drawn opaque.
-- Polygons with 32 corners or a few less. They can crash the viewer when the screen edge cuts them; more than 32
-  always do. That says nothing about NewDark.
+- Polygons with 32 corners or a few less. They can crash the viewer when the screen edge cuts them. More than 32
+  always do in the filled modes. That says nothing about NewDark.
 - Joints without a number (`@s01...` in the object name). They have no value of their own in the file, so
   the viewer may show them half open even at rest.
 
