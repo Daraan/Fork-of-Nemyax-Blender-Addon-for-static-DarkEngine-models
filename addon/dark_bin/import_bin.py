@@ -74,25 +74,32 @@ def load_ir(file_path, options, lines):
 
 # --- images and materials --------------------------------------------------------------------
 
-def _placeholder(name, kind):
+def _check_name(img, name, lines):
+    if img.name != name:
+        lines.append(f"Texture {name}: the name is taken by another image. This one is called"
+                     f" {img.name}, and an export writes that name")
+
+
+def _placeholder(name, kind, lines):
     for img in bpy.data.images:
         if img.name == name and img.source == 'GENERATED':
             return img
     img = bpy.data.images.new(name, 1024, 1024)
     img.generated_type = kind
+    _check_name(img, name, lines)
     return img
 
 
 def find_texture(dir_path, img_name):
     """The file in a txt / txt16 folder beside the model with this base name, any extension.
-    A GIF only if there is nothing else: Blender cannot read it."""
+    One that Blender cannot read (GIF, PCX, a wood.mtl) only if there is nothing else."""
     base = os.path.splitext(img_name)[0].lower()
     found = []
     for folder in glob.glob(os.path.join(glob.escape(dir_path), "*")):
         if os.path.basename(folder).lower() in ("txt", "txt16") and os.path.isdir(folder):
             found += [f for f in glob.glob(os.path.join(glob.escape(folder), "*.???"))
                       if os.path.splitext(os.path.basename(f))[0].lower() == base]
-    return min(found, key=lambda f: f.lower().endswith(".gif"), default=None)
+    return min(found, key=lambda f: os.path.splitext(f)[1].lower() not in bpy.path.extensions_image, default=None)
 
 
 def load_img(file_path, img_name, options, lines):
@@ -100,7 +107,7 @@ def load_img(file_path, img_name, options, lines):
     the image's name as the texture name."""
     low = img_name.lower()
     if options['fancy_txtrepl'] and low.startswith('replace') and low[7:8].isdigit():
-        img = _placeholder(img_name, 'COLOR_GRID')
+        img = _placeholder(img_name, 'COLOR_GRID', lines)
         try:  # just visual, to tell the textures apart; the names differ between Blender versions
             img.colorspace_settings.name = {'1': 'Filmic Log', '2': 'Linear Rec.709'}.get(
                 os.path.splitext(low)[0][-1], img.colorspace_settings.name)
@@ -111,19 +118,26 @@ def load_img(file_path, img_name, options, lines):
     if path is None or path.lower().endswith(".gif"):
         lines.append(f"Texture {img_name}: " + ("no file in txt or txt16" if path is None else
                                                 "Blender cannot read GIF files") + ", placeholder used")
-        return _placeholder(img_name, 'UV_GRID' if path is None else 'BLANK')
+        return _placeholder(img_name, 'UV_GRID' if path is None else 'BLANK', lines)
     for img in bpy.data.images:
         if img.name == img_name and bpy.path.abspath(img.filepath) == path:
             return img
     try:
         img = bpy.data.images.load(path)
+        if not img.size[0]:  # no error for a file that is no picture
+            bpy.data.images.remove(img)
+            img = None
     except RuntimeError:
+        img = None
+    if img is None:
         lines.append(f"Texture {img_name}: Blender cannot read {path}, placeholder used")
-        return _placeholder(img_name, 'BLANK')
+        return _placeholder(img_name, 'BLANK', lines)
+    old = bpy.data.images.get(img_name)
+    if old and old.source == 'GENERATED' and not old.is_dirty:  # placeholder of an earlier import
+        old.user_remap(img)
+        bpy.data.images.remove(old)
     img.name = img_name
-    if img.name != img_name:
-        lines.append(f"Texture {img_name}: the name is taken by another image. This one is called"
-                     f" {img.name}, and an export writes that name")
+    _check_name(img, img_name, lines)
     return img
 
 
@@ -161,6 +175,12 @@ def _fits(mat, want):
 def make_material(want, file_path, options, lines):
     for mat in bpy.data.materials:
         if _fits(mat, want):
+            if "color" not in want:
+                tex = _principled(mat).inputs["Base Color"].links[0].from_node
+                if tex.image.source == 'GENERATED':  # the texture file may be there by now
+                    tex.image = load_img(file_path, want["name"], options, lines)
+                    if tex.image.source != 'GENERATED':
+                        tex.label = ""
             return mat
     mat = bpy.data.materials.new(want["name"])
     if mat.name != want["name"]:

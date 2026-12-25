@@ -160,7 +160,7 @@ steps with the real core.
 | Undo BSP cuts | on | Joins the pieces of faces that a BSP tree has cut |
 | Custom normals | on | Takes the light normals of the file as custom normals. Off: flat shading |
 | Merge flat faces | off | Also merges flat neighbours if material, texture and light run on. Results stay convex |
-| Double-sided faces to DBL | off | Keeps the front face and sets the material property `DBL`. Only if every face of the material has a back |
+| Double-sided faces to DBL | off | Keeps the front face and sets the material property `DBL`. Only if every face of the material has a back with the same UVs |
 | Use fancy replace0.gif | on | A test pattern for the `replace0` to `replace3` textures |
 | Oldschool VHots+Axis | off | Experimental, for the 3ds way. Does not fit our exporter |
 
@@ -190,8 +190,8 @@ What an import does (`import_bin.do_import`):
 - The joint number is kept as the object property `dark_joint`. The exporter does not read it yet. It takes the number
   from the name.
 - A material of the scene is reused only if its values are the same as in the file. Otherwise a new one is made.
-- Textures are searched in `txt` and `txt16` beside the file, with any extension. Blender cannot read GIF files, so a
-  GIF gives a placeholder.
+- Textures are searched in `txt` and `txt16` beside the file, with any extension. Blender cannot read GIF and PCX
+  files, so these give a placeholder if there is no other file.
 - Faces with a colour instead of a texture keep the colour. An export writes them as textured faces.
 - Vhots are named `vhot<ID>`.
 - An object `bbox` appears only if the box in the file is not simply the box of the mesh.
