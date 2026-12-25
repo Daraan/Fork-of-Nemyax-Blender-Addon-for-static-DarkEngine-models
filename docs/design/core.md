@@ -412,7 +412,7 @@ as a fatal error, or as a plain message if it is a warning.
 | `EPSILON_BAND` | The certificate found violations only inside the thick plane. |
 | `SUBOBJECT_BASIS` | These subobjects have a `subobj_basis` that is not a rotation; it was used as given (3.2). |
 | `SUBOBJECT_MOTION` | The volume the joint of these moving subobjects sweeps runs into a face of the parent (`polys`) or into another child (5.4). Two entries are possible, told apart by `msg`: ordered for every pose in which the subobject stays on its rest side of the faces in `polys`; or ordered for the rest pose only. |
-| `SUBOBJECT_UNORDERED` | For these subobjects no order against the parent's faces or the other children is right from every side, not even at rest: typically the child runs through a face. They are drawn where the builder's list put them, or after all polygons on a fork chain (5.4). |
+| `SUBOBJECT_UNORDERED` | For these subobjects no order against the parent's faces or the other children is right from every side, not even at rest: typically the child runs through a face. They are drawn where the fewest faces are wrong, or after all polygons on a fork chain (5.4). The order of the parent's own faces is not affected. |
 | `SUBOBJECT_ORDER` | The certificate found pairs of faces in two subobjects that are drawn in a wrong order (`self_check.cross_subobject`, joints at rest); `polys` = the faces. A warning, not an error: see below. |
 
 The three `SUBOBJECT_BASIS` / `_MOTION` / `_UNORDERED` entries carry one more key, `subobjects`
@@ -759,9 +759,26 @@ of its area.
   A set that no plane splits further becomes one list, although it may hold a cycle; `lookahead`
   charges it 37 bytes per conflict edge on a cycle (if a child subobject is on one, as much as
   without the rule: a child's order is not traded for bytes).
-- **List order is the usual one**: a valid draw order where one exists, ties and the members of a
-  cycle in input order. "Outer faces later" as the tie rule was measured with this cut rule on
-  DTrees (2026-12-25) and gained nothing: 5124 wrong rays against 5024 with input order.
+- **List order: outer faces later** (the user, 2026-12-25). In a list without a cycle the usual
+  valid order holds, ties in input order. Faces on a cycle have no right order; among them the
+  one with more faces of the subobject behind its plane is drawn later (`Env::outer`,
+  `Node::order`), ties in input order. It is a count, not a distance, so a decal and its wall tie
+  and the decal stays on top. The edges inside a cycle are ignored: breaking the cycle at the
+  innermost face and following the edges from there was worse than input order (DTrees, wrong rays
+  773 with input order, 789 that way, 747 as built).
+  - A child on a cycle is taken out of such a list and placed where the fewest faces are wrong
+    (`place_child`, 5.4).
+  - Measured on the written files with 600 eyes and 64 x 64 rays, input order against outer later,
+    sizes equal. Wrong rays seen from outside / from inside the bounding box: DTrees 25384 to
+    24509 / 63548 to 61468; bottles_in_crate 910 to 891 / 268 to 419; subobjects 6496 to 4216 /
+    5477 to 8896; foliage_cluster 13003 to 13047 / 36868 to 36952. So it helps the view from
+    outside or changes nothing worth mentioning, at the cost of the view from inside a closed
+    shape. Wrong pairs never went up on the test and bench models.
+  - The gain is small, because few faces are stuck: with greedy, 4 lists on foliage_cluster and 67
+    on DTrees (`min_part` 0.05), each with 2 to 4 of them. Nearly all wrong pairs are between a
+    face kept whole and the faces beyond the plane. Choosing the side of such a face by how far
+    out it is, instead of by its centre, was tried in six variants and dropped: on DTrees all six
+    gave more wrong rays from outside (787 to 2089 against 747).
 - It applies to `greedy`, `lookahead`, `restarts` and `auto`. `none`, the baselines and the stub
   ignore it and echo `cut_rule` 0. Partial mode applies it to the translucent faces.
 - Termination: every candidate plane has a member on each side. A piece that a plane has cut lies
@@ -775,12 +792,12 @@ Measured with `auto`, 5 s, full mode. "Rays" = wrong ones of the bench's 48 × 4
 
 | Model | Rule 0: cuts, polygon / node bytes | Rule 1, `min_part` 0: cuts, bytes, wrong pairs, rays | Rule 1, `min_part` 0.05 |
 |---|---|---|---|
-| bottles_in_crate | 4, 2538 / 654 | 0, 2390 / 496, 24, 33 | same |
+| bottles_in_crate | 4, 2538 / 654 | 0, 2390 / 496, 24, 31 | same |
 | chandelier | 12, 2984 / 782 | 12, 2984 / 782, 0, 0 | same |
 | shrub | 26, 1850 / 622 | 22, 1702 / 614, 8, 31 | same |
 | tree_tiers | 8, 1060 / 228 | 8, 1060 / 228, 0, 0 | same |
-| foliage_cluster | 293, 12691 / 6958 | 142, 7104 / 4256, 1190, 426 | 119, 6253 / 3960, 1338, 626 |
-| dtrees_3b_lod | 4319, 188474 / 66708, over | 1067, 69128 / 30054, 127467, 707, **over** | 822, 60063 / 30414, 110035, 773, **fits** |
+| foliage_cluster | 293, 12691 / 6958 | 142, 7104 / 4256, 1190, 424 | 119, 6253 / 3960, 1338, 625 |
+| dtrees_3b_lod | 4319, 188474 / 66708, over | 1067, 69128 / 30054, 127414, 690, **over** | 822, 60063 / 30414, 109993, 747, **fits** |
 
 The other bench models (banners, fence, glass_table, lantern, potted_plant, twin_doors, window)
 come out the same under both rules with 0 wrong pairs. The rule does not pay on small models,
@@ -868,6 +885,26 @@ The rule (for `greedy`, `lookahead`, `restarts`, `auto`):
   all its moving children fall back to the rest pose and the build is redone once. A child that
   cannot be ordered even at rest (it runs through a face) gets `SUBOBJECT_UNORDERED`; several
   such children in one list hang on a fork chain as in the legacy layout.
+- **A child among faces that need planes of their own** (dense foliage; 2026-12-25). Every plane
+  left at a node can run through the child, while the faces around it are on cycles that need
+  more planes. One list for all of them would break the order of the parent itself, which the
+  self-check refuses. Two steps, tried in this order; children are never cut:
+  1. *A region of its own* (`add_child_planes`): the planes that touch the child on either side,
+     along its face normals and the 13 fixed directions, are allowed to cut the parent's faces.
+     Only if that makes the child's order right (no face on the cycle runs through it), or if one
+     list would break the parent's order anyway; and not under `cut_rule` 1, which saves cuts.
+  2. *Set aside* (`set_aside`, `place_child`): if a face does run through it, the faces get their
+     tree without the child, and the child goes into the leaf list, at the index, where the
+     fewest faces are in the wrong order with it. It gets `SUBOBJECT_UNORDERED`, unless that
+     number is 0 and it is the only child there.
+
+  A stuck list that keeps the order of the parent's faces stays as it was (the knob and the door).
+
+  Measured with a cube of a tenth of the model's width at 60 random places in `foliage_cluster`
+  (greedy): exports 38 of 60 before, 60 of 60 after. Wrong pairs between cube and foliage, all
+  places together, 343 before and 91 after; wrong rays 1541 and 176. Cost: 7 cuts, 255 polygon
+  bytes and 258 node bytes on average. The warning errs on the safe side: in 6 of the 29 places
+  that get it the checker finds no wrong pair, because the child is ordered as a volume.
 
 What it does on the test models (greedy, full mode; "across" = the certificate's violations
 between subobjects, joints at rest):
@@ -893,7 +930,7 @@ extra cut. `tests/children.rs` checks open poses with the certificate and the ra
 
 Limits: the check of a sweep against a face tests 13 fixed directions and the normals of the
 child's faces, not every separating axis, so it can fall back to the rest pose where an order
-exists. A plane between a child and the faces around it is only found if it cuts none of them.
+exists. The planes tried between a child and the faces around it have the same directions.
 In the poses where a child does pass the face that limits it (the door's corner in the lintel),
 the part beyond the face is drawn in the wrong order.
 The engine facts this rests on are listed in section 12.
@@ -1012,8 +1049,8 @@ the two branches of a fork are drawn in file order.
   → reader → tool. It passes for `greedy` on six test models, the one with child subobjects
   included.
 - The raster check of 6.2 is `raster()` in `src/raster.rs`, in a smaller form than planned: eye
-  points on a Fibonacci sphere at 1.3 and 2.5 bounding radii (none inside the model, none per
-  split plane), a grid of rays instead of a rasteriser, no image output. For each ray it compares
+  points on a Fibonacci sphere at 1.3 and 2.5 bounding radii (`raster_inside()`: spread in the
+  bounding box instead; none per split plane), a grid of rays instead of a rasteriser, no image output. For each ray it compares
   the replayed draw order with the real depth order of the polygons hit. Hits within a small
   margin of a polygon's outline are ignored; without that, one grazing ray along the shared edge
   of two warped faces of DTrees was reported, a case the certificate counts as band, not hard.

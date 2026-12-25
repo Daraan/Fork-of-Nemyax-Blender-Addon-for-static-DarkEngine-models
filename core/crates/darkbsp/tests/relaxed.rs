@@ -176,3 +176,39 @@ fn child_subobjects_keep_their_order_under_the_rule() {
     let out = run(&m, &o);
     assert_eq!((check(&m, &out, &o).wrong_total, rays(&m, &out, &o).error_pixels), (0, 0));
 }
+
+/// The input faces of a result that is one list, in draw order.
+fn drawn(out: &Output) -> Vec<u32> {
+    assert_eq!((count(out, "cuts"), count(out, "split_nodes")), (0, 0), "one list expected");
+    out.node_list.iter().map(|&q| out.poly_source[q as usize]).collect()
+}
+
+/// Two faces that lie across each other's plane without touching, each with its centre in
+/// front of the other: no plane splits them, and no order is right from every side.
+fn stuck_pair() -> [Vec<[f32; 3]>; 2] {
+    [vec![[0.0, -0.5, 0.0], [0.0, 2.0, 0.0], [0.0, 2.0, 1.0], [0.0, -0.5, 1.0]], vec![[-0.5, 0.0, 2.0], [-0.5, 0.0, 3.0], [2.0, 0.0, 3.0], [2.0, 0.0, 2.0]]]
+}
+
+#[test]
+fn of_faces_that_no_order_fits_the_outer_one_is_drawn_later() {
+    let [a, b] = stuck_pair();
+    // behind a (which faces +x), in front of b (which faces +y): a is the outer one
+    let back = vec![[-3.0, 1.0, 0.0], [-3.0, 2.0, 0.0], [-3.0, 2.0, 1.0], [-3.0, 1.0, 1.0]];
+    let o = relaxed(StrategyName::Greedy, 0.0);
+    let order = |faces: &[Vec<[f32; 3]>]| drawn(&run(&OwnedMesh::from_polygons(faces, &[]), &o));
+    assert_eq!(order(&[a.clone(), b.clone(), back.clone()]).last(), Some(&0));
+    assert_eq!(order(&[b.clone(), a.clone(), back]).last(), Some(&1));
+    // nothing behind either: input order
+    assert_eq!(order(&[a.clone(), b.clone()]), [0, 1]);
+    assert_eq!(order(&[b, a]), [0, 1]);
+}
+
+#[test]
+fn a_decal_stays_above_its_wall_where_no_order_fits() {
+    // the decal lies a rounding error behind the wall it is on, so that fewer faces are behind it
+    let [wall, across] = stuck_pair();
+    let decal: Vec<[f32; 3]> = [[0.0, 0.2], [1.5, 0.2], [1.5, 0.8], [0.0, 0.8]].map(|[y, z]| [-1e-7, y - 0.4, z]).to_vec();
+    let order = drawn(&run(&OwnedMesh::from_polygons(&[wall, across, decal], &[]), &relaxed(StrategyName::Greedy, 0.0)));
+    let at = |f: u32| order.iter().position(|&x| x == f).unwrap();
+    assert!(at(0) < at(2), "{order:?}");
+}

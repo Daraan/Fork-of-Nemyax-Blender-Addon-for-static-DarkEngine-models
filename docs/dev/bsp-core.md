@@ -112,11 +112,16 @@ Special cases:
   part of the sweep on the child's own side and warns with `SUBOBJECT_MOTION`.
 - A child runs through a face at rest, like a knob through its door. No order is right, and the core warns with
   `SUBOBJECT_UNORDERED`.
+- A child sits among faces that need cuts of their own, for example in dense foliage. In a strict tree the core may
+  cut the faces around the child to give it its own region. If a face runs through the child, the core orders the
+  faces first. Then it puts the child where the fewest faces are wrong, usually with `SUBOBJECT_UNORDERED`.
 
-The joint axis is the child's own x axis. The turn direction of a positive angle in the engine is not verified.
+Joints:
 
-Known bug (2026-12-25): a child inside dense foliage can end in `SELF_CHECK_FAILED`, which cancels the export. A
-fix is approved but not in this version.
+- The joint axis is the child's own x axis.
+- The rest pose always counts as part of the joint's range.
+- A maximum below the minimum is read as the same range with its ends swapped.
+- The turn direction of a positive angle in the engine is not verified.
 
 ## Relaxed cut rule
 
@@ -127,6 +132,23 @@ The add-on turns this rule on when a tree does not fit; the core never does it b
 - `min_part` also prevents cuts that would leave a very small piece.
 - The report counts the face pairs that can be drawn in the wrong order (`ORDER_RELAXED`, key `pairs`).
 - Foliage gets much smaller. Small models gain almost nothing.
+
+### List order under the relaxed rule
+
+The relaxed rule can leave a list with a cycle. The faces on it have no order that is right from every side.
+
+- Faces outside the cycle keep their valid order.
+- Faces on the cycle: outer faces are drawn later. A face is further out if more faces of its subobject lie
+  behind its plane.
+- Equal counts keep the input order. A decal therefore stays above its wall.
+- A child on a cycle is taken out of the list and put where the fewest faces are wrong.
+
+What to expect:
+
+- The view from outside gets a little better or stays about the same. The view from inside a closed shape can get
+  worse ([numbers](results.md#relaxed-order)).
+- Few faces are affected. Most wrong pairs are between a face kept whole and faces beyond the split plane.
+- Strict trees do not use this rule.
 
 ## Parameters
 

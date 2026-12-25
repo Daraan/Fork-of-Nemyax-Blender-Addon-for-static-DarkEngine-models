@@ -122,7 +122,7 @@ pub fn volumes(m: &Mesh, planes: &[[f32; 4]]) -> Vec<Volume> {
 
 /// Whether a plane along one of `dirs` has `a` on one side and `b` on the other; they may
 /// touch within `eps`.
-fn apart(a: &[V3], b: &[V3], dirs: &[V3], eps: f64) -> bool {
+pub(crate) fn apart(a: &[V3], b: &[V3], dirs: &[V3], eps: f64) -> bool {
     let span = |pts: &[V3], n: &V3| pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(dot(n, p)), hi.max(dot(n, p))));
     dirs.iter().any(|n| {
         let ((a0, a1), (b0, b1)) = (span(a, n), span(b, n));

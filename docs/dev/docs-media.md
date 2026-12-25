@@ -24,8 +24,8 @@ media() { "$B53" -b --factory-startup --python-exit-code 1 --python "tools/docs_
 media export_variants "$OUT"
 media simulate "$OUT/lantern.png" --eye 3,-4.5,2.2 --mark "Don't sort=$OUT/lantern.unsorted.bin" \
     "Partial=$OUT/lantern.partial.bin" "Full=$OUT/lantern.full.bin"
-media simulate "$OUT/tiers.png" --worst 1 --mark --size 300 \
-    "Full=$OUT/tree_tiers.full.bin" "Relaxed=$OUT/tree_tiers.relaxed0.bin"
+media simulate "$OUT/bottles.png" --worst 1 --mark --size 300 \
+    "Full=$OUT/bottles_in_crate.full.bin" "Relaxed=$OUT/bottles_in_crate.relaxed0.bin"
 
 media split_planes "$OUT/sp_plant.png" bench/models/potted_plant.json --eye 5,-7,5
 media split_planes "$OUT/sp_levels.png" bench/models/lantern.json --levels --size 300 --eye 3,-4.5,2.2

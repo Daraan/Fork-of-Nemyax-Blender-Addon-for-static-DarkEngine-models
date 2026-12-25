@@ -321,3 +321,85 @@ fn the_twin_doors_model_is_right_with_its_leaves_open() {
         assert_eq!(rays(&open, &out, &o).error_pixels, 0, "leaves at {left}, {right}");
     }
 }
+
+/// foliage_cluster with cubes of a tenth of its width as children at random places in it. The
+/// second and every further one swings by up to a quarter turn.
+fn cubes_in_foliage(seed: u64, cubes: usize) -> OwnedMesh {
+    let mut m = model("foliage_cluster");
+    let corner = |pick: fn(f32, f32) -> f32| m.vertices.iter().copied().reduce(|a, b| [0, 1, 2].map(|k| pick(a[k], b[k]))).unwrap();
+    let (lo, hi) = (corner(f32::min), corner(f32::max));
+    let mut rng = darkbsp::strategy::Rng(seed);
+    let h = 0.05 * (hi[0] - lo[0]);
+    for c in 1..=cubes {
+        for face in cuboid([-h; 3], [h; 3]) {
+            m.loop_vertex.extend(m.vertices.len() as u32..m.vertices.len() as u32 + 4);
+            m.vertices.extend(face);
+            m.poly_loop_start.push(m.loop_vertex.len() as u32);
+            m.poly_flags.push(darkbsp::FLAG_TRANSLUCENT);
+            m.poly_subobject.push(c as u32);
+        }
+        let place = at([0, 1, 2].map(|k| lo[k] + rng.unit() as f32 * (hi[k] - lo[k])));
+        m.subobjects.push(if c == 1 { place } else { Subobject { motion: 1, range: [0.0, std::f32::consts::FRAC_PI_2], ..place } });
+    }
+    m
+}
+
+/// Builds 60 models and checks that the foliage is in order and that whatever is wrong with a
+/// child is announced.
+fn foliage_stays_in_order(cubes: usize, o: &darkbsp::Options) {
+    let next = std::sync::atomic::AtomicU64::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..8 {
+            s.spawn(|| {
+                loop {
+                    let seed = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    if seed >= 60 {
+                        return;
+                    }
+                    let m = cubes_in_foliage(seed, cubes);
+                    let out = run(&m, o);
+                    let v = check(&m, &out, o);
+                    assert!(v.structure.is_empty() && v.hard_total == v.cross_total, "{cubes} cubes, seed {seed}: {} pairs wrong inside a subobject", v.hard_total - v.cross_total);
+                    assert!(v.cross_total == 0 || !warned(&out, "SUBOBJECT_UNORDERED").is_empty(), "{cubes} cubes, seed {seed}: {} across, no warning", v.cross_total);
+                }
+            });
+        }
+    });
+}
+
+#[test]
+fn a_child_anywhere_in_dense_foliage_never_breaks_the_order_of_the_foliage() {
+    foliage_stays_in_order(1, &greedy());
+}
+
+#[test]
+fn several_moving_children_in_dense_foliage_never_break_its_order_either() {
+    foliage_stays_in_order(4, &greedy());
+    let mut last = greedy();
+    last.traversal.own_lists = darkbsp::OwnLists::BeforeOnly;
+    foliage_stays_in_order(2, &last);
+    let mut search = opts(Mode::Full, StrategyName::Restarts);
+    search.params.insert("restarts".into(), 4.0);
+    search.threads = 1;
+    foliage_stays_in_order(2, &search);
+}
+
+#[test]
+fn a_child_that_touches_no_face_gets_its_own_region_even_if_faces_must_be_cut_for_it() {
+    // Four long cards around a cube, like the blades of a pinwheel. The plane of each runs
+    // through the cube, and every plane between the cube and a card cuts another card.
+    let card = |z: f32, x: [f32; 2], y: [f32; 2]| vec![[x[0], y[0], z], [x[1], y[0], z], [x[1], y[1], z], [x[0], y[1], z]];
+    let cards = [
+        card(0.0, [1.0, 2.0], [-3.0, 3.0]),
+        card(0.1, [-3.0, 0.9], [1.0, 2.0]),
+        card(0.2, [-2.0, -1.0], [-3.0, 0.9]),
+        card(0.3, [-0.9, 3.0], [-2.0, -1.0]),
+    ];
+    let (m, o) = (family(&cards, &[(cuboid([-0.5; 3], [0.5; 3]), at([0.0; 3]))]), greedy());
+    let out = run(&m, &o);
+    clean(&m, &out, &o);
+    assert_eq!(codes(&out).iter().filter(|c| c.starts_with("SUBOBJECT")).count(), 0, "{:?}", codes(&out));
+    assert!(count(&out, "cuts") > 0);
+    // no fragment belongs to the child
+    assert_eq!(out.poly_source.iter().filter(|&&p| m.poly_subobject[p as usize] == 1).count(), 6);
+}

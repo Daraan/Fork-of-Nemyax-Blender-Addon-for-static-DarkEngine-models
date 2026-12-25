@@ -37,7 +37,7 @@ d_sign +1  behind-first  list forward  painter : hard 0  band 0  structure 0  ac
 | structure | Errors in the node table. Must always be 0 |
 | across subobjects | Wrong pairs between a child and its parent or another child |
 | wrong pairs | All face pairs that can be drawn in the wrong order from some side. For a relaxed file this equals `pairs` in the export report |
-| ray errors | Only with `--rays`. Rays from fixed eye points compare the paint order with the real distance |
+| ray errors | Only with `--rays`. Rays from fixed eye points outside the model compare the paint order with the real distance |
 
 Exit code: 0 = right, 1 = wrong, 2 = unreadable file.
 
@@ -65,7 +65,7 @@ Plain Python, no Blender.
 ```bash
 python -I tools/order_check/bin_look.py nodes "$OUT/twin_doors.full.bin"
 python -I tools/order_check/bin_look.py pose  "$OUT/twin_doors.full.bin" $OC 0,0 0.4,0.4 1.0,0
-python -I tools/order_check/bin_look.py eyes  "$OUT/tree_tiers.relaxed0.bin" 5
+python -I tools/order_check/bin_look.py eyes  "$OUT/bottles_in_crate.relaxed0.bin" 5
 python -I tools/order_check/bin_look.py paint "$OUT/potted_plant.full.bin" "$OUT/plant.png" 5,-7,5
 ```
 
@@ -95,6 +95,12 @@ python -I bench/census_table.py "$OUT/bench/results.jsonl"
 
 The benchmark builds every model with every strategy and mode. It checks each result with `order_check` and
 prints a table: faces, cuts, bytes, depth, violations, time and a lower bound for the cuts.
+
+`results.jsonl` also has two ray counts under `check`:
+
+- `inside_errors`: wrong rays seen from inside the model's bounding box.
+- `top_errors`: wrong rays from outside where the nearest face is not the last one painted. These are wrong even if
+  every face is opaque.
 
 | Argument | Meaning |
 |---|---|

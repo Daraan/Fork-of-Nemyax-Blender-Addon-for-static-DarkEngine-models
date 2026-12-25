@@ -511,6 +511,14 @@ this).
 - Briefed: C foliage-child fix then outer-faces-later; D material slots. E follow-up after C's task 2: tree_tiers
   examples in results.md, tools.md, docs-media.md, export_variants.py are stale. v5 files tiers_r0, chandel_r0 obsolete.
 
+- **C task 1 merged (4f1973f)**, verified: core 116, order_check 30, wrapper suite, Blender 4.5.18 + 5.3.1 exit 0.
+  The foliage-child cancel bug is fixed. C now on outer-faces-later. F asked the user which "three shaders".
+
+- **D material fix merged (28d955d)**, verified: wrapper suite, Blender 4.5.18 + 5.3.1 exit 0; zip rebuilt and attached.
+
+- **C task 2 merged (1c1cfb9)**: outer faces later (cut_rule 1). Verified: order_check 32, core 118 on rerun (one unnamed core failure once under load; 12 reruns clean, not reproduced), wrapper suite, Blender 4.5.18 + 5.3.1, zip built + attached.
+  Effect small (C). DromEd pairs: dark_bin_outer.zip. E to update guide relaxed examples.
+
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
@@ -528,3 +536,5 @@ this).
 | C  | idle, session:67fd3d6c-0242-492c-b3a1-2964926c28f2 | core/bsp (merged) | v5 core done |
 | D  | working, session:986a2000-640b-4c23-a231-adc45f750a05 | addon/wrapper | over_before_cuts + real-core ladder test |
 | E  | done, session:1b493131-19e1-4eb3-abfd-28137db121ed | docs/dev-guide (squash-merged) | developer guide |
+| F  | working (Fable high) | research/nonplanar | phase 1 only: research, measurements, DromEd files; no core changes. Phase 2 needs the user go, after C |
+| G  | working (Opus high) | plan/bin-import | plan only: .bin importer + unsplit |

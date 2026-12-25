@@ -12,12 +12,13 @@ use std::path::PathBuf;
 
 use darkbsp::model_json::OwnedMesh;
 use darkbsp::{FLAG_TRANSLUCENT, Mode, Options, Output, StrategyName, build};
-use order_check::{Model, Traversal, certify, raster};
+use order_check::{Model, Traversal, certify, raster, raster_inside};
 use serde_json::{Value, json};
 
 /// Certificate (hard, band, structure), raster check (rays with a wrong order) and the pairs of
-/// written faces that may be drawn in the wrong order.
-fn check(m: &OwnedMesh, out: &Output, o: &Options) -> (i64, i64, i64, i64, i64) {
+/// written faces that may be drawn in the wrong order. `ray_errors` and `top_errors` are seen
+/// from outside the model, `inside_errors` from inside its bounding box.
+fn check(m: &OwnedMesh, out: &Output, o: &Options) -> Value {
     let vertices: Vec<[f32; 3]> = m.vertices.iter().chain(&out.new_vertices).copied().collect();
     let poly_plane: Vec<[f32; 4]> = out.poly_source.iter().map(|&s| out.input_planes[s as usize]).collect();
     let translucent: Vec<bool> = out.poly_source.iter().map(|&s| m.poly_flags[s as usize] & FLAG_TRANSLUCENT != 0).collect();
@@ -39,7 +40,9 @@ fn check(m: &OwnedMesh, out: &Output, o: &Options) -> (i64, i64, i64, i64, i64) 
             epsilon: o.epsilon,
         };
     let v = certify(&model, &traversal);
-    (v.hard_total as i64, v.band as i64, v.structure.len() as i64, raster(&model, &traversal, 48, 40).error_pixels as i64, v.wrong_total as i64)
+    let (r, inner) = (raster(&model, &traversal, 48, 40), raster_inside(&model, &traversal, 48, 40));
+    json!({ "hard": v.hard_total, "band": v.band, "structure": v.structure.len(), "ray_errors": r.error_pixels, "top_errors": r.top_errors,
+            "inside_errors": inner.error_pixels, "wrong_pairs": v.wrong_total })
 }
 
 fn main() {
@@ -109,7 +112,10 @@ fn main() {
                 let out = build(&mesh.as_mesh(), &o).expect("well-formed model");
                 let ms = t.elapsed().as_secs_f64() * 1000.0;
                 let r = &out.report;
-                let (hard, band, structure, ray_errors, wrong_pairs) = if r["built"] == true { check(&mesh, &out, &o) } else { (-1, -1, -1, -1, -1) };
+                let checked = if r["built"] == true { check(&mesh, &out, &o) } else {
+                    json!({ "hard": -1, "band": -1, "structure": -1, "ray_errors": -1, "top_errors": -1, "inside_errors": -1, "wrong_pairs": -1 })
+                };
+                let [hard, band, structure, ray_errors, wrong_pairs] = ["hard", "band", "structure", "ray_errors", "wrong_pairs"].map(|k| checked[k].as_i64().unwrap());
                 let (c, b) = (&r["counts"], &r["budgets"]);
                 let codes: Vec<&str> = r["errors"].as_array().unwrap().iter().filter_map(|e| e["code"].as_str()).collect();
                 // under the relaxed cut rule wrong pairs are expected and counted, not a failure
@@ -122,7 +128,7 @@ fn main() {
                     "counts": c, "budgets": b, "internal": r["internal"], "errors": codes,
                     "warnings": r["warnings"].as_array().unwrap().iter().filter_map(|w| w["code"].as_str()).collect::<Vec<_>>(),
                     "strategy_used": r["strategy_used"], "restarts_done": r["restarts_done"], "seed": seed, "time_budget_ms": time_ms, "params": params,
-                    "check": { "hard": hard, "band": band, "structure": structure, "ray_errors": ray_errors, "wrong_pairs": wrong_pairs }, "ms": ms });
+                    "check": checked, "ms": ms });
                 writeln!(jsonl, "{row}").unwrap();
             }
         }
