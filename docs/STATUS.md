@@ -468,6 +468,9 @@ this).
 - Doors detail (user): v7e files; the static frame's stone is painted over the moving leaf's frame, seen from
   below-front. Leaves sit flush in the frame (leaf top on the lintel bottom, sides on the posts). C briefed to
   diagnose: core order wrong + checker blind, or NewDark call/after-list semantics differ from H0 (then a probe).
+- **User decision (2026-12-25):** build v5 (cut only where faces really cross) as automatic fallback when the
+  full tree does not fit; warn with the count of possibly wrong pairs. Start AFTER C's doors report.
+  C: core (new optional input as needed); D: wrapper. v4 rejected.
 
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
