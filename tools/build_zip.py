@@ -7,6 +7,9 @@
 - otherwise, a stub-only zip: the pure-Python package in --stub-src (default core/python/darkbsp)
   is packed into a py3-none-any wheel. Without that package the zip has no darkbsp at all; the
   "BSP tree" sort then refuses with "darkbsp missing". The script says which case it built.
+- Every wheel gets the version `<its version>+<hash of its files>`, so installing a zip with a
+  changed core over an older one replaces the core (Blender keeps an installed wheel whose
+  name and version it already has).
 - The zip is built with the first --blender and validated with every --blender
   (`blender --command extension validate`). Each Blender runs with its own throwaway
   BLENDER_USER_RESOURCES, so the real Blender config is never touched.
@@ -55,16 +58,54 @@ def stub_wheel(pkg_dir, out_dir, version="0.0.0"):
     files[f"{dist}/METADATA"] = f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n".encode()
     files[f"{dist}/WHEEL"] = (b"Wheel-Version: 1.0\nGenerator: tools/build_zip.py\n"
                               b"Root-Is-Purelib: true\nTag: py3-none-any\n")
-    record = []
-    for arc, data in files.items():
-        digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
-        record.append(f"{arc},sha256={digest},{len(data)}")
-    files[f"{dist}/RECORD"] = ("\n".join(record + [f"{dist}/RECORD,,"]) + "\n").encode()
+    files[f"{dist}/RECORD"] = record(files, dist)
     path = os.path.join(out_dir, f"{name}-{version}-py3-none-any.whl")
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         for arc, data in files.items():
             z.writestr(arc, data)
     return path
+
+
+def record(files, dist):
+    """RECORD of a wheel whose other members are `files` (arcname -> bytes)."""
+    rows = []
+    for arc, data in files.items():
+        digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
+        rows.append(f"{arc},sha256={digest},{len(data)}")
+    return ("\n".join(rows + [f"{dist}/RECORD,,"]) + "\n").encode()
+
+
+def content_versioned(path):
+    """Rewrite the wheel at `path` to version `<version>+<hash of its package files>` and return
+    the new path. Blender keys installed wheels by their dist-info directory name and keeps one
+    whose name it already has (wheel_manager.apply_action), so a changed core with an unchanged
+    version would never replace the old one."""
+    with zipfile.ZipFile(path) as z:
+        files = {i.filename: z.read(i) for i in z.infolist() if not i.is_dir()}
+    dist = next(n.split("/")[0] for n in files if n.endswith(".dist-info/METADATA"))
+    name, version = dist[:-len(".dist-info")].rsplit("-", 1)
+    h = hashlib.sha256()
+    for arc in sorted(n for n in files if not n.startswith(dist + "/")):
+        h.update(arc.encode() + b"\0" + hashlib.sha256(files[arc]).digest())
+    version = f"{version.split('+')[0]}+{h.hexdigest()[:12]}"  # PEP 440 local version label
+    new_dist = f"{name}-{version}.dist-info"
+    out = {}
+    for arc, data in files.items():
+        if arc.startswith(dist + "/"):
+            if arc == f"{dist}/RECORD":
+                continue
+            arc = new_dist + arc[len(dist):]
+            if arc == f"{new_dist}/METADATA":
+                data = re.sub(rb"(?m)^Version: .*$", f"Version: {version}".encode(), data, count=1)
+        out[arc] = data
+    out[f"{new_dist}/RECORD"] = record(out, new_dist)
+    tags = os.path.basename(path)[:-4].split("-")[2:]
+    new_path = os.path.join(os.path.dirname(path), "-".join([name, version] + tags) + ".whl")
+    os.remove(path)
+    with zipfile.ZipFile(new_path, "w", zipfile.ZIP_DEFLATED) as z:
+        for arc, data in out.items():
+            z.writestr(arc, data)
+    return new_path
 
 
 def run(blender, args, user_dir):
@@ -92,7 +133,7 @@ def main(argv):
     if a.wheels and not wheels:
         raise SystemExit(f"no *.whl in {a.wheels}")
     if wheels:
-        kind = "with wheels: " + ", ".join(os.path.basename(w) for w in wheels)
+        kind = "with wheels: "  # + the content-versioned names below
         for w in wheels:
             shutil.copy(w, wheel_dir)
     elif os.path.isfile(os.path.join(a.stub_src, "__init__.py")):
@@ -101,7 +142,10 @@ def main(argv):
     else:
         kind = ("WITHOUT darkbsp (no wheels, no stub package): the BSP tree sort will"
                 " refuse with 'darkbsp missing'")
-    names = sorted(os.listdir(wheel_dir))
+    names = sorted(os.path.basename(content_versioned(w))
+                   for w in glob.glob(os.path.join(wheel_dir, "*.whl")))
+    if wheels:
+        kind += ", ".join(names)
     if names:
         platforms = sorted({p for n in names for p in platforms_of(n)})
         extra = f"wheels = [{', '.join(repr('./wheels/' + n) for n in names)}]\n"
