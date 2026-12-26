@@ -72,7 +72,7 @@ shader normal 1
 ## For our tool
 
 - The exporter needs no change for this. A normal map is a texture plus a `.mtl` file beside it.
-- Possible later: bake a normal map in Blender and write the `.mtl`. Not planned.
+- Experimental: `material_files.py` writes `.mtl` files and maps ([material files](../dev/material-files.md)).
 - Our light normal tricks (`tools/viewer/showcase.py`) still set the corner lighting. Whether HWTL bends those
   corner normals with the map is open.
 - The importer already looks for a texture with the same name and another extension.
@@ -89,5 +89,4 @@ shader normal 1
 - Which green direction Blender's bake needs for "DX format".
 - Is the `bright` material flag the same as the "self-illuminating object polygons" of `selfillum_mult`?
 
-One test settles the first points: a textured cube with a normal map next to an AnimLight, in the HWTL exe,
-with `toggle_hwtl_enable` to compare.
+The [test package](../dev/material-files.md#test-package-for-dromed) has a model for most of these points.

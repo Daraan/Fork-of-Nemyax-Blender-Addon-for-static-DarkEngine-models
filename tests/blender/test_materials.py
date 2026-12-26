@@ -300,7 +300,9 @@ check(snapshot() == state, "scene, mode, selection, node trees and bpy.data as b
 m3 = Mat("Bump", "bump.png", 8)
 flat = Mat("Flat", "flat.png", 8)
 flat.links.new(flat.node("Bump", Height=0.3).outputs[0], flat.bsdf.inputs["Normal"])
-rows = pixels(files(one(flat, maps="BAKE"))["flat_n.png"])[2]
+t = one(flat, maps="BAKE")
+check(any("flat everywhere" in n for n in t.notes), "flat normal map: note")
+rows = pixels(files(t)["flat_n.png"])[2]
 check({p for r in rows for p in r} == {(128, 128, 255)}, "flat surface: 128 128 255 everywhere")
 m3.ramp_bump(1, 0.5)
 up, down = (pixels(files(one(m3, maps="BAKE", green=g))["bump_n.png"])[2][4][4] for g in ("UP", "DOWN"))

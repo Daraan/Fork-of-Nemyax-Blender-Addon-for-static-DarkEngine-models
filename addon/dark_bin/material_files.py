@@ -486,6 +486,9 @@ def make_files(m, base, folder, objs, o, notes):
                 n[1] = n[1].translate(FLIP)
             files[base + "_n.png"] = png(*size, n)
             notes.append(f"green points {o['green'].lower()}. Which way the game needs is not tested")
+            if all(c.count(128) == len(c) for c in n[:2]):
+                notes.append("the normal map is flat everywhere. A Bump node's Distance of 0.001"
+                             " (Blender's default) is often too small to show")
             if ir.get("bright"):
                 notes.append("the material property bright writes its faces unlit: a normal map can"
                              " hardly show on them")
