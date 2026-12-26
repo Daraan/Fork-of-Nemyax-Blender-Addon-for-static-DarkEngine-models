@@ -12,11 +12,21 @@ Contents: [Install](#install) · [Import](#import) · [Export](#export) · [Mate
 
 ## Install
 
+**[Video: install the add-on (29 s)](media/install.mp4)** (Blender 5.3.1, pointer and captions painted in)
+
 You need Blender 4.5 or newer. The BSP core in the zip is for Windows.
 
 1. If an older version is installed, remove it first.
 2. In Blender: *Edit > Preferences > Get Extensions*, open the menu in the top right corner, *Install from Disk*.
-3. Choose `dark_bin-0.6.0.zip`.
+   Online access is not needed.
+
+   ![The menu with Install from Disk](media/install_menu.png)
+
+3. Choose `dark_bin-0.6.0.zip` and leave *Enable on Install* on. The add-on then shows under *Installed*.
+
+   ![The installed add-on](media/install_done.png)
+
+4. Check: *File > Import* and *File > Export* both list *Dark Engine Static Model (.bin)*.
 
 ## Import
 
