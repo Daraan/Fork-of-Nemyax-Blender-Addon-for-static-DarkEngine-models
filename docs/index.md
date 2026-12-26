@@ -1,0 +1,13 @@
+# Dark Engine Static Model
+
+A Blender add-on that brings Thief / DromEd object models (`.bin`) into Blender and writes them again. On export it
+orders the faces with a BSP tree, so that transparency is drawn correctly.
+
+It builds on nemyax's *Dark Engine model importer-exporter*.
+
+- [User guide](guide/README.md): install, import, export, examples and videos
+- [Material files](guide/materials.md): normal, glow and specular maps for NewDark
+- [Developer guide](dev/README.md): how the add-on and the BSP core work
+- [Design notes](design/core.md) and [format research](research/format.md): background
+
+Licence: GPL-3.0-or-later.
