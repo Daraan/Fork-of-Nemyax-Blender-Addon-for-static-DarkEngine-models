@@ -19,6 +19,17 @@ Textures that load (tested): `.pcx` and uncompressed `.tga` (in Blender the file
 compressed *Targa*, `.png` and `.bmp` give the noise pattern without a question. The program also lists `.gif`,
 `.tif`, `.lbm` and `.cel`. They are searched in the folder of the `.bin`. Solid colours always work.
 
+## If it closes as soon as the model shows
+
+A textured face names a texture slot that has no material record. View.exe does not check this and crashes.
+Solid and wireframe mode still work. `shots.py` warns about such a file.
+
+`tools/viewer/crash.py` finds the faulting function of any other crash:
+
+```bash
+python -I tools/viewer/crash.py --viewer PATH/View.exe MODEL.bin
+```
+
 ## Keys
 
 | Key | Does |
