@@ -83,7 +83,8 @@ Rules for step 2:
 
 For agents:
 
-- Use `tools/viewer/shots.py` (next section). Look at the sheet, not only at the numbers.
+- Use `tools/viewer/shots.py` for pictures and `tools/viewer/check.py` for numbers (next sections).
+  Look at the picture, not only at the numbers.
 - Do not commit or upload the program or parts of it.
 
 ## Pictures by script
@@ -107,6 +108,23 @@ it sets the camera directly in the running program.
 
 It finds both known faults: `doors_f` v7e against the fixed file differs only with the doors open, seen from
 below. `banners_p` against `banners_f` differs seen from the post's side (`--views="-90,5"`).
+
+## Counting wrong pixels
+
+Small errors are easy to miss by eye. `tools/viewer/check.py` compares every pixel of View.exe's picture
+with a depth-correct rendering of the same file.
+
+```bash
+python -I tools/viewer/check.py --viewer PATH/View.exe --out worst.png --count 200 OLD.bin NEW.bin zright.bin zwrong.bin
+```
+
+- **order**: a nearer polygon is painted over.
+- **culled**: the nearest polygon is hidden by its stored plane. On a closed model that is a hole. On faces
+  with one side only it is normal.
+- **overlap**: polygons in one plane that cover the same area. This comes from the file, not from the viewer.
+- Compare the numbers for patches. Single wrong pixels are mostly edge rounding.
+- Keep the two control files in the run. `zright.bin` must give 0 order pixels, `zwrong.bin` more than 0.
+- It handles models with one part only (no sub-objects). Viewer windows open for up to a minute per model.
 
 ## Reading the program
 
