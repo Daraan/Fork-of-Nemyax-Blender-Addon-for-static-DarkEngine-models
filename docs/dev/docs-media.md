@@ -1,6 +1,6 @@
 # How the pictures and clips were made
 
-Everything was made with Blender 5.3.1 and the scripts in `tools/docs_media/`, on 2026-12-25. The scripts use NumPy,
+Everything was made with Blender 5.3.1 and the scripts in `tools/docs_media/`, on 2026-12-25 and 2026-12-26. The scripts use NumPy,
 which Blender ships. They need no ffmpeg and no other packages.
 
 | Script | Makes |
@@ -8,6 +8,7 @@ which Blender ships. They need no ffmpeg and no other packages.
 | `export_variants.py` | The `.bin` files behind the comparisons |
 | `simulate.py` | Painted pictures of `.bin` files side by side, wrong pixels marked, and frames for clips. The "not DromEd" label is part of the picture |
 | `split_planes.py` | Split planes, cut faces and new edges, from the core's result |
+| `make_examples.py` | The example models of the [user guide](../guide/README.md#examples), with painted textures |
 | `ui_capture.py` | Screenshots of a real Blender window, with simulated clicks |
 | `ui_clip.py` | Clip frames from those screenshots: pointer, click ring, caption |
 | `crop.py` | A cropped PNG |
@@ -58,15 +59,34 @@ These commands open a Blender window for some seconds. Before you start:
 4. Delete an old `.bin` next to it.
 
 ```bash
-DEMO="C:/Users/Public/dark_bin_demo"; mkdir -p "$DEMO" "$OUT/ui" "$OUT/tmp"
-"$B53" -b --factory-startup --python tests/blender/load_model.py -- bench/models/potted_plant.json "$DEMO/plant.blend"
-TEMP="$(cygpath -w -l "$OUT/tmp")" TMP="$(cygpath -w -l "$OUT/tmp")" \
-  "$B53" --enable-event-simulate --window-geometry 60 60 1280 800 "$DEMO/plant.blend" \
-  --python tools/docs_media/ui_capture.py -- "$OUT/ui" export
+DEMO="C:/Users/Public/dark_bin_demo"; mkdir -p "$DEMO/plant" "$OUT/ui" "$OUT/tmp"
+capture() {  # SCENARIO MODEL.blend HEIGHT
+  TEMP="$(cygpath -w -l "$OUT/tmp")" TMP="$(cygpath -w -l "$OUT/tmp")" \
+    "$B53" --enable-event-simulate --window-geometry 60 40 1280 "$3" "$2" \
+    --python tools/docs_media/ui_capture.py -- "$OUT/ui" "$1"
+}
+"$B53" -b --factory-startup --python tests/blender/load_model.py -- bench/models/potted_plant.json "$DEMO/plant/plant.blend"
+capture export "$DEMO/plant/plant.blend" 880
 media ui_clip "$OUT/ui/export_timeline.json" "$OUT/uiframes" 10
 media encode_clip "$OUT/uiframes" "$OUT/ui_export.mp4" 10
-media crop "$OUT/ui/export_05.png" "$OUT/dialog.png" 0 80 1280 690
+media crop "$OUT/ui/export_05.png" "$OUT/dialog.png" 0 80 1280 770
 ```
+
+For the user guide:
+
+```bash
+"$B45" -b --factory-startup --python-exit-code 1 --python tools/docs_media/make_examples.py -- "$DEMO/examples"
+# save an empty scene as $DEMO/examples/vase/my_vase.blend, then:
+capture cuts     "$DEMO/examples/vase/my_vase.blend" 800   # the only .bin there must be vase.bin
+capture shading  "$DEMO/examples/vase/my_vase.blend" 800
+capture material "$DEMO/examples/lantern/lantern.blend" 800
+capture joint    "$DEMO/examples/doors/doors.blend" 800
+capture usage    "$DEMO/examples/vase/my_vase.blend" 880   # writes my_vase.bin
+```
+
+- `usage` becomes the video, with `ui_clip` and `encode_clip` as above.
+- A `.blend` can hold the path of your Documents folder: the default screens have a file browser. `make_examples.py`
+  overwrites it. Look for your user name in every `.blend` before you commit it. It is compressed (Zstandard).
 
 ## What works in Blender and what does not
 
