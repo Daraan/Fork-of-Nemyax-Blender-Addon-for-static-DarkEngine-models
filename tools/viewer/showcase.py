@@ -53,8 +53,8 @@ COLOURS = {"grey": (239, 239, 239), "gold": (255, 195, 0), "blue": (143, 123, 25
 
 README = """# What light normals can do on low-poly models
 
-Each pair of files has the same polygons. Only the light normals differ (the lamp: one material property;
-the painted wall: only the texture). See the two sheets for what each should look like.
+The effects come from light normals (the lamp: one material property). `col_*` and `bush_*` have the
+same model in both files. The wall, emblem and balls differ in face count too. See the two sheets.
 
 ## Open
 
@@ -62,7 +62,7 @@ Unpack the whole zip. Run `View.exe full\\path\\col_round.bin`, or in this folde
 `PATH\\View.exe col_plain.bin col_round.bin` and press `h` to switch. View.exe is not included.
 
 In the sheets the light is harder: press `1` three times. "Light moved": then press `3` four times.
-Turn a model with the arrow keys: painted light stays where it is painted, normals react to the light.
+Compare the wall before and after: painted edges stay bright on the same side, bent normals change sides.
 
 ## Files and how to make them in Blender
 
@@ -74,7 +74,7 @@ Export: **Shading** = *From Blender*, **Export only** = *Active Collection* (one
 | `bush_*` | custom normals pointing away from the middle of the crown (also: *Normal Edit* modifier, Radial) |
 | `wall_fake` | flat grid; each face of a block has its own tilted normal |
 | `wall_paint` | one face; the light is painted into the texture |
-| `emb_*` | flat grid with a *Data Transfer* modifier (custom normals) from the object `detail_source` |
+| `emb_*` | flat grid with a *Data Transfer* modifier (custom normals) from `detail_source`, with *Object Transform* off |
 | `ball_*` | custom normals: random, mirrored upside down, or with a wave added |
 | `lamp_glow` | pane material with the custom property `bright` = 1 |
 
