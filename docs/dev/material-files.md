@@ -201,6 +201,7 @@ Files of others, in addition:
 | `shader gloss` above 0.99 as a plain number | The export stays below 1 |
 | More than four digits behind the point | The export rounds |
 | DDS, TGA, BMP, 16-bit maps | Become PNG with 8 bits |
+| Maps whose size is not a power of two | The export into another folder refuses the material, as for any map. Choose a *Map size* |
 
 ## For developers
 

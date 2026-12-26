@@ -96,7 +96,9 @@ def side_lengths(path):
         if head.startswith(magic):
             break
     else:
-        if not path.lower().endswith(".tga"):
+        # a TGA has no magic. Colour map, image type and depth must fit, so nothing else passes for one
+        if not (path.lower().endswith(".tga") and len(head) >= 18 and head[1] in (0, 1)
+                and head[2] in (1, 2, 3, 9, 10, 11) and head[16] in (8, 15, 16, 24, 32)):
             raise struct.error
         kind, at = "<HH", 12
     return tuple(map(abs, struct.unpack_from(kind, head, at)))

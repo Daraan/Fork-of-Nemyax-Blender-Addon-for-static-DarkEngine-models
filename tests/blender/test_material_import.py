@@ -493,6 +493,15 @@ def test_hostile():
         put(path, "wood_s.png", data)
         report, m, bsdf = loaded(path)
         check(part in report and not bsdf.inputs["Specular IOR Level"].is_linked, f"map, {name}: {report.splitlines()[0]}")
+    os.remove(os.path.join(path, "txt16", "wood_s.png"))
+    jpeg = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xff\xc0\x00\x11\x08\xea\x60\xea\x60\x03\x01"
+    tiff, exr = b"II*\x00\x08\x00\x00\x00" + bytes(60), b"\x76\x2f\x31\x01\x02\x00\x00\x00channels\x00chlist\x00" + bytes(40)
+    tga = struct.pack("<BBBHHBHHHHBB", 0, 0, 10, 0, 0, 0, 0, 0, 50000, 50000, 32, 8) + bytes(40)
+    for name, data, part in (("a .jpg", jpeg, "cannot read"), ("a .tif", tiff, "cannot read"), ("an .exr", exr, "cannot read"), ("a huge .tga", tga, "larger than 4096")):
+        put(path, "wood_s.tga", data)
+        report, m, bsdf = loaded(path)
+        check(part in report and not bsdf.inputs["Specular IOR Level"].is_linked, f"map, {name} called .tga: {report.splitlines()[0]}")
+    os.remove(os.path.join(path, "txt16", "wood_s.tga"))
     put(path, "wood_s.png", mf.png(16, 16, planes(4, 16)))
     for name, data in (("binary", bytes(range(256)) * 50), ("large", b"uv_clamp\n" * 100000), ("many lines", b"\n" * 6000), ("utf-16", "uv_clamp".encode("utf-16")),
                        ("one long line", b"shader " + b"x" * 200000), ("open brackets", b"render_pass {" * 1000), ("conditions", b".ifdef HWTL\n" * 4900),
@@ -560,6 +569,21 @@ def test_folders():
     check(mi.find(mi.folders(path), "wood_s", mf.IMAGE_EXTS).endswith("wood_s.dds"), "a map with several extensions: the one the game takes")
 
 
+def test_formats():
+    """Maps of others are often DDS or TGA: here without compression, 32 bit."""
+    spec = planes(4, 16)
+    bgra = bytes(spec[c][i] for i in range(256) for c in (2, 1, 0, 3))  # bottom row first
+    rows = [bgra[y * 64:(y + 1) * 64] for y in range(16)]
+    dds = b"DDS " + struct.pack("<7I44x8I5I", 124, 0x100F, 16, 16, 64, 0, 0, 32, 0x41, 0, 32, 0xFF0000, 0xFF00, 0xFF, 0xFF000000, 0x1000, 0, 0, 0, 0)
+    for ext, data in ((".tga", struct.pack("<BBBHHBHHHHBB", 0, 0, 2, 0, 0, 0, 0, 0, 16, 16, 32, 8) + bgra), (".dds", dds + b"".join(reversed(rows)))):
+        path = model("shader map specular obj/txt16/wood_s\nshader specular 1 1\nshader gloss 1 1")
+        put(path, "wood_s" + ext, data)
+        report, m, bsdf = loaded(path)
+        _, files = again(path)
+        same = "wood_s.png" in files and pixels(files["wood_s.png"]) == pixels(mf.png(16, 16, spec))
+        check(same and f"wood_s{ext}" in report, f"{ext} map: read, and written as a PNG with the same pixels. {report}")
+
+
 def test_glow():
     """The .bin glows otherwise than the .mtl says: the .bin keeps its value."""
     glow = "shader map specular obj/txt16/wood_s\nshader illumination 2 1"
@@ -583,7 +607,7 @@ def test_glow():
 
 
 groups = {"cycle": (test_cycle, test_chest),
-          "files": (test_values, test_green, test_others, test_hostile, test_reuse, test_folders, test_glow)}
+          "files": (test_values, test_green, test_others, test_hostile, test_reuse, test_folders, test_formats, test_glow)}
 wanted = [g for g in groups if g in sys.argv] or list(groups)
 for group in wanted:
     for test in groups[group]:
