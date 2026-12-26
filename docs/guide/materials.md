@@ -232,7 +232,7 @@ it replaces it.
 | "no .mtl: Alpha in .mtl is Auto, and Maps: No maps writes only that setting" | Nothing is wrong. Set *Alpha in .mtl*, or choose other *Maps* |
 | "No maps: set Alpha in .mtl on a material (Material > Dark BIN)" | The same for all materials: nothing was written |
 | "... source image ... is the file that the normal map would replace" | Move that picture out of `txt16`, or give it another name. It can belong to another material |
-| "an imported map, this may be the only copy" | *Keep* it, or *Overwrite with backup* if you want the new map. If the pixels are the same, nothing is replaced either way |
+| "imported map, maybe the only copy" | *Keep* it, or *Overwrite with backup* if you want the new map. If the pixels are the same, nothing is replaced either way |
 | "its picture ... cannot be read" | The file was moved or deleted. Put it back, or choose it again in the *Image Texture* node |
 | "this export would leave out its shader map ..." | The `.mtl` in the folder has more than your material, for example because a map was missing at the import. *Keep* it, or find the map and import again |
 | "Emission Color left out: Emission Strength is 0" | Raise *Emission Strength* if it should glow |

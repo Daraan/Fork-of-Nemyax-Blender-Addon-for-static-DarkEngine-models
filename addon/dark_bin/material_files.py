@@ -177,7 +177,7 @@ def state(directory, name, base, material, data=None, came_in=False, imported=()
         return FOREIGN, f"written for texture {texture}", old
     if ext != ".mtl" and place(directory, name) in imported and (
             data is None or there[pixels_at(there):] != data[pixels_at(data):]):
-        return FOREIGN, "an imported map, this may be the only copy. It is only replaced if its pixels change", old
+        return FOREIGN, "imported map, maybe the only copy. Only replaced if its pixels change", old
     lost = left_out(there, data) if came_in and data and ext == ".mtl" else ""
     if lost:
         return FOREIGN, f"this export would leave out its {lost}", old

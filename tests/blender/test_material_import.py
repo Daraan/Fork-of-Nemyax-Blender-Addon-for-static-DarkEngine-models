@@ -952,7 +952,7 @@ def test_own_folder():
             check(asked[:2] == [("wood_n.png", "FOREIGN"), ("wood_s.png", "FOREIGN")], f"{maps}, other pictures on an imported material{', saved and opened' * reopen}: the window asks. {asked}")
             p = write_mtl(a, maps=maps)
             now = tree(a)
-            check(all(now[x] == before[x] for x in MAPS) and sum("not written, kept" in x and "an imported map" in x for x in p.lines) == 2, f"no answer: its maps stay. {p.lines}")
+            check(all(now[x] == before[x] for x in MAPS) and sum("not written, kept" in x and "imported map" in x for x in p.lines) == 2, f"no answer: its maps stay. {p.lines}")
             check(export(maps)[2].keys() == {"wood.mtl", "wood_n.png", "wood_s.png"}, "and another folder gets the new maps")
             write_mtl(a, maps=maps, backup=["wood_n.png", "wood_s.png"])
             now = tree(a)
@@ -1147,6 +1147,18 @@ def test_reports():
     finally:
         os.chdir(here)
     check(got == want and want, f"a relative path finds the .mtl too, with the same report. {got}")
+    both = {"wood_n.png": normals(16), "wood_s.png": planes(4, 16)}
+    where = "into a folder txt16 or txt beside the .bin and import again."
+    for names, mtl, part in (
+            (both, PLAIN, ""), (("wood_n.png",), PLAIN, f" 1 map not found (wood_s). Put it {where}"), ((), PLAIN, f" 2 maps not found (wood_s, wood_n). Put them {where}"),
+            ((), "shader map specular ../x\nshader gloss 1 1", " Not everything of wood.mtl was loaded. The report says why."), ((), "\0", " Not everything of wood.mtl was loaded. The report says why."),
+            (("bad",), PLAIN.replace("wood_n", "bad"), f" 1 map not found (wood_s). Put it {where} Not everything of wood.mtl was loaded. The report says why."),
+            (both, "nonsense\nuv_clamp\nshader map specular obj/txt16/wood_s\nshader gloss 0.5 0", "")):
+        path = model(mtl, maps={x: both[x] for x in names if x in both})
+        if "bad" in names:
+            put(path, "bad.png", b"no picture")
+        level, sentence = import_bin.result("m.bin", *load(path))
+        check((level, sentence) == ("WARNING" if part else "INFO", "Imported m.bin: 1 face." + part), f"the sentence in the status bar: {level} {sentence}")
     report = loaded(model("env_map a\n" * 9 + "render_pass {\nuv_clamp"))[0]
     check("write it: everything after render_pass (wood.mtl line 10" in report and "and 3 more" in report, f"many unused lines: the lost rest comes first. {report}")
 

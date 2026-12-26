@@ -63,8 +63,8 @@ class ImportDarkBin(bpy.types.Operator, ImportHelper):
     material_files: BoolProperty(
         name="Material files (.mtl)",
         default=True,
-        description="Also read the .mtl of each texture and its maps (bumps, highlights, glow) from"
-                    " txt16 and txt. Experimental. No file is changed")
+        description="Experimental. Also load bumps, highlights and glow from the .mtl files and maps beside"
+                    " the textures. Off: only the textures")
     support_3ds_export: BoolProperty(
         name="For 3ds + BSP.exe (old way)",
         default=False,

@@ -435,17 +435,24 @@ def result(file_path, lines, objs):
     undone = re.search(r"^BSP cuts undone: (\d+)", text, re.M)
     missing = re.findall(r"^Texture (.+?): no file in txt or txt16", text, re.M)
     unreadable = re.findall(r"^Texture (.+?): Blender cannot read", text, re.M)
+    maps = re.findall(r"^Material file .+?: (?:normal|specular) map (.+): no such file$", text, re.M)
+    maps = list(dict.fromkeys(re.split(r"[\\/]", m)[-1] for m in maps))
+    partly = list(dict.fromkeys(m[1] for line in lines if (m := re.match(r"Material file (.+?): ", line)) and (
+        "Blender cannot read the" in line or line.endswith((". Not used", "txt16 or txt. Not loaded", "pixels. Not loaded")))))
     faces = sum(len(o.data.polygons) for o in objs)
     out = [f"Imported {os.path.basename(file_path)}: {faces} face{'s' * (faces != 1)}"
            + (f" ({undone[1]} cut{'s' * (undone[1] != '1')} undone)" if undone else "")]
-    if missing:
-        one = len(missing) == 1
-        out.append(f"{len(missing)} texture{'' if one else 's'} not found ({', '.join(missing)}). Put"
-                   f" {'it' if one else 'them'} into a folder txt16 or txt beside the .bin and import again")
+    for kind, names in (("texture", missing), ("map", maps)):
+        one = len(names) == 1
+        if names:
+            out.append(f"{len(names)} {kind}{'' if one else 's'} not found ({', '.join(names)}). Put"
+                       f" {'it' if one else 'them'} into a folder txt16 or txt beside the .bin and import again")
     if unreadable:
         out.append(f"{len(unreadable)} texture{'s' * (len(unreadable) > 1)} Blender cannot read"
                    f" ({', '.join(unreadable)}): a placeholder is shown. Save a PNG copy beside {'it' if len(unreadable) == 1 else 'each'} and"
                    " import again")
+    if partly:
+        out.append(f"Not everything of {', '.join(partly)} was loaded. The report says why")
     return ("WARNING" if len(out) > 1 else "INFO"), ". ".join(out) + "."
 
 
