@@ -321,9 +321,14 @@ def imported(out, kind):
 
 
 def on_uv(node, base):
-    """An imported map and the texture lie on the UV map, whichever: a .bin has only one."""
+    """An imported map lies on the same UV map as the texture. One node may name it, the other use the default."""
     keys = {uv_key(node), uv_key(base) if base else ("uv", "")}
-    return len(keys) == 1 or {k for k, _ in keys} == {"uv"}
+    if len(keys) == 1 or {k for k, _ in keys} != {"uv"} or ("uv", "") not in keys:
+        return len(keys) == 1
+    name = max(keys)[1]
+    return all(x.name == name for o in bpy.data.objects if o.type == "MESH"
+               and any(s.material and s.material.node_tree == node.id_data for s in o.material_slots)
+               for x in o.data.uv_layers if x.active_render)
 
 
 def map_node(out, base):
@@ -411,8 +416,8 @@ def check_readable(outs, bake):
                                " Put the file back, or choose another one in the Image Texture node")
 
 
-def bake_notes(nodes):
-    """Why a bake on a flat square can differ from the material on the object."""
+def bake_notes(nodes, base):
+    """Why a bake on a flat square can differ from the material on the object. base: the texture's node."""
     notes = []
     own = {"ShaderNodeNewGeometry", "ShaderNodeAttribute", "ShaderNodeVertexColor",
            "ShaderNodeObjectInfo", "ShaderNodeAmbientOcclusion", "ShaderNodeBevel",
@@ -426,8 +431,10 @@ def bake_notes(nodes):
     if bad:
         notes.append(f"{', '.join(bad)} depend on the object, not only on the UV map. They were"
                      " baked on a flat square and can look different on the model")
-    if len(uv_layers(nodes)) > 1:
-        notes.append(f"several UV maps are used ({', '.join(uv_layers(nodes))}). The .bin has one,"
+    names = uv_layers(nodes)
+    if len(names) > 1 or (not base or uv_key(base)[0] == "uv") and any(
+            n.bl_idname == "ShaderNodeTexImage" and uv_key(n)[0] == "uv" and not on_uv(n, base) for n in nodes):
+        notes.append("several UV maps are used" + f" ({', '.join(names)})" * (len(names) > 1) + ". The .bin has one,"
                      " and the bake treats them as the same")
     return notes
 
@@ -842,7 +849,7 @@ def recipe(m, base, directory, o, shown, notes):
             r.inputs = dict(linked, **({"Normal": r.normal} if r.normal and not done else {}))
             if r.inputs and not hasattr(bpy.types.Scene, "cycles"):
                 raise Unusable("BAKE needs Cycles. Switch on the add-on Cycles Render Engine in the Preferences")
-            notes += bake_notes(upstream(r.inputs.values()))
+            notes += bake_notes(upstream(r.inputs.values()), tex)
         if r.inputs or r.packed:
             if o["size"]:
                 r.size = (o["size"],) * 2

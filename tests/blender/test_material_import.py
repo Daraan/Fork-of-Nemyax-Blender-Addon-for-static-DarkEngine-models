@@ -683,8 +683,12 @@ def test_missing():
     loaded(path)
     blend = os.path.join(path, "scene.blend")
     bpy.ops.wm.save_as_mainfile(filepath=blend)
+    here, gone = folder(), folder()
+    write_bin(here)
     os.rename(os.path.join(path, "txt16"), os.path.join(path, "moved"))
     bpy.ops.wm.open_mainfile(filepath=blend)
+    write_bin(gone)
+    check(tree(here)["m.bin"] == tree(gone)["m.bin"], "the folder of the maps is gone: the .bin export writes the same file")
     for maps in BOTH:
         t, lines, files = export(maps)
         check(not files and "cannot be read" in t.error and ("wood_s.png" in t.error or "wood_n.png" in t.error) and "BAKE" not in t.error,
@@ -718,6 +722,21 @@ def test_changed_nodes():
         t, lines, files = export(maps)
         check("\n".join(lines) == PLAIN and all(
             pixels(files[k]) == pixels(source[k]) for k in ("wood_n.png", "wood_s.png")), f"{maps}, a UV Map node on the texture: maps and lines as they were. {t.notes}")
+
+    for on_base in (False, True):  # the same with a second UV map
+        objs, m, bsdf = loaded(full())
+        layers = next(o for o in bpy.data.objects if o.type == 'MESH' and m.name in o.data.materials).data.uv_layers
+        layers.new(name="Second")
+        for name, same in (("Second", False), (layers[0].name, True)):
+            uv = m.node_tree.nodes.new("ShaderNodeUVMap")
+            uv.uv_map = name
+            for n in nodes_of(m, "TexImage"):
+                if (n.image.name == "wood_s.png") != on_base and (not on_base or n.image.name == "wood.png"):
+                    m.node_tree.links.new(uv.outputs[0], n.inputs["Vector"])
+            notes = export("IMAGES")[0].notes
+            check(any(n.startswith("Roughness left out") for n in notes) != same, f"UV map {name} on the {'texture' if on_base else 'map'} only: {'the same map' if same else 'noticed'}")
+            notes = export("BAKE")[0].notes
+            check(any("several UV maps" in n for n in notes) != same, f"and with BAKE. {notes}")
 
     # the .bin does not glow, the .mtl does; then somebody works on the glow
     for where in ("behind", "in front"):

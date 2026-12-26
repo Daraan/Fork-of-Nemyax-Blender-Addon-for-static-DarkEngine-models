@@ -182,7 +182,8 @@ texture. Its maps must lie in these two folders as well. The import writes no fi
 The importer marks its nodes (`dark_mtl`). The exporter knows such maps and copies them, in *Copy images* **and** in *Bake*:
 same size, all four channels, also those that no line uses and the height in a normal map. If you change nodes in between or
 put another picture on one input, that input is exported as always and the other channels still come from the map. For the
-glow that means every change of the *Mix* and *Power* nodes. Another *UV Map* node changes nothing, a *Mapping* node does.
+glow that means every change of the *Mix* and *Power* nodes. A *UV Map* node changes nothing
+if it names the map that is used anyway. Another UV map or a *Mapping* node does.
 
 An export into the folder where the maps lie leaves them alone and writes only the `.mtl`. If a map would have to change there
 (other green direction, another picture on one input), the material is refused, as for any
@@ -204,6 +205,7 @@ What does **not** come back:
 | What | Why |
 |---|---|
 | The first two lines of a `.mtl`, the text chunk in a PNG | They name the material. After an import it is called like the texture: `oak.png`, not `oak` |
+| A `shader map specular` line for a glow below 0.00005 | The number in the `.mtl` is 0, so no line uses the map. The report says so |
 | Images and nodes behind the maps (*Bump*, *Noise*, separate pictures) | The files hold only the result |
 | Colour of the glow | A map holds one value for the glow |
 | The options *green*, *size*, `specular_scale` | Each export uses its own. With another *green* the map is turned, with *size* it is scaled. `specular_scale` is already in the numbers |
