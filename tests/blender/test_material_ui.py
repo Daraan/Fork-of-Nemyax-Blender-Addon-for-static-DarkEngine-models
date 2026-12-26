@@ -192,6 +192,25 @@ cm.dark_mtl_alpha = "AUTO"
 check("crate_base_s.png" in images and "crate_base_n.png" in images and flags == ["crate_base.mtl"],
       f"maps: Copy images writes maps, No maps only the .mtl: {images} {flags}")
 
+
+class Fake:
+    """The operator's properties and a report() that keeps what it got."""
+    def __init__(self, **props):
+        self.__dict__.update({"ask": False, "maps": "IMAGES", "green": "UP", "node_texture": True, "size": "0",
+                              "export_filter": "selected", **props})
+        self.got = []
+
+    def report(self, level, text):
+        self.got.append((level, text))
+
+
+cm.dark_mtl_alpha = "AUTO"
+x = folder()
+fake = Fake(directory=x, maps="FLAGS")
+r = material_ui.ExportDarkMtl.execute(fake, bpy.context)
+check(r == {'CANCELLED'} and os.listdir(x) == []
+      and fake.got == [({'WARNING'}, "No maps: set Alpha in .mtl on a material (Material > Dark BIN)")],
+      f"No maps, every alpha Auto: says where to set it: {fake.got}")
 up, _ = made(green="UP")
 down, _ = made(green="DOWN")
 check(read_bytes(up, "crate_base_n.png") != read_bytes(down, "crate_base_n.png")

@@ -139,7 +139,9 @@ class ExportDarkMtl(bpy.types.Operator):
             self.report({'ERROR'}, p.error)
             return {'CANCELLED'}
         if not any(t.files for t in p.textures) and not any(t.error for t in p.textures):
-            self.report({'WARNING'}, "No materials to write")
+            every_skipped = p.textures and all(t.skipped for t in p.textures)
+            self.report({'WARNING'}, "No maps: set Alpha in .mtl on a material (Material > Dark BIN)"
+                        if every_skipped else "No materials to write")
             return {'CANCELLED'}
         if not self.ask:  # script: no questions, files that are not ours are kept
             for _ in mf.make(p):
