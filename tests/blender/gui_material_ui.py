@@ -28,7 +28,9 @@ OUT = os.path.abspath(sys.argv[sys.argv.index("--") + 1])
 os.makedirs(OUT, exist_ok=True)
 failures, shots = [], [0]
 # popup rows at ui_scale 0.62 in a 1280 x 800 window, measured on the screenshots
-BACKUP, OK = {4: (920, 462), 5: (794, 312)}, {4: (541, 549), 5: (577, 399)}  # by major version
+# one file, no line below it (the usual reason is in the header); WHY: one file with its own reason below
+BACKUP, OK = {4: (920, 462), 5: (794, 337)}, {4: (541, 523), 5: (577, 399)}  # by major version
+BACKUP_WHY, OK_WHY = {4: (920, 462), 5: (794, 312)}, {4: (541, 549), 5: (577, 399)}
 ALL_BACKUP, MANY_OK = {4: (920, 540), 5: (794, 338)}, {4: (541, 601), 5: (577, 399)}  # many files: the row for all
 
 
@@ -165,6 +167,8 @@ def steps():
     yield from wait(10)
     after = {n: os.path.getmtime(os.path.join(d, n)) for n in os.listdir(d)}
     check(not material_ui.PENDING and before == after, "Esc in the popup: plan dropped, nothing written")
+    check(material_ui.REPORT == [material_ui.CANCEL_TEXT], f"Esc in the popup: said in the panel {material_ui.REPORT}")
+    shot("popup_cancelled")  # and in the status bar
 
     # 4. Overwrite with backup
     yield from start(d, maps="BAKE")
@@ -199,8 +203,8 @@ def steps():
     yield from start(d, maps="BAKE")
     yield from confirm_browser()
     shot("other_extension")
-    yield from click(BACKUP[bpy.app.version[0]])
-    yield from click(OK[bpy.app.version[0]])
+    yield from click(BACKUP_WHY[bpy.app.version[0]])
+    yield from click(OK_WHY[bpy.app.version[0]])
     yield from until_done()
     names = sorted(os.listdir(d))
     check("Rough_s.dds.bak1" in names and "Rough_s.dds" not in names and "Rough_s.png" in names,

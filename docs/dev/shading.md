@@ -6,7 +6,7 @@ Blender shows shading, what the exporter writes, and what is not known yet.
 
 ## Shading in Blender
 
-Blender computes a normal for every corner of a face. Four tools decide it:
+Blender computes a normal for every corner of a face. These tools decide it:
 
 | In Blender | Where | What you see |
 |---|---|---|

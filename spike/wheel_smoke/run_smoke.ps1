@@ -2,8 +2,8 @@
 # Each Blender gets a fresh isolated user dir via BLENDER_USER_RESOURCES; real config is never touched.
 param(
     [string[]]$Blenders = @(
-        "C:\Users\DanielSperber\tools\blender\4.5.18\blender-4.5.18-windows-x64\blender.exe",
-        "C:\Users\DanielSperber\tools\blender\5.3.1\blender-5.3.1-windows-x64\blender.exe"
+        "$HOME\tools\blender\4.5.18\blender-4.5.18-windows-x64\blender.exe",
+        "$HOME\tools\blender\5.3.1\blender-5.3.1-windows-x64\blender.exe"
     ),
     [string]$IsolatedRoot = "$env:TEMP\wheel_smoke_blender"
 )

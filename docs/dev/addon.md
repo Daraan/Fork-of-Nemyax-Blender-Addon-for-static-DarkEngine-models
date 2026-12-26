@@ -10,49 +10,54 @@ The extension `dark_bin` needs Blender 4.5 or newer. It adds:
 This page is the reference. For the first steps, pictures and examples see the [user guide](../guide/README.md).
 
 [Clip: an export from the menu to the selected faces of a warning (19 s)](media/ui_export.mp4). It shows a real
-Blender 5.3.1 window. The mouse pointer and the caption are painted in.
+Blender 5.3.1 window. The mouse pointer and the caption are painted in. It shows an older version of the dialog.
 
 ## Export dialog
 
 ![Export dialog with the options of the BSP tree sort](media/ui_export_dialog.png)
 
-*Blender 5.3.1.*
+*Blender 5.3.1. The picture shows an older version of the dialog.*
 
 The dialog shows the few options most exports need. *Expert options* opens the rest; each
-tooltip says in short what it does; the tables below give gain, cost and measurements.
+tooltip says in short what it does; the tables below give gain, cost and measurements. Menus have
+their label above them. Expert options stay active while the box is closed, so the closed line
+counts the changed ones (*Expert options (1 changed)*) and lists them (`expert_changed()`); *Reset to
+defaults* in the box sets them back. Objects in Edit Mode are exported with their unsaved edits.
 
 Normal options:
 
 | Option | Default | What it does |
 |---|---|---|
-| Sort | BSP tree (darkbsp) | See the next table |
-| Search effort | Normal | Only for *BSP tree (darkbsp)*: how long the core searches for a smaller tree (below) |
-| Warped faces | Smaller file | Only for *BSP tree (darkbsp)*: size against correctness for faces that are not quite flat (below) |
-| Shading | Smooth | Light normals: Smooth, Flat or From Blender ([shading](shading.md)) |
-| Use image instead of material name | on | Writes the Base Color image's name as the texture name. Off, or without an image: the material name. See "Texture names" below |
-| Double-sided (DBL) | on | Material property `DBL`: adds a turned copy of each face before the sort, so those materials cost twice the faces |
+| Objects (`export_filter`) | Visible | Which objects are exported |
 | Origin | Bounding Box center | Where the model's origin goes |
-| Export only | Visible | Which objects are exported |
+| Texture name from image (`node_texture`) | on | Writes the Base Color image's name as the texture name. Off, or without an image: the material name. See "Texture names" below |
+| Shading | Smooth | Light normals: Smooth, Flat or From Blender ([shading](shading.md)) |
+| Double-sided materials (DBL) | on | Material property `DBL`: adds a turned copy of each face before the sort, so those materials cost twice the faces |
+| Draw order (`sorting`) | Automatic (BSP tree) | See the next table |
+| Search effort | Normal | Only for *Automatic (BSP tree)*: how long the core searches for a smaller tree ([below](#search-effort)) |
+| Not quite flat faces (`bsp_warp`) | Smaller file | Only for *Automatic (BSP tree)*: size against correctness for faces that are not quite flat ([below](#not-quite-flat-faces)) |
 
-Sorts:
+Draw orders:
 
-| Sort | What it does |
+| Draw order | What it does |
 |---|---|
-| BSP tree (darkbsp) | The default. A real BSP tree from the new core: every face in the right order from every side, few cuts |
+| Automatic (BSP tree) | The default. A real BSP tree from the new core: every face in the right order from every side, few cuts |
 | By vertex group | Faces in the alphabetical order of their vertex group names: you set the order by hand. No cuts |
 | Don't sort | Keeps the mesh's own order. No cuts |
-| BSP (old) | The old exporter's sort: cuts faces, then writes one fixed list, so the order is wrong from some sides wherever a tree is needed. For comparing with old files |
+| Old exporter (for comparing) | The old exporter's sort: cuts faces, then writes one fixed list, so the order is wrong from some sides wherever a tree is needed. For comparing with old files |
 
 The three older sorts come from nemyax's exporter of 2016 (`io_scene_dark_bin.py` 0.4.20161124,
 the first commit of this repository).
 
-Search effort. The core first builds the quick tree (greedy), then searches for one with fewer
+### Search effort
+
+The core first builds the quick tree (greedy), then searches for one with fewer
 cuts and keeps the better. The effort is counted work, not time, so the same model gives the
 same file on every PC; a faster PC only finishes sooner. Whole exports of DTrees (849 faces in,
 the largest test model), which fits only with relaxed order (below); small models finish their
 whole search at every level in well under a second:
 
-| Search effort | Work limit | Export time | Faces | Polygon + node bytes | Relaxed steps | Hard / wrong pairs (order_check) |
+| Search effort | Work limit | Export time | Faces | Polygon + node bytes (against Fast) | Relaxed steps | Hard / wrong pairs (order_check) |
 |---|---|---|---|---|---|---|
 | Fast | none, quick tree only | 6 s | 1671 | 90477 | 2 | 2582 / 109993 |
 | Normal | 250 million | 36 s | 1601 | 85259 (−6 %) | 2 | 2361 / 99624 |
@@ -67,14 +72,16 @@ the report says so: a higher level may give a smaller file. A build whose quick 
 1.5 times over a size limit is not searched, because no search measured so far gains that much:
 the export relaxes the order anyway. Each build that is searched searches again from the start.
 
-Warped faces. A face within *Planarity tolerance* is kept whole although it is not quite flat
+### Not quite flat faces
+
+A face within *Planarity tolerance* is kept whole although it is not quite flat
 ([core.md 8.1](../design/core.md)):
 
 - *Smaller file* (default): its warp counts as flat for its neighbours too, so fewer cuts. Near
   warped faces a pair may be drawn in the wrong order from some side.
-- *More accurate*: only a face's own warp gets slack; flat faces are ordered exactly. More cuts.
+- *Better order*: only a face's own warp gets slack; flat faces are ordered exactly. More cuts.
 - A model without warped faces gives the same file with both.
-- *More accurate* applies to the tree without relaxed order. A model that fits only with relaxed
+- *Better order* applies to the tree without relaxed order. A model that fits only with relaxed
   order gets *Smaller file* for those builds, and the report says so: on DTrees the other rule made
   the relaxed picture worse.
 - The other way to exact order: *Planarity tolerance* 0 (Expert options) splits every warped face
@@ -84,33 +91,43 @@ Measured with Search effort Normal (2026-12-26). "Pairs" are the face pairs the 
 may be drawn in the wrong order next to warped faces (`EPSILON_BAND`), plus those of the relaxed
 order (`ORDER_RELAXED`); the rocks are generated by `tools/nonplanar` (`warp_cost.py`):
 
-| Model | Planarity tolerance | Smaller file: bytes / pairs | More accurate: bytes / pairs |
+| Model | Planarity tolerance | Smaller file: bytes / pairs | Better order: bytes / pairs |
 |---|---|---|---|
 | Rock, 44 warped faces | 0.01 (default) | 36383 / 1251 | 40340 (+11 %) / 156 |
 | Rock, fan faces | 0.1 | 22345 / 3057 | 33362 (+49 %) / 2105 |
 | Rock, 86 warped faces | 0.1 | 28025 / 2829 | 37492 (+34 %) / 1222 |
 | DTrees | 0.01 (default) | 157776 / 14314 + 99624 relaxed | the same file: it fits only with relaxed order |
 
-At the high tolerance a lower *Planarity tolerance* buys more for the bytes than *More accurate*
-(F's measurements, core.md 8.1).
+With a high tolerance, lowering *Planarity tolerance* gains more for the same bytes than *Better order*
+([core.md 8.1](../design/core.md)).
 
-Progress: the export prints each build and the search's progress, every 10 % of the work limit,
+### Progress
+
+The export prints each build and the search's progress, every 10 % of the work limit,
 to the terminal (*Window > Toggle System Console* on Windows). Blender does not respond during a
-build, and Esc does not stop it; only closing Blender does.
+build, and Esc does not stop it; only closing Blender does. Before the build the cursor waits and the
+status bar says "Building the BSP tree. Blender does not respond meanwhile (large models: a minute or
+more)". The report ends with the total time of all builds.
 
-Expert options (*Expert options* ticked):
+### Expert options
+
+With *Expert options* opened:
 
 | Option | Default | What it does |
 |---|---|---|
 | Use Alpha, Use Emission | on | Switches in the file header: the game uses the materials' transparency and glow. Off: all opaque, nothing glows. The values: the Principled BSDF's Alpha; Emission strength from an Emission node, else the highest of R, G, B of Emission |
 | TRANSP / ILLUM properties | on | Where those values come from for a material without a Principled BSDF: its custom properties `TRANSP` and `ILLUM`. With a Principled BSDF they come from Alpha and Emission |
 | Unlit faces (bright) | on | Material property `bright`: writes unlit polygons |
-| Positive zero in normals | on | Writes −0.0 as 0.0. Off gives the old exporter's bytes |
 
 So *Use Alpha* / *Use Emission* decide whether the game uses the values; *TRANSP / ILLUM* decides
 where the values come from for materials without a Principled BSDF. They do not overlap.
 
-Expert options of *BSP tree (darkbsp)*:
+Not in the dialog, for tests and scripts: `fix_zero_normals` (*Positive zero in normals*, on: writes −0.0 as 0.0;
+off gives the old exporter's bytes) and `bsp_traversal` (*Traversal*, H0: the engine model for the tree; the other two
+are for an engine that does not draw a split node's own lists as H0 assumes). The changed count and *Reset to
+defaults* include them.
+
+Expert options of *Automatic (BSP tree)*:
 
 | Option | Default | What it does |
 |---|---|---|
@@ -118,13 +135,14 @@ Expert options of *BSP tree (darkbsp)*:
 | Fold angle | 12° | Only with *Folded*: how far a face may turn away from the folded polygon it becomes part of |
 | Mode | Full | *Full* orders every face. *Partial* orders only translucent faces: smaller file, but NewDark does not depth-test faces inside an object (DromEd test 2026-12-24), so solid faces can show through each other |
 | Repair bad faces | on | Triangulates warped or non-convex faces on a copy, then builds again. Your mesh stays unchanged. Cost: more faces and a second build. Off: such faces cancel the export |
-| Planarity tolerance | 0.010 | Allowed warp: distance off the plane / face diameter. 0 is strict. Higher: fewer triangles from Repair, but a warped face can be drawn in the wrong order (see Warped faces above) |
+| Planarity tolerance | 0.010 | Allowed warp: distance off the plane / face diameter. 0 is strict. Higher: fewer triangles from Repair, but a warped face can be drawn in the wrong order (see [Not quite flat faces](#not-quite-flat-faces)) |
 | Free split planes | off | Also tries planes that pass between two faces, where that avoids a cut (below) |
 | Sweep planes | 0 | Another, independent source of such planes: 1 = 13 fixed directions, 2 = also the face directions. 0 = off (below) |
 
 Free split planes and Sweep planes are independent: each adds planes that cut nothing, and *Sweep
 planes* 0 turns off only the sweep. Measured with Search effort Normal (2026-12-26), file bytes
-and export time:
+and export time. An export from Blender gives a few bytes more for some models (bottles_in_crate 72, chandelier
+184; cause not checked); the percentages hardly change:
 
 | Model | Both off | Free planes | Sweep 1 | Free + sweep 1 | Free + sweep 2 |
 |---|---|---|---|---|---|
@@ -139,7 +157,6 @@ Free planes help where crossing parts have a gap between them, and cost up to ab
 build time; on DTrees the new plane normals cost more bytes than the 18 saved faces. Sweep planes
 made most files bigger: each direction used adds a normal entry; level 2 costs up to about 3 times
 the build time. Both stay off by default.
-| Traversal | H0 | Engine model for the tree. The other two are for an engine that does not draw a split node's own lists as H0 assumes |
 
 There is no time limit and no strategy choice in the dialog: a time limit would make the file
 depend on the PC, and the other strategies ([list](bsp-core.md#strategies)) are for tests
@@ -163,14 +180,16 @@ because the number may be part of the name. The same holds for material names.
 If two different pictures get the same name, the export writes it for both and warns. To choose the names yourself:
 
 - rename the image in Blender, or
-- switch off *Use image instead of material name* and name the materials. A material without an image always uses its
+- switch off *Texture name from image* and name the materials. A material without an image always uses its
   own name.
 
 ## Shading
 
 The export option *Shading* decides the light normals in the file: *Smooth* (default, close to the old
 exporter), *Flat*, or *From Blender* (exactly what Blender shows, custom normals too). A material can
-override it in *Material Properties > Dark BIN*. The mesh is never changed.
+override it in *Material Properties > Dark BIN*. The mesh is never changed. That panel also has the check boxes
+*Double-sided (DBL)* and *Unlit (bright)*. They read and write the custom properties `DBL` and `bright`
+(`custom_switch()`: on sets 1, off removes the property), so files and scripts that set them by hand keep working.
 How this works and what is unproven: [shading.md](shading.md).
 
 ## What an export does
@@ -203,12 +222,15 @@ the name: `@s03arm` with `dark_joint = 7` is written as joint 7. Delete the prop
 
 ## Report and warnings
 
-The panel shows the last export. Long lines wrap to the panel's width; the system console shows them
-unwrapped. The last *.mtl* export has a box of its own below, so the .bin lines and their *Select* buttons stay.
+The status bar shows one sentence per export or import, for example "Exported rock.bin: 309 faces, 102 cuts,
+15 % of the size limit, 3 warnings. Details: sidebar (N) > Dark BIN". The panel *Dark BIN report* starts with the
+same sentence, then each problem in plain words with its *Select* button below, then the technical lines (also in
+the system console). The last import and the last *.mtl* export have a box each below, so the .bin lines and their
+*Select* buttons stay. Long lines wrap to the panel's width.
 
 ![Report panel for the twin doors with a warning's face selected](media/ui_report_doors.png)
 
-*Blender 5.3.1, model `twin_doors`.*
+*Blender 5.3.1, model `twin_doors`. The picture shows an older version of the panel.*
 
 - A *Select …* button opens Edit Mode and selects the faces of that message.
 - Here it selected the lower face of the lintel, seen edge-on. The door leaves graze it when they turn.
@@ -217,33 +239,43 @@ Errors cancel the export. This is a warped and a non-convex face with *Repair ba
 
 ![Export refused, with the warped face selected](media/ui_error.png)
 
-*Blender 5.3.1.*
+*Blender 5.3.1. The picture shows an older version of the panel.*
 
 | Error | What to do |
 |---|---|
-| `NOT_PLANAR`, `NOT_CONVEX` | Turn on *Repair bad faces*, triangulate yourself, or raise *Planarity tolerance* (warped faces only) |
-| `DEGENERATE` | The face has no area. Dissolve or delete it |
-| "Faces of ... have no material" | Assign a material to the faces of the named objects |
-| `PGON_BUDGET`, `NODE_BUDGET` | Too big even after the fallback. Use fewer or merged faces, or split the model |
+| `NOT_PLANAR`, `NOT_CONVEX`: "N faces are not flat / not convex" | Turn on *Repair bad faces*, triangulate yourself, or raise *Planarity tolerance* (warped faces only) |
+| `DEGENERATE`: "N faces have no area" | Dissolve or delete them |
+| "Faces of ... have no material" | Assign a material to the faces of the named objects. Also when no face has one: the game would have no texture to show |
+| `PGON_BUDGET`, `NODE_BUDGET`: "Model too big: ... need N % of the space a .bin has" | Too big even after the fallback. Use fewer or merged faces, or split the model |
+| "Nothing written: no mesh object is selected" (and the like per *Objects*) | Select the model, or set *Objects* to *Visible* |
 
-| Warning | Meaning |
+Usually harmless entries are information (icon *i*): listed after the warnings, still with their *Select* button,
+and not counted as warnings in the status bar sentence. They are `T_JUNCTION`, `SLIVER`, `OFF_PLANE`, `REPAIRED`,
+`WORK_LIMIT_REACHED`, `EPSILON_BAND` without faces, and `ORDER_RELAXED` when its self-check found no wrong pair
+(`bsp_adapter.level()`; it looks at the entry, not only its code). In the technical lines they start with `info:`.
+All others are warnings.
+
+| Entry | Meaning |
 |---|---|
 | `T_JUNCTION` | A cut put a corner on the edge of an uncut neighbour. It can show as a pinhole |
 | `SLIVER` | A cut left a piece below 1 % of its face's area |
 | `OFF_PLANE` | Slightly warped faces were kept |
+| `REPAIRED` | Warped or non-convex faces were split into triangles on a copy |
+| `WORK_LIMIT_REACHED` | The search stopped at the *Search effort* limit; a higher level may give a smaller file |
 | `SUBOBJECT_MOTION` | A child's joint runs into a parent face or another child. The order holds only for the poses in the message |
 | `SUBOBJECT_UNORDERED` | The core found no order for a child that is right from every side, for example because it runs through a face. It is drawn where the fewest faces are wrong. The warning is cautious: sometimes nothing is wrong |
 | `SUBOBJECT_ORDER` | A child at rest is drawn in the wrong order with faces of its parent or of another child |
-| `ORDER_RELAXED` | The fallback was used. Some face pairs can be drawn in the wrong order |
-| `EPSILON_BAND` | Next to slightly warped faces the order is right only up to their warp. To reduce it: *Warped faces* > *More accurate*, or a lower *Planarity tolerance* (0 = exact) |
+| `ORDER_RELAXED` | The fallback was used. Some face pairs can be drawn in the wrong order (information if the self-check found none) |
+| `EPSILON_BAND` | Next to slightly warped faces the order is right only up to their warp. To reduce it: *Not quite flat faces* > *Better order*, or a lower *Planarity tolerance* (0 = exact) |
 | File name over 15 characters | DromEd does not load the file. It is written anyway |
+| "Texture name too long: ... was cut to ..." | The .bin holds 16 characters of the texture name, extension included. Rename the image or material |
+| "... has no UV map" | The texture will not show correctly. Unwrap the object |
 
 All codes are in [core.md 3.3](../design/core.md).
 
 Known problems of the panel:
 
-- Blender shortens long lines in the middle at the default sidebar width. Read them in the console.
-- The three old sorts always report `cuts: 0`, even if the old *BSP* sort cut faces.
+- The three old sorts always report 0 cuts, even if *Old exporter (for comparing)* cut faces.
 
 ## Material files (experimental)
 
@@ -253,14 +285,20 @@ The dialog is `material_ui.py`; the module `material_files.py` does the work (pl
 - The export makes a plan and hands it on under a job number (`PENDING[job]`) to its popup and its run. Each of
   them takes only its own job, so exports in two windows never mix answers.
 - The popup comes only for files that are not ours, or for warnings. Over 8 such files it shows one choice for all.
-- The run makes one material per timer step. Input waits meanwhile: Esc cancels, nothing else starts. An error in
+- The run makes one material per timer step; the status text names it ("Baking oak (1/3). Esc cancels after this
+  material"). Input waits meanwhile: Esc cancels, nothing else starts. An error in
   a step ends the run with one line in the report; the traceback goes to the console. Nothing is written then.
 - Loading a file ends a run or a popup; nothing is written.
+- Cancel in the popup: a report from `cancel()` never reaches the window, so a timer sets the status text for 5 s
+  and the panel line.
+- Presets keep the options, not the folder and not `ask` (`SKIP_PRESET`).
 - Called from a script there is no popup and no run: files that are not ours are kept.
 - `//` needs a saved .blend; a folder that cannot be read gives one error line.
 
 Tests: `tests/blender/test_material_ui.py` (headless) and `tests/blender/gui_material_ui.py` (a real window,
-clicks measured per Blender version at UI scale 0.62).
+clicks measured per Blender version at UI scale 0.62). `tests/blender/gui_export_dialog.py` checks the .bin export
+dialog, *Reset to defaults*, the status text during the build and the report panel in a real window. Blender 4.5
+needs `--gpu-backend vulkan` there, or its screenshots come out grey.
 
 ## Models that are too big
 
@@ -272,14 +310,17 @@ The add-on tries up to three rules and takes the first result that fits:
 | 2 | relaxed | is cut only if it really crosses a face that lies on the plane |
 | 3 | relaxed, min part 5 % | as step 2. It also stays whole if the smaller piece is under 5 % of its area |
 
-If step 3 is still too big, the export is cancelled. The add-on stops earlier in two cases:
+If step 3 is still too big, the export is cancelled ("Model too big: ... A relaxed drawing order did not fit
+either."). A relaxed export says "The model only just fits. To save space, 7.9 % of its face pairs (109993) may be
+drawn in the wrong order". The add-on stops earlier in two cases:
 
-- The faces are over the limit before any cut. No rule can help, and the message says so.
+- The faces are over the limit before any cut. No rule can help; the message says "its N faces alone need ...".
 - The strategy is `none` or `baseline_*`. These do not know the relaxed rule.
 
 ![Report of a tree that only fits with the relaxed order](media/ui_relaxed.png)
 
-*Blender 5.3.1, the DTrees test tree with 849 faces. It is pink because its textures are missing.*
+*Blender 5.3.1, the DTrees test tree with 849 faces. It is pink because its textures are missing. The picture
+shows an older version of the panel.*
 
 Measured on this tree with Search effort Fast (greedy):
 
@@ -306,8 +347,8 @@ steps with the real core.
 | Merge flat faces | off | Also merges flat neighbours if material, texture and light run on. Results stay convex |
 | Double-sided faces to DBL | off | Keeps the front face and sets the material property `DBL`. Only if every face of the material has a back with the same UVs |
 | Material files (.mtl) | on | Experimental: also reads the `.mtl` of each texture and its maps ([details](material-files.md#import)). Off: as if they were not there |
-| Use fancy replace0.gif | on | A test pattern for the `replace0` to `replace3` textures |
-| Oldschool VHots+Axis | off | Experimental, for the 3ds way ([explained](../guide/README.md#oldschool-vhots)). Our exporter refuses such a scene |
+| Test pattern for replace0-3 | on | A test pattern for the `replace0` to `replace3` textures |
+| For 3ds + BSP.exe (old way) | off | Experimental, for the 3ds way ([explained](../guide/README.md#oldschool-vhots)). Our exporter refuses such a scene |
 
 The report line in Blender and the console say what happened: faces in the file, cuts undone, missing textures.
 

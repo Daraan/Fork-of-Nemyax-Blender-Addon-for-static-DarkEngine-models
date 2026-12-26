@@ -66,7 +66,7 @@ Compare the wall before and after: painted edges stay bright on the same side, b
 
 ## Files and how to make them in Blender
 
-Export: **Shading** = *From Blender*, **Export only** = *Active Collection* (one collection per file).
+Export: **Shading** = *From Blender*, **Objects** = *Active Collection* (one collection per file).
 
 | Files | In Blender |
 |---|---|

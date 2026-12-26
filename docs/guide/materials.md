@@ -12,7 +12,8 @@ files. See [Not checked yet](#not-checked-yet).*
 **[Video: write the files (25 s)](media/mtl_export.mp4)** ·
 **[Video: what is in the files, and what happens to a file you changed (54 s)](media/mtl_files.mp4)**
 
-*Made from screenshots of Blender 5.3.1. The mouse pointer and the captions are painted in.*
+*Made from screenshots of Blender 5.3.1. The mouse pointer and the captions are painted in. They show an older version
+of the dialog.*
 
 Contents: [Quick start](#quick-start) · [What to set in Blender](#what-to-set-in-blender) ·
 [The export options](#the-export-options) · [Holes and see-through textures](#holes-and-see-through-textures) ·
@@ -28,14 +29,16 @@ Try it with the [chest](examples/chest/). Copy its folder first, so that you can
 3. Go to the folder with the textures: `txt16` beside the model. The browser lists only folders, so it says *No items*
    there.
 4. Set **Maps** to **Bake**.
-5. *Write material files*. The status bar shows the progress. Esc cancels, and nothing is written.
+5. *Write material files*. The status bar shows the progress, for example "Baking oak (1/3). Esc cancels after this
+   material". Esc cancels, and nothing is written. At the end the status bar says what was written.
 6. Read the report: press N in the 3D view, tab *Dark BIN*. The `.mtl` export has its own box there.
 
 ![The export options, ready to write](media/mtl_dialog.png)
 
+*The picture shows an older version of the dialog.*
+
 This export writes no `.bin`. Export the model as before, with *Dark Engine Static Model (.bin)*. The `.bin` needs
-nothing
-special for the maps. The one exception is [glow](#glow).
+nothing special for the maps. The one exception is [glow](#glow).
 
 These are the files of the chest:
 
@@ -71,18 +74,19 @@ Use a *Principled BSDF*. The export reads these inputs:
 ### Glow
 
 The `.bin` can hold one glow value for the whole material. With a glow map you want only some places to glow. So export
-the `.bin` **without** *Use Emission*. We conclude this from the file format; it is not tested.
+the `.bin` **without** *Use Emission* (in the `.bin` export dialog, under *Expert options*). This also switches off the
+glow of all other materials of the model. We conclude this from the file format; it is not tested.
 
 ## The export options
 
 | Option | Default | What it does |
 |---|---|---|
-| Maps: *Copy images* | default | Copies pictures that are linked straight to an input, or through a *Normal Map* node. Fast. It leaves out everything else and tells you |
+| Maps: *Copy images* | yes | Copies pictures that are linked straight to an input, or through a *Normal Map* node. Fast. It leaves out everything else and tells you |
 | Maps: *Bake* | | Works with any nodes: *Bump*, *Color Ramp*, *Noise* and so on. Slower. Needs Cycles, which comes with Blender |
 | Maps: *No maps* | | Writes only the [alpha setting](#holes-and-see-through-textures) |
 | Map size | *Like the images* | The size of the maps. By default *Copy images* takes the largest linked picture, *Bake* the size of the texture, or 512 without one |
-| Normal map green | *Up (Blender)* | *Down* turns the bumps the other way round in the up-down direction. Try it if bumps look like dents in the game |
-| Use image instead of material name | on | Must be the same as in the `.bin` export. See [Names](#names) |
+| Bump direction | *As in Blender* | *Inverted* turns the bumps the other way round in the up-down direction (normal map green down). Try it if bumps look like dents in the game |
+| Texture name from image | on | Must be the same as in the `.bin` export. See [Names](#names) |
 | Materials of | *Visible* | Which objects count |
 
 **Which one for Maps?** *Bake* is right for almost everything. Take *Copy images* if you have finished maps and want
@@ -100,6 +104,8 @@ If a texture has alpha, NewDark decides itself how to draw it. You can set it fo
 *Material Properties > Dark BIN > Alpha in .mtl*. It works with every choice of *Maps*.
 
 ![Alpha in .mtl in the Material Properties](media/mtl_alpha.png)
+
+*The picture shows an older version of the panel.*
 
 | Choice | Meaning | Use it for |
 |---|---|---|
@@ -119,14 +125,16 @@ The export never replaces a file that you changed.
 |---|---|
 | None | It is written |
 | Ours, and nobody changed it | It is replaced. The report says so if it came from another material |
-| Changed by hand, not from us, copied from another texture, or an [imported map](#import-them-again) | The window *Write material files?* asks: **Keep** or **Overwrite with backup** |
+| Changed by hand, not made by this add-on, copied from another texture, or an [imported map](#import-them-again) | The window *Write material files?* asks: **Keep** or **Overwrite with backup** |
 
 ![The question before a changed file is replaced](media/mtl_question.png)
 
-- *Keep* is the default.
+*The picture shows an older version of the dialog.*
+
+- *Keep* is the default. With a single file the button names it: *Keep (oak.mtl is not updated)*.
 - *Overwrite with backup* renames the old file to `oak.mtl.bak1` (then `.bak2` and so on) and writes the new one.
 - The first line of the window is the folder. *OK* writes the new files and those set to *Overwrite with backup*.
-  *Cancel* or Esc writes nothing at all.
+  *Cancel* or Esc writes nothing at all; the status bar says so.
 - With more than 8 such files there is one choice for all of them.
 - The window also comes up if two materials [share a texture](#names) but need different files.
 - An `oak_n.dds` counts as the same map as our `oak_n.png`, because the game would take the `.dds`.
@@ -157,7 +165,7 @@ and those of others. The option *Material files (.mtl)* switches that off. No fi
 
 The game looks for a `.mtl` with the **name of the texture in the `.bin`**. That is why:
 
-- Set *Use image instead of material name* the same in both exports. On: the name of the picture in Blender. Off: the
+- Set *Texture name from image* the same in both exports. On: the name of the picture in Blender. Off: the
   name of the material. See [Texture names](README.md#texture-names).
 - The texture must be in the same folder as the `.mtl`. This export does not copy it. A note tells you if it is
   missing.
@@ -219,9 +227,9 @@ it replaces it.
 
 | The report or window says | What helps |
 |---|---|
-| "... left out: not linked straight to an image; needs BAKE" | Set *Maps* to *Bake* |
+| "... left out: not linked straight to an image. Set Maps to Bake to include it" | Set *Maps* to *Bake* |
 | "... should have Color Space Non-Color" | Set it in the *Image Texture* node |
-| "no .mtl: Alpha in .mtl is Auto, and No maps (FLAGS) writes only that flag" | Nothing is wrong. Set *Alpha in .mtl*, or choose other *Maps* |
+| "no .mtl: Alpha in .mtl is Auto, and Maps: No maps writes only that setting" | Nothing is wrong. Set *Alpha in .mtl*, or choose other *Maps* |
 | "No maps: set Alpha in .mtl on a material (Material > Dark BIN)" | The same for all materials: nothing was written |
 | "... source image ... is the file that the normal map would replace" | Move that picture out of `txt16`, or give it another name. It can belong to another material |
 | "an imported map, this may be the only copy" | *Keep* it, or *Overwrite with backup* if you want the new map. If the pixels are the same, nothing is replaced either way |
@@ -236,14 +244,14 @@ it replaces it.
 | "no texture ... in this folder" | Copy the texture there, or check the folder and the [names](#names) |
 | "the normal map is flat everywhere" | Raise *Distance* of the *Bump* node |
 | "texture ... gets the .mtl of material ..." | Two materials, one texture. Give one of them another texture name |
-| "BAKE needs Cycles" | Switch on *Cycles Render Engine* in *Preferences > Add-ons* |
+| "Maps: Bake needs Cycles" | Switch on *Cycles Render Engine* in *Preferences > Add-ons* |
 | "no Principled BSDF" | Use that shader for the material |
 
 | In the game | Check |
 |---|---|
 | Nothing changed | Is HWTL on? Is there an AnimLight or dynamic light near? Does the `.mtl` have the name of the texture? |
-| Bumps look like dents | Export again with *Normal map green: Down* |
-| The whole model glows | Export the `.bin` without *Use Emission* |
+| Bumps look like dents | Export again with *Bump direction: Inverted* |
+| The whole model glows | Export the `.bin` without *Use Emission* (*Expert options*) |
 
 ## Not checked yet
 

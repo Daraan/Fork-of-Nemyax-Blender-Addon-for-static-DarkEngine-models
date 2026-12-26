@@ -66,6 +66,10 @@ ABSENT = "dark_mtl_absent"
 WRITTEN, FOR = ": written by the Blender add-on dark_bin (experimental)", " for texture "
 
 
+CHANGED_BY_HAND = "changed by hand, or not made by this add-on"
+BAKE_IT = ". Set Maps to Bake to include it"  # for inputs that Copy images cannot take
+
+
 class Unusable(Exception):
     """This material gives no file; the text says why."""
 
@@ -167,7 +171,7 @@ def state(directory, name, base, material, data=None, came_in=False, imported=()
         return IDENTICAL, "", old
     ours = owner(name, there)
     if ours is None:
-        return FOREIGN, "edited, or not ours", old
+        return FOREIGN, CHANGED_BY_HAND, old
     who, texture = ours
     if texture and texture.lower() != base.lower():  # somebody copied and renamed it
         return FOREIGN, f"written for texture {texture}", old
@@ -294,17 +298,17 @@ def image_node(out, space, base):
     """The Image Texture node behind `out` if its pixels can be copied. Raises Unusable."""
     node = out.node
     if node.bl_idname != "ShaderNodeTexImage" or out.name != "Color" or node.mute:
-        raise Unusable("not linked straight to an image; needs BAKE")
+        raise Unusable("not linked straight to an image" + BAKE_IT)
     image = node.image
     if image is None or not image.size[0]:
         raise Unusable("its Image Texture node has no readable image")
     if node.projection != "FLAT" or image.source not in ("FILE", "GENERATED"):
-        raise Unusable("not a single image on the UV map; needs BAKE")
+        raise Unusable("not a single image on the UV map" + BAKE_IT)
     if (image.colorspace_settings.name == "sRGB") != (space == "sRGB"):
         raise Unusable(f"its image {image.name} should have Color Space {space}, it has"
                        f" {image.colorspace_settings.name}")
     if uv_key(node) != (uv_key(base) if base else ("uv", "")):
-        raise Unusable("other texture coordinates than the Base Color image; needs BAKE")
+        raise Unusable("other texture coordinates than the Base Color image" + BAKE_IT)
     return node
 
 
@@ -494,7 +498,7 @@ def linked_images(linked, normal, base, notes):
                 out = source(nm.inputs["Color"]) if nm.bl_idname == "ShaderNodeNormalMap" else None
                 if out is None or nm.mute or nm.space != "TANGENT" or source(nm.inputs["Strength"]):
                     raise Unusable("not a tangent space Normal Map node with an image and a fixed"
-                                   " strength; needs BAKE")
+                                   " strength" + BAKE_IT)
                 strength = nm.inputs["Strength"].default_value
             found[name] = image_node(out, "sRGB" if name == "Emission Color" else "Non-Color", base)
         except Unusable as e:
@@ -515,7 +519,7 @@ def copied_maps(inputs, normal, size, notes):
         px = planes(image)
         rgb = resized(px[:3], image, size, notes)
         if name == "Emission Color" and len(px) == 4 and min(px[3]) < 255:
-            notes.append(f"{image.name} has alpha. The glow ignores it. Blender shows less glow there; BAKE does too")
+            notes.append(f"{image.name} has alpha. The glow ignores it. Blender shows less glow there; Bake does too")
         got[name] = (rgb if name == "Normal" else bytes(map(max, *rgb)) if name == "Emission Color"
                      else grey(rgb))
     n = got.pop("Normal", None)
@@ -842,7 +846,7 @@ def recipe(m, base, directory, o, shown, notes):
             r.inputs = dict(linked, **({"Normal": r.normal} if r.normal and not done else {}))
             check_readable(r.inputs.values(), True)
             if r.inputs and not hasattr(bpy.types.Scene, "cycles"):
-                raise Unusable("BAKE needs Cycles. Switch on the add-on Cycles Render Engine in the Preferences")
+                raise Unusable("Maps: Bake needs Cycles. Switch on the add-on Cycles Render Engine in the Preferences")
             notes += bake_notes(upstream(r.inputs.values()), tex)
         if r.inputs or r.packed:
             if o["size"]:
@@ -860,7 +864,8 @@ def recipe(m, base, directory, o, shown, notes):
         stems.update({k: f"{base}_{k[0]}" for k in r.kinds})
         check_sources(m, r, directory, shown)
         if "normal" in stems:
-            notes.append(f"green points {o['green'].lower()}. Which way the game needs is not tested")
+            notes.append(f"Bump direction {'As in Blender' if o['green'] == 'UP' else 'Inverted'} (green points"
+                         f" {o['green'].lower()}). Which way the game needs is not tested")
             if ir.get("bright"):
                 notes.append("the material property bright writes its faces unlit: a normal map will"
                              " probably not show on them (not tested)")
@@ -874,7 +879,7 @@ def recipe(m, base, directory, o, shown, notes):
         shader = written if absent[0] != "all" or not written else shader
         shader += kept_lines(m, shader, bool(done))[1]
     if not flags and not shader:
-        raise Nothing("no .mtl: Alpha in .mtl is Auto, and No maps (FLAGS) writes only that flag" if o["maps"] == "FLAGS"
+        raise Nothing("no .mtl: Alpha in .mtl is Auto, and Maps: No maps writes only that setting" if o["maps"] == "FLAGS"
                       else "no .mtl: the imported one said nothing about these inputs, and they were not changed")
     r.text = mtl_text(m, base, flags, shader)
     if not r.text.isascii():

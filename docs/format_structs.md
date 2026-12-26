@@ -9,7 +9,7 @@ Provenance: the field names and groupings follow the C struct comments in the WI
 1546-1562, 2028-2055, and `DarkBinImportExport/testing/Object structure.txt`, marked "Part of
 MDS.h"). Those comments look like they come from an LGS header, so they are **not copied here**;
 this file restates them as tables, and every offset and width is checked against our own pack and
-unpack code (all 41 fixtures round-trip through `binreader.py`). Field meanings marked *(WIP)*
+unpack code (all 47 fixtures round-trip through `binreader.py`). Field meanings marked *(WIP)*
 come only from those comments and are not confirmed by us.
 
 Types: `u8/u16/u32` unsigned, `i16/i32` signed, `f32` float, `vec3` = 3 × f32 (12 bytes),

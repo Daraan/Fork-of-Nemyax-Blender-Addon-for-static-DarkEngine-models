@@ -88,7 +88,7 @@ Rules for step 2:
 
 - Compare two files, old and new, from the same views. Include one known-bad file, so that a clean picture
   means something. `zwrong.bin` / `zright.bin` are such a pair
-  (in `dark_bin_testpkg_2026-12-24_v7.zip`, attached to the task).
+  (in `dark_bin_testpkg_2026-12-24_v7.zip`). The zips are not in the repository; ask the maintainer.
 - Write "seen in View.exe", never "works in the engine".
 - If View.exe and DromEd disagree, DromEd wins. Note the case in `research/viewer.md`.
 - If View.exe and `order_check` disagree, one of them has a wrong rule. Find out which before going on.

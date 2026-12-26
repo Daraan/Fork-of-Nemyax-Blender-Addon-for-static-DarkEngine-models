@@ -12,6 +12,15 @@ from bpy_extras.io_utils import ExportHelper, ImportHelper, path_reference_mode
 
 from . import bsp_adapter, export_bin, import_bin, material_ui, merge_faces, writer
 
+DETAILS = export_bin.DETAILS
+
+
+def labelled(layout, data, prop):
+    """A menu with its label above: beside it, the label is cut at the default dialog width."""
+    col = layout.column(align=True)
+    col.label(text=data.bl_rna.properties[prop].name + ":")
+    col.prop(data, prop, text="")
+
 
 class ImportDarkBin(bpy.types.Operator, ImportHelper):
     '''Load a Dark Engine Static Model File'''
@@ -29,10 +38,10 @@ class ImportDarkBin(bpy.types.Operator, ImportHelper):
         default=True,
         description="Group together in a new collection. Else in scene.")
     fancy_txtrepl: BoolProperty(
-        name="Use fancy replace0.gif",
+        name="Test pattern for replace0-3",
         default=True,
-        description="Uses special images for replace# image names."
-                    " Deactivate if you have a custom replace# texture")
+        description="Textures named replace0 to replace3 (the game fills them in) get a grid image."
+                    " Off: loaded like other textures, for your own replace files")
     undo_cuts: BoolProperty(
         name="Undo BSP cuts",
         default=True,
@@ -57,29 +66,30 @@ class ImportDarkBin(bpy.types.Operator, ImportHelper):
         description="Also read the .mtl of each texture and its maps (bumps, highlights, glow) from"
                     " txt16 and txt. Experimental. No file is changed")
     support_3ds_export: BoolProperty(
-        name="(Experimental) Oldschool VHots+Axis",
+        name="For 3ds + BSP.exe (old way)",
         default=False,
-        description="To be used with 3ds export and extern bsp.exe."
-                    " NOT COMPATIBLE with static exporter")
+        description="Experimental. VHots and joint axes as marker meshes, for a .3ds export and the"
+                    " external BSP.exe. This add-on's .bin export refuses such a scene")
     path_mode: path_reference_mode
 
     def draw(self, context):
-        self.layout.prop(self, 'use_collections', icon='GROUP')
-        for prop in ('undo_cuts', 'custom_normals', 'merge_flat', 'dbl_pairs', 'material_files'):
+        for prop in ('use_collections', 'undo_cuts', 'custom_normals', 'merge_flat', 'dbl_pairs',
+                     'material_files', 'fancy_txtrepl', 'support_3ds_export'):
             self.layout.prop(self, prop)
-        self.layout.prop(self, 'fancy_txtrepl', icon='TEXTURE_DATA')
-        self.layout.prop(self, 'support_3ds_export', icon='ERROR')
 
     def execute(self, context):
         try:
-            lines, _ = import_bin.do_import(
+            lines, objs = import_bin.do_import(
                 self.filepath, {k: getattr(self, k) for k in import_bin.OPTIONS})
         except import_bin.ImportFailed as e:
+            import_bin.LAST.update(result=("ERROR", str(e)), lines=[])
             self.report({'ERROR'}, str(e))
             return {'CANCELLED'}
         for line in lines:
             print("[dark_bin]", line)
-        self.report({'INFO'}, "\n".join(lines))
+        level, sentence = import_bin.result(self.filepath, lines, objs)
+        import_bin.LAST.update(result=(level, sentence), lines=lines)
+        self.report({level}, sentence + DETAILS)
         return {'FINISHED'}
 
 
@@ -109,7 +119,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         default=True,
         description="The game uses the materials' glow (Emission, or ILLUM). Off: nothing glows")
     double_sided: BoolProperty(
-        name="Double-sided (DBL)",
+        name="Double-sided materials (DBL)",
         default=True,
         description="Materials with the custom property DBL are visible from both sides. Cost:"
                     " twice their faces")
@@ -121,7 +131,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         name="TRANSP / ILLUM properties",
         default=True,
         description="A material without a Principled BSDF takes transparency and glow from its"
-                    " custom properties TRANSP and ILLUM. Off: opaque and unlit")
+                    " custom properties TRANSP and ILLUM. Off: opaque, no glow")
     fix_zero_normals: BoolProperty(
         name="Positive zero in normals",
         default=writer.FIX_ZERO_NORMALS,
@@ -139,20 +149,20 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         description="How light falls on the faces in the game. A material can override it"
                     " (Material Properties > Dark BIN). The mesh is not changed")
     node_texture: BoolProperty(
-        name="Use image instead of material name",
+        name="Texture name from image",
         default=True,
         description="Texture name = the Base Color image's name (wood.gif). Off: the material's"
                     " name")
     sorting: EnumProperty(
-        name="Sort",
+        name="Draw order",
         items=(
-            ("bsp", "BSP (old)", "The old exporter's sort. Wrong order from some sides; for"
+            ("bsp", "Old exporter (for comparing)", "The old exporter's sort. Wrong order from some sides; for"
                                  " comparing with old files", 'NLA', 1),
             ("vgs", "By vertex group",
              "Faces in the alphabetical order of their vertex groups: you set the order. No cuts",
              'GROUP_VERTEX', 2),
             ("none", "Don't sort", "The mesh's own order. No cuts", 'BLANK', 3),
-            ("tree", "BSP tree (darkbsp)",
+            ("tree", "Automatic (BSP tree)",
              "Right order from every side, with few cuts. Recommended", 'NONE', 4)),
         default="tree",
         description="The order in which the game draws the faces")
@@ -166,14 +176,14 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         description="Which faces the tree orders")
     bsp_effort: EnumProperty(
         name="Search effort",
-        items=(("fast", "Fast", "Quick tree, no search. Largest test model: 6 s"),
-               ("normal", "Normal", "Searches for fewer cuts. Largest test model: 35 s, 6 % smaller"),
-               ("thorough", "Thorough", "Searches longer. Largest test model: 50 s"),
-               ("maximum", "Maximum", "Full search. Largest test model: 3 min, 15 % smaller"),
+        items=(("fast", "Fast", "Quick tree, no search. Largest test model: file 5 % bigger than Normal"),
+               ("normal", "Normal", "Searches for fewer cuts"),
+               ("thorough", "Thorough", "Searches longer. Largest test model: file 7 % bigger than Normal, as it fits with a less relaxed order"),
+               ("maximum", "Maximum", "Full search. Largest test model: file 8 % smaller than Normal"),
                ("custom", "Custom", "Set the work limit yourself")),
         default=bsp_adapter.DEFAULT_EFFORT,
-        description="More effort: fewer cuts, longer export. Same file on every PC. Small models"
-                    " take under a second at every level")
+        description="More effort: fewer cuts, longer export. Simple models: under a second. Rough"
+                    " or dense ones: several seconds to over a minute")
     bsp_work_millions: IntProperty(
         name="Work limit (millions)",
         default=bsp_adapter.EFFORTS[bsp_adapter.DEFAULT_EFFORT] // 1_000_000, min=0, max=100_000,
@@ -184,7 +194,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         default="auto", options={'HIDDEN'})
     bsp_traversal: EnumProperty(
         name="Traversal",
-        items=[(p, p, "How the engine walks the tree. H0 is what NewDark does; leave it")
+        items=[(p, p, "How we think the engine walks the tree. H0 fits what DromEd showed so far; leave it")
                for p in bsp_adapter.PRESETS],
         default="H0")
     bsp_repair: BoolProperty(
@@ -209,21 +219,22 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         description="More planes that cut nothing (1 = 13 directions, 2 = also the faces'"
                     " directions; 0 = off). Usually a bigger file; 2: up to 3x build time")
     bsp_warp: EnumProperty(
-        name="Warped faces",
+        name="Not quite flat faces",
         items=(("SMALL", "Smaller file",
                 "Slightly warped faces count as flat: fewer cuts, but faces next to them may be"
                 " drawn in the wrong order from some sides"),
-               ("ACCURATE", "More accurate",
+               ("ACCURATE", "Better order",
                 "Faces next to warped faces in the right order. Cost: a bigger file (a rock: +11 %)")),
         default="SMALL",
-        description="For faces that are not quite flat. Without such faces both give the same file")
+        description="How faces that are only slightly warped are ordered. Without such faces both give"
+                    " the same file")
     bsp_merge: EnumProperty(
         name="Merge faces",
         items=(("OFF", "Off", "Write the faces as they are"),
                ("FLAT", "Flat",
                 "Merges faces in one plane into one face where material, UV and light fit."
                 " Triangulated models get smaller. Cost: 2x build time"),
-               ("FOLDED", "Folded (not checked in the game)",
+               ("FOLDED", "Folded (untested)",
                 "Flat, plus faces meeting at a small angle become one polygon. Smaller round"
                 " shapes. May show thin gaps at the outline")),
         default="OFF")
@@ -239,7 +250,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             ("Custom", "Object origin", "Use origin like defined in blender.", 'TRANSFORM_ORIGINS', 3)),
         default="Center")
     export_filter: EnumProperty(
-        name="Export only",
+        name="Objects",
         items=(
             ("selected", "Selected", "Only currently selected.", 'SELECT_SET', 1),
             ("visible", "Visible", "Hidden objects are ignored.", 'HIDE_OFF', 2),
@@ -249,40 +260,48 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
 
     def draw(self, context):
         layout = self.layout
-        if context.active_object and context.active_object.mode == 'EDIT':
-            layout.label(text="You are in Edit Mode.\nMesh data maybe not up to date", icon='ERROR')
-        if export_bin.name_warning(self.filepath):
-            layout.label(text=f"File name over {export_bin.MAX_NAME_LEN} characters: DromEd"
-                              " will not load it", icon='ERROR')
-        layout.prop(self, 'sorting')
+        if export_bin.name_warning(self.filepath):  # the game's limit; the full sentence is in the report
+            layout.label(text=f"File name too long (max. {export_bin.MAX_NAME_LEN})", icon='ERROR')
+        labelled(layout, self.properties, 'export_filter')
+        labelled(layout, self.properties, 'use_origin')
+        layout.prop(self, 'node_texture')
+        labelled(layout, self.properties, 'shading')
+        layout.prop(self, 'double_sided')
+        labelled(layout, self.properties, 'sorting')
         if self.sorting == 'tree':
             bsp = bsp_adapter.load()
             if not bsp or bsp.BACKEND != "native":
                 layout.label(text=f"darkbsp backend: {bsp.BACKEND}" if bsp else "darkbsp missing", icon='ERROR')
-            layout.prop(self, 'bsp_effort')
+            labelled(layout, self.properties, 'bsp_effort')
             if self.bsp_effort == 'custom':
                 layout.prop(self, 'bsp_work_millions')
-            layout.prop(self, 'bsp_warp')
-        for prop in ('shading', 'node_texture', 'double_sided', 'use_origin', 'export_filter'):
-            layout.prop(self, prop)
-        layout.prop(self, 'show_expert', icon='PREFERENCES')
-        if self.show_expert:
+            labelled(layout, self.properties, 'bsp_warp')
+        changed = expert_changed(self)
+        row = layout.row()
+        row.alignment = 'LEFT'
+        row.prop(self, 'show_expert', emboss=False, icon='DOWNARROW_HLT' if self.show_expert else 'RIGHTARROW',
+                    text=f"Expert options ({len(changed)} changed)" if changed else "Expert options")
+        if not self.show_expert:
+            col = layout.column(align=True)
+            for line in changed:  # options that stay active while hidden
+                col.label(text=line, icon='BLANK1')
+        else:
             box = layout.box()
-            box.prop(self, 'clear', icon='XRAY')
-            box.prop(self, 'bright', icon='LIGHT')
-            for prop in ('custom_props', 'bright_faces', 'fix_zero_normals'):
+            for prop in ('clear', 'bright', 'custom_props', 'bright_faces'):  # Positive zero, Traversal: tests only, not shown
                 box.prop(self, prop)
             if self.sorting == 'tree':
                 box.label(text="BSP tree")
-                box.prop(self, 'bsp_merge')
+                labelled(box, self.properties, 'bsp_merge')
                 if self.bsp_merge == "FOLDED":
                     box.prop(self, 'bsp_fold_angle')
-                for prop in ('bsp_mode', 'bsp_repair', 'bsp_planar_tol', 'bsp_free_planes',
-                             'bsp_sweep_planes', 'bsp_traversal'):
+                labelled(box, self.properties, 'bsp_mode')
+                for prop in ('bsp_repair', 'bsp_planar_tol', 'bsp_free_planes', 'bsp_sweep_planes'):
                     box.prop(self, prop)
+            box.operator(DARKBIN_OT_reset_expert.bl_idname, icon='LOOP_BACK')
         layout.separator()
-        layout.label(text="-- Objects to be exported --")
-        for o in export_bin.get_objs_toexport(self.export_filter):
+        objs = export_bin.get_objs_toexport(self.export_filter)
+        layout.label(text=f"Exports {len(objs)} object{'' if len(objs) == 1 else 's'}:")
+        for o in objs:
             layout.label(text=o.name)
 
     def execute(self, context):
@@ -312,23 +331,72 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             'bsp_warp': self.bsp_warp,
             'bsp_merge': self.bsp_merge,
             'bsp_fold_angle': self.bsp_fold_angle}
-        msg, result = export_bin.do_export(self.filepath, options)
-        lines = export_bin.LAST_REPORT["lines"]
-        long_name = export_bin.name_warning(self.filepath)
-        if long_name and result == {'FINISHED'}:  # written anyway; every sort mode
-            lines.append("warning: " + long_name)
-            self.report({'WARNING'}, long_name)
-        if export_bin.LAST_REPORT["relaxed"]:  # tree over the size limits, relaxed cut rule used
-            self.report({'WARNING'}, export_bin.LAST_REPORT["relaxed"])
-        for line in export_bin.LAST_REPORT["textures"]:
-            self.report({'WARNING'}, line)
-        for line in lines:
+        for o in bpy.data.objects:  # Edit Mode keeps its changes apart from the mesh the export reads
+            if o.mode == 'EDIT':
+                o.update_from_editmode()
+        win = None if bpy.app.background or self.sorting != 'tree' else context.window
+        try:
+            if win:  # Blender blocks during the build: say so first
+                win.cursor_modal_set('WAIT')
+                context.workspace.status_text_set("Building the BSP tree. Blender does not respond meanwhile"
+                                                  " (large models: a minute or more)")
+                try:
+                    bpy.ops.wm.redraw_timer(type='DRAW_WIN_SWAP', iterations=1)
+                except RuntimeError:  # no redraw here: the export runs anyway
+                    pass
+            msg, result = export_bin.do_export(self.filepath, options)
+        finally:
+            if win:
+                win.cursor_modal_restore()
+                context.workspace.status_text_set(None)
+        for line in export_bin.LAST_REPORT["lines"]:
             print("[dark_bin]", line)
-        self.report({'INFO'}, "\n".join(lines))
+        print("[dark_bin]", msg)
         if result == {'CANCELLED'}:
             self.report({'ERROR'}, msg)
-        print(msg)
+        else:
+            self.report({export_bin.LAST_REPORT["result"][0]}, msg + DETAILS)
         return result
+
+
+EXPERT = ('clear', 'bright', 'custom_props', 'bright_faces', 'fix_zero_normals', 'bsp_merge', 'bsp_fold_angle',
+          'bsp_mode', 'bsp_repair', 'bsp_planar_tol', 'bsp_free_planes', 'bsp_sweep_planes', 'bsp_traversal')
+
+
+def expert_changed(op):
+    """'Name: value' for each expert option that differs from its default."""
+    out = []
+    for prop in EXPERT:
+        rna, value = op.properties.bl_rna.properties[prop], getattr(op, prop)
+        if rna.type == 'FLOAT':
+            if abs(value - rna.default) < 1e-6:
+                continue
+            shown = f"{value:g}"
+        elif value == rna.default:
+            continue
+        elif rna.type == 'BOOLEAN':
+            shown = "on" if value else "off"
+        elif rna.type == 'ENUM':
+            shown = rna.enum_items[value].name
+        else:
+            shown = str(value)
+        out.append(f"{rna.name}: {shown}")
+    return out
+
+
+class DARKBIN_OT_reset_expert(bpy.types.Operator):
+    """Set every expert option back to its default"""
+    bl_idname = "dark_bin.reset_expert"
+    bl_label = "Reset to defaults"
+    bl_options = {'INTERNAL'}
+
+    def execute(self, context):
+        op = getattr(context.space_data, "active_operator", None)
+        if op is None or op.bl_idname != "EXPORT_SCENE_OT_dark_bin":
+            return {'CANCELLED'}
+        for prop in EXPERT:
+            op.properties.property_unset(prop)
+        return {'FINISHED'}
 
 
 class SelectDarkBinPolys(bpy.types.Operator):
@@ -379,27 +447,48 @@ class SelectDarkBinPolys(bpy.types.Operator):
         return {'FINISHED'}
 
 
+ICONS = {"INFO": 'CHECKMARK', "WARNING": 'ERROR', "ERROR": 'CANCEL'}
+
+
 class DARKBIN_PT_report(bpy.types.Panel):
-    bl_label = "Dark BIN export report"
+    bl_label = "Dark BIN report"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
     bl_category = "Dark BIN"
 
     def draw(self, context):
-        rep = export_bin.LAST_REPORT
+        rep, imp = export_bin.LAST_REPORT, import_bin.LAST
         width, scale = context.region.width, context.preferences.system.ui_scale
-        if not rep["lines"] and not material_ui.REPORT:
-            self.layout.label(text="No export yet in this session.")
-        for line in wrapped(rep["lines"], width, scale):
-            self.layout.label(text=line)
-        for code, polys in rep["items"]:
-            op = self.layout.operator(SelectDarkBinPolys.bl_idname,
-                                      text=f"Select {code} ({len(polys)})", icon='RESTRICT_SELECT_OFF')
-            op.ids = ",".join(map(str, polys))
+
+        def text(layout, line, icon='NONE'):
+            col = layout.column(align=True)
+            col.scale_y = 0.8  # tighter than Blender's rows
+            for i, part in enumerate(wrapped([line], width, scale)):
+                col.label(text=part, icon=icon if i == 0 else ('BLANK1' if icon != 'NONE' else 'NONE'))
+
+        if not rep["result"] and not rep["lines"] and not imp["result"] and not material_ui.REPORT:
+            self.layout.label(text="No export or import yet in this session.")
+        if rep["result"] or rep["lines"]:
+            box = self.layout.box()
+            if rep["result"]:
+                text(box, rep["result"][1], ICONS[rep["result"][0]])
+            for m in rep["messages"]:
+                text(box, m["text"], 'INFO' if m["level"] == "INFO" else ICONS[m["level"]])  # usually harmless
+                if m["polys"]:
+                    op = box.operator(SelectDarkBinPolys.bl_idname, text=m["button"], icon='RESTRICT_SELECT_OFF')
+                    op.ids = ",".join(map(str, m["polys"]))
+            for line in rep["lines"]:  # the technical record; the problems are above in plain words
+                if not line.startswith(("warning: ", "error: ", "info: ")):
+                    text(box, line)
+        if imp["result"]:
+            box = self.layout.box()
+            text(box, imp["result"][1], ICONS[imp["result"][0]])
+            for line in imp["lines"]:
+                text(box, line)
         if material_ui.REPORT:
             box = self.layout.box()
-            for line in wrapped(material_ui.REPORT, width, scale):
-                box.label(text=line)
+            for line in material_ui.REPORT:
+                text(box, line)
 
 
 def wrapped(lines, width, scale):
@@ -429,11 +518,27 @@ class DARKBIN_PT_material(bpy.types.Panel):
         return context.material is not None
 
     def draw(self, context):
-        self.layout.prop(context.material, "dark_shader")
-        self.layout.prop(context.material, "dark_mtl_alpha")
+        labelled(self.layout, context.material, "dark_shader")
+        self.layout.prop(context.material, "dark_dbl")
+        self.layout.prop(context.material, "dark_bright")
+        labelled(self.layout, context.material, "dark_mtl_alpha")
 
 
-CLASSES = (ImportDarkBin, ExportDarkBin, SelectDarkBinPolys, DARKBIN_PT_report, DARKBIN_PT_material)
+def custom_switch(key):
+    """get and set of a check box that is the material's custom property `key` (1, or absent), so
+    files with DBL / bright set by hand and scripts that set them keep working."""
+    def get(self):
+        return export_bin._flag(self, key)
+
+    def set(self, value):
+        if value:
+            self[key] = 1
+        elif key in self:
+            del self[key]
+    return get, set
+
+
+CLASSES = (ImportDarkBin, ExportDarkBin, DARKBIN_OT_reset_expert, SelectDarkBinPolys, DARKBIN_PT_report, DARKBIN_PT_material)
 
 
 def register():
@@ -443,6 +548,15 @@ def register():
         name="Shading", items=export_bin.SHADERS, default=export_bin.DEFAULT_SHADER,
         description="Light normals of this material's faces in the exported .bin, instead of the"
                     " export option. The Blender mesh is not changed")
+    get, set = custom_switch("DBL")
+    bpy.types.Material.dark_dbl = BoolProperty(
+        name="Double-sided (DBL)", get=get, set=set,
+        description="The game shows this material's faces from both sides (custom property DBL). Cost:"
+                    " twice its faces in the .bin")
+    get, set = custom_switch("bright")
+    bpy.types.Material.dark_bright = BoolProperty(
+        name="Unlit (bright)", get=get, set=set,
+        description="The game's lights do not change this material's faces (custom property bright)")
     bpy.types.TOPBAR_MT_file_import.append(menu_func_import_bin)
     bpy.types.TOPBAR_MT_file_export.append(menu_func_export_bin)
     material_ui.register()
@@ -452,6 +566,6 @@ def unregister():
     material_ui.unregister()
     bpy.types.TOPBAR_MT_file_export.remove(menu_func_export_bin)
     bpy.types.TOPBAR_MT_file_import.remove(menu_func_import_bin)
-    del bpy.types.Material.dark_shader
+    del bpy.types.Material.dark_shader, bpy.types.Material.dark_dbl, bpy.types.Material.dark_bright
     for c in reversed(CLASSES):
         bpy.utils.unregister_class(c)
