@@ -1,0 +1,206 @@
+# Bumps, highlights and glow: material files (.mtl)
+
+**Experimental.** NewDark 1.29 can draw bumps, highlights and glow on a texture. It reads them from extra pictures
+(*maps*) and a small text file, for example `oak.mtl` beside `oak.png`. The add-on writes these files from your Blender
+materials.
+
+![The example chest without and with the files](media/mtl_look.png)
+
+*Both rendered in Blender. **We have not seen the files in the game yet.** What we know comes from NewDark's own text
+files. See [Not checked yet](#not-checked-yet).*
+
+Contents: [Quick start](#quick-start) · [What to set in Blender](#what-to-set-in-blender) ·
+[The export options](#the-export-options) · [Holes and see-through textures](#holes-and-see-through-textures) ·
+[Files already there](#files-already-there) · [Names](#names) · [In the game](#in-the-game) ·
+[Change a file by hand](#change-a-file-by-hand) · [If something is wrong](#if-something-is-wrong)
+
+## Quick start
+
+Try it with the [chest](examples/chest/). Copy its folder first, so that you can change things.
+
+1. Open `chest.blend`.
+2. *File > Export > Dark Engine material files (.mtl, experimental)*.
+3. Go to the folder with the textures: `txt16` beside the model.
+4. Set **Maps** to **Bake**.
+5. *Write material files*. The status bar shows the progress. Esc cancels and writes nothing.
+6. Read the report: press N in the 3D view, tab *Dark BIN*.
+
+This export writes no `.bin`. Export the model as before, with *Dark Engine Static Model (.bin)*. The `.bin` needs nothing
+special for the maps. The one exception is [glow](#glow).
+
+These are the files of the chest:
+
+![Textures and maps of the chest](media/mtl_maps.png)
+
+| Material | In Blender | Files |
+|---|---|---|
+| oak | The picture drives a *Bump* node and the roughness | `oak.mtl`, `oak_n.png`, `oak_s.png` |
+| iron | A finished normal map. Metallic and roughness are plain numbers | `iron.mtl`, `iron_n.png` |
+| rune | A picture on *Emission Color* | `rune.mtl`, `rune_s.png` |
+
+`_n` is the normal map (bumps). `_s` is the specular map. It holds four grey pictures in one file: highlight strength
+(red), gloss (green), metal (blue) and glow (alpha).
+
+## What to set in Blender
+
+Use a *Principled BSDF*. The export reads these inputs:
+
+| You want | Input | A picture or nodes on it | Only a number |
+|---|---|---|---|
+| Bumps | *Normal*, with a *Normal Map* or *Bump* node | `_n.png` | |
+| Strong or weak highlights | *Specular IOR Level* | `_s.png`, red | in the `.mtl` |
+| Sharp or soft highlights | *Roughness* (low is sharp) | `_s.png`, green | in the `.mtl` |
+| Metal, with reflections | *Metallic* | `_s.png`, blue | in the `.mtl` |
+| Glow in some places | *Emission Color* | `_s.png`, alpha | not needed, the `.bin` has it |
+
+- A picture for bumps, roughness, metal or highlights needs *Color Space: Non-Color*. A glow picture needs *sRGB*.
+- **Keep your source pictures in another folder** than `txt16`. The chest has them in `source`. A source named
+  `oak_n.png` in `txt16` would be in the way of our map.
+- A *Bump* node starts with a *Distance* of 0.001. That is often too small to see. The chest uses 0.035.
+- Maps have the size of a texture: 64, 128, 256 and so on, up to 4096.
+
+### Glow
+
+The `.bin` can hold one glow value for the whole material. With a glow map you want only some places to glow. So export
+the `.bin` **without** *Use Emission*. We conclude this from the file format; it is not tested.
+
+## The export options
+
+| Option | Default | What it does |
+|---|---|---|
+| Maps: *Copy images* | default | Copies pictures that are linked straight to an input, or through a *Normal Map* node. Fast. It leaves out everything else and tells you |
+| Maps: *Bake* | | Works with any nodes: *Bump*, *Color Ramp*, *Noise* and so on. Slower. Needs Cycles, which comes with Blender |
+| Maps: *No maps* | | Writes only the [alpha setting](#holes-and-see-through-textures) |
+| Normal map green | *Up (Blender)* | *Down* turns the bumps the other way round in the up-down direction. Try it if bumps look like dents in the game |
+| Use image instead of material name | on | Must be the same as in the `.bin` export. See [Names](#names) |
+| Materials of | *Visible* | Which objects count |
+
+**Which one for Maps?** *Bake* is right for almost everything. Take *Copy images* if you have finished maps and want
+exactly their pixels.
+
+*Bake* takes about a second per material for maps of 512, and about 15 seconds for 2048. Blender does not react while
+it works on one material. Your scene is not changed.
+
+The bake looks at the texture, not at your object. Effects that depend on the object can come out different, for
+example *Ambient Occlusion*, *Object* coordinates or a *Noise* node without a UV map. The report names them.
+
+## Holes and see-through textures
+
+If a texture has alpha, NewDark decides itself how to draw it. You can set it for each material:
+*Material Properties > Dark BIN > Alpha in .mtl*.
+
+| Choice | Meaning | Use it for |
+|---|---|---|
+| Auto | Nothing is written. Alpha of only 0 and 255 gives holes, other values are blended | Most textures |
+| Opaque | Alpha is ignored | A texture with alpha that should be solid |
+| Alpha test | Each pixel is solid or a hole | Leaves, grates |
+| Blended | Smooth see-through | Glass, smoke |
+
+This works without the new renderer too. Then you still need the right order of faces: export the `.bin` with
+[*BSP tree*](README.md#export).
+
+## Files already there
+
+The export never replaces a file that you changed.
+
+| The file in the folder | What happens |
+|---|---|
+| None | It is written |
+| Ours, and nobody changed it | It is replaced. The report says so if it came from another material |
+| Changed by hand, or not from us | A window asks you: **Keep** or **Overwrite with backup** |
+
+- *Keep* is the default.
+- *Overwrite with backup* renames the old file to `oak.mtl.bak1` (then `.bak2` and so on) and writes the new one.
+- *OK* writes the other files too. *Cancel* writes nothing at all.
+- An `oak_n.dds` counts as the same map as our `oak_n.png`, because the game would take the `.dds`.
+
+## Names
+
+The game looks for a `.mtl` with the **name of the texture in the `.bin`**. That is why:
+
+- Set *Use image instead of material name* the same in both exports. On: the name of the picture in Blender. Off: the
+  name of the material. See [Texture names](README.md#texture-names).
+- The texture must be in the same folder as the `.mtl`. This export does not copy it. A note tells you if it is
+  missing.
+- Two materials with the same texture share one `.mtl`. If they need different ones, the export writes the one of the
+  first material and warns you. Give one of them another texture name.
+- The same texture in two `.blend` files also has only one `.mtl`. The last export counts.
+- A texture name in a `.bin` has at most 16 letters with the extension. Short names avoid surprises.
+
+## In the game
+
+From NewDark's text files, not tried by us:
+
+1. Put the texture, its `.mtl` and its maps into the same folder, for example `obj\txt16` of your mission. If they are
+   in different mods, the `.mtl` must not have a lower priority than the texture.
+2. You need NewDark 1.29 with its new renderer (HWTL). It is on by default: `hwtl_enable 1`. The command
+   `toggle_hwtl_enable` switches it, so you can compare.
+3. Maps only react to dynamic lights and to lights with the *AnimLight* property. After you add that property, the
+   mission needs a relight.
+
+### Pictures from the game
+
+These are still missing. If you make them, use the names in the table and put them into `docs/guide/media/`.
+
+| Picture | Show | File |
+|---|---|---|
+| **[PLACEHOLDER: in-game picture]** | The chest next to a torch or another AnimLight, HWTL on | `mtl_game_on.png` |
+| **[PLACEHOLDER: in-game picture]** | The same view after `toggle_hwtl_enable` | `mtl_game_off.png` |
+| **[PLACEHOLDER: in-game picture]** | The rivets close up, light from above: *Up* and *Down* side by side | `mtl_game_green.png` |
+| **[PLACEHOLDER: in-game picture]** | The rune in the dark, `.bin` with and without *Use Emission* | `mtl_game_glow.png` |
+
+## Change a file by hand
+
+A `.mtl` is plain text. This is `iron.mtl` of the chest:
+
+```
+# dark_bin sha256 c983f48565a3d1d1
+# iron: written by the Blender add-on dark_bin (experimental)
+.ifdef HWTL
+# green 255 = towards the top of the image
+shader map normal obj/txt16/iron_n
+shader normal 1
+shader specular 0.5 0 0.8
+shader gloss 0.6 0
+shader environment 0.8 0 0 1
+.endif
+```
+
+| Line | Try |
+|---|---|
+| `shader normal 1` | `0.5` for flatter bumps, `0` for none |
+| `shader specular 0.5 ...` | The first number is the strength of the highlights |
+| `shader gloss 0.6 0` | The first number: higher is sharper. Stay below 1 |
+
+You do not have to touch the first line. The add-on uses it to see that you changed the file, and then asks before
+it replaces it.
+
+## If something is wrong
+
+| The report or window says | What helps |
+|---|---|
+| "... left out: not linked straight to an image; needs BAKE" | Set *Maps* to *Bake* |
+| "... should have Color Space Non-Color" | Set it in the *Image Texture* node |
+| "nothing to write: no flag is set and maps is FLAGS" | You chose *No maps*, and the material has no alpha setting |
+| "its source image ... is the file that the normal map would replace" | Move your source picture out of `txt16`, or give it another name |
+| "maps of ... the game needs powers of two up to 4096" | Resize the picture |
+| "no texture ... in this folder" | Copy the texture there, or check the folder and the [names](#names) |
+| "the normal map is flat everywhere" | Raise *Distance* of the *Bump* node |
+| "texture ... gets the .mtl of material ..." | Two materials, one texture. Give one of them another texture name |
+| "BAKE needs Cycles" | Switch on *Cycles Render Engine* in *Preferences > Add-ons* |
+| "no Principled BSDF" | Use that shader for the material |
+
+| In the game | Check |
+|---|---|
+| Nothing changed | Is HWTL on? Is there an AnimLight or dynamic light near? Does the `.mtl` have the name of the texture? |
+| Bumps look like dents | Export again with *Normal map green: Down* |
+| The whole model glows | Export the `.bin` without *Use Emission* |
+
+## Not checked yet
+
+- **Nothing on this page was tried in the game or in DromEd.** That includes the direction of the bumps, the strength of
+  highlights, the glow, and whether maps work on objects at all.
+- It was tested in Blender 4.5.18 and 5.3.1 on Windows.
+- Parallax (height) and bakes from a detailed to a simple model are not supported.
+
+More detail, and how to run the export from the command line: [developer page](../dev/material-files.md).

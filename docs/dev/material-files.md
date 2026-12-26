@@ -4,7 +4,10 @@ NewDark 1.29 can draw normal and specular maps. They are named in a text file `w
 `wood.png` ([research](../research/newdark-hwtl.md)). The module `addon/dark_bin/material_files.py` writes such files
 from Blender materials.
 
-**Nothing here was tried in the game.** The add-on has no button for it yet, and the `.bin` export does not use it.
+**Nothing here was tried in the game.** The `.bin` export does not use the module; the `.mtl` export is separate.
+How to use it is in the [user guide](../guide/materials.md). This page is the reference, and for people and agents who
+change the code: start at [For developers](#for-developers).
+
 In this page **Document** means NewDark's text files say it, **Inferred** means we conclude it, **Untested** means
 nobody knows yet.
 
@@ -125,6 +128,93 @@ the next run would read our map as the source.
 
 ## For developers
 
+### How it fits together
+
+```
+plan()   names, states, .mtl text      quick: no pixels, no bake, safe for a popup
+  recipe()        what one material needs: linked inputs, numbers, map names, size
+  state()         what lies in the folder: NEW, IDENTICAL, OURS, FOREIGN
+make()   pixels, one material per step
+  copied_maps()   IMAGES: bytes of the linked images
+  baked_maps()    BAKE: Cycles, flat square, a scene of its own
+  map_files()     channels packed, green turned, PNG with checksum
+write()  looks at the folder again, then writes. The .mtl comes last
+```
+
+`make()` calls `recipe()` again and compares: the user may have changed the material since `plan()`.
+
+| File | Job |
+|---|---|
+| `addon/dark_bin/material_files.py` | All the logic. No operator, no `bpy.ops` but the bake, no dialog text |
+| `tools/materials/write_mtl.py` | Command line for it |
+| `tools/materials/test_package.py` | Models and questions for DromEd |
+| `tests/blender/test_materials.py` | Its tests |
+| `tools/docs_media/make_examples.py`, `mtl_pictures.py` | The chest of the user guide and its pictures |
+
+### Rules that must not break
+
+Each has a test. If you change one of these on purpose, ask the user first.
+
+| Rule | Why | Test (text of the `check`) |
+|---|---|---|
+| A file that is not ours, or was edited, is never replaced without a backup | Users tune `.mtl` files by hand | "hand-edited .mtl: FOREIGN", "a .dds that would hide the map: FOREIGN" |
+| `write()` looks at the folder again | A file can be edited while the popup is open | block "states, and what write() keeps" |
+| A file is whole or not there, the `.mtl` comes last | A `.mtl` must not name a map that is missing | block "failed writes" |
+| The user's scene, selection, mode and `bpy.data` stay as they are | The export runs in the middle of their work | "scene, mode, selection, node trees and bpy.data as before" |
+| The names are those of a real `.bin` export | The game looks for `<texture name>.mtl` | block "the names in a real .bin" |
+| A source image is never overwritten by our map | The next run would read our map as its source | block "a source image that lies where our map goes" |
+| The green direction is named in the `.mtl` and noted in the report | It is **untested** | "a DirectX image is turned for UP" |
+| What a user can get wrong comes back as text | An exception would hide the report of the other materials | checks on `error` |
+| No NumPy, no other packages | The module needs nothing else; only `tools/` uses NumPy | none: look at the imports |
+| No claim about the game without a test in the game | NewDark's text and a DromEd test already disagree once: [the order of faces](#does-the-order-of-faces-still-matter) | none |
+
+### Change something
+
+| Task | Where |
+|---|---|
+| A new flag from NewDark's `material-format.txt` | `OPTIONS`, `FLAGS`, `flag_lines()`, the table above, block "flags and numbers" of the test |
+| Another Principled input in the specular map | `CHANNELS` (position = channel), `shader_lines()`, `values` in `recipe()`, the 0 to 1 direction in `map_files()` |
+| A third map, for example height | `recipe()` (names in `r.maps`, `lies_at`, `taken` in `plan()`), `map_files()`, `shader_lines()` |
+| A map with another ending than `_n` and `_s` | The same places; search for `"_n"` and `"_s"` |
+| The wording of a note or error | The module, then "If something is wrong" in the [user guide](../guide/materials.md#if-something-is-wrong) |
+
+`needs()` compares two materials with one texture by the `.mtl` text and the sources of the maps. If a new option
+changes a map but not the text, add it there.
+
+### What Blender does that you may not expect
+
+- In Edit Mode the object's mesh has no UV data. Use `evaluated_get().to_mesh()`, as `uv_size()` does.
+- After an undo, references to materials are dead. A plan keeps names (`key()`).
+- `Image.save()` can change the RGB where alpha is 0. So `png()` writes the bytes itself.
+- sRGB images with more than 8 bits are linear in `Image.pixels`; 8-bit ones are not. See `planes()`.
+- `Image.pixels` starts at the bottom row, a PNG at the top row.
+- `Image.scale()` weighs colours with alpha. `scaled()` uses an opaque copy.
+- Cycles has no *Shader to RGB*. The importer builds that node for glow, so `source()` looks through it.
+- A bake in another Blender version can differ in some bytes. Then the state is `OURS`, not `IDENTICAL`.
+- A bake writes to the image of the *active* node of the material copy, and needs `temp_override` with the scene.
+- Blender 5 has *Convention* on the Normal Map node; 4.5 does not (`points_down()`).
+
+### Test it
+
+```bash
+"$B45" -b --factory-startup --python-exit-code 1 --python tests/blender/test_materials.py
+"$B53" -b --factory-startup --python-exit-code 1 --python tests/blender/test_materials.py
+```
+
+- Set `B45`, `B53` and `BLENDER_USER_RESOURCES` as in [Build and test](build-and-test.md#what-you-need). Run both
+  versions; they behave differently in the bake and the Normal Map node.
+- A change that affects names, shading or `export_bin.py` also needs `tests/blender/test_light.py` and
+  `tests/test_regression.py`.
+- Check that a new test can fail: break the code on purpose once. For pixels, use values that differ in every channel
+  and are not symmetric, or a swapped channel or a turned image goes unnoticed.
+- The suite runs without a window. Popup, progress and undo need a real one: see the skill
+  `.claude/skills/blender-ui-video`.
+- To see the result, render the chest again ([pictures](docs-media.md)). `mtl_pictures.py` reads the written `.mtl`
+  files, so a wrong channel or green direction shows as wrong light.
+
+### Use it from Python
+
+
 ```python
 from dark_bin import material_files as mf
 
@@ -163,7 +253,6 @@ lines = mf.write(p, backup={"wood.mtl"}) # report lines
 - Pass the export's `node_texture` value, or the names do not match.
 - A second material with the same needs has no files, no error, and a note. Notes that start with `warning: ` belong in
   the popup.
-- Test: `tests/blender/test_materials.py`.
 
 ## Maps and our shading
 
