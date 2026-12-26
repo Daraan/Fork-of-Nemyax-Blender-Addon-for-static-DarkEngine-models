@@ -9,6 +9,11 @@ materials.
 *Both rendered in Blender. **We have not seen the files in the game yet.** What we know comes from NewDark's own text
 files. See [Not checked yet](#not-checked-yet).*
 
+**[Video: write the files (25 s)](media/mtl_export.mp4)** ·
+**[Video: what is in the files, and what happens to a file you changed (51 s)](media/mtl_files.mp4)**
+
+*Made from screenshots of Blender 5.3.1. The mouse pointer and the captions are painted in.*
+
 Contents: [Quick start](#quick-start) · [What to set in Blender](#what-to-set-in-blender) ·
 [The export options](#the-export-options) · [Holes and see-through textures](#holes-and-see-through-textures) ·
 [Files already there](#files-already-there) · [Names](#names) · [In the game](#in-the-game) ·
@@ -20,10 +25,14 @@ Try it with the [chest](examples/chest/). Copy its folder first, so that you can
 
 1. Open `chest.blend`.
 2. *File > Export > Dark Engine material files (.mtl, experimental)*.
-3. Go to the folder with the textures: `txt16` beside the model.
+3. Go to the folder with the textures: `txt16` beside the model. The browser lists only folders, so it says *No items*
+   there.
 4. Set **Maps** to **Bake**.
-5. *Write material files*. The status bar shows the progress. Esc cancels and writes nothing.
-6. Read the report: press N in the 3D view, tab *Dark BIN*.
+5. *Write material files*. The status bar shows the progress. Esc cancels, and nothing is written.
+6. Read the report: press N in the 3D view, tab *Dark BIN*. Long lines are shortened there. Make the sidebar wider, or
+   read them in an *Info* editor.
+
+![The export options, ready to write](media/mtl_dialog.png)
 
 This export writes no `.bin`. Export the model as before, with *Dark Engine Static Model (.bin)*. The `.bin` needs nothing
 special for the maps. The one exception is [glow](#glow).
@@ -86,8 +95,10 @@ example *Ambient Occlusion*, *Object* coordinates or a *Noise* node without a UV
 
 ## Holes and see-through textures
 
-If a texture has alpha, NewDark decides itself how to draw it. You can set it for each material:
-*Material Properties > Dark BIN > Alpha in .mtl*.
+If a texture has alpha, NewDark decides itself how to draw it. You can set it for each material in
+*Material Properties > Dark BIN > Alpha in .mtl*. It works with every choice of *Maps*.
+
+![Alpha in .mtl in the Material Properties](media/mtl_alpha.png)
 
 | Choice | Meaning | Use it for |
 |---|---|---|
@@ -107,11 +118,14 @@ The export never replaces a file that you changed.
 |---|---|
 | None | It is written |
 | Ours, and nobody changed it | It is replaced. The report says so if it came from another material |
-| Changed by hand, or not from us | A window asks you: **Keep** or **Overwrite with backup** |
+| Changed by hand, or not from us | The window *Write material files?* asks: **Keep** or **Overwrite with backup** |
+
+![The question before a changed file is replaced](media/mtl_question.png)
 
 - *Keep* is the default.
 - *Overwrite with backup* renames the old file to `oak.mtl.bak1` (then `.bak2` and so on) and writes the new one.
-- *OK* writes the other files too. *Cancel* writes nothing at all.
+- *OK* writes the other files too. *Cancel* or Esc writes nothing at all.
+- The window also comes up if two materials [share a texture](#names) but need different files.
 - An `oak_n.dds` counts as the same map as our `oak_n.png`, because the game would take the `.dds`.
 
 ## Names

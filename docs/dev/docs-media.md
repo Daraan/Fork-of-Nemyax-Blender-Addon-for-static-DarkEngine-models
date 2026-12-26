@@ -98,6 +98,11 @@ capture usage    "$DEMO/examples/vase/my_vase.blend" 880   # writes my_vase.bin
   `"$B53" -b --factory-startup "$DEMO/examples/chest/chest.blend" --python-exit-code 1 --python
   tools/docs_media/mtl_pictures.py -- "$OUT/mtl"`. Copy `chest_look.png` and `chest_maps.png` to `mtl_look.png` and
   `mtl_maps.png`.
+- The `.mtl` screenshots and videos use the scenarios `mtl`, `mtl_files` and `mtl_alpha` of `ui_capture.py`, with
+  `--factory-startup` and a window of 1280 x 800. They register the add-on of this repository, so the profile can be
+  empty. `mtl` needs a copy of the chest with only the three textures in `txt16`, `mtl_files` a fresh copy with
+  everything: it edits `iron.mtl`. The crops: `mtl_06.png` 0 80 1280 690, `mtl_files_15.png` 610 568 662 204,
+  `mtl_alpha_00.png` 840 300 430 296.
 - `usage` becomes the video, with `ui_clip` and `encode_clip` as above.
 - A `.blend` can hold the path of your Documents folder: the default screens have a file browser. `make_examples.py`
   overwrites it. Look for your user name in every `.blend` before you commit it. It is compressed (Zstandard).

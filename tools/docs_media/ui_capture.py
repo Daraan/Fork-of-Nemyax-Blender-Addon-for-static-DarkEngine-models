@@ -19,6 +19,10 @@ Scenarios: export  the whole way from File > Export to the selected faces of a w
            joint     the limits of a moving part (doors.blend)
            install install the zip from disk, check the File > Export entry (profile without the add-on; beside the
                    .blend only dark_bin-0.6.0.zip)
+           mtl       write the .mtl files and maps of a copy of the example chest (no maps in its txt16 yet)
+           mtl_alpha the setting "Alpha in .mtl" of a material of the chest
+           mtl_files the same folder afterwards: the files, an edit by hand, the question before it is replaced
+The mtl scenarios need no installed extension: they register the add-on of this repository.
 Writes numbered PNGs and OUTDIR/SCENARIO_timeline.json, which ui_clip.py turns into a clip.
 Exit code 1 and no timeline if the scenario failed.
 
@@ -45,6 +49,8 @@ BACK = (385, 16)
 # where the camera looks from
 EYES = {"report": (-0.45, -1.0, -0.3), "relaxed": (0.6, -1.0, 0.25), "cuts": (0.0, -1.0, 0.3),
         "shading": (0.0, -1.0, 0.3)}
+MTL_EXPORT, MTL_FOLDER, MTL_MAPS, MTL_BAKE = (420, 729), (100, 145), (1125, 160), (1120, 239)
+MTL_BACKUP, MTL_OK = (1157, 662), (940, 750)
 timeline = []
 TIMELINE = os.path.join(OUT, f"{SCENARIO}_timeline.json")
 
@@ -247,12 +253,12 @@ def properties_scenario():
     space.overlay.show_relationship_lines = space.overlay.show_floor = False
     space.overlay.show_axis_x = space.overlay.show_axis_y = False
     joint = SCENARIO == "joint"
-    obj = bpy.data.objects["@s01door" if joint else "lantern"]
+    obj = bpy.data.objects[{"joint": "@s01door", "mtl_alpha": "chest"}.get(SCENARIO, "lantern")]
     if joint:
         for o in bpy.data.objects:
             if o.parent:
                 o.rotation_euler.x = 0.6
-    else:
+    elif SCENARIO == "material":
         obj.active_material_index = obj.data.materials.find("flame")
         bpy.data.objects["vhot1"].show_name = bpy.data.objects["vhot1"].show_in_front = True
     space.region_3d.view_rotation = Vector((0.5, -1.0, 0.35)).to_track_quat("Z", "Y")
@@ -264,6 +270,9 @@ def properties_scenario():
     area("PROPERTIES").spaces.active.context = "CONSTRAINT" if joint else "MATERIAL"
     for _ in range(30):
         yield
+    if SCENARIO == "mtl_alpha":  # a new window swallows the first clicks; these would select the chest
+        for _ in range(2):
+            yield from click((480, 380))
     if not joint:  # fold the long panels, so that "Dark BIN" and "Custom Properties" show
         yield from click(SURFACE)
         yield from click(SETTINGS)
@@ -347,10 +356,140 @@ def install_scenario():
     print("[capture] install verified")
 
 
+def register_addon():
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "addon"))
+    import dark_bin
+    dark_bin.register()
+    return dark_bin.material_ui
+
+
+def mtl_prepare():
+    """The chest in Material Preview, which shows bumps and glow."""
+    bpy.context.preferences.view.show_tooltips = False
+    space = area("VIEW_3D").spaces.active
+    space.shading.type, space.overlay.show_floor = "MATERIAL", False
+    space.overlay.show_axis_x = space.overlay.show_axis_y = space.overlay.show_relationship_lines = False
+    yield from wait(30)
+    for at in ((500, 700), (500, 700)):  # a new window swallows the first clicks
+        yield from click(at)
+
+
+def mtl_folder():
+    return os.path.join(os.path.dirname(bpy.data.filepath), "txt16")
+
+
+def mtl_dialog():
+    """File > Export > Dark Engine material files, into txt16, with Bake. Up to the button."""
+    yield from press(FILE)
+    shot("File > Export", EXPORT, 0.6, True)
+    yield from press(EXPORT)
+    event("MOUSEMOVE", "NOTHING", MTL_EXPORT)
+    yield from wait()
+    shot("Dark Engine material files (.mtl, experimental)", MTL_EXPORT, 1.5, True)
+    yield from press(MTL_EXPORT)
+    space = yield from file_browser()
+    assert space.active_operator.bl_idname == "EXPORT_SCENE_OT_dark_mtl", space.active_operator.bl_idname
+    shot("Double-click the folder with the textures: txt16", MTL_FOLDER, 1.5, True)
+    space.params.directory = os.path.join(mtl_folder(), "").encode()  # simulated double clicks do not count as one
+    yield from wait(8)
+    shot("Maps decides what is written beside the .mtl files", MTL_MAPS, 1.5, True)
+    yield from press(MTL_MAPS)
+    event("MOUSEMOVE", "NOTHING", MTL_BAKE)
+    yield from wait()
+    shot("Bake works with any nodes. Copy images only takes pictures linked straight to the shader", MTL_BAKE, 2.5, True)
+    yield from press(MTL_BAKE)
+    assert space.active_operator.maps == "BAKE", space.active_operator.maps
+
+
+def mtl_done():
+    for _ in range(100):
+        if not sys.modules["dark_bin.material_ui"].PENDING:
+            break
+        yield
+    yield from wait(6)
+
+
+def mtl_scenario():
+    yield from mtl_prepare()
+    shot("The example chest: oak with a Bump node, iron with a normal map, a rune with a glow picture", FILE, 3.0, True)
+    yield from mtl_dialog()
+    shot("Write material files. It writes no .bin", EXPORT_BIN, 1.8, True)
+    yield from click(EXPORT_BIN)
+    shot("Blender bakes one material after the other", (500, 400), 1.0)
+    yield from mtl_done()
+    shot("The report is in the sidebar (N), tab Dark BIN", (900, 300), 4.0)
+    names = sorted(os.listdir(mtl_folder()))
+    assert {"oak.mtl", "oak_n.png", "oak_s.png", "iron.mtl", "iron_n.png", "rune.mtl", "rune_s.png"} <= set(names), names
+
+
+def mtl_files_scenario():
+    yield from mtl_prepare()
+    folder = mtl_folder()
+    shot("After the export the folder txt16 has new files beside the textures", (640, 400), 2.5)
+    left = area("VIEW_3D")
+    left.spaces.active.show_region_ui = False
+    with bpy.context.temp_override(window=window(), area=left):
+        bpy.ops.screen.area_split(direction="VERTICAL", factor=0.42)
+    yield
+    left, right = sorted(window().screen.areas, key=lambda a: a.x)
+    right.type = "IMAGE_EDITOR"
+    yield from wait()
+    for name, channels, caption in (
+            ("oak.png", "COLOR", "oak.png: the texture"),
+            ("oak_n.png", "COLOR", "oak_n.png: the normal map, baked from the Bump node"),
+            ("oak_s.png", "GREEN", "oak_s.png: the specular map. Its green channel is the gloss"),
+            ("rune.png", "COLOR", "rune.png: the texture"),
+            ("rune_s.png", "ALPHA", "rune_s.png: its alpha channel says where the rune glows")):
+        space = right.spaces.active
+        space.image = bpy.data.images.load(os.path.join(folder, name), check_existing=False)
+        space.display_channels = channels
+        yield
+        with bpy.context.temp_override(window=window(), area=right,
+                                       region=next(r for r in right.regions if r.type == "WINDOW")):
+            bpy.ops.image.view_all(fit_view=True)
+        yield from wait()
+        shot(caption, (930, 420), 2.2)
+    right.type = "TEXT_EDITOR"
+    path = os.path.join(folder, "iron.mtl")
+    text = right.spaces.active.text = bpy.data.texts.load(path)
+    right.spaces.active.font_size = 20
+    yield from wait()
+    shot("iron.mtl is plain text. NewDark reads it with the texture", (930, 420), 3.5)
+    line = next(ln for ln in text.lines if ln.body == "shader normal 1")
+    line.body = "shader normal 0.5"
+    yield from wait()
+    with bpy.context.temp_override(window=window(), area=right):
+        bpy.ops.text.save()
+    yield from wait()
+    shot("You may change it by hand. Here: flatter bumps", (930, 300), 3.0)
+    with bpy.context.temp_override(window=window(), area=right):
+        bpy.ops.screen.area_close()
+    yield
+    area("VIEW_3D").spaces.active.show_region_ui = True
+    yield from wait()
+    next(r for r in area("VIEW_3D").regions if r.type == "UI").active_panel_category = "Dark BIN"
+    yield from wait()
+    shot("Now export again into the same folder", FILE, 1.8, True)
+    yield from mtl_dialog()
+    shot("Write material files", EXPORT_BIN, 1.0, True)
+    yield from press(EXPORT_BIN)
+    yield from wait(6)
+    assert sys.modules["dark_bin.material_ui"].PENDING, "no question"
+    shot("The add-on sees the change and asks. Keep is the default", MTL_BACKUP, 3.5, True)
+    yield from press(MTL_BACKUP)
+    shot("Overwrite with backup renames your file to iron.mtl.bak1", MTL_OK, 2.5, True)
+    yield from press(MTL_OK)
+    yield from mtl_done()
+    shot("The report says what was written and what was renamed", (900, 300), 4.0)
+    assert os.path.exists(path + ".bak1"), os.listdir(folder)
+
+
 def steps():
     if os.path.exists(TIMELINE):  # of an earlier run: a failure must not leave it
         os.remove(TIMELINE)
-    if SCENARIO in ("material", "joint"):
+    if SCENARIO in ("material", "joint", "mtl_alpha"):
+        if SCENARIO == "mtl_alpha":
+            register_addon()
         bpy.context.preferences.view.ui_scale = 0.62
         yield
         yield from properties_scenario()
@@ -359,8 +498,10 @@ def steps():
         view.ui_scale, view.show_tooltips = 0.62, False
         view.filebrowser_display_type = view.preferences_display_type = "SCREEN"
     else:
+        if SCENARIO.startswith("mtl"):
+            register_addon()
         yield from prepare()
-    if SCENARIO in ("material", "joint"):
+    if SCENARIO in ("material", "joint", "mtl_alpha"):
         pass
     elif SCENARIO == "install":
         yield from install_scenario()
@@ -368,6 +509,10 @@ def steps():
         yield from export_scenario()
     elif SCENARIO == "usage":
         yield from usage_scenario()
+    elif SCENARIO == "mtl":
+        yield from mtl_scenario()
+    elif SCENARIO == "mtl_files":
+        yield from mtl_files_scenario()
     elif SCENARIO == "cuts":
         yield from side_by_side("undo_cuts", "Undo BSP cuts off", "on")
     elif SCENARIO == "shading":

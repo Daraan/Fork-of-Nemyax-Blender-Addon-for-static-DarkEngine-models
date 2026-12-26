@@ -53,6 +53,8 @@ Behaviour that costs time if you do not know it:
 - **Events need the timer.** Each `yield` in `tick()` lets Blender handle events and redraw. Move the pointer, yield a
   few times, press and release, then yield again before the screenshot. Menus can appear late.
 - **Tooltips** cover what you want to show: `preferences.view.show_tooltips = False`.
+- **Simulated double clicks do not count.** To open a folder in the file browser, set
+  `area("FILE_BROWSER").spaces.active.params.directory` (bytes, with a closing slash).
 - **One window only.** `preferences.view.preferences_display_type = "SCREEN"` and `filebrowser_display_type =
   "SCREEN"` open Preferences and the file browser inside the main window, so all frames have one size.
 - **The file browser's left panel lists the user's own folders.** Set

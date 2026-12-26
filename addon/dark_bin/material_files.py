@@ -3,7 +3,7 @@
 Three steps, all without a .bin export. plan() lists the files with their state: no pixels, no bake,
 quick enough for a popup. make() fills in the maps, one material per step, and can be stopped. write()
 writes, and keeps every file that is not ours unless the caller names it. What a user can get wrong
-comes back as text, not as an exception. No operator and no dialog yet; the script is
+comes back as text, not as an exception. The export dialog is material_ui.py, the script
 tools/materials/write_mtl.py. Reference: docs/dev/material-files.md. Nothing here was tried in the game.
 """
 
