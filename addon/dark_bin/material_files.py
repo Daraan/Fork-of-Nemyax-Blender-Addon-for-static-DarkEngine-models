@@ -66,6 +66,7 @@ ABSENT = "dark_mtl_absent"
 WRITTEN, FOR = ": written by the Blender add-on dark_bin (experimental)", " for texture "
 
 
+IN_USE, ONLY_COPY = "used by material ", "imported map, maybe the only copy"
 CHANGED_BY_HAND = "changed by hand, or not made by this add-on"
 BAKE_IT = ". Set Maps to Bake to include it"  # for inputs that Copy images cannot take
 
@@ -151,11 +152,11 @@ def left_out(old, new):
     return ", ".join(lost) or ("shader lines" if ".ifdef hwtl" in old and ".ifdef hwtl" not in new else "")
 
 
-def state(directory, name, base, material, data=None, came_in=False, imported=()):
+def state(directory, name, base, material, data=None, came_in=False, used={}):
     """(state, why it is FOREIGN or who had an OURS file written, existing files that write() has to
     replace or rename for this one). base: the texture, material: label() of the material that wants the
     file now. Without data IDENTICAL counts as OURS. came_in: the material was imported from an .mtl, which may
-    be the only place where the lines are that it lost. imported: imported_files(). Without data one of these is
+    be the only place where the lines are that it lost. used: used_files(). Without data one of these is
     FOREIGN, because only its pixels tell whether it would change."""
     stem, ext = os.path.splitext(name.lower())
     # the game takes the first extension it finds: a wood_n.dds would hide our wood_n.png
@@ -163,21 +164,23 @@ def state(directory, name, base, material, data=None, came_in=False, imported=()
     old = sorted(f for f in os.listdir(directory) if f.lower() in same)
     if not old:
         return NEW, "", old
+    why = used.get(place(directory, name)) if ext != ".mtl" else None
+    if why:
+        why += ". No change if the pixels are equal. Keep also keeps the .mtl"
     if [f.lower() for f in old] != [name.lower()]:
-        return FOREIGN, "the same map with another extension", old
+        return FOREIGN, why or "the same map with another extension", old
     with open(os.path.join(directory, old[0]), "rb") as f:
         there = f.read()
     if there == data:
         return IDENTICAL, "", old
+    if why and (data is None or pixels_at(there) < 0 or there[pixels_at(there):] != data[pixels_at(data):]):
+        return FOREIGN, why, old
     ours = owner(name, there)
     if ours is None:
         return FOREIGN, CHANGED_BY_HAND, old
     who, texture = ours
     if texture and texture.lower() != base.lower():  # somebody copied and renamed it
         return FOREIGN, f"written for texture {texture}", old
-    if ext != ".mtl" and place(directory, name) in imported and (
-            data is None or there[pixels_at(there):] != data[pixels_at(data):]):
-        return FOREIGN, "imported map, maybe the only copy. Only replaced if its pixels change", old
     lost = left_out(there, data) if came_in and data and ext == ".mtl" else ""
     if lost:
         return FOREIGN, f"this export would leave out its {lost}", old
@@ -458,33 +461,20 @@ def place_of(image):
     return place(folder, name) if name.lower().endswith(IMAGE_EXTS) else None
 
 
-def shown_files():
-    """{place(): [(material, image)]} of all pictures that the materials of the .blend show."""
-    found = {}
+def used_files():
+    """{place(): why our map should not just replace this file}: the pictures that the materials of the .blend show,
+    because the next run would read our map as the source, and all imported maps."""
+    users, used = {}, {place_of(i): ONLY_COPY for i in bpy.data.images if i.get(IMPORTED)}
     for m in bpy.data.materials:
         outputs = [n for n in m.node_tree.nodes if n.bl_idname == "ShaderNodeOutputMaterial"] if m.node_tree else []
-        for image in {n.image for n in upstream([s for o in outputs for s in map(source, o.inputs) if s])
-                      if getattr(n, "image", None)} if m.users else ():
-            found.setdefault(place_of(image), []).append((m.name, image.name))
-    found.pop(None, None)
-    return found
-
-
-def imported_files():
-    """place() of all imported maps, also of those that no material shows any more."""
-    return {place_of(image) for image in bpy.data.images if image.get(IMPORTED)}
-
-
-def check_sources(m, r, directory, shown):
-    """Raises Unusable if a map of this Recipe would replace a picture that a material of the .blend shows,
-    also one that this export leaves out: the next run would read our map as the source."""
-    for name, what in zip(r.maps, r.kinds):
-        users = sorted(shown.get(place(directory, name), []), key=lambda x: (x[0] != m.name, x))
-        if users:
-            who, image = users[0]
-            image = f"its source image {image}" if who == m.name else f"{image}, the source image of material {who},"
-            raise Unusable(f"{image} is the file that the {what} map would replace."
-                           " Save it under another name or in another folder, and link that file")
+        for at in {place_of(getattr(n, "image", None)) for n in upstream(
+                [s for o in outputs for s in map(source, o.inputs) if s])} if m.users else ():
+            users.setdefault(at, []).append(m.name)
+    for at, names in users.items():
+        more = f" and {len(names) - 2} more" if len(names) > 2 else ""
+        used[at] = f"{IN_USE}{', '.join(names[:2])}{more}, which would then show the new map"
+    used.pop(None, None)
+    return used
 
 
 def linked_images(linked, normal, base, notes):
@@ -769,7 +759,6 @@ class Recipe:
     """What a material needs, found out without reading pixels."""
     text: str = ""
     maps: list = field(default_factory=list)  # file names
-    kinds: list = field(default_factory=list)  # normal, specular, as maps
     inputs: dict = field(default_factory=dict)  # input: Image Texture node (IMAGES) or socket (BAKE)
     normal: object = None  # the socket behind Normal
     size: tuple = ()
@@ -793,8 +782,8 @@ def stem_in(directory, image):
     return stem if where and where == place(directory, stem + ".x") and re.fullmatch(r"[\w\-.]+", stem, re.ASCII) else None
 
 
-def recipe(m, base, directory, o, shown, notes):
-    """The Recipe of a material. Raises Unusable. shown: shown_files()."""
+def recipe(m, base, directory, o, notes):
+    """The Recipe of a material. Raises Unusable."""
     r, flags, shader = Recipe(), flag_lines(o), []
     flags += kept_lines(m, flags, False)[0]
     bsdf = export_bin._surface_shader(m) if o["maps"] != "FLAGS" else None
@@ -858,11 +847,10 @@ def recipe(m, base, directory, o, shown, notes):
                 r.size = tuple(tex.image.size) if tex and tex.image.size[0] else (DEFAULT_SIZE,) * 2
             check_size(r.size)
         mapped.update({k: (1.0, 1.0) for k, _ in CHANNELS if k in r.inputs})
-        r.kinds = [k for k, need in (("normal", "Normal" in r.inputs or "normal" in r.whole),
-                                     ("specular", mapped and "specular" not in stems)) if need]
-        r.maps = [f"{base}_{k[0]}.png" for k in r.kinds]
-        stems.update({k: f"{base}_{k[0]}" for k in r.kinds})
-        check_sources(m, r, directory, shown)
+        kinds = [k for k, need in (("normal", "Normal" in r.inputs or "normal" in r.whole),
+                                   ("specular", mapped and "specular" not in stems)) if need]
+        r.maps = [f"{base}_{k[0]}.png" for k in kinds]
+        stems.update({k: f"{base}_{k[0]}" for k in kinds})
         if "normal" in stems:
             notes.append(f"Bump direction {'As in Blender' if o['green'] == 'UP' else 'Inverted'} (green points"
                          f" {o['green'].lower()}). Which way the game needs is not tested")
@@ -1010,7 +998,7 @@ def plan(directory, materials, objs=(), per_material=None, **options):
     bases = base_names(raw[m] for m in materials)  # as one .bin with these materials has them
     names = {m: bases.get(n) or base_names([n])[n] for m, n in raw.items()}
     there = {os.path.splitext(f.lower())[0] for f in os.listdir(p.directory) if f.lower().endswith(IMAGE_EXTS)}
-    done, shown, imported = {}, shown_files(), imported_files()  # done: {base name: (Texture, needs())}
+    done, used = {}, used_files()  # done: {base name: (Texture, needs())}
     for m in materials:
         base, o = names[m], {**common, **per_material.get(m.name, {})}
         t = Texture(m.name, base, key=key(m), texture=raw[m], came_in=bool(m.get(IMPORTED)))
@@ -1019,7 +1007,7 @@ def plan(directory, materials, objs=(), per_material=None, **options):
         try:
             if not base or re.search(r'[\\/:*?"<>|]', base):
                 raise Unusable("its texture name cannot be a file name. Use plain letters and digits")
-            r = recipe(m, base, p.directory, o, shown, t.notes)
+            r = recipe(m, base, p.directory, o, t.notes)
             maps = {os.path.splitext(f)[0].lower() for f in r.maps}
             taken = sorted(names[x] for x in names if names[x].lower() in maps)
             if taken:
@@ -1037,13 +1025,13 @@ def plan(directory, materials, objs=(), per_material=None, **options):
                 t.notes = [f"the same files as for material {first.material}"]
                 continue
             text = r.text.encode("ascii")
-            t.files = [File(n, *state(p.directory, n, base, label(m.name), data, t.came_in, imported), data)
+            t.files = [File(n, *state(p.directory, n, base, label(m.name), data, t.came_in, used), data)
                        for n, data in (*((n, None) for n in r.maps), (base + ".mtl", text))]
             done[base.lower()] = t, mine  # not before state(): an unreadable file is an error for each material
             for x in names:
                 if x not in materials and names[x].lower() == base.lower():
                     try:
-                        other = difference(mine, needs(x, recipe(x, base, p.directory, common, shown, []), common))
+                        other = difference(mine, needs(x, recipe(x, base, p.directory, common, []), common))
                         other = other and f"needs another .mtl: {other}"
                     except Nothing:
                         other = "gets this .mtl too"
@@ -1080,20 +1068,20 @@ def make(p):
     """Fills in the maps of a Plan: a generator that yields (number done, number of materials, name of
     the next material) before each one. To cancel, stop asking: nothing was written, and Blender's data
     is as before. A material that changed or fails gets Texture.error."""
-    todo, shown, imported = [t for t in p.textures if t.files], shown_files(), imported_files()
+    todo, used = [t for t in p.textures if t.files], used_files()
     for i, t in enumerate(todo):
         yield i, len(todo), t.material
         m, o, notes = bpy.data.materials.get(t.key), p.options[t.key], []
         try:
             if m is None or texture_name(m, o) != t.texture:
                 raise Unusable("the material or its texture was renamed or removed since the list was made")
-            r = recipe(m, t.base, p.directory, o, shown, [])
+            r = recipe(m, t.base, p.directory, o, [])
             if needs(m, r, o) != t.needs:
                 raise Unusable(CHANGED)
             objs = [x for x in map(bpy.data.objects.get, p.objs) if x]
             data = map_files(m, t.base, r, objs, o, notes)
             data[t.base + ".mtl"] = r.text.encode("ascii")
-            t.files = [File(n, *state(p.directory, n, t.base, label(m.name), d, t.came_in, imported), d) for n, d in data.items()]
+            t.files = [File(n, *state(p.directory, n, t.base, label(m.name), d, t.came_in, used), d) for n, d in data.items()]
             t.notes += notes
         except Unusable as e:
             t.files, t.error = [], str(e)
@@ -1106,7 +1094,7 @@ def make(p):
             m, o = bpy.data.materials.get(t.key), p.options[t.key]
             t.error = next((x.error for x in todo if x.base.lower() == t.base.lower()), "")  # no files to share then
             try:
-                if m is None or texture_name(m, o) != t.texture or needs(m, recipe(m, t.base, p.directory, o, shown, []), o) != t.needs:
+                if m is None or texture_name(m, o) != t.texture or needs(m, recipe(m, t.base, p.directory, o, []), o) != t.needs:
                     raise Unusable(CHANGED)
             except Unusable as e:
                 t.error = str(e)
@@ -1146,7 +1134,7 @@ def write(p, backup=()):
     problems start with "error: " or "warning: "."""
     if p.error:
         return [f"error: {p.error}"]
-    lines, backup, imported = [], {n.lower() for n in backup}, imported_files()
+    lines, backup, used = [], {n.lower() for n in backup}, used_files()
     for t in p.textures:
         if t.error:
             lines.append(f"error: {t.material}: {t.error}")
@@ -1157,11 +1145,22 @@ def write(p, backup=()):
         if any(f.data is None for f in t.files):
             lines.append(f"error: {t.material}: its maps are not made yet, nothing written")
             continue
+        try:  # a map in use that is kept: the new .mtl would not fit it, so all files of the material stay
+            held = [(f.name, why, old) for f in t.files if place(p.directory, f.name) in used and not f.name.endswith(".mtl")
+                    and f.name.lower() not in backup
+                    for now, why, old in [state(p.directory, f.name, t.base, label(t.material), f.data, t.came_in, used)] if now == FOREIGN]
+        except OSError as e:
+            lines.append(f"error: {t.material}: nothing written: {os_error(e)}")
+            continue
+        if held:
+            lines += [f"warning: {name}: not written, kept {', '.join(old)} ({why})" for name, why, old in held]
+            lines.append(f"warning: {t.material}: nothing written, because {', '.join(name for name, *_ in held)} was kept")
+            continue
         wrote, kept = [], []
         for f in t.files:
             stem, is_mtl = os.path.splitext(f.name)[0], f.name.endswith(".mtl")
             try:
-                now, why, old = state(p.directory, f.name, t.base, label(t.material), f.data, t.came_in, imported)
+                now, why, old = state(p.directory, f.name, t.base, label(t.material), f.data, t.came_in, used)
                 if now == IDENTICAL:
                     lines.append(f"{f.name}: already up to date")
                 elif now == FOREIGN and f.name.lower() not in backup:

@@ -113,7 +113,7 @@ checksum and the texture name: in the first two lines of a `.mtl`, in a text chu
 | `NEW` | not there | writes |
 | `IDENTICAL` | the same bytes | leaves it |
 | `OURS` | we wrote it for this texture and nobody changed it | replaces it |
-| `FOREIGN` | edited by hand, from somebody else, written for another texture, the same map with another extension, or see [Export after an import](#export-after-an-import) | keeps it. If named in `backup`: renames it to `.bak1`, `.bak2` … and writes the new one |
+| `FOREIGN` | edited by hand, from somebody else, written for another texture, the same map with another extension, a picture that a material in Blender uses, or see [Export after an import](#export-after-an-import) | keeps it. If named in `backup`: renames it to `.bak1`, `.bak2` … and writes the new one |
 
 - The decision is per file. A hand-tuned `.mtl` stays while its maps are renewed. If the kept `.mtl` does not name a
   new map, a warning says so. The other way round too: a new `.mtl` that uses a map we did not make.
@@ -133,10 +133,15 @@ the next run would read our map as the source.
 
 - A finished normal map with the right green direction is used as it is: only the `.mtl` is written (`IMAGES`).
   It must be saved: the game reads the file, not what Blender holds.
-- In all other cases (a roughness image `brick_s.png`, another green direction, `BAKE`) the material is refused. Save
-  the source under another name or in another folder.
-- This counts for every material of the `.blend` that shows the picture, and also if this export leaves the picture out,
-  for example for its Color Space.
+- In all other cases (a roughness image `brick_s.png`, another green direction, `BAKE`) the file counts as `FOREIGN`: the
+  window asks, and a script keeps it (user decision: warn and ask, do not refuse).
+- **Keep** keeps all files of that material, also the `.mtl`: a new `.mtl` would not fit the old map.
+- **Overwrite with backup** renames the source to `.bak1`. The material in Blender still points to the old name, so it shows
+  our map after a reload, and the next export would take that as the source. The window says so.
+- This counts for every material of the `.blend` that shows the picture (`used_files()`), and also if this export leaves the
+  picture out, for example for its Color Space.
+- The window comes before the maps are made, so it asks for each such file. `write()` leaves a file alone whose pixels are
+  the same, whatever the answer.
 
 ## Import
 
@@ -188,13 +193,11 @@ glow that means every change of the *Mix* and *Power* nodes. A *UV Map* node cha
 if it names the map that is used anyway. Another UV map or a *Mapping* node does.
 
 An export into the folder where the maps lie leaves them alone and writes only the `.mtl`. If a map would have to change there
-(other green direction, another picture on one input), the material is refused, as for any
+(other green direction, another picture on one input), the window asks, as for any
 [source image](#a-source-image-where-the-map-would-go).
 
-If no material shows the imported map any more, its file counts as `FOREIGN`, because it may be the only copy: the window asks,
-and a script keeps it. The import marks the image and gives it a *Fake User* for that. The window comes before the maps are
-made, so it asks for each such map; `write()` then leaves a file alone whose pixels are the same. To end the questions, delete
-the image in Blender. The protection needs the image at its place: it ends if the image is packed (then the pixels are in the
+It also asks if no material shows the imported map any more, because its file may be the only copy. The import marks the image
+and gives it a *Fake User* for that. To end the questions, delete the image in Blender. The protection needs the image at its place: it ends if the image is packed (then the pixels are in the
 `.blend`) or gets another path, and there is none for a map that was missing at the import.
 
 **A map that cannot be read:** if the file behind an *Image Texture* node is gone, the material is refused and the file is
@@ -273,7 +276,7 @@ Each has a test. If you change one of these on purpose, ask the user first.
 | A file is whole or not there, the `.mtl` comes last | A `.mtl` must not name a map that is missing | block "failed writes" |
 | The user's scene, selection, mode and `bpy.data` stay as they are | The export runs in the middle of their work | "scene, mode, selection, node trees and bpy.data as before" |
 | The names are those of a real `.bin` export | The game looks for `<texture name>.mtl` | block "the names in a real .bin" |
-| A source image of any material is never overwritten by our map | The next run would read our map as its source | blocks "a source image that lies where our map goes" and "a source is safe also where" |
+| A source image of any material is never overwritten by our map without a question, and *Keep* keeps the `.mtl` with it | The next run would read our map as its source | blocks "a source image that lies where our map goes" and "a source is safe also where" |
 | "The same files" is only said if it is true | The second material would silently get the wrong maps | block "two materials with one texture" |
 | The green direction is named in the `.mtl` and noted in the report | It is **untested** | "a DirectX image is turned for UP" |
 | What a user can get wrong comes back as text | An exception would hide the report of the other materials | checks on `error` |
