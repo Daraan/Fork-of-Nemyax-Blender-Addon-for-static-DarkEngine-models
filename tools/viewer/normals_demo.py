@@ -25,7 +25,7 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 # name of the .bin and of its collection: export option "Shading", label in the picture
 VARIANTS = {
     "flat": ("FLAT", "flat"),
-    "smooth": ("SMOOTH", "smooth, no sharp"),
+    "smooth": ("SMOOTH", "all smooth"),
     "sharp": ("SMOOTH", "smooth + sharp edges"),
     "custom": ("BLENDER", "custom normals"),
     "mixed": ("SMOOTH", "per material"),
@@ -42,7 +42,8 @@ Only the light normals differ. The shape is the same in all of them.
 ## Open
 
 1. Unpack the whole zip. The textures must stay beside the `.bin` files.
-2. Drag a `.bin` onto `View.exe`, or run `View.exe full\\path\\flat.bin`. View.exe is not included.
+2. Run `View.exe full\\path\\flat.bin` (dragging the file onto `View.exe` should do the same; not tried).
+   View.exe is not included.
 3. To switch between all five in one window, run in this folder:
    `PATH\\View.exe flat.bin smooth.bin sharp.bin custom.bin mixed.bin` and press `h`.
 
@@ -64,14 +65,14 @@ Only the light normals differ. The shape is the same in all of them.
 | `flat.bin` | Shading: Flat | every face has one brightness: wide facets, all edges visible |
 | `smooth.bin` | Shading: Smooth, no sharp edges | round shapes look round: thin bands run across the faces. Box and slab look puffy, their flat sides are shaded |
 | `sharp.bin` | Shading: Smooth, edges over 40 degrees marked sharp, one ring on the sphere | cylinder side round (thin bands) with crisp rims; crease on the sphere; flat large faces on box and slab, soft chamfers at the box corners |
-| `custom.bin` | Shading: From Blender | box and cylinder: flat sides with rounded-looking edges (Weighted Normal modifier). Slab: looks domed, but is flat. Sphere: lit like a box, but is round |
+| `custom.bin` | Shading: From Blender | Weighted Normal modifier: box with flat faces and rounded-looking edges, cylinder with a soft rim. Slab: looks domed, but is flat. Sphere: lit like a box, but is round |
 | `mixed.bin` | Shading: Smooth; per material: gold = Flat, grey = follow, blue = From Blender | flat gold half beside smooth grey half on cylinder and sphere; blue box and slab keep their custom normals |
 
 ## What View.exe shows, and what it does not
 
 - It lights each corner from the file's normal and blends across the face (Gouraud). Seen, and read in its code.
-- No Phong (no light computed per pixel) and no highlights. Flat, Gouraud and Phong are only names in Blender's
-  material setting: Gouraud and Phong export byte-identical files.
+- No Phong (no light computed per pixel) and no highlights. In the material setting, *Gouraud* and *Phong* are
+  two names for the same file: they export identical bytes. *Flat* does change the file.
 - One directional light and 16 brightness steps in 256 colours, so gentle gradients show bands. The bands are
   the viewer's, not the file's.
 - The silhouette never changes: normals only change light.
@@ -354,7 +355,7 @@ def pictures(viewer_exe, folder, work):
     os.makedirs(elsewhere)
     shutil.copyfile(viewer_exe, os.path.join(exe_folder, "View.exe"))
     api = shots.windows_api()
-    found = {}
+    found, unlit = {}, {}
     for variant in VARIANTS:
         viewer = shots.Viewer(api, exe_folder, os.path.join(folder, variant + ".bin"), cwd=elsewhere)
         try:
@@ -362,15 +363,19 @@ def pictures(viewer_exe, folder, work):
             opened = viewer.picture()
             press(viewer, "1", 3)
             hard = viewer.picture()
+            press(viewer, "7")
+            unlit[variant] = viewer.picture()
         finally:
             viewer.close()
         colours = {row[i:i + 3] for row in opened for i in range(0, len(row), 3)}
         assert len(colours) < 80, f"{variant}: {len(colours)} colours, a texture was not read"
         assert hard != opened, "key 1 did not change the light"
         found[variant] = opened, hard
-    # one window, all five files, key h
-    viewer = shots.Viewer(api, exe_folder, os.path.join(folder, "flat.bin"), cwd=elsewhere,
-                          more=[os.path.join(folder, v + ".bin") for v in list(VARIANTS)[1:]])
+    for variant in ("smooth", "sharp", "custom"):  # light off: only the normals differed
+        assert shots.changed(unlit[variant], unlit["flat"]) < 20, f"key 7: {variant} still differs from flat"
+    # one window, all five files, key h: started in the folder with bare names, as the README says
+    names = [v + ".bin" for v in VARIANTS]
+    viewer = shots.Viewer(api, exe_folder, names[0], cwd=folder, more=names[1:])
     try:
         viewer.wait()
         for number, variant in enumerate(VARIANTS):
