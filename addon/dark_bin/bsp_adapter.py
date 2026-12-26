@@ -263,8 +263,6 @@ PLAIN = {
     "T_JUNCTION": ("{n} corners made by cuts lie inside an edge of another face", "T-junctions"),
     "REPAIRED": ("{n} warped or non-convex faces were split into triangles on a copy (your mesh is not"
                  " changed)", "repaired faces"),
-    "EPSILON_BAND": (None, "faces maybe in the wrong order"),
-    "ORDER_RELAXED": (None, "faces maybe in the wrong order"),
 }
 
 ONE = [("faces are", "face is"), ("faces have", "face has"), ("faces were", "face was"), ("pieces", "piece"),
@@ -329,6 +327,12 @@ def messages(report):
             code, msg, polys = e.get("code"), e.get("msg", ""), list(e.get("polys", []))
             text, noun = PLAIN.get(code, (None, None))
             n = re.search(r"\d+", msg)
+            if e.get("names"):  # "subobject(s) [1, 2]: ..." from the core: the names, not the numbers
+                msg = (f"subobject{'s' if len(e['names']) > 1 else ''} {', '.join(e['names'])}:"
+                       + msg.partition(":")[2])
+            elif code == "EPSILON_BAND" and re.match(r"\d+ pair\(s\) of faces may be drawn", msg):
+                msg = f"{n[0]} face pairs may be drawn in the wrong order next to warped faces"
+            msg = re.sub(r"\b(\w+)\(s\)", r"\1" if n and n[0] == "1" else r"\1s", msg)
             if code == "ORDER_RELAXED":
                 text = relaxed_plain(report) or msg
             elif text:
@@ -341,7 +345,7 @@ def messages(report):
                             else "to reduce: Not quite flat faces > Better order")
                 text += f". {hint[:1].upper() + hint[1:]}" if hint else ""
             out.append({"level": level(e, kind, report), "text": text, "polys": polys,
-                        "button": f"Select {noun or code} ({len(polys)})"})
+                        "button": f"Select {noun or 'these faces'} ({len(polys)})"})
     return sorted(out, key=lambda m: ("ERROR", "WARNING", "INFO").index(m["level"]))
 
 
@@ -411,7 +415,7 @@ def report_lines(report, summary=None):
         if report.get(key):
             lines.append(report[key])
     if report and not report.get("built", True):
-        lines.append("not built: fix the errors below")
+        lines.append("not built: fix the errors in this report")
     if "wall_ms" in report:
         lines.append(f"runtime: {report['wall_ms']:.0f} ms (strategy {report.get('strategy_used', '?')},"
                      f" mode {report.get('mode', '?')}"

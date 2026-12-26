@@ -140,8 +140,8 @@ All options are in the [add-on reference](../dev/addon.md#export-dialog).
 - The technical lines come last.
 - "Corners made by cuts lie inside an edge of another face" (`T_JUNCTION`) and "pieces left by cuts are very thin"
   (`SLIVER`) are common after cuts and usually harmless.
-- "Faces maybe in the wrong order" next to slightly warped faces (`EPSILON_BAND`): the order is right only up to their
-  warp. To reduce it, choose *Not quite flat faces* > *Better order*, or lower *Planarity tolerance* (0 = exact).
+- "Face pairs may be drawn in the wrong order next to warped faces" (`EPSILON_BAND`): the order is right only up to
+  their warp. To reduce it, choose *Not quite flat faces* > *Better order*, or lower *Planarity tolerance* (0 = exact).
 - [What the other messages mean](../dev/addon.md#report-and-warnings)
 
 Keep the file name at 15 characters or less, without the extension. DromEd does not load longer names.
@@ -251,7 +251,8 @@ A part that turns or slides is its own object and a child of the main object.
 An imported part has its number in the custom property `dark_joint`. That property wins over the name.
 
 **Tip:** put a door on the front or back of its frame, not inside it. A door that turns inside the frame gives the
-warning `SUBOBJECT_MOTION`: the order is then only right in some positions, for example closed.
+warning that the joint's sweep runs into a face of the parent (`SUBOBJECT_MOTION`): the order is then only right in
+some positions, for example closed.
 
 ## Vhots
 

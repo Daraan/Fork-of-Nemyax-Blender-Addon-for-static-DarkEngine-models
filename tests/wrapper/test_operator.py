@@ -268,6 +268,18 @@ msgs = adapter.messages({"warnings": [{"code": "SLIVER", "polys": [1], "msg": "1
                                       {"code": "SUBOBJECT_ORDER", "polys": [2], "msg": "a child"}]})
 check([m["level"] for m in msgs] == ["WARNING", "INFO"] and msgs[1]["button"] == "Select thin pieces (1)",
       f"INFO after the warnings, still with a Select button: {msgs}")
+msgs = adapter.messages({"warp_band": 1.0, "warnings": [
+    {"code": "SUBOBJECT_MOTION", "polys": [4], "subobjects": [1, 2], "names": ["@s01lever", "@s06arm"],
+     "msg": "subobject(s) [1, 2]: the joint's sweep runs into a face of the parent"},
+    {"code": "EPSILON_BAND", "polys": [5, 6], "msg": "13995 pair(s) of faces may be drawn in the wrong order,"
+     " seen from some side: warped faces were kept, and the order is right only up to their warp"},
+    {"code": "SUBOBJECT_ORDER", "polys": [], "msg": "1 pair(s) of faces in two subobjects are drawn wrong"}]})
+check([m["text"] for m in msgs] == [
+    "Subobjects @s01lever, @s06arm: the joint's sweep runs into a face of the parent",
+    "13995 face pairs may be drawn in the wrong order next to warped faces. To reduce: Not quite flat faces"
+    " > Better order", "1 pair of faces in two subobjects are drawn wrong"]
+      and [m["button"] for m in msgs[:2]] == ["Select these faces (1)", "Select these faces (2)"],
+      f"plain words: names, not numbers or codes; no (s): {msgs}")
 result, path, calls = ladder("cube_opaque", [lambda rep: rep.update(ok=False, errors=[
     {"code": "NODE_BUDGET", "polys": [], "msg": "70000/65535 bytes"}]), relaxed(2)])
 check(result == {"FINISHED"} and calls == [{}, STEP2], f"NODE_BUDGET: retried {calls}")
