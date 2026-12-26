@@ -390,6 +390,7 @@ as a fatal error, or as a plain message if it is a warning.
 | `DEGENERATE` | Fewer than 3 corners, fewer than 3 distinct positions, two consecutive corners at one position, or near-zero area. | false | not by triangulation: dissolve or delete the face. Triangulating a non-convex face can itself produce zero-area triangles, so this code can appear on the second call. |
 | `NON_FINITE` | NaN or infinity in vertices, planes, spheres or anchors. `polys` lists the polygons that touch them. | false | none |
 | `PLANE_MISMATCH` | The `poly_planes` entry is wrong for a face that is itself flat enough: not unit length, facing against the winding, or the vertices fail the test of 8.1 against it while they pass against the face's own Newell plane. A wrapper bug. | false | none |
+| `PIECES_MISMATCH` | The pieces of these faces do not add up to the face: their area, seen along the face's normal, is not the face's (allowed: 1e-4 of it, and the f32 rounding of cut vertices). Pieces overlap or a part is missing. A bug in the core; checked on every build. | true | none, report it |
 | `TOO_MANY_CORNERS` | A polygon has more than 255 corners. On an input polygon: not built. On a fragment (a cut can add one corner): built. | either | none |
 | `MODE_UNSUPPORTED` | `mode = "partial"` with `own_lists = "untrusted"` (5.4). | false | none |
 | `PGON_BUDGET` | Polygon bytes over `pgon_limit`. `msg` says if the input was already over before any cut. | true | none |
@@ -1337,6 +1338,12 @@ whatever A is. What it gives:
   proof: `internal.uncuttable` counts the cases where it fails, and is 0 on every model measured.
 - Cut vertices lie on real edges. A fragment is never further off the plane than its source, so
   it inherits the source's plane and dev, and nothing is tested again.
+- The two pieces of a cut share one chord. Where several vertices of the outline are in the
+  band between the two sides, only the one nearest the plane joins both pieces. Until
+  2026-12-26 all of them did. For a flat face they lie on one line, so nothing showed; the
+  pieces of a warped face overlapped (found with View.exe: 11 pairs on the sphere below, 2.6 %
+  of its surface, under this rule; a few pairs in some builds under the old rule too).
+  `PIECES_MISMATCH` (3.3) now checks every build.
 
 There is no rule for faces that touch. A neighbour that shares a corner of A lying off A's plane
 is cut by A's plane like any other face (if it is flat), or counts as on it (if that corner is
@@ -1347,8 +1354,9 @@ within its own warp). Tried and dropped, measured on the sphere below:
 - The old band kept at the shared corners only, fading along the edges. 60 views: wrong pairs
   124 -> 106, cuts 107 -> 186. (This rule in the same 60 views: 44 pairs.)
 - No slack even for the polygon's own warp, except on its own plane: a saddle then cannot be
-  cut by a plane almost parallel to it. 544 cuts instead of 280 and the same picture (200 views:
-  0.016 % / 0.025 % of the pixels, against 0.018 % / 0.025 %).
+  cut by a plane almost parallel to it. 544 cuts instead of 279 and the same picture (200 views:
+  0.016 % / 0.025 % of the pixels, against 0.017 % / 0.024 %; the 544-cut build was measured
+  before the overlap fix below).
 
 **The price.** A warped face B is ordered and cut as the flat polygon on its stored plane. Its
 real surface is up to dev(B) away from that.
@@ -1365,11 +1373,11 @@ real surface is up to dev(B) away from that.
 
   | | old rule | this rule |
   |---|---|---|
-  | pixels that show a farther face | 0.080 % / 0.077 % | 0.018 % / 0.025 % |
-  | wrong pairs seen | 248 / 256 | 107 / 119 |
+  | pixels that show a farther face | 0.080 % / 0.077 % | 0.017 % / 0.024 % |
+  | wrong pairs seen | 248 / 256 | 103 / 115 |
   | of them two flat faces (winding) | 12 | 0 |
-  | cuts | 107 | 280 |
-  | polygon / node bytes | 10113 / 3616 | 16394 / 6662 |
+  | cuts | 107 | 279 |
+  | polygon / node bytes | 10113 / 3616 | 16309 / 6610 |
 
   The same sphere with warps inside the default 0.01: 31 / 58 pixels before, 2 / 2 now. So
   there is no safe value of `planar_tol` above 0, only smaller errors.
@@ -1395,8 +1403,8 @@ the self-check.
 - Every such pair has at least one warped face: two flat faces are judged the same in both
   passes.
 - The number is an upper count: every pair an eye could see wrong if each face were flat on its
-  stored plane, however thin the strip. On the sphere above it names 2934 pairs and 186 of 190
-  faces (old rule: 3336 and 188); the simulation showed 107 to 119 pairs in 200 views.
+  stored plane, however thin the strip. On the sphere above it names 2907 pairs and 186 of 190
+  faces (old rule: 3336 and 188); the simulation showed 103 to 115 pairs in 200 views.
 - For a warped face the stored plane is only near the surface, so pairs with a warped face can
   be missing or too many. Zero pairs is no proof.
 - `self_check.epsilon_band`, `self_check.hard` and `ok` are as before. The file is written.
