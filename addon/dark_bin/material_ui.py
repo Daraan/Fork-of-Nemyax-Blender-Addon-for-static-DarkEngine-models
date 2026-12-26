@@ -15,10 +15,10 @@ from . import material_files as mf
 
 PENDING = {}  # the plan between the operators: plan, backup. Cancel = clear it, never write()
 
-ALPHAS = (("AUTO", "Auto", "Not written: the game decides from the texture"),
-          ("OPAQUE", "Opaque", "force_opaque: the texture's alpha is ignored"),
-          ("ALPHA_KEY", "Alpha test", "force_alpha_key: each pixel solid or a hole"),
-          ("FULL_ALPHA", "Blended", "force_full_alpha: the texture's alpha blends"))
+ALPHAS = (("AUTO", "Auto", "No alpha flag in the .mtl"),
+          ("OPAQUE", "Opaque", "Writes force_opaque"),
+          ("ALPHA_KEY", "Alpha test", "Writes force_alpha_key"),
+          ("FULL_ALPHA", "Blended", "Writes force_full_alpha"))
 
 
 def options_of(op):
@@ -163,7 +163,9 @@ class DARKBIN_OT_mtl_confirm(bpy.types.Operator):
             row.label(text=item.name)
             row.prop_enum(item, "choice", "KEEP")
             row.prop_enum(item, "choice", "BACKUP")  # expand=True loses the labels in a popup
-            col.label(text=f"    {item.why}" + (f" (replaces {item.old})" if item.old != item.name else ""))
+            why = item.why + (f" (replaces {item.old})" if item.old and item.old != item.name else "")
+            for part in textwrap.wrap(why, 80):
+                col.label(text=part, icon='BLANK1')
         col.label(text="OK writes the other files. Cancel writes nothing.")
 
     def execute(self, context):
@@ -187,17 +189,18 @@ class DARKBIN_OT_mtl_run(bpy.types.Operator):
     def invoke(self, context, event):
         if "plan" not in PENDING:
             return {'CANCELLED'}
-        self.steps = mf.make(PENDING["plan"])
+        # its own copy: a second export started between two steps replaces PENDING
+        self.plan, self.backup = PENDING["plan"], PENDING.get("backup", set())
+        self.steps = mf.make(self.plan)
         wm = context.window_manager
         self.timer = wm.event_timer_add(0.05, window=context.window)
         wm.modal_handler_add(self)
-        wm.progress_begin(0, max(1, len(PENDING["plan"].textures)))
+        wm.progress_begin(0, max(1, len(self.plan.textures)))
         return {'RUNNING_MODAL'}
 
     def modal(self, context, event):
         if event.type == 'ESC':
             self.end(context)
-            PENDING.clear()
             self.report({'INFO'}, "Material files: cancelled, nothing written")
             return {'CANCELLED'}
         if event.type != 'TIMER':
@@ -206,13 +209,14 @@ class DARKBIN_OT_mtl_run(bpy.types.Operator):
             done, total, name = next(self.steps)  # makes the previous material: Blender waits here
         except StopIteration:
             self.end(context)
-            p, backup = PENDING.pop("plan"), PENDING.pop("backup", set())
-            return finish(self, p, backup)
+            return finish(self, self.plan, self.backup)
         context.window_manager.progress_update(done)
         context.workspace.status_text_set(f"Material files: {name} ({done + 1}/{total}). Esc cancels")
         return {'RUNNING_MODAL'}
 
     def end(self, context):
+        if PENDING.get("plan") is self.plan:
+            PENDING.clear()
         context.window_manager.event_timer_remove(self.timer)
         context.window_manager.progress_end()
         context.workspace.status_text_set(None)
@@ -230,7 +234,7 @@ def register():
         bpy.utils.register_class(c)
     bpy.types.Material.dark_mtl_alpha = EnumProperty(
         name="Alpha in .mtl", items=ALPHAS, default="AUTO",
-        description="Experimental material files: how the game treats the texture's alpha")
+        description="Experimental material files: the alpha flag in this material's .mtl")
     bpy.types.TOPBAR_MT_file_export.append(menu_func)
 
 

@@ -183,11 +183,26 @@ def steps():
     yield from wait(2)
     key("RET")
     yield from wait(1)
+    running = material_ui.PENDING.get("plan") is not None  # else Esc would only close the file browser
     event("MOUSEMOVE", "NOTHING", (640, 400))
     key("ESC")
     yield from wait(10)
     yield from until_done(50)
-    check(os.listdir(d2) == [] and not material_ui.PENDING, f"Esc during the bake: nothing written {os.listdir(d2)}")
+    check(running and os.listdir(d2) == [] and not material_ui.PENDING,
+          f"Esc during the bake: nothing written {os.listdir(d2)}")
+
+    # 7. the same map with another extension: the popup names the old file, backup renames it
+    with open(os.path.join(d, "Rough_s.dds"), "wb") as f:
+        f.write(b"dds")
+    yield from start(d, maps="BAKE")
+    yield from confirm_browser()
+    shot("other_extension")
+    yield from click(BACKUP[bpy.app.version[0]])
+    yield from click(OK[bpy.app.version[0]])
+    yield from until_done()
+    names = sorted(os.listdir(d))
+    check("Rough_s.dds.bak1" in names and "Rough_s.dds" not in names and "Rough_s.png" in names,
+          f"another extension: backup renames it: {names}")
 
     # 6. two materials, one texture, different needs: the warning shows in the popup
     image = bpy.data.images.new("shared.png", 4, 4)
