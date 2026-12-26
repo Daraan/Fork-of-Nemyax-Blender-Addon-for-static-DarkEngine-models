@@ -20,6 +20,7 @@ Scenarios: export  the whole way from File > Export to the selected faces of a w
            install install the zip from disk, check the File > Export entry (profile without the add-on; beside the
                    .blend only dark_bin-0.6.0.zip)
 Writes numbered PNGs and OUTDIR/SCENARIO_timeline.json, which ui_clip.py turns into a clip.
+Exit code 1 and no timeline if the scenario failed.
 
 shortcut: click positions are pixels of the 1280 x 800 window at ui_scale 0.62 on a 200 % display, looked
 up in the screenshots of 5.3.1; measure again when Blender's menus or the display scaling change.
@@ -45,6 +46,7 @@ BACK = (385, 16)
 EYES = {"report": (-0.45, -1.0, -0.3), "relaxed": (0.6, -1.0, 0.25), "cuts": (0.0, -1.0, 0.3),
         "shading": (0.0, -1.0, 0.3)}
 timeline = []
+TIMELINE = os.path.join(OUT, f"{SCENARIO}_timeline.json")
 
 
 def window():
@@ -346,18 +348,21 @@ def install_scenario():
 
 
 def steps():
+    if os.path.exists(TIMELINE):  # of an earlier run: a failure must not leave it
+        os.remove(TIMELINE)
     if SCENARIO in ("material", "joint"):
         bpy.context.preferences.view.ui_scale = 0.62
         yield
         yield from properties_scenario()
-        return
-    if SCENARIO == "install":
+    elif SCENARIO == "install":
         view = bpy.context.preferences.view
         view.ui_scale, view.show_tooltips = 0.62, False
         view.filebrowser_display_type = view.preferences_display_type = "SCREEN"
     else:
         yield from prepare()
-    if SCENARIO == "install":
+    if SCENARIO in ("material", "joint"):
+        pass
+    elif SCENARIO == "install":
         yield from install_scenario()
     elif SCENARIO == "export":
         yield from export_scenario()
@@ -369,7 +374,7 @@ def steps():
         yield from side_by_side("custom_normals", "Custom normals off", "on")
     else:
         yield from direct_scenario(**{"error": {"bsp_repair": False}, "relaxed": {"bsp_effort": "fast"}}.get(SCENARIO, {}))
-    with open(os.path.join(OUT, f"{SCENARIO}_timeline.json"), "w", encoding="utf-8") as f:
+    with open(TIMELINE, "w", encoding="utf-8") as f:
         json.dump(timeline, f, indent=1)
 
 
@@ -381,6 +386,9 @@ def tick(run=steps()):
         pass
     except Exception:
         traceback.print_exc()
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(1)  # quit_blender() would end with exit code 0
     bpy.ops.wm.quit_blender()
 
 

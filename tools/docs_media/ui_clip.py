@@ -7,6 +7,7 @@ A Blender screenshot has no pointer, so it is painted in. encode_clip.py makes t
 """
 import json
 import os
+import re
 import sys
 
 import blf
@@ -34,6 +35,9 @@ def main():
     path, out, *rest = sys.argv[sys.argv.index("--") + 1:]
     fps = int(rest[0]) if rest else 10
     os.makedirs(out, exist_ok=True)
+    for name in os.listdir(out):  # encode_clip.py takes every PNG: none may stay from a longer clip
+        if re.fullmatch(r"\d{4,}\.png", name):
+            os.remove(os.path.join(out, name))
     with open(path, encoding="utf-8") as f:
         timeline = json.load(f)
     at, count = np.array([640.0, 400.0]), 0
@@ -41,7 +45,7 @@ def main():
         base = pixels(os.path.join(os.path.dirname(path), step["image"]))
         base = np.concatenate([base, np.full((BAR, base.shape[1], 3), 24.0)])
         target = np.array(step["cursor"], dtype=float)
-        still, move, press = int(step["hold"] * fps), int(0.6 * fps), 3 if step["click"] else 0
+        still, move, press = int(step["hold"] * fps), max(1, int(0.6 * fps)), 3 if step["click"] else 0
         for i in range(still + move + press):
             t = min(max((i - still + 1) / move, 0), 1)
             img = base.copy()

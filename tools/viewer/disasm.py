@@ -134,7 +134,10 @@ def main():
         start = next((a for a in addresses if names[a] == what), None)
         if start is None:
             ap.error(f"no symbol {what}; search with --symbols")
-        ranges.append((what, start, addresses[bisect.bisect_right(addresses, start)]))
+        after = bisect.bisect_right(addresses, start)
+        if after == len(addresses):
+            ap.error(f"{what} is the last symbol; give a range, {start:x}-END")
+        ranges.append((what, start, addresses[after]))
     if not ranges:
         return
 
