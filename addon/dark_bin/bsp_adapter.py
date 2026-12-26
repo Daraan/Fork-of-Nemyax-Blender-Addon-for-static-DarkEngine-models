@@ -50,6 +50,9 @@ MAX_SWEEP_PLANES = 2
 # Automatic fallback when the tree is over the size budgets (user, 2026-12-25): retry with
 # params.cut_rule 1 (cut a face only where it really crosses another one; a face lying across a
 # split plane stays whole), then also min_part (no cut leaving a piece under this area share).
+# export option Warped faces -> params.warp_band (core.md 8.1); None leaves the core's rule 1,
+# so the default output does not change
+WARP_BANDS = {"SMALL": None, "ACCURATE": 0.0}
 RELAXED_STEPS = ({"cut_rule": 1.0, "min_part": 0.0}, {"cut_rule": 1.0, "min_part": 0.05})
 SIZE_CODES = ("PGON_BUDGET", "NODE_BUDGET")
 RESULT_FIELDS = (
@@ -73,6 +76,9 @@ HINTS = {
     "MODE_UNSUPPORTED": "partial mode needs a traversal other than H0-untrusted",
     "PGON_BUDGET": "too many polygon bytes: fewer or merged faces",
     "NODE_BUDGET": "too many node bytes",
+    # a warning: pairs ordered only up to a face's warp
+    "EPSILON_BAND": ("to reduce: Warped faces > More accurate, or a lower Planarity tolerance"
+                     " (0 = exact; Expert options)"),
 }
 
 
@@ -129,11 +135,13 @@ def mesh_buffers(ir, flag_translucent):
 
 def build(ir, mode=None, strategy="auto", work_limit=None, preset="H0",
           planar_tol=DEFAULT_PLANAR_TOL, free_planes=DEFAULT_FREE_PLANES,
-          sweep_planes=DEFAULT_SWEEP_PLANES, relaxed=None, progress=False):
+          sweep_planes=DEFAULT_SWEEP_PLANES, warp_band=None, relaxed=None, progress=False):
     """Run darkbsp.build on the IR. Returns (result as a dict of lists, report dict).
     `relaxed`: one of RELAXED_STEPS, or None for today's cut rule. `work_limit`: the search's
     counted work (Options.work_limit), None for the core's default. `progress`: the core prints
-    its search progress to the terminal (stderr); the tree does not change.
+    its search progress to the terminal (stderr); the tree does not change. `warp_band`: None
+    for the core's rule for warped faces (1, smaller files), 0 to order flat faces exactly
+    (WARP_BANDS); a relaxed step always uses the core's rule (on DTrees 0 made it worse).
     Raises ImportError if darkbsp is missing."""
     bsp = load()
     if bsp is None:
@@ -142,6 +150,8 @@ def build(ir, mode=None, strategy="auto", work_limit=None, preset="H0",
     if sweep_planes:  # key omitted at 0: default output unchanged
         params["sweep_planes"] = float(sweep_planes)
     params.update(relaxed or {})  # keys omitted on the first build: default output unchanged
+    if warp_band is not None and not (relaxed or {}).get("cut_rule"):
+        params["warp_band"] = float(warp_band)
     if progress:
         params["progress"] = 1.0
     if strategy == "auto":  # no search where only relaxed order can help (core.md 5.3)
@@ -184,6 +194,7 @@ def fit(ir, *args, built=None, fold=None, say=None):
             say(step)
         return build(ir, *args, progress=bool(say), **kw)
     res, report = built or run(f"build 1 of up to {most}")
+    strict_warp = args[7] if len(args) > 7 and args[7] is not None else None
     tried = []  # relaxed steps run because the tree was over a size limit
     while True:
         bin_bytes = err = None
@@ -202,6 +213,8 @@ def fit(ir, *args, built=None, fold=None, say=None):
                 or report.get("budgets", {}).get("over_before_cuts")  # no cut rule can help
                 # the core did not apply the last step (no echo; strategy none or a baseline)
                 or tried and float(report.get("cut_rule", 0.0)) != tried[-1]["cut_rule"]):
+            if tried and strict_warp is not None and float(report.get("warp_band", 1.0)) != strict_warp:
+                report["warp_fallback"] = strict_warp  # the relaxed steps used the core's rule
             return res, report, bin_bytes, err, tried
         tried.append(RELAXED_STEPS[len(tried)])
         res, report = run(f"build {len(tried) + 1} of up to {most}: over the size limit, relaxed"
@@ -284,10 +297,15 @@ def report_lines(report, summary=None):
         lines.append("search: stopped by the time limit; the file may differ between PCs or runs")
     elif search.get("out_of_reach"):
         lines.append("search: skipped, the quick tree is too far over the size limit for it to help")
+    if report.get("warp_fallback") is not None:
+        lines.append("warped faces: More accurate applies to the strict tree only; it did not fit,"
+                     " so the relaxed order used the Smaller file rule")
     for kind in ("errors", "warnings"):
         for e in report.get(kind, []):
             polys = e.get("polys", [])
-            hint = f" -> {HINTS[e.get('code')]}" if kind == "errors" and e.get("code") in HINTS else ""
+            hint = f" -> {HINTS[e.get('code')]}" if e.get("code") in HINTS else ""
+            if e.get("code") == "EPSILON_BAND" and report.get("warp_band") == 0.0:  # More accurate is on
+                hint = " -> to reduce: a lower Planarity tolerance (0 = exact; Expert options)"
             lines.append(f"{kind[:-1]}: {e.get('code')} {e.get('msg', '')}{hint}"
                          + (f" (subobjects {', '.join(e['names'])})" if e.get("names") else "")
                          + (f" (polygons {', '.join(map(str, polys[:10]))}"

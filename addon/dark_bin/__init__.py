@@ -213,6 +213,22 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         default=bsp_adapter.DEFAULT_SWEEP_PLANES, min=0, max=bsp_adapter.MAX_SWEEP_PLANES,
         description="Tries more of those planes: 1 = 13 fixed directions, 2 = also along the faces."
                     " Gain: fewer cuts on some models. Cost: slower, 2 the slowest. 0 = off")
+    bsp_warp: EnumProperty(
+        name="Warped faces",
+        items=(("SMALL", "Smaller file",
+                "A slightly warped face counts as flat for its neighbours too: fewer cuts. Cost:"
+                " near warped faces a pair may be drawn in the wrong order from some side (a rock"
+                " with 44 warped faces: 1251 such pairs)"),
+               ("ACCURATE", "More accurate",
+                "Only a face's own warp is allowed slack, flat faces are ordered exactly. Gain:"
+                " the rock above 156 pairs instead of 1251. Cost: more cuts, file 11 % bigger"
+                " there. Applies to the tree without relaxed order; a model that only fits with"
+                " relaxed order gets the Smaller file rule for it (the report says so)")),
+        default="SMALL",
+        description="Size against correctness for faces that are not quite flat. A model without"
+                    " warped faces gives the same file with both. The other way to exact order:"
+                    " Planarity tolerance 0 (Expert options) splits every warped face into"
+                    " triangles")
     bsp_merge: EnumProperty(
         name="Merge faces",
         items=(("OFF", "Off", "Write the faces as they are"),
@@ -263,6 +279,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             layout.prop(self, 'bsp_effort')
             if self.bsp_effort == 'custom':
                 layout.prop(self, 'bsp_work_millions')
+            layout.prop(self, 'bsp_warp')
             layout.prop(self, 'bsp_merge')
             if self.bsp_merge == "FOLDED":
                 layout.prop(self, 'bsp_fold_angle')
@@ -310,6 +327,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             'bsp_planar_tol': self.bsp_planar_tol,
             'bsp_free_planes': self.bsp_free_planes,
             'bsp_sweep_planes': self.bsp_sweep_planes,
+            'bsp_warp': self.bsp_warp,
             'bsp_merge': self.bsp_merge,
             'bsp_fold_angle': self.bsp_fold_angle}
         msg, result = export_bin.do_export(self.filepath, options)
