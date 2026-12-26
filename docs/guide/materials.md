@@ -228,6 +228,8 @@ it replaces it.
 | The report or window says | What helps |
 |---|---|
 | "... left out: not linked straight to an image. Set Maps to Bake to include it" | Set *Maps* to *Bake* |
+| After an import: "1 map not found (...)" | Copy that map into `txt16` or `txt` beside the `.bin` and import again |
+| After an import: "Not everything of ... was loaded" | The report has a line for each part, with the reason: a broken or too large file, or a map in another folder |
 | "... should have Color Space Non-Color" | Set it in the *Image Texture* node |
 | "no .mtl: Alpha in .mtl is Auto, and Maps: No maps writes only that setting" | Nothing is wrong. Set *Alpha in .mtl*, or choose other *Maps* |
 | "No maps: set Alpha in .mtl on a material (Material > Dark BIN)" | The same for all materials: nothing was written |
