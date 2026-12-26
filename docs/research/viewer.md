@@ -96,6 +96,15 @@ Conclusion:
 - GOURAUD and PHONG share corner normals. We found nothing in the file that tells them apart **[guess]**.
   An importer cannot restore that choice. A flat or smooth guess from the normals is possible.
 
+How the light is computed (2026-12-26):
+
+- **[code]** One directional light, fixed in the world. Corner brightness = ambient + diffuse * max(0, normal . light).
+  Both are 0.5 at start. Key `1` moves 0.1 to diffuse, `2` moves it back. No highlights.
+- **[seen, code]** The brightness is blended across the face (Gouraud). There are 16 steps from black to the
+  texture colour, in a 256-colour palette. So gentle gradients show bands.
+- **[seen]** Flat, smooth, sharp-edged and custom normals from Blender all look different
+  (`tools/viewer/normals_demo.py`).
+
 ## 6. Transparency
 
 - The software display draws glass opaque **[seen]**.

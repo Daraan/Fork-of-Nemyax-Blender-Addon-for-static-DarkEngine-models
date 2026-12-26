@@ -15,8 +15,9 @@ a look in DromEd. What was tested, and how: [research/viewer.md](../research/vie
 
 It asks when there is no file with exactly the material's name. Our test models always ask: their material
 names have no extension. A Blender material with an image exports the image's name, for example `wood.png`.
-Textures can be `.pcx` (tested), or `.gif`, `.tga`, `.tif`, `.lbm`, `.cel` (listed in the program). `.png` and
-`.bmp` give the noise pattern without a question. Solid colours always work.
+Textures that load (tested): `.pcx` and uncompressed `.tga` (in Blender the file format *Targa Raw*). Blender's
+compressed *Targa*, `.png` and `.bmp` give the noise pattern without a question. The program also lists `.gif`,
+`.tif`, `.lbm` and `.cel`. They are searched in the folder of the `.bin`. Solid colours always work.
 
 ## Keys
 
@@ -29,7 +30,7 @@ Textures can be `.pcx` (tested), or `.gif`, `.tga`, `.tif`, `.lbm`, `.cel` (list
 | `` ` `` | reverse the drawing order |
 | `x` | move the joints: off, limits from the file, fixed range |
 | `7` | lighting on / full bright |
-| `1` `2`, `3` `4`, `5` `6` | light: harshness, heading, pitch |
+| `1` `2`, `3` `4`, `5` `6` | light: harder / softer, heading, pitch. It is on when a model opens |
 | `b` / `v` | background colour |
 | `r` | 640x480 or 800x600 |
 | `P` | screenshot `viewNNN.pcx` in the current folder |
@@ -108,6 +109,21 @@ it sets the camera directly in the running program.
 
 It finds both known faults: `doors_f` v7e against the fixed file differs only with the doors open, seen from
 below. `banners_p` against `banners_f` differs seen from the post's side (`--views="-90,5"`).
+
+## Example set for normals
+
+`tools/viewer/normals_demo.py` builds four shapes in Blender, exports them flat, smooth, with sharp edges,
+with custom normals and per material, takes pictures in View.exe and packs a zip with `.bin`, textures, `.blend`
+and a README.
+
+```bash
+python tools/viewer/normals_demo.py --blender PATH/blender.exe --viewer PATH/View.exe --out C:/Users/Public/demo
+```
+
+- It needs the native core (`bash core/build_wheel.sh`).
+- Choose an `--out` folder without private names: the `.blend` stores its path.
+- It stops if a file does not have the normals its name says, if View.exe cannot read a texture, or if
+  Gouraud and Phong stop giving identical bytes.
 
 ## Counting wrong pixels
 
