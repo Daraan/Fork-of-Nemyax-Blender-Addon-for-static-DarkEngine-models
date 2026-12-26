@@ -73,8 +73,8 @@ class ExportDarkMtl(bpy.types.Operator):
     ask: BoolProperty(default=False, options={'HIDDEN', 'SKIP_SAVE'})  # set by invoke: popup and progress
     maps: EnumProperty(
         name="Maps",
-        items=(("FLAGS", "No maps", "Only the .mtl: numbers and flags"),
-               ("IMAGES", "Copy images", "Copies images linked to the shader"),
+        items=(("FLAGS", "No maps", "Only the alpha setting of each material (Material > Dark BIN)"),
+               ("IMAGES", "Copy images", "Copies images linked straight to the shader. Other nodes need Bake"),
                ("BAKE", "Bake", "Bakes the shader inputs with Cycles. Slow")),
         default="IMAGES",
         description="What goes beside the .mtl files")
