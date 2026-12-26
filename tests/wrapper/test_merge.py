@@ -31,6 +31,7 @@ sys.path[:0] = [os.path.join(REPO, "addon", "dark_bin"), os.path.join(REPO, "cor
                 os.path.join(REPO, "tools", "order_check")]
 sys.path.append(os.path.join(REPO, "tools", "nonplanar"))  # last: it has a merge.py of its own
 import bin2json  # noqa: E402
+import bin_to_ir  # noqa: E402
 import binreader  # noqa: E402
 import bsp_adapter  # noqa: E402
 import darkbsp  # noqa: E402
@@ -566,6 +567,50 @@ def test_fold_order_rule():
           f"two faces after the children fold: {new['node_list']}, {new['node_offset']}")
 
 
+def test_fold_hide_guard():
+    """Three triangles around one corner: A flat, B down from it, C up again but still below A.
+    A can hide C, so the three may not become one polygon: their order inside it would be fixed.
+    Outline, angles and list order would all allow it."""
+    verts = [(0, 0, 0), (-2, 1, 0), (-1, 1.2, 0), (0, 1.2, -0.5), (1, 1, -0.2)]
+    ir = model(verts, [[0, 4, 3], [0, 3, 2], [0, 2, 1]])  # C, B, A: C is drawn first
+    for p in polys(ir):
+        p["ln"] = [[0.0, 0.0, 1.0]] * 3
+    res = {"node_type": [4, 0], "node_a": [0, 0], "node_list_start": [0, 0, 3], "node_list": [0, 1, 2],
+           "node_before": [0, 0], "node_offset": [0, 3], "poly_offset": [0, 31, 62]}
+    out, new = merge_faces.Fold(60)(ir, res)
+    check(sorted(len(p["v"]) for p in polys(out)) == [3, 4], f"A and C stay apart: {[p['v'] for p in polys(out)]}")
+    guard, merge_faces._hides = merge_faces._hides, lambda *a: False
+    try:
+        out, new = merge_faces.Fold(60)(ir, res)
+    finally:
+        merge_faces._hides = guard
+    check([len(p["v"]) for p in polys(out)] == [5], "without that rule the three would fold into one")
+
+
+def test_fold_child():
+    """A smooth cylinder as a child of a cube: the fold happens in the second block of the
+    polygon and node chunks, so every number after it moves."""
+    one = [[float(i == j) for j in range(4)] for i in range(4)]
+    with open(os.path.join(REPO, "tests", "models", "cube_opaque.json"), encoding="utf-8") as f:
+        cube = json.load(f)
+    child = dict(solids.cylinder(), name="cyl", parent=0, matrix=[[1.0, 0, 0, 3.0], *one[1:]], vhots=[],
+                 motion={"type": "rotate", "min": 0.0, "max": 0.0})
+    # another radius: the check below tells faces apart by their corner positions
+    twin = {**child, **solids.cylinder(radius=0.8), "name": "cyl2", "matrix": [[1.0, 0, 0, -3.0], *one[1:]]}
+    cube["subobjects"] += [child, twin]
+    ir = testmodel.to_ir(cube)
+    plain = bsp_adapter.fit(ir, *ARGS)
+    cand = bsp_adapter.fit(ir, *ARGS, fold=merge_faces.Fold())
+    check(plain[2] and cand[2] and "42 faces into 26" in cand[1]["fold"], f"cube with two cylinders: {cand[1].get('fold')}")
+    m = binreader.read_bin(cand[2])
+    per_sub, _ = bin_to_ir.subobject_polygons(m)
+    check([len(x) for x in per_sub] == [6, 10, 10], f"faces per subobject {[len(x) for x in per_sub]}")
+    check(as_parts("cube with two cylinders", plain[2], cand[2], 1e-5) == 16, "16 folded polygons, each exactly its parts")
+    if os.path.exists(ORDER_CHECK):
+        v0, v1 = verdict(bin2json.convert(plain[2])), verdict(per_triangle(cand[2], 1e-5))
+        check(v0 == v1 and isinstance(v1, dict), f"cube with two cylinders: order_check, plain {v0}, folded {v1}")
+
+
 def solid(make):
     one = [[float(i == j) for j in range(4)] for i in range(4)]
     return testmodel.to_ir({
@@ -632,7 +677,8 @@ if darkbsp.BACKEND != "native":
     sys.exit(1)
 for test in (test_pair, test_refused, test_light_rules, test_outlines, test_corner_limit, test_double_sided,
              test_passes_through, test_report_ids, test_choice, test_models, test_cube,
-             test_fold_pair, test_fold_order_rule, test_fold_models, test_fold_rescue):
+             test_fold_pair, test_fold_order_rule, test_fold_hide_guard, test_fold_child, test_fold_models,
+             test_fold_rescue):
     test()
 print(f"test_merge: {len(failures)} failed")
 sys.exit(bool(failures))
