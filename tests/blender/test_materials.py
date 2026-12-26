@@ -148,7 +148,20 @@ t = one(a, maps="FLAGS", alpha="ALPHA_KEY", uv_clamp=True, no_mipmap=True, ani_r
 check([f.name for f in t.files] == ["wood.mtl"] and body(t) == [
     "force_alpha_key", "uv_clamp", "no_mipmap", "ani_rate 125", "ani_mode WRAP REVERSE", "tile_factor -2"],
     f"flags only: {body(t)}")
-check(one(a, maps="FLAGS").error.startswith("nothing to write"), "no flag, no maps: nothing to write")
+p = made(folder(), [a.m], maps="FLAGS")
+t = p.textures[0]
+check(not t.error and not t.files and "Alpha in .mtl is Auto" in t.skipped and mf.write(p) == [f"Wall: {t.skipped}"],
+      f"no flag, no maps: skipped, no error. {t.skipped}")
+two = Mat("Same", "wood.gif")
+for order in ((a, two), (two, a)):
+    ts = mf.plan(folder(), [x.m for x in order], maps="FLAGS", per_material={"Wall": {"alpha": "OPAQUE"}}).textures
+    first, skipped = ts if order[0] is a else ts[::-1]
+    check(first.files and skipped.skipped and not skipped.error
+          and first.notes[0].startswith("warning: material Same has the same texture and gets this .mtl too."),
+          f"the flag of one material reaches another one without: warning. {first.notes[0]}")
+t = mf.plan(folder(), [a.m], maps="FLAGS", per_material={"Wall": {"alpha": "OPAQUE"}}).textures[0]
+check(t.notes[0].startswith("warning: material Same has the same texture and gets this .mtl too."), "also if it is not in the plan")
+bpy.data.materials.remove(two.m)
 a.set(Roughness=0.25, Metallic=0.0, Specular_IOR_Level=0.5)
 check(body(one(a, uv_clamp=True)) == ["uv_clamp", ".ifdef HWTL", "shader specular 0.5 0 0",
                                       "shader gloss 0.75 0", ".endif"], "plain inputs: numbers, factor 0, no map")
@@ -429,7 +442,7 @@ m.set(Emission_Strength=0.0)
 check("illumination" not in "".join(body(one(m))), "no emission strength: no glow")
 odd = Mat("Odd", "odd.png", 3)
 odd.image("Roughness", image("r3", [[(0,) * 3] * 3] * 3))
-check("powers of two" in one(odd).error and not one(odd, size=4).error, "size not a power of two refused")
+check("powers of two up to 4096. Set Map size (option size)" in one(odd).error and not one(odd, size=4).error, "size not a power of two refused")
 check(tuple(bpy.data.images["r3"].size) == (3, 3) and not any("scale" in i.name for i in bpy.data.images),
       "scaled in an image of its own")
 odd.bsdf.inputs["Roughness"].links[0].from_node.image.colorspace_settings.name = "sRGB"
@@ -865,7 +878,7 @@ t = one(brick, d)
 check("the file is missing" in t.error, f"deleted: refused. {t.error or t.notes}")
 put(d, "brick_n.png", mf.png(3, 3, [bytes([128]) * 9] * 3))
 img_n.reload()
-check("powers of two" in one(brick, d).error, "its size is checked")
+check("powers of two up to 4096. Resize the picture" in one(brick, d).error, "its size is checked")
 
 # options that reach the maps, and errors of the slow part
 clear()
@@ -888,7 +901,7 @@ nan.colorspace_settings.name = "Non-Color"
 nan.pixels.foreach_set([float("nan"), 0.5, 0.5, 1] * 16)
 m.image("Roughness", nan)
 check(files(one(m))["m_s.png"], "NaN in an image: a map, no exception")
-for error, text in ((MemoryError(), "not enough memory"), (TypeError("enum"), "bake failed: enum")):
+for error, text in ((MemoryError(), "not enough memory. Use a smaller Map size (option size)"), (TypeError("enum"), "bake failed: enum")):
     real, state_before = mf.planes, len(bpy.data.scenes)
 
     def broken(_):

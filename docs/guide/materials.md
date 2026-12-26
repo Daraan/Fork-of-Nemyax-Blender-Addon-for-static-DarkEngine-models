@@ -29,8 +29,7 @@ Try it with the [chest](examples/chest/). Copy its folder first, so that you can
    there.
 4. Set **Maps** to **Bake**.
 5. *Write material files*. The status bar shows the progress. Esc cancels, and nothing is written.
-6. Read the report: press N in the 3D view, tab *Dark BIN*. Long lines are shortened there. Make the sidebar wider, or
-   read them in an *Info* editor.
+6. Read the report: press N in the 3D view, tab *Dark BIN*. The `.mtl` export has its own box there.
 
 ![The export options, ready to write](media/mtl_dialog.png)
 
@@ -81,6 +80,7 @@ the `.bin` **without** *Use Emission*. We conclude this from the file format; it
 | Maps: *Copy images* | default | Copies pictures that are linked straight to an input, or through a *Normal Map* node. Fast. It leaves out everything else and tells you |
 | Maps: *Bake* | | Works with any nodes: *Bump*, *Color Ramp*, *Noise* and so on. Slower. Needs Cycles, which comes with Blender |
 | Maps: *No maps* | | Writes only the [alpha setting](#holes-and-see-through-textures) |
+| Map size | *Like the images* | The size of the maps. By default *Copy images* takes the largest linked picture, *Bake* the size of the texture, or 512 without one |
 | Normal map green | *Up (Blender)* | *Down* turns the bumps the other way round in the up-down direction. Try it if bumps look like dents in the game |
 | Use image instead of material name | on | Must be the same as in the `.bin` export. See [Names](#names) |
 | Materials of | *Visible* | Which objects count |
@@ -125,7 +125,9 @@ The export never replaces a file that you changed.
 
 - *Keep* is the default.
 - *Overwrite with backup* renames the old file to `oak.mtl.bak1` (then `.bak2` and so on) and writes the new one.
-- *OK* writes the other files too. *Cancel* or Esc writes nothing at all.
+- The first line of the window is the folder. *OK* writes the new files and those set to *Overwrite with backup*.
+  *Cancel* or Esc writes nothing at all.
+- With more than 8 such files there is one choice for all of them.
 - The window also comes up if two materials [share a texture](#names) but need different files.
 - An `oak_n.dds` counts as the same map as our `oak_n.png`, because the game would take the `.dds`.
 
@@ -197,12 +199,13 @@ it replaces it.
 |---|---|
 | "... left out: not linked straight to an image; needs BAKE" | Set *Maps* to *Bake* |
 | "... should have Color Space Non-Color" | Set it in the *Image Texture* node |
-| "nothing to write: no flag is set and maps is FLAGS" | You chose *No maps*, and the material has no alpha setting |
+| "no .mtl: Alpha in .mtl is Auto, and No maps (FLAGS) writes only that flag" | Nothing is wrong. Set *Alpha in .mtl*, or choose other *Maps* |
 | "... source image ... is the file that the normal map would replace" | Move that picture out of `txt16`, or give it another name. It can belong to another material |
 | "... is used as it is, but the file is missing or older than the image in Blender" | Save the image in Blender |
 | "... has alpha. The glow ignores it" | Fine if the glow should ignore it. Else use *Bake* |
 | "the material was changed since the list was made" | Export again |
-| "maps of ... the game needs powers of two up to 4096" | Resize the picture |
+| "maps of ... the game needs powers of two up to 4096. Set Map size" | Choose a *Map size*, or resize the picture |
+| "not enough memory. Use a smaller Map size" | Choose a smaller *Map size* |
 | "no texture ... in this folder" | Copy the texture there, or check the folder and the [names](#names) |
 | "the normal map is flat everywhere" | Raise *Distance* of the *Bump* node |
 | "texture ... gets the .mtl of material ..." | Two materials, one texture. Give one of them another texture name |
