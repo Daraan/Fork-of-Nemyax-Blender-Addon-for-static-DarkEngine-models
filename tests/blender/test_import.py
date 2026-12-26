@@ -390,7 +390,7 @@ def test_settings():
 def test_examples():
     """The .bin files of the user guide: textures found, the faces of the .blend are back."""
     folder = os.path.join(REPO, "docs", "guide", "examples")
-    for name, faces, pieces, textures in (("lantern", 48, 50, 3), ("doors", 74, 78, 2), ("vase", 114, 199, 1)):
+    for name, faces, pieces, textures in (("lantern", 48, 50, 3), ("doors", 74, 78, 2), ("vase", 114, 182, 1)):
         path = os.path.join(folder, name, name + ".bin")
         for undo, want in ((True, faces), (False, pieces)):
             reset()

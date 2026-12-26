@@ -59,7 +59,7 @@ def load_ir(file_path, options, lines):
             if stats["rule"] == "loose":
                 lines.append("The file is from another tool: cuts were found by straight edges only")
             elif stats["rule"] == "none" and real and not options['merge_flat']:
-                lines.append("BSP tree, but no cut found. \"Merge flat faces\" may join more")
+                lines.append("No BSP cuts found, nothing to undo")
         ir = bin_to_ir.to_ir(m, polygons)
     except struct.error as e:
         raise ImportFailed("The file is damaged: it ends too early or an offset is wrong") from e
@@ -199,6 +199,8 @@ def make_material(want, file_path, options, lines):
         mat.use_nodes = True
     nodes, links = mat.node_tree.nodes, mat.node_tree.links
     inputs = _principled(mat).inputs
+    for n in nodes:  # Blender's two at x -200 and 200 would sit under the nodes made here, left of x = 0
+        n.location = (10, 300) if n.bl_idname == 'ShaderNodeBsdfPrincipled' else (350, 300)
     inputs["Alpha"].default_value = want["alpha"]
     for key, prop in (("bright", "bright"), ("double_sided", "DBL")):
         if want.get(key):
