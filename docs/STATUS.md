@@ -596,3 +596,5 @@ this).
 
 - 2026-12-26, user: DTrees292.blend is theirs to share. The user takes the background export trial and the
   DromEd checks / in-game pictures. Open: scope of the overwrite question; the go-ahead to publish.
+- 2026-12-26, user: docs site published by hand (mkdocs gh-deploy from 7d788b4, gh-pages b81f7b3). main not pushed; 5 links into
+  source files on the site give 404 until it is.
