@@ -18,18 +18,18 @@ Blender 5.3.1 window. The mouse pointer and the caption are painted in.
 *Blender 5.3.1.*
 
 The dialog shows the few options most exports need. *Expert options* opens the rest; each
-tooltip says what the option gains and what it costs.
+tooltip says in short what it does; the tables below give gain, cost and measurements.
 
 Normal options:
 
 | Option | Default | What it does |
 |---|---|---|
-| Sort | By vertex group | See the next table |
+| Sort | BSP tree (darkbsp) | See the next table |
 | Search effort | Normal | Only for *BSP tree (darkbsp)*: how long the core searches for a smaller tree (below) |
 | Warped faces | Smaller file | Only for *BSP tree (darkbsp)*: size against correctness for faces that are not quite flat (below) |
-| Merge faces | Off | Only for *BSP tree (darkbsp)*. *Flat* merges faces in one plane where material, UV map and light fit, and removes corners on straight edges. The smaller of the trees with and without merging is written. *Folded* also merges faces that meet at a small angle; not checked in the game ([details](nonplanar.md)) |
-| Fold angle | 12° | Only with *Folded*: how far a face may turn away from the folded polygon it becomes part of |
 | Shading | Smooth | Light normals: Smooth, Flat or From Blender ([shading](shading.md)) |
+| Use image instead of material name | on | Writes the Base Color image's name as the texture name. Off, or without an image: the material name. See "Texture names" below |
+| Double-sided (DBL) | on | Material property `DBL`: adds a turned copy of each face before the sort, so those materials cost twice the faces |
 | Origin | Bounding Box center | Where the model's origin goes |
 | Export only | Visible | Which objects are exported |
 
@@ -37,10 +37,13 @@ Sorts:
 
 | Sort | What it does |
 |---|---|
-| BSP | The old sort: cuts faces, writes one list |
-| By vertex group | Sorts by group name |
-| Don't sort | Keeps the input order |
-| BSP tree (darkbsp) | Uses the new core |
+| BSP tree (darkbsp) | The default. A real BSP tree from the new core: every face in the right order from every side, few cuts |
+| By vertex group | Faces in the alphabetical order of their vertex group names: you set the order by hand. No cuts |
+| Don't sort | Keeps the mesh's own order. No cuts |
+| BSP (old) | The old exporter's sort: cuts faces, then writes one fixed list, so the order is wrong from some sides wherever a tree is needed. For comparing with old files |
+
+The three older sorts come from nemyax's exporter of 2016 (`io_scene_dark_bin.py` 0.4.20161124,
+the first commit of this repository).
 
 Search effort. The core first builds the quick tree (greedy), then searches for one with fewer
 cuts and keeps the better. The effort is counted work, not time, so the same model gives the
@@ -98,22 +101,43 @@ Expert options (*Expert options* ticked):
 
 | Option | Default | What it does |
 |---|---|---|
-| Use Alpha, Use Emission | on | Header flags: use the file's transparency and illumination values |
-| Use image instead of material name | on | Writes the Base Color image's name as the texture name. Off, or without an image: the material name. See "Texture names" below |
-| Double-sided (DBL) | on | Material property `DBL`: adds a turned copy of each face before the sort |
+| Use Alpha, Use Emission | on | Switches in the file header: the game uses the materials' transparency and glow. Off: all opaque, nothing glows. The values: the Principled BSDF's Alpha; Emission strength from an Emission node, else the highest of R, G, B of Emission |
+| TRANSP / ILLUM properties | on | Where those values come from for a material without a Principled BSDF: its custom properties `TRANSP` and `ILLUM`. With a Principled BSDF they come from Alpha and Emission |
 | Unlit faces (bright) | on | Material property `bright`: writes unlit polygons |
-| TRANSP / ILLUM properties | on | Reads alpha and illumination from these properties if a material has no Principled BSDF |
 | Positive zero in normals | on | Writes −0.0 as 0.0. Off gives the old exporter's bytes |
+
+So *Use Alpha* / *Use Emission* decide whether the game uses the values; *TRANSP / ILLUM* decides
+where the values come from for materials without a Principled BSDF. They do not overlap.
 
 Expert options of *BSP tree (darkbsp)*:
 
 | Option | Default | What it does |
 |---|---|---|
-| Mode | Core default (= Full) | *Full* orders every face. *Partial* orders only translucent faces |
-| Repair bad faces | on | Triangulates warped or non-convex faces on a copy, then builds again. Your mesh stays unchanged |
-| Planarity tolerance | 0.010 | Allowed warp: distance off the plane / face diameter. 0 is strict |
-| Free split planes | off | Also tries planes that belong to no face, where that avoids a cut |
-| Sweep planes | 0 | More such planes: 1 = 13 fixed directions, 2 = also the face directions (slower) |
+| Merge faces | Off | *Flat* merges faces in one plane where material, UV map and light fit, and removes corners on straight edges. The smaller of the trees with and without merging is written, so the build takes about twice as long. *Folded* also merges faces that meet at a small angle; not checked in the game; the 1998 viewer leaves thin gaps at the outline of such polygons ([details](nonplanar.md)) |
+| Fold angle | 12° | Only with *Folded*: how far a face may turn away from the folded polygon it becomes part of |
+| Mode | Full | *Full* orders every face. *Partial* orders only translucent faces: smaller file, but NewDark does not depth-test faces inside an object (DromEd test 2026-12-24), so solid faces can show through each other |
+| Repair bad faces | on | Triangulates warped or non-convex faces on a copy, then builds again. Your mesh stays unchanged. Cost: more faces and a second build. Off: such faces cancel the export |
+| Planarity tolerance | 0.010 | Allowed warp: distance off the plane / face diameter. 0 is strict. Higher: fewer triangles from Repair, but a warped face can be drawn in the wrong order (see Warped faces above) |
+| Free split planes | off | Also tries planes that pass between two faces, where that avoids a cut (below) |
+| Sweep planes | 0 | Another, independent source of such planes: 1 = 13 fixed directions, 2 = also the face directions. 0 = off (below) |
+
+Free split planes and Sweep planes are independent: each adds planes that cut nothing, and *Sweep
+planes* 0 turns off only the sweep. Measured with Search effort Normal (2026-12-26), file bytes
+and export time:
+
+| Model | Both off | Free planes | Sweep 1 | Free + sweep 1 | Free + sweep 2 |
+|---|---|---|---|---|---|
+| bottles_in_crate | 5525 | 4945 (−10.5 %, no cut) | 4995 | 4895 | 4895 |
+| chandelier | 7295 | 7295 | 7569 (+3.8 %) | 7569 | 7545 |
+| tree_tiers | 2957 | 2957 | 3157 (+6.8 %) | 3157 | 3157 |
+| foliage_cluster | 34859, 0.7 s | 34001 (−2.5 %), 1.2 s | 35595, 1.0 s | 35358, 1.3 s | 35504, 1.7 s |
+| DTrees | 157776, 70 s | 158532 (+0.5 %, 18 fewer faces), 105 s | 166532 (+5.5 %), 71 s | 161395, 100 s | 162264, 192 s |
+| the other 8 bench models | | same | same | same | same |
+
+Free planes help where crossing parts have a gap between them, and cost up to about 2 times the
+build time; on DTrees the new plane normals cost more bytes than the 18 saved faces. Sweep planes
+made most files bigger: each direction used adds a normal entry; level 2 costs up to about 3 times
+the build time. Both stay off by default.
 | Traversal | H0 | Engine model for the tree. The other two are for an engine that does not draw a split node's own lists as H0 assumes |
 
 There is no time limit and no strategy choice in the dialog: a time limit would make the file

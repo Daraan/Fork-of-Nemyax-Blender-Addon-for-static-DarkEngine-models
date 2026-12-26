@@ -598,6 +598,7 @@ def test_fold_child():
     # another radius: the check below tells faces apart by their corner positions
     twin = {**child, **solids.cylinder(radius=0.8), "name": "cyl2", "matrix": [[1.0, 0, 0, -3.0], *one[1:]]}
     cube["subobjects"] += [child, twin]
+    cube["materials"].append(dict(cube["materials"][0], name="cap"))  # the cylinders' caps use material 1
     ir = testmodel.to_ir(cube)
     plain = bsp_adapter.fit(ir, *ARGS)
     cand = bsp_adapter.fit(ir, *ARGS, fold=merge_faces.Fold())
@@ -613,9 +614,11 @@ def test_fold_child():
 
 def solid(make):
     one = [[float(i == j) for j in range(4)] for i in range(4)]
-    return testmodel.to_ir({
-        "materials": [{"name": "m", "transparent": False, "alpha": 1.0}],
-        "subobjects": [dict(make(), parent=None, matrix=one, motion={"type": "none", "min": 0.0, "max": 0.0},
+    model = make()
+    return testmodel.to_ir({  # a record for every material used (caps: 1)
+        "materials": [{"name": "m" if i == 0 else f"m{i}", "transparent": False, "alpha": 1.0}
+                      for i in range(1 + max(p["mat"] for p in model["polygons"]))],
+        "subobjects": [dict(model, parent=None, matrix=one, motion={"type": "none", "min": 0.0, "max": 0.0},
                             vhots=[])]})
 
 

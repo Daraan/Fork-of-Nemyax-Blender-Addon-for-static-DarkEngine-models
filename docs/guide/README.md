@@ -73,7 +73,7 @@ With the option on, the shading is kept when you export the model again. More in
 ## Export
 
 1. *File > Export > Dark Engine Static Model (.bin)*.
-2. Set **Sort** to **BSP tree (darkbsp)**. It is not the default. It draws the faces in the right order from every side.
+2. Leave **Sort** at **BSP tree (darkbsp)**, the default. It draws the faces in the right order from every side.
 3. Check *Export only*. *Visible* writes everything you can see.
 4. *Export BIN*.
 5. Read the report: press N in the 3D view, tab *Dark BIN*.
@@ -84,13 +84,43 @@ The options that matter most:
 
 | Option | What to choose |
 |---|---|
-| Shading | *Smooth*: everything smooth, sharp edges stay. *Flat*: every face flat. *From Blender*: as you see it in Blender |
-| Sort | *BSP tree (darkbsp)* |
-| Origin | *Bounding Box center* puts the origin in the middle of the model |
+| Sort | *BSP tree (darkbsp)*, the default |
 | Search effort | *Normal*. Higher levels search longer for fewer cuts; the same setting gives the same file on every PC |
 | Warped faces | *Smaller file*. *More accurate* orders the faces next to slightly warped faces exactly, for a bigger file (about 11 % on a rock). A model without warped faces gives the same file with both |
-| Mode, Traversal | Leave them (Expert options) |
-| Repair bad faces | Leave it on. Your mesh is not changed |
+| Shading | *Smooth*: everything smooth, sharp edges stay. *Flat*: every face flat. *From Blender*: as you see it in Blender |
+| Use image instead of material name | On: the texture name is the image's name (`wood.gif`). Off: the material's name, if you name textures by hand |
+| Double-sided (DBL) | On: materials with the custom property `DBL` are seen from both sides |
+| Origin | *Bounding Box center* puts the origin in the middle of the model |
+
+*Expert options* opens the rest. Leave them unless one of the cases below applies.
+
+### Which setting for what
+
+Each setting trades something. What it changes, measured on the test models (Search effort Normal):
+
+| You want | Setting | Gain | Cost |
+|---|---|---|---|
+| A smaller file from a big model | *Search effort* Thorough or Maximum | DTrees (849 faces, the largest test model): Maximum 15 % smaller. Thorough there 1 % bigger: it fits the size limit with a less relaxed order ([why](../dev/addon.md#export-dialog)) | DTrees: 47 s or 3 min instead of 36 s. Blender does not respond meanwhile |
+| A fast export while you work | *Search effort* Fast | DTrees: 6 s | Up to 6 % bigger on big models; small models are the same |
+| No wrong order next to slightly warped faces | *Warped faces* More accurate, or *Planarity tolerance* lower (0 = exact) | A rock: 156 instead of 1251 doubtful face pairs | About 11 % bigger file there; tolerance 0 splits every warped face into triangles |
+| Fewer cuts where crossing parts have a gap | *Free split planes* on | bottles in a crate: 10 % smaller, no cut at all | Build up to 2 times slower; on dense models a little bigger (DTrees +0.5 %) |
+| Fewer faces on a triangulated or tessellated model | *Merge faces* Flat | A triangulated crate: about 30 % smaller file | The tree is built twice. Nothing changes on models without such faces |
+| Round shapes with fewer polygons | *Merge faces* Folded | A barrel: 15 % smaller file | Not checked in the game; the 1998 viewer shows thin gaps at the outline |
+| A smaller file, and order inside the object does not matter | *Mode* Partial | Far fewer cuts | NewDark does not depth-test inside an object: solid faces can show through each other |
+| A file to compare with the old exporter | *Sort* BSP (old), *Positive zero in normals* off | The old exporter's bytes | The order is wrong from some sides |
+
+Settings to leave alone: *Sweep planes* (made most test files bigger), *Traversal* (H0 is what the
+engine does), *Repair bad faces* (on: warped and concave faces are split on a copy; your mesh is not
+changed).
+
+Which sort when:
+
+- **BSP tree (darkbsp)**: every model. It cuts only where two faces really need an order.
+- **By vertex group**: you set the draw order yourself by naming vertex groups; nothing is cut.
+  Only right if your order is right from every side.
+- **Don't sort**: the mesh's own order; fine for a model where no face can hide another (a convex
+  box).
+- **BSP (old)**: the old exporter's sort, for comparing with old files.
 
 All options are in the [add-on reference](../dev/addon.md#export-dialog).
 
