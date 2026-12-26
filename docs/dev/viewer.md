@@ -137,6 +137,10 @@ python tools/viewer/normals_demo.py --blender PATH/blender.exe --viewer PATH/Vie
 - It stops if a file does not have the normals its name says, if View.exe cannot read a texture, or if
   Gouraud and Phong stop giving identical bytes.
 
+`tools/viewer/showcase.py` takes the same arguments. It builds effects for few faces: round shading on a
+six-sided column, a leaf crown lit as one ball, stone relief from bent normals, an emblem with normals taken
+from a detailed model, and glowing panes (material property `bright`).
+
 ## Counting wrong pixels
 
 Small errors are easy to miss by eye. `tools/viewer/check.py` compares every pixel of View.exe's picture
