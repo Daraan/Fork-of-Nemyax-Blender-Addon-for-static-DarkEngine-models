@@ -34,7 +34,8 @@ Try it with the [chest](examples/chest/). Copy its folder first, so that you can
 
 ![The export options, ready to write](media/mtl_dialog.png)
 
-This export writes no `.bin`. Export the model as before, with *Dark Engine Static Model (.bin)*. The `.bin` needs nothing
+This export writes no `.bin`. Export the model as before, with *Dark Engine Static Model (.bin)*. The `.bin` needs
+nothing
 special for the maps. The one exception is [glow](#glow).
 
 These are the files of the chest:
@@ -118,7 +119,7 @@ The export never replaces a file that you changed.
 |---|---|
 | None | It is written |
 | Ours, and nobody changed it | It is replaced. The report says so if it came from another material |
-| Changed by hand, or not from us | The window *Write material files?* asks: **Keep** or **Overwrite with backup** |
+| Changed by hand, not from us, or copied from another texture | The window *Write material files?* asks: **Keep** or **Overwrite with backup** |
 
 ![The question before a changed file is replaced](media/mtl_question.png)
 
@@ -138,6 +139,7 @@ The game looks for a `.mtl` with the **name of the texture in the `.bin`**. That
   missing.
 - Two materials with the same texture share one `.mtl`. If they need different ones, the export writes the one of the
   first material and warns you. Give one of them another texture name.
+- Copies of a material are fine: they need the same file, and it is written once.
 - The same texture in two `.blend` files also has only one `.mtl`. The last export counts.
 - A texture name in a `.bin` has at most 16 letters with the extension. Short names avoid surprises.
 
@@ -168,8 +170,8 @@ These are still missing. If you make them, use the names in the table and put th
 A `.mtl` is plain text. This is `iron.mtl` of the chest:
 
 ```
-# dark_bin sha256 c983f48565a3d1d1
-# iron: written by the Blender add-on dark_bin (experimental)
+# dark_bin sha256 5109b894522606dc
+# iron: written by the Blender add-on dark_bin (experimental) for texture iron
 .ifdef HWTL
 # green 255 = towards the top of the image
 shader map normal obj/txt16/iron_n
@@ -196,7 +198,10 @@ it replaces it.
 | "... left out: not linked straight to an image; needs BAKE" | Set *Maps* to *Bake* |
 | "... should have Color Space Non-Color" | Set it in the *Image Texture* node |
 | "nothing to write: no flag is set and maps is FLAGS" | You chose *No maps*, and the material has no alpha setting |
-| "its source image ... is the file that the normal map would replace" | Move your source picture out of `txt16`, or give it another name |
+| "... source image ... is the file that the normal map would replace" | Move that picture out of `txt16`, or give it another name. It can belong to another material |
+| "... is used as it is, but the file is missing or older than the image in Blender" | Save the image in Blender |
+| "... has alpha. The glow ignores it" | Fine if the glow should ignore it. Else use *Bake* |
+| "the material was changed since the list was made" | Export again |
 | "maps of ... the game needs powers of two up to 4096" | Resize the picture |
 | "no texture ... in this folder" | Copy the texture there, or check the folder and the [names](#names) |
 | "the normal map is flat everywhere" | Raise *Distance* of the *Bump* node |
