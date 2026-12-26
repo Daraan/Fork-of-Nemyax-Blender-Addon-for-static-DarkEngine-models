@@ -157,6 +157,8 @@ To add a property: *Material Properties > Custom Properties > New*. Then click t
 If one texture is used with different settings, for example lit and unlit, the import gives you one material for each.
 All of them keep the texture's name on export.
 
+Normal and specular maps for NewDark 1.29 (`.mtl` files, experimental): see [Material files](materials.md).
+
 ## Texture names
 
 The exporter writes the **name of the image in Blender**, not its file path. A number that Blender added is left out:
@@ -218,6 +220,7 @@ Each folder has the Blender file, the exported `.bin` and its textures.
 | [lantern](examples/lantern/) | Glass, crossing flames, an unlit material, a vhot | Export it with *Shading: Flat* and *BSP tree*. The report says 2 cuts |
 | [doors](examples/doors/) | Two moving parts with limits | Select a leaf, press R X X and turn it. It stops at 90° |
 | [vase](examples/vase/) | Smooth shading with sharp edges, many cuts | Import `vase.bin` with *Undo BSP cuts* off and on |
+| [chest](examples/chest/) | Material files: baked bump, normal map, glow map | See [Material files](materials.md) |
 
 ## If something is wrong
 

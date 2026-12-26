@@ -8,7 +8,7 @@ import bpy
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, StringProperty
 from bpy_extras.io_utils import ExportHelper, ImportHelper, path_reference_mode
 
-from . import bsp_adapter, export_bin, import_bin, merge_faces, writer
+from . import bsp_adapter, export_bin, import_bin, material_ui, merge_faces, writer
 
 
 class ImportDarkBin(bpy.types.Operator, ImportHelper):
@@ -411,6 +411,7 @@ class DARKBIN_PT_material(bpy.types.Panel):
 
     def draw(self, context):
         self.layout.prop(context.material, "dark_shader")
+        self.layout.prop(context.material, "dark_mtl_alpha")
 
 
 CLASSES = (ImportDarkBin, ExportDarkBin, SelectDarkBinPolys, DARKBIN_PT_report, DARKBIN_PT_material)
@@ -425,9 +426,11 @@ def register():
                     " export option. The Blender mesh is not changed")
     bpy.types.TOPBAR_MT_file_import.append(menu_func_import_bin)
     bpy.types.TOPBAR_MT_file_export.append(menu_func_export_bin)
+    material_ui.register()
 
 
 def unregister():
+    material_ui.unregister()
     bpy.types.TOPBAR_MT_file_export.remove(menu_func_export_bin)
     bpy.types.TOPBAR_MT_file_import.remove(menu_func_import_bin)
     del bpy.types.Material.dark_shader
