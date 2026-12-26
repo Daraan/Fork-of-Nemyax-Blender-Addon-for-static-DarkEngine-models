@@ -48,14 +48,14 @@ def export(**kw):
 
 
 r = export()
-lines = export_bin.LAST_REPORT["lines"]
+lines = list(material_ui.REPORT)
 check(r == {'FINISHED'} and os.path.isfile(path) and f"{name}: written" in lines, f"NEW written: {r} {lines}")
 check(lines[0].startswith("Material files (experimental)"), "report says experimental")
 
 with open(path, "w") as f:
     f.write("my own\n")
 r = export()
-lines = export_bin.LAST_REPORT["lines"]
+lines = list(material_ui.REPORT)
 with open(path) as f:
     kept = f.read()
 check(kept == "my own\n" and not [n for n in os.listdir(d) if ".bak" in n]
@@ -93,17 +93,179 @@ for o in bpy.context.view_layer.objects:
     o.select_set(o in (plane, extra))
 warned = material_ui.warnings(mf.plan(d, *export_bin.gather_materials([extra, plane])[:1], [extra, plane]))
 export(export_filter="selected")
-lines = export_bin.LAST_REPORT["lines"]
+lines = list(material_ui.REPORT)
 check(len(warned) == 1 and sum(ln.startswith(("warning: A: material B", "warning: B: material A")) for ln in lines) == 1
       and sum(ln.startswith(("error: A:", "error: B:")) for ln in lines) == 1,
       f"same texture, other needs: a warning for the popup, an error for the second: {warned} {lines}")
 
-try:  # an ERROR report raises in a script call
-    bpy.ops.export_scene.dark_mtl(directory=os.path.join(d, "missing"))
-    error = ""
-except RuntimeError as e:
-    error = str(e)
+def error_of(**kw):
+    """The text of the ERROR report: it raises in a script call."""
+    try:
+        bpy.ops.export_scene.dark_mtl(**kw)
+    except RuntimeError as e:
+        return str(e)
+    return ""
+
+
+error = error_of(directory=os.path.join(d, "missing"))
 check("does not exist" in error and not material_ui.PENDING, f"missing folder: error, no plan kept: {error}")
+
+real_listdir = os.listdir
+
+
+def unreadable(path):
+    raise PermissionError(13, "Access is denied", path)
+
+
+os.listdir = unreadable
+try:
+    error = error_of(directory=d)
+finally:
+    os.listdir = real_listdir
+check("Access is denied" in error and "Traceback" not in error and not material_ui.PENDING,
+      f"unreadable folder: one line, no traceback: {error}")
+
+error = error_of(directory="//")  # the file is not saved: // would be Blender's working folder
+check("Save the .blend" in error, f"relative folder in an unsaved file: refused: {error}")
+
+
+# --- every dialog option reaches the files ------------------------------------------------------
+
+def folder():
+    x = os.path.join(tempfile.mkdtemp(), "obj", "txt16")
+    os.makedirs(x)
+    return x
+
+
+def read_bytes(folder_, name_):
+    with open(os.path.join(folder_, name_), "rb") as f:
+        return f.read()
+
+
+def image_node(mat, name, socket, non_color=False):
+    nt = mat.node_tree
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = bpy.data.images.new(name, 4, 4)
+    if non_color:
+        tex.image.colorspace_settings.name = "Non-Color"
+    bsdf = nt.nodes["Principled BSDF"]
+    if socket == "Normal":
+        nmap = nt.nodes.new("ShaderNodeNormalMap")
+        nt.links.new(tex.outputs["Color"], nmap.inputs["Color"])
+        nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
+    else:
+        nt.links.new(tex.outputs["Color"], bsdf.inputs[socket])
+
+
+def only(obj):
+    for o in bpy.context.view_layer.objects:
+        o.select_set(o is obj)
+
+
+def made(**kw):
+    """Exports the selected objects into a new folder; returns its file names."""
+    x = folder()
+    bpy.ops.export_scene.dark_mtl(directory=x, export_filter="selected", **kw)
+    return x, sorted(os.listdir(x))
+
+
+bpy.ops.mesh.primitive_plane_add(location=(0, 6, 0))
+crate = bpy.context.active_object
+cm = bpy.data.materials.new("Crate")
+if not cm.node_tree:
+    cm.use_nodes = True
+image_node(cm, "crate_base.png", "Base Color")
+image_node(cm, "crate_rough.png", "Roughness", True)
+image_node(cm, "crate_normal.png", "Normal", True)
+crate.data.materials.append(cm)
+only(crate)
+
+_, names = made(node_texture=True)
+_, names_off = made(node_texture=False)
+check("crate_base.mtl" in names and "Crate.mtl" in names_off and "Crate.mtl" not in names,
+      f"node_texture: image name or material name: {names} {names_off}")
+
+_, images = made(maps="IMAGES")
+cm.dark_mtl_alpha = "OPAQUE"  # else FLAGS has nothing to write
+_, flags = made(maps="FLAGS")
+cm.dark_mtl_alpha = "AUTO"
+check("crate_base_s.png" in images and "crate_base_n.png" in images and flags == ["crate_base.mtl"],
+      f"maps: Copy images writes maps, No maps only the .mtl: {images} {flags}")
+
+up, _ = made(green="UP")
+down, _ = made(green="DOWN")
+check(read_bytes(up, "crate_base_n.png") != read_bytes(down, "crate_base_n.png")
+      and b"top" in read_bytes(up, "crate_base.mtl") and b"bottom" in read_bytes(down, "crate_base.mtl"),
+      "green: Up and Down give other normal maps and .mtl text")
+
+bpy.data.images["crate_rough.png"].scale(6, 4)  # not a power of two
+x, odd = made()
+note = " ".join(material_ui.REPORT)
+x, sized = made(size="256")
+check("crate_base.mtl" not in odd and "powers of two" in note and "crate_base_s.png" in sized
+      and read_bytes(x, "crate_base_s.png")[16:24] == (256).to_bytes(4, "big") * 2,
+      f"Map size: 6 x 4 refused, size 256 scales the maps to 256 x 256: {odd} {sized}")
+bpy.data.images["crate_rough.png"].scale(4, 4)
+
+bpy.ops.mesh.primitive_plane_add(location=(0, 9, 0))
+other = bpy.context.active_object
+om = bpy.data.materials.new("Other")
+om.use_nodes = True
+other.data.materials.append(om)
+only(crate)
+x = folder()
+bpy.ops.export_scene.dark_mtl(directory=x, export_filter="selected")
+sel = sorted(os.listdir(x))
+x = folder()
+bpy.ops.export_scene.dark_mtl(directory=x, export_filter="all")
+every = sorted(os.listdir(x))
+check("Other.mtl" not in sel and "Other.mtl" in every and "crate_base.mtl" in sel,
+      f"export_filter: selected or all: {sel} {every}")
+
+other.name = "@door"  # "@" and no joint number: the sort key used to raise TypeError
+only(other)
+_, names = made()
+check(names == ["Other.mtl"], f"object @door without a number: exported {names}")
+
+
+# --- the report ----------------------------------------------------------------------------------
+
+class Op:
+    def __init__(self):
+        self.got = []
+
+    def report(self, level, text):
+        self.got.append((level, text))
+
+
+x = folder()
+p = mf.plan(x, [cm], [crate])
+for _ in mf.make(p):
+    pass
+op = Op()
+material_ui.finish(op, p, ())
+check(op.got and op.got[0][0] == {'INFO'} and "crate_base.mtl: written" in op.got[0][1],
+      f"report: INFO with the written files: {op.got}")
+with open(os.path.join(x, "crate_base.mtl"), "w") as f:
+    f.write("my own\n")
+p = mf.plan(x, [cm], [crate])
+for _ in mf.make(p):
+    pass
+op = Op()
+material_ui.finish(op, p, ())
+check(op.got and op.got[0][0] == {'WARNING'} and "crate_base.mtl: not written" in op.got[0][1],
+      f"report: WARNING names the file not written: {op.got}")
+
+export_bin.LAST_REPORT.update(lines=["bin report"], items=[("x", [1])])
+made()
+check(export_bin.LAST_REPORT["lines"] == ["bin report"] and export_bin.LAST_REPORT["items"] == [("x", [1])]
+      and material_ui.REPORT and material_ui.REPORT[0].startswith("Material files"),
+      "the .mtl report is kept apart: the .bin report and its Select buttons stay")
+
+long = "warning: A: material B has the same texture and needs another .mtl. This one follows A " * 2
+parts = dark_bin.wrapped([long], 300, 1.0)
+check(len(parts) > 1 and all(len(s) <= 41 for s in parts) and " ".join(s.strip() for s in parts) == long.strip(),
+      f"report panel: long lines wrapped to the width: {parts}")
 
 dark_bin.unregister()
 check(not hasattr(bpy.types.Material, "dark_mtl_alpha"), "unregister removes the material property")

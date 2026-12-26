@@ -3,6 +3,8 @@
 Based on nemyax's exporter and the Daraan fork 0.5.7 (io_scene_dark_bin.py on main).
 """
 
+import textwrap
+
 import bmesh
 import bpy
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, StringProperty
@@ -380,14 +382,26 @@ class DARKBIN_PT_report(bpy.types.Panel):
 
     def draw(self, context):
         rep = export_bin.LAST_REPORT
-        if not rep["lines"]:
+        width, scale = context.region.width, context.preferences.system.ui_scale
+        if not rep["lines"] and not material_ui.REPORT:
             self.layout.label(text="No export yet in this session.")
-        for line in rep["lines"]:
+        for line in wrapped(rep["lines"], width, scale):
             self.layout.label(text=line)
         for code, polys in rep["items"]:
             op = self.layout.operator(SelectDarkBinPolys.bl_idname,
                                       text=f"Select {code} ({len(polys)})", icon='RESTRICT_SELECT_OFF')
             op.ids = ",".join(map(str, polys))
+        if material_ui.REPORT:
+            box = self.layout.box()
+            for line in wrapped(material_ui.REPORT, width, scale):
+                box.label(text=line)
+
+
+def wrapped(lines, width, scale):
+    """Report lines cut to the panel's width in pixels: a label too long loses its middle."""
+    # at scale 1: tabs and margins about 60 px, a character up to 7.5 px (paths with capitals)
+    chars = max(20, int((width - 60 * scale) / (7.5 * scale)))
+    return [part for line in lines for part in textwrap.wrap(line, chars, subsequent_indent="  ") or [""]]
 
 
 def menu_func_import_bin(self, context):
