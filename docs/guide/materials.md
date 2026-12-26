@@ -9,6 +9,11 @@ materials.
 *Both rendered in Blender. **We have not seen the files in the game yet.** What we know comes from NewDark's own text
 files. See [Not checked yet](#not-checked-yet).*
 
+**[Video: write the files (25 s)](media/mtl_export.mp4)** ·
+**[Video: what is in the files, and what happens to a file you changed (51 s)](media/mtl_files.mp4)**
+
+*Made from screenshots of Blender 5.3.1. The mouse pointer and the captions are painted in.*
+
 Contents: [Quick start](#quick-start) · [What to set in Blender](#what-to-set-in-blender) ·
 [The export options](#the-export-options) · [Holes and see-through textures](#holes-and-see-through-textures) ·
 [Files already there](#files-already-there) · [Names](#names) · [In the game](#in-the-game) ·
@@ -20,12 +25,16 @@ Try it with the [chest](examples/chest/). Copy its folder first, so that you can
 
 1. Open `chest.blend`.
 2. *File > Export > Dark Engine material files (.mtl, experimental)*.
-3. Go to the folder with the textures: `txt16` beside the model.
+3. Go to the folder with the textures: `txt16` beside the model. The browser lists only folders, so it says *No items*
+   there.
 4. Set **Maps** to **Bake**.
-5. *Write material files*. The status bar shows the progress. Esc cancels and writes nothing.
-6. Read the report: press N in the 3D view, tab *Dark BIN*.
+5. *Write material files*. The status bar shows the progress. Esc cancels, and nothing is written.
+6. Read the report: press N in the 3D view, tab *Dark BIN*. The `.mtl` export has its own box there.
 
-This export writes no `.bin`. Export the model as before, with *Dark Engine Static Model (.bin)*. The `.bin` needs nothing
+![The export options, ready to write](media/mtl_dialog.png)
+
+This export writes no `.bin`. Export the model as before, with *Dark Engine Static Model (.bin)*. The `.bin` needs
+nothing
 special for the maps. The one exception is [glow](#glow).
 
 These are the files of the chest:
@@ -71,6 +80,7 @@ the `.bin` **without** *Use Emission*. We conclude this from the file format; it
 | Maps: *Copy images* | default | Copies pictures that are linked straight to an input, or through a *Normal Map* node. Fast. It leaves out everything else and tells you |
 | Maps: *Bake* | | Works with any nodes: *Bump*, *Color Ramp*, *Noise* and so on. Slower. Needs Cycles, which comes with Blender |
 | Maps: *No maps* | | Writes only the [alpha setting](#holes-and-see-through-textures) |
+| Map size | *Like the images* | The size of the maps. By default *Copy images* takes the largest linked picture, *Bake* the size of the texture, or 512 without one |
 | Normal map green | *Up (Blender)* | *Down* turns the bumps the other way round in the up-down direction. Try it if bumps look like dents in the game |
 | Use image instead of material name | on | Must be the same as in the `.bin` export. See [Names](#names) |
 | Materials of | *Visible* | Which objects count |
@@ -86,8 +96,10 @@ example *Ambient Occlusion*, *Object* coordinates or a *Noise* node without a UV
 
 ## Holes and see-through textures
 
-If a texture has alpha, NewDark decides itself how to draw it. You can set it for each material:
-*Material Properties > Dark BIN > Alpha in .mtl*.
+If a texture has alpha, NewDark decides itself how to draw it. You can set it for each material in
+*Material Properties > Dark BIN > Alpha in .mtl*. It works with every choice of *Maps*.
+
+![Alpha in .mtl in the Material Properties](media/mtl_alpha.png)
 
 | Choice | Meaning | Use it for |
 |---|---|---|
@@ -107,11 +119,16 @@ The export never replaces a file that you changed.
 |---|---|
 | None | It is written |
 | Ours, and nobody changed it | It is replaced. The report says so if it came from another material |
-| Changed by hand, or not from us | A window asks you: **Keep** or **Overwrite with backup** |
+| Changed by hand, not from us, or copied from another texture | The window *Write material files?* asks: **Keep** or **Overwrite with backup** |
+
+![The question before a changed file is replaced](media/mtl_question.png)
 
 - *Keep* is the default.
 - *Overwrite with backup* renames the old file to `oak.mtl.bak1` (then `.bak2` and so on) and writes the new one.
-- *OK* writes the other files too. *Cancel* writes nothing at all.
+- The first line of the window is the folder. *OK* writes the new files and those set to *Overwrite with backup*.
+  *Cancel* or Esc writes nothing at all.
+- With more than 8 such files there is one choice for all of them.
+- The window also comes up if two materials [share a texture](#names) but need different files.
 - An `oak_n.dds` counts as the same map as our `oak_n.png`, because the game would take the `.dds`.
 
 ## Names
@@ -124,6 +141,7 @@ The game looks for a `.mtl` with the **name of the texture in the `.bin`**. That
   missing.
 - Two materials with the same texture share one `.mtl`. If they need different ones, the export writes the one of the
   first material and warns you. Give one of them another texture name.
+- Copies of a material are fine: they need the same file, and it is written once.
 - The same texture in two `.blend` files also has only one `.mtl`. The last export counts.
 - A texture name in a `.bin` has at most 16 letters with the extension. Short names avoid surprises.
 
@@ -154,8 +172,8 @@ These are still missing. If you make them, use the names in the table and put th
 A `.mtl` is plain text. This is `iron.mtl` of the chest:
 
 ```
-# dark_bin sha256 c983f48565a3d1d1
-# iron: written by the Blender add-on dark_bin (experimental)
+# dark_bin sha256 5109b894522606dc
+# iron: written by the Blender add-on dark_bin (experimental) for texture iron
 .ifdef HWTL
 # green 255 = towards the top of the image
 shader map normal obj/txt16/iron_n
@@ -181,9 +199,13 @@ it replaces it.
 |---|---|
 | "... left out: not linked straight to an image; needs BAKE" | Set *Maps* to *Bake* |
 | "... should have Color Space Non-Color" | Set it in the *Image Texture* node |
-| "nothing to write: no flag is set and maps is FLAGS" | You chose *No maps*, and the material has no alpha setting |
-| "its source image ... is the file that the normal map would replace" | Move your source picture out of `txt16`, or give it another name |
-| "maps of ... the game needs powers of two up to 4096" | Resize the picture |
+| "no .mtl: Alpha in .mtl is Auto, and No maps (FLAGS) writes only that flag" | Nothing is wrong. Set *Alpha in .mtl*, or choose other *Maps* |
+| "... source image ... is the file that the normal map would replace" | Move that picture out of `txt16`, or give it another name. It can belong to another material |
+| "... is used as it is, but the file is missing or older than the image in Blender" | Save the image in Blender |
+| "... has alpha. The glow ignores it" | Fine if the glow should ignore it. Else use *Bake* |
+| "the material was changed since the list was made" | Export again |
+| "maps of ... the game needs powers of two up to 4096. Set Map size" | Choose a *Map size*, or resize the picture |
+| "not enough memory. Use a smaller Map size" | Choose a smaller *Map size* |
 | "no texture ... in this folder" | Copy the texture there, or check the folder and the [names](#names) |
 | "the normal map is flat everywhere" | Raise *Distance* of the *Bump* node |
 | "texture ... gets the .mtl of material ..." | Two materials, one texture. Give one of them another texture name |

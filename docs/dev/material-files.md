@@ -47,6 +47,8 @@ An input without a link becomes a number in the `.mtl`; it needs no picture.
   colour from the texture.
 - A glow map has alpha 0 where nothing glows. We keep the RGB there. The game may change it: `tex_edge_padding 2`
   processes all alpha textures up to 256 pixels (**Document**). Whether that includes these maps is **untested**.
+- A glow image with alpha: `IMAGES` copies its colours and ignores the alpha. Blender shows less glow where alpha is
+  low, and `BAKE` gives what Blender shows. A note says so. In a 16-bit image the colour is lost where alpha is 0.
 - Images with more than 8 bits are written with 8. Images of different sizes are scaled to the largest one.
 - A muted link counts as no link, as in Blender. `IMAGES` leaves out an input it cannot copy (box projection, nodes in
   between, wrong Color Space) and says so; use `BAKE`.
@@ -85,33 +87,41 @@ Other options (`--set NAME=VALUE`; the full list is `OPTIONS` in the module):
   name, a note says so.
 - Two materials with the same texture share one `.mtl`. If they need the same files, one set is written. If not, the
   first material makes the file, the second gets an error that names the difference, and the first gets a warning. A
-  material of the `.blend` that is not part of the call gives the same warning.
+  material of the `.blend` that is not part of the call gives the same warning, also if it could not have a `.mtl` of
+  its own.
+- "The same files" means: the same `.mtl` lines, the same size of the maps, and the same images or nodes behind them.
+  For `BAKE` the node trees are compared (types, values, links), so a copied material counts as the same. An image
+  that was loaded twice (`wood.png.001`) counts as one. Not compared: how large the texture is on the objects of each material.
+  The strength of a *Bump* follows the first material.
 - If two `.blend` files use the same texture with different settings, the last one written counts. The list and the
-  report then say "last written for material X". That is information, not a question.
+  report then say "last written for material X". That is information, not a question. If both materials have the same
+  name, such as `Material`, the line is missing: we cannot tell them apart.
 - A material name such as `wood.001` as texture name: the game ignores extensions (**Document**), so `.001` probably
   does not count (**Inferred**) and the files are `wood.mtl` and `wood.png`. A note says so.
 - The name in the `.bin` has at most 16 characters, with the extension. Two longer names that are equal then get a
   number, and so do their `.mtl` files. The numbers depend on the order: plan with the materials of one model, from
   `export_bin.gather_materials`.
-- A map is refused if its name is the texture of another material (`wood_n`).
+- A material is refused if one of its maps would have the name of another material's texture (`wood_n`).
 - The path of the maps in the `.mtl` starts at the folder `obj`. Outside an `obj` folder it is `obj/txt16`.
 
 ## Files that are already there
 
 You may edit an `.mtl` by hand. Such a file is never replaced unless you name it. Every file we write carries a
-checksum: in the first line of a `.mtl`, in a text chunk of a PNG.
+checksum and the texture name: in the first two lines of a `.mtl`, in a text chunk of a PNG.
 
 | State | Meaning | `write()` |
 |---|---|---|
 | `NEW` | not there | writes |
 | `IDENTICAL` | the same bytes | leaves it |
-| `OURS` | we wrote it and nobody changed it | replaces it |
-| `FOREIGN` | edited by hand, from somebody else, or the same map with another extension | keeps it. If named in `backup`: renames it to `.bak1`, `.bak2` … and writes the new one |
+| `OURS` | we wrote it for this texture and nobody changed it | replaces it |
+| `FOREIGN` | edited by hand, from somebody else, written for another texture, or the same map with another extension | keeps it. If named in `backup`: renames it to `.bak1`, `.bak2` … and writes the new one |
 
 - The decision is per file. A hand-tuned `.mtl` stays while its maps are renewed. If the kept `.mtl` does not name a
   new map, a warning says so. The other way round too: a new `.mtl` that uses a map we did not make.
 - A file is written completely or not at all. If a write fails, the old file is put back, the `.mtl` is not written
   without its maps, and the other materials go on.
+- If you copy our `wood.mtl` to `brick.mtl`, the copy is yours: exporting brick asks (`f.why`: "written for texture
+  wood"). Files from before the texture name was noted have none. They count as ours, as before.
 - Maps have the checksum too, so a map only asks if somebody changed it.
 - `wood_n.dds` counts as `FOREIGN` for `wood_n.png`: the game takes the first extension in its list
   (**Document**), so our map would be hidden.
@@ -123,8 +133,11 @@ Your own normal map may already be `txt16/brick_n.png`. Our map has the same nam
 the next run would read our map as the source.
 
 - A finished normal map with the right green direction is used as it is: only the `.mtl` is written (`IMAGES`).
+  It must be saved: the game reads the file, not what Blender holds.
 - In all other cases (a roughness image `brick_s.png`, another green direction, `BAKE`) the material is refused. Save
   the source under another name or in another folder.
+- This counts for every material of the `.blend` that shows the picture, and also if this export leaves the picture out,
+  for example for its Color Space.
 
 ## For developers
 
@@ -141,14 +154,17 @@ make()   pixels, one material per step
 write()  looks at the folder again, then writes. The .mtl comes last
 ```
 
-`make()` calls `recipe()` again and compares: the user may have changed the material since `plan()`.
+`make()` calls `recipe()` again and compares `needs()`: the user may have changed the material since `plan()`. That
+includes materials that only share the files of another one.
 
 | File | Job |
 |---|---|
 | `addon/dark_bin/material_files.py` | All the logic. No operator, no `bpy.ops` but the bake, no dialog text |
+| `addon/dark_bin/material_ui.py` | The export dialog, the question before a file is replaced, progress, report |
 | `tools/materials/write_mtl.py` | Command line for it |
 | `tools/materials/test_package.py` | Models and questions for DromEd |
 | `tests/blender/test_materials.py` | Its tests |
+| `tests/blender/test_material_ui.py`, `gui_material_ui.py` | Tests of the dialog, without and with a window |
 | `tools/docs_media/make_examples.py`, `mtl_pictures.py` | The chest of the user guide and its pictures |
 
 ### Rules that must not break
@@ -162,7 +178,8 @@ Each has a test. If you change one of these on purpose, ask the user first.
 | A file is whole or not there, the `.mtl` comes last | A `.mtl` must not name a map that is missing | block "failed writes" |
 | The user's scene, selection, mode and `bpy.data` stay as they are | The export runs in the middle of their work | "scene, mode, selection, node trees and bpy.data as before" |
 | The names are those of a real `.bin` export | The game looks for `<texture name>.mtl` | block "the names in a real .bin" |
-| A source image is never overwritten by our map | The next run would read our map as its source | block "a source image that lies where our map goes" |
+| A source image of any material is never overwritten by our map | The next run would read our map as its source | blocks "a source image that lies where our map goes" and "a source is safe also where" |
+| "The same files" is only said if it is true | The second material would silently get the wrong maps | block "two materials with one texture" |
 | The green direction is named in the `.mtl` and noted in the report | It is **untested** | "a DirectX image is turned for UP" |
 | What a user can get wrong comes back as text | An exception would hide the report of the other materials | checks on `error` |
 | No NumPy, no other packages | The module needs nothing else; only `tools/` uses NumPy | none: look at the imports |
@@ -178,8 +195,8 @@ Each has a test. If you change one of these on purpose, ask the user first.
 | A map with another ending than `_n` and `_s` | The same places; search for `"_n"` and `"_s"` |
 | The wording of a note or error | The module, then "If something is wrong" in the [user guide](../guide/materials.md#if-something-is-wrong) |
 
-`needs()` compares two materials with one texture by the `.mtl` text and the sources of the maps. If a new option
-changes a map but not the text, add it there.
+`needs()` compares two materials with one texture by the `.mtl` text, the size, and the images or the `signature()` of
+the nodes behind the maps. If a new option changes a map but none of these, add it there.
 
 ### What Blender does that you may not expect
 
@@ -188,6 +205,8 @@ changes a map but not the text, add it there.
 - `Image.save()` can change the RGB where alpha is 0. So `png()` writes the bytes itself.
 - sRGB images with more than 8 bits are linear in `Image.pixels`; 8-bit ones are not. See `planes()`.
 - `Image.pixels` starts at the bottom row, a PNG at the top row.
+- `Image.pixels` of an sRGB image with more than 8 bits is multiplied by alpha, except with *Channel Packed*.
+- The *Image Texture* node also multiplies by alpha if its Alpha output is not linked.
 - `Image.scale()` weighs colours with alpha. `scaled()` uses an opaque copy.
 - Cycles has no *Shader to RGB*. The importer builds that node for glow, so `source()` looks through it.
 - A bake in another Blender version can differ in some bytes. Then the state is `OURS`, not `IDENTICAL`.
@@ -207,8 +226,8 @@ changes a map but not the text, add it there.
   `tests/test_regression.py`.
 - Check that a new test can fail: break the code on purpose once. For pixels, use values that differ in every channel
   and are not symmetric, or a swapped channel or a turned image goes unnoticed.
-- The suite runs without a window. Popup, progress and undo need a real one: see the skill
-  `.claude/skills/blender-ui-video`.
+- The suite runs without a window. `gui_material_ui.py` clicks through popup, backup and Esc in a real one. For new
+  click positions see the skill `.claude/skills/blender-ui-video`.
 - To see the result, render the chest again ([pictures](docs-media.md)). `mtl_pictures.py` reads the written `.mtl`
   files, so a wrong channel or green direction shows as wrong light.
 
@@ -223,6 +242,7 @@ p = mf.plan(directory, materials, objs, maps="BAKE", green="UP",      # quick: n
 p.error                                  # why nothing can be planned (folder, option), else ""
 for t in p.textures:
     t.material, t.base, t.error, t.notes # error: why this material gets no files
+    t.skipped                            # no files and nothing wrong: FLAGS, and no flag is set
     for f in t.files:
         f.name, f.state, f.why, f.old    # why: about a FOREIGN file, or who had an OURS file written; old: files in its way
 
@@ -253,6 +273,8 @@ lines = mf.write(p, backup={"wood.mtl"}) # report lines
 - Pass the export's `node_texture` value, or the names do not match.
 - A second material with the same needs has no files, no error, and a note. Notes that start with `warning: ` belong in
   the popup.
+- A material with `FLAGS` and no flag has `skipped`, no error; `write()` lists it without a prefix. If another material
+  with the same texture sets a flag, that one gets a `warning: ` note, because the flag applies to both.
 
 ## Maps and our shading
 
