@@ -553,8 +553,10 @@ this).
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
-- Asked 2026-12-26: background export with Esc or *Fast* as default; refuse a model without material;
-  clearer option names; check boxes for double-sided and unlit.
+- Decided 2026-12-26 (D to build): refuse a model without any material (import does not); check boxes for
+  DBL and bright; usually harmless report entries grouped as INFO, still shown.
+- Open: background export with Esc or *Fast* as default; clearer option names; the names
+  *Double-sided* / *Unlit* (proposal). Core determinism bug: branch core/determinism.
 
 ## Sessions
 | ID | State | Branch | Notes |
