@@ -38,3 +38,6 @@ desktop.ini
 *.log
 .env
 .claude/settings.local.json
+
+# MkDocs output
+site/
