@@ -142,22 +142,24 @@ Keep the file name at 15 characters or less, without the extension. DromEd does 
 
 ## Materials
 
-Every face needs a material. The exporter reads these settings:
+Every face needs a material: without one the export is refused and names the object. The exporter reads these
+settings:
 
 | You want | Set in Blender |
 |---|---|
 | A texture | An *Image Texture* node on *Base Color* |
 | Transparency | *Alpha* of the Principled BSDF. 1 is solid |
 | Glow | *Emission Strength* and *Emission Color* |
-| Faces without shading | Custom property `bright` = 1 on the material |
-| Faces visible from both sides | Custom property `DBL` = 1 on the material |
+| Faces without shading | *Material Properties > Dark BIN > Unlit (bright)* |
+| Faces visible from both sides | *Material Properties > Dark BIN > Double-sided (DBL)* |
 | Own shading for one material | *Material Properties > Dark BIN > Shading* |
 
 ![Material settings of the lantern's flame, and its vhot](media/material.png)
 
 *The flame of the [lantern](#examples): unlit through `bright` = 1. The small cube is a vhot.*
 
-To add a property: *Material Properties > Custom Properties > New*. Then click the gear and rename it.
+The two check boxes are the custom properties `bright` and `DBL` = 1 on the material, so older files and scripts
+that set those properties by hand keep working. Unticking a box removes its property.
 
 If one texture is used with different settings, for example lit and unlit, the import gives you one material for each.
 All of them keep the texture's name on export.

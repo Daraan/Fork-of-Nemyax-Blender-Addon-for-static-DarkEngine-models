@@ -699,11 +699,9 @@ def texture_clashes(materials, options):
 
 
 def scene_warnings(objs, materials, options):
-    """What the game will show wrong although the export works: no material at all, no UV map, a
-    texture name cut at 16 characters (writer.encode_names)."""
-    out = [] if materials else ["No material on any face: the game has no texture to show. Add a material"
-                                " with an Image Texture"]
-    out += [f"{o.name} has no UV map: its texture will not show correctly. Unwrap it (Edit Mode > U)"
+    """What the game will show wrong although the export works: no UV map, a texture name cut at 16
+    characters (writer.encode_names)."""
+    out = [f"{o.name} has no UV map: its texture will not show correctly. Unwrap it (Edit Mode > U)"
             for o in objs if not o.data.uv_layers]
     for m in materials:
         img = _base_image(m, options)
@@ -798,7 +796,7 @@ def extract_ir(options, face_ids=None, triangulate=()):
     if not objs:
         return None, NOTHING[options['export_filter']]
     materials, no_material = gather_materials(objs)
-    if materials and no_material:  # never by the raw slot number: that is another material
+    if no_material:  # never by the raw slot number: that is another material; none at all: no texture to show
         return None, ("Faces of " + ", ".join(no_material) + " have no material (empty material"
                       " slot, or no slot). Assign a material to them. Nothing written.")
     # categorize_objs skips objects without faces, so their children would lose their parent

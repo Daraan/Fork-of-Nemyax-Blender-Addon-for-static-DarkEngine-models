@@ -448,6 +448,7 @@ def concave():
     me = bpy.data.meshes.new("L")
     me.from_pydata([(0, 0, 0), (2, 0, 0), (2, 1, 0), (1, 1, 0), (1, 2, 0), (0, 2, 0)], [],
                    [(0, 1, 2, 3, 4, 5)])
+    me.materials.append(bpy.data.materials.new("plain"))  # a model without any material is refused
     bpy.context.collection.objects.link(bpy.data.objects.new("L", me))
 
 
@@ -483,6 +484,7 @@ def degenerate():
     me = bpy.data.meshes.new("D")
     me.from_pydata([(0, 0, 0), (1, 0, 0), (1, 1, 0), (1, 1, 0), (0, 1, 0)], [],
                    [(0, 1, 2, 3), (0, 1, 2, 4)])
+    me.materials.append(bpy.data.materials.new("plain"))  # a model without any material is refused
     bpy.context.collection.objects.link(bpy.data.objects.new("D", me))
 
 
@@ -713,11 +715,12 @@ check(ir is not None and names == ["stone", "rimwood"] and rim == 6,
       f"Solidify rim material collected: {msg} {names}, {rim} rim faces")
 result, path = refused("rim")
 check(result == {"FINISHED"} and os.path.exists(path), f"Solidify rim material: written {result}")
-# a scene without any material keeps working (every face material 0, the file's default)
+# a scene without any material: refused like a partly missing one (the game would have no texture)
 load_model.clear_scene()
 plane_mesh("NoMats", [], [0, 0])
 result, path = refused("no_mats")
-check(result == {"FINISHED"} and os.path.exists(path), f"scene without materials: written {result}")
+check("CANCELLED" in result and not os.path.exists(path) and any("Faces of NoMats have no material" in r for r in result),
+      f"scene without materials: refused naming the object {result}")
 
 # 4d. "Merge faces" (merge_faces.py): off by default; flat merges what looks the same
 def tri_cube():
@@ -850,12 +853,26 @@ check(result == {"FINISHED"} and report()["result"][0] == "WARNING" and report()
       and f"{plane.name} has no UV map: its texture will not show correctly. Unwrap it (Edit Mode > U)" in texts
       and any(t.startswith("Texture name too long: a_very_long_texture was cut to a_very_long_text.") for t in texts),
       f"no UV map, long texture name: warned, written {result} {report()['result']} {texts}")
+
+# 4c'. the check boxes of Material > Dark BIN are the custom properties DBL and bright
+m = plane.data.materials[0]
+check(not m.dark_dbl and not m.dark_bright and "DBL" not in m, "check boxes off by default, no property set")
 plane.data.uv_layers.new()
-plane.data.materials.clear()
+m["DBL"] = 1.0  # an older file: the property set by hand
+check(m.dark_dbl, "DBL set by hand: the check box shows it")
 result, path = export("cube_opaque", setup=False, export_filter="all")
-texts = [m["text"] for m in report()["messages"]]
-check(result == {"FINISHED"} and any(t.startswith("No material on any face") for t in texts),
-      f"no material at all: warned, written {result} {texts}")
+with open(path, "rb") as f:
+    by_hand = f.read()
+m.dark_dbl = False
+check("DBL" not in m, "check box off: the property is removed")
+m.dark_dbl, m.dark_bright = True, True
+check(m["DBL"] == 1 and m["bright"] == 1, f"check boxes on: DBL and bright set {dict(m.items())}")
+del m["bright"]
+result2, path = export("cube_opaque", setup=False, export_filter="all")
+with open(path, "rb") as f:
+    by_box = f.read()
+check(result == result2 == {"FINISHED"} and by_hand == by_box, "Double-sided by check box: the same file as DBL by hand")
+del m["DBL"]
 
 # 4d. Edit Mode: changes not yet in the mesh (a vertex and the UVs moved) are exported, as after leaving it
 load_model.clear_scene()

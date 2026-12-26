@@ -513,7 +513,23 @@ class DARKBIN_PT_material(bpy.types.Panel):
 
     def draw(self, context):
         labelled(self.layout, context.material, "dark_shader")
+        self.layout.prop(context.material, "dark_dbl")
+        self.layout.prop(context.material, "dark_bright")
         labelled(self.layout, context.material, "dark_mtl_alpha")
+
+
+def custom_switch(key):
+    """get and set of a check box that is the material's custom property `key` (1, or absent), so
+    files with DBL / bright set by hand and scripts that set them keep working."""
+    def get(self):
+        return export_bin._flag(self, key)
+
+    def set(self, value):
+        if value:
+            self[key] = 1
+        elif key in self:
+            del self[key]
+    return get, set
 
 
 CLASSES = (ImportDarkBin, ExportDarkBin, DARKBIN_OT_reset_expert, SelectDarkBinPolys, DARKBIN_PT_report, DARKBIN_PT_material)
@@ -526,6 +542,15 @@ def register():
         name="Shading", items=export_bin.SHADERS, default=export_bin.DEFAULT_SHADER,
         description="Light normals of this material's faces in the exported .bin, instead of the"
                     " export option. The Blender mesh is not changed")
+    get, set = custom_switch("DBL")
+    bpy.types.Material.dark_dbl = BoolProperty(
+        name="Double-sided (DBL)", get=get, set=set,
+        description="The game shows this material's faces from both sides (custom property DBL). Cost:"
+                    " twice its faces in the .bin")
+    get, set = custom_switch("bright")
+    bpy.types.Material.dark_bright = BoolProperty(
+        name="Unlit (bright)", get=get, set=set,
+        description="The game's lights do not change this material's faces (custom property bright)")
     bpy.types.TOPBAR_MT_file_import.append(menu_func_import_bin)
     bpy.types.TOPBAR_MT_file_export.append(menu_func_export_bin)
     material_ui.register()
@@ -535,6 +560,6 @@ def unregister():
     material_ui.unregister()
     bpy.types.TOPBAR_MT_file_export.remove(menu_func_export_bin)
     bpy.types.TOPBAR_MT_file_import.remove(menu_func_import_bin)
-    del bpy.types.Material.dark_shader
+    del bpy.types.Material.dark_shader, bpy.types.Material.dark_dbl, bpy.types.Material.dark_bright
     for c in reversed(CLASSES):
         bpy.utils.unregister_class(c)

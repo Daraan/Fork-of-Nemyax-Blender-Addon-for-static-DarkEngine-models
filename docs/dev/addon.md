@@ -175,7 +175,9 @@ If two different pictures get the same name, the export writes it for both and w
 
 The export option *Shading* decides the light normals in the file: *Smooth* (default, close to the old
 exporter), *Flat*, or *From Blender* (exactly what Blender shows, custom normals too). A material can
-override it in *Material Properties > Dark BIN*. The mesh is never changed.
+override it in *Material Properties > Dark BIN*. The mesh is never changed. That panel also has the check boxes
+*Double-sided (DBL)* and *Unlit (bright)*. They read and write the custom properties `DBL` and `bright`
+(`custom_switch()`: on sets 1, off removes the property), so files and scripts that set them by hand keep working.
 How this works and what is unproven: [shading.md](shading.md).
 
 ## What an export does
@@ -231,7 +233,7 @@ Errors cancel the export. This is a warped and a non-convex face with *Repair ba
 |---|---|
 | `NOT_PLANAR`, `NOT_CONVEX`: "N faces are not flat / not convex" | Turn on *Repair bad faces*, triangulate yourself, or raise *Planarity tolerance* (warped faces only) |
 | `DEGENERATE`: "N faces have no area" | Dissolve or delete them |
-| "Faces of ... have no material" | Assign a material to the faces of the named objects |
+| "Faces of ... have no material" | Assign a material to the faces of the named objects. Also when no face has one: the game would have no texture to show |
 | `PGON_BUDGET`, `NODE_BUDGET`: "Model too big: ... need N % of the space a .bin has" | Too big even after the fallback. Use fewer or merged faces, or split the model |
 | "Nothing written: no mesh object is selected" (and the like per *Export only*) | Select the model, or set *Export only* to *Visible* |
 
@@ -248,7 +250,6 @@ Errors cancel the export. This is a warped and a non-convex face with *Repair ba
 | File name over 15 characters | DromEd does not load the file. It is written anyway |
 | "Texture name too long: ... was cut to ..." | The .bin holds 16 characters of the texture name, extension included. Rename the image or material |
 | "... has no UV map" | The texture will not show correctly. Unwrap the object |
-| "No material on any face" | The game has no texture to show |
 
 All codes are in [core.md 3.3](../design/core.md).
 
