@@ -17,6 +17,7 @@ import colorsys
 import ctypes
 import ctypes.wintypes as wt
 import hashlib
+import itertools
 import math
 import os
 import shutil
@@ -45,6 +46,13 @@ CROP = (83, 27, 563, 505)  # left, top, right, bottom: the middle of the picture
 SETTLE = 0.25              # seconds until a new view is on screen
 MODES = {"textured": 0, "solid": 1, "wire": 2}
 LINE = b"\xff\0\xff"
+
+
+def missing_slots(model):
+    """Texture slots that textured faces name and no material record has. View.exe crashes when it draws one."""
+    # View.exe stops reading texture records at the first record of another type
+    records = {material[2] for material in itertools.takewhile(lambda m: m[1] == 0, model["materials"])}
+    return sorted({p["data"] for p in model["polygons"] if p["type"] & 0xE7 == 3} - records)
 
 
 def patched(data, names):
@@ -107,14 +115,14 @@ class Viewer:
     With cwd it starts as a user would: in that folder, and without the variables that tell it where to
     look for textures."""
 
-    def __init__(self, api, folder, model, cwd=None, more=()):
+    def __init__(self, api, folder, model, cwd=None, more=(), flags=0):
         self.user, self.gdi, self.kernel = api
         if cwd is None:
             cwd, env = folder, dict(os.environ, IDATA=folder, RAW=folder)
         else:
             env = {k: v for k, v in os.environ.items() if k.upper() not in ("IDATA", "RAW")}
         self.process = subprocess.Popen([os.path.join(folder, "View.exe"), model, *more], cwd=cwd, env=env,
-                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
         self.window = None
         self.settings = {}  # address: bytes, everything put() wrote
 
@@ -314,6 +322,9 @@ def main():
             with open(os.path.join(folder, f"{i}.bin"), "wb") as f:
                 f.write(data)
             models.append(model)
+            if args.mode == "textured" and missing_slots(model):
+                print(f"{path}: faces name texture slot {missing_slots(model)} without a material record;"
+                      " the viewer will crash")
         for name, file in names.items():
             write_texture(os.path.join(folder, file), name)
         api = windows_api()
