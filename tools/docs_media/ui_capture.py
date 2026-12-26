@@ -17,6 +17,8 @@ Scenarios: export  the whole way from File > Export to the selected faces of a w
            shading the same with and without "Custom normals"
            material  the settings of a material and a vhot (lantern.blend of the examples)
            joint     the limits of a moving part (doors.blend)
+           install install the zip from disk, check the File > Export entry (profile without the add-on; beside the
+                   .blend only dark_bin-0.6.0.zip)
 Writes numbered PNGs and OUTDIR/SCENARIO_timeline.json, which ui_clip.py turns into a clip.
 
 shortcut: click positions are pixels of the 1280 x 800 window at ui_scale 0.62 on a 200 % display, looked
@@ -36,6 +38,9 @@ SORT, SORT_TREE, EXPORT_BIN = (1165, 370), (1120, 475), (1033, -50)  # negative:
 IMPORT, IMPORT_DARK_ENGINE, FIRST_FILE = (100, 387), (420, 698), (100, 145)
 SIDEBAR_X, FIRST_LINE, LINE = 1095, 146, 30
 SURFACE, SETTINGS, CUSTOM = (950, 346), (950, 474), (970, 676)
+EDIT, PREFERENCES, GET_EXTENSIONS = (89, 16), (153, 323), (65, 255)
+PREFS_MENU, INSTALL_FROM_DISK, ZIP_FILE = (1259, 52), (1133, 190), (100, 121)
+BACK = (385, 16)
 # where the camera looks from
 EYES = {"report": (-0.45, -1.0, -0.3), "relaxed": (0.6, -1.0, 0.25), "cuts": (0.0, -1.0, 0.3),
         "shading": (0.0, -1.0, 0.3)}
@@ -280,14 +285,81 @@ def direct_scenario(**options):
     shot("The faces", first_select(), 2.0)
 
 
+def wait(ticks=4):
+    for _ in range(ticks):
+        yield
+
+
+def press(at):
+    event("MOUSEMOVE", "NOTHING", at)
+    yield from wait(3)
+    yield from click(at)
+    yield from wait()
+
+
+def file_browser():
+    """Folds away the left panel, which lists the user's own folders."""
+    space = area("FILE_BROWSER").spaces.active
+    space.show_region_toolbar = False
+    yield from wait()
+    return space
+
+
+def install_scenario():
+    """Edit > Preferences > Get Extensions > Install from Disk, then the entry in File > Export."""
+    addon = "bl_ext.user_default.dark_bin"
+    assert addon not in bpy.context.preferences.addons, "needs a profile without the add-on"
+    yield from wait(12)
+    for at in ((750, 600), (750, 600), EDIT):  # a new window swallows the first clicks
+        yield from click(at)
+    shot("Install the Dark BIN add-on from its zip. Start in Blender's Edit menu", EDIT, 2.0, True)
+    yield from press(EDIT)
+    shot("Edit > Preferences", PREFERENCES, 1.0, True)
+    yield from press(PREFERENCES)
+    shot("Preferences: choose Get Extensions", GET_EXTENSIONS, 1.2, True)
+    yield from press(GET_EXTENSIONS)
+    shot("No online access needed. Open the menu in the top right corner", PREFS_MENU, 2.2, True)
+    yield from press(PREFS_MENU)
+    shot("Install from Disk...", INSTALL_FROM_DISK, 1.4, True)
+    yield from press(INSTALL_FROM_DISK)
+    yield from file_browser()
+    shot("Pick dark_bin-0.6.0.zip. Leave \"Enable on Install\" on", ZIP_FILE, 2.2, True)
+    yield from press(ZIP_FILE)
+    shot("Install from Disk", EXPORT_BIN, 1.2, True)
+    yield from press(EXPORT_BIN)
+    for _ in range(80):
+        if addon in bpy.context.preferences.addons:
+            break
+        yield
+    assert addon in bpy.context.preferences.addons, "not installed"
+    yield from wait(8)
+    shot("Installed and enabled. Go back to the 3D view", BACK, 3.0, True)
+    yield from press(BACK)
+    shot("Check: File > Export", FILE, 1.2, True)
+    yield from press(FILE)
+    shot("File > Export", EXPORT, 0.8, True)
+    yield from press(EXPORT)
+    event("MOUSEMOVE", "NOTHING", DARK_ENGINE)
+    yield from wait()
+    shot("The install worked: Dark Engine Static Model (.bin) is there", DARK_ENGINE, 3.0)
+    print("[capture] install verified")
+
+
 def steps():
     if SCENARIO in ("material", "joint"):
         bpy.context.preferences.view.ui_scale = 0.62
         yield
         yield from properties_scenario()
         return
-    yield from prepare()
-    if SCENARIO == "export":
+    if SCENARIO == "install":
+        view = bpy.context.preferences.view
+        view.ui_scale, view.show_tooltips = 0.62, False
+        view.filebrowser_display_type = view.preferences_display_type = "SCREEN"
+    else:
+        yield from prepare()
+    if SCENARIO == "install":
+        yield from install_scenario()
+    elif SCENARIO == "export":
         yield from export_scenario()
     elif SCENARIO == "usage":
         yield from usage_scenario()
