@@ -4,7 +4,7 @@
 
 FILE: a test model (.json), an IR (.json, .json.gz) or a .bin. Without files: bench/models,
 tests/models, the DTrees IR and the solids of solids.py, each also triangulated.
-It calls the add-on's own code (addon/dark_bin/merge.py). Columns:
+It calls the add-on's own code (addon/dark_bin/merge_faces.py). Columns:
 
   faces, bytes   polygons and their bytes (13 + 6 per corner) before any tree
   flat           after the export's level "Flat": the light normal is one value or changes
@@ -29,11 +29,10 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-# the add-on first: its merge.py is meant here, not the research tool of the same name next to this file
-sys.path[:0] = [os.path.join(ROOT, "addon", "dark_bin"), HERE, os.path.join(ROOT, "core", "python")]
+sys.path[:0] = [HERE, os.path.join(ROOT, "addon", "dark_bin"), os.path.join(ROOT, "core", "python")]
 import bin_to_ir  # noqa: E402
 import binreader  # noqa: E402
-import merge  # noqa: E402
+import merge_faces  # noqa: E402
 import solids  # noqa: E402
 import testmodel  # noqa: E402
 import writer  # noqa: E402
@@ -95,7 +94,7 @@ def row(name, ir, tree):
     faces, nbytes = size(ir)
     cells = [f"{name[:34]:<34}", f"{faces:>6}", f"{nbytes:>7}"]
     for light in ("fit", "same", "corners"):
-        small, _ = merge.flat(ir, light=light)
+        small, _ = merge_faces.flat(ir, light=light)
         f, b = size(small)
         cells += [f"{f:>6}", f"{b:>7}", f"{100 * (1 - b / nbytes):>4.0f}%"]
         if light == "fit":
@@ -106,7 +105,7 @@ def row(name, ir, tree):
         t0 = time.perf_counter()
         plain = bsp_adapter.fit(ir, *ARGS)
         t1 = time.perf_counter()
-        (_, cand, _), line = merge.better(ir, plain, ARGS, "FLAT")
+        (_, cand, _), line = merge_faces.better(ir, plain, ARGS, "FLAT")
         t2 = time.perf_counter()
         for label, c in (("without", plain), ("written", cand)):
             b = c[1].get("budgets", {})

@@ -698,7 +698,7 @@ plane_mesh("NoMats", [], [0, 0])
 result, path = refused("no_mats")
 check(result == {"FINISHED"} and os.path.exists(path), f"scene without materials: written {result}")
 
-# 4d. "Merge faces" (merge.py): off by default; flat merges what looks the same
+# 4d. "Merge faces" (merge_faces.py): off by default; flat merges what looks the same
 def tri_cube():
     (obj,) = load_model.build_scene(os.path.join(cases.MODELS_DIR, "cube_opaque.json"))
     bm = bmesh.new()

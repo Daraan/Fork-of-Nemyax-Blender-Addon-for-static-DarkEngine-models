@@ -12,11 +12,12 @@ In the export dialog, with the sort *BSP tree (darkbsp)*. Values: *Off* (default
 *Flat* merges faces of one object part into one face if all of this holds:
 
 - Same material. Both face the same way.
-- They lie in one plane. Allowed distance: half the plane width of the core, about 0.000005 of the part's radius.
+- They lie in one plane. Allowed distance: a tenth of the plane width of the core, about 0.000001 of the part's
+  radius. That is float rounding. A fold larger than that stays a fold.
 - The outline of the result is convex.
 - One linear map gives the UV of every corner. This includes corners that vanish inside the new face.
 - The same for the light normal: one value, or a linear change over the face.
-- The result has at most 24 corners.
+- The result has at most 24 corners. Corners on straight edges do not count in the end, see below.
 
 Then it removes corners on straight edges:
 
@@ -30,8 +31,12 @@ Your mesh in Blender stays unchanged.
 
 1. The tree is built without merging, as before.
 2. If something merges, the tree is built again from the merged faces.
-3. The better result is written. Order of comparison: a file that fits the limits, the exact order before a relaxed
-   one, fewer faces, the smaller file.
+3. The better result is written. Order of comparison:
+   1. a file that fits the limits;
+   2. the drawing order: the exact order before a relaxed one, then fewer face pairs the relaxed order may draw
+      wrong, then fewer pairs the self-check can place only within the plane width;
+   3. fewer faces;
+   4. the smaller file.
 
 So the file is never worse than with *Off*. The build takes about twice as long when something merges.
 
@@ -53,12 +58,14 @@ Face numbers in warnings are still those of the faces before merging. *Select fa
   light changes linearly over a flat face.
 - If the engine lights a face differently, a merged face with different light normals at its corners can be shaded
   a little differently. Not checked in the game.
-- With the export option *Shading: Flat* every face has one light normal. Then nothing can change.
+- With the export option *Shading: Flat* every face has one light normal. Then a merged face has that one light
+  normal at every corner, as its parts had.
+- DromEd check still needed: a flat, smoothly lit face next to a light, subdivided, exported with *Off* and *Flat*.
 
 ### Import: "Undo BSP cuts"
 
 - It joins the pieces of a merged face again. Checked on 19 models, triangulated and subdivided: all merged faces
-  come back with flat shading. With smooth shading 4 of 1615 do not: a cut ran through two existing corners, the
+  come back with flat shading. With smooth shading 4 of 1657 do not: a cut ran through two existing corners, the
   known limit of the undo.
 - It cannot bring back the faces from before the merge, the removed corners or the removed vertices. They are not
   in the file.
@@ -82,13 +89,14 @@ Face numbers in warnings are still those of the faces before merging. *Select fa
 - The triangulated DTrees only fits the polygon limit with merging.
 - A triangulated test model with merging gives the same file as the model built from quads (17 of 19 models; the
   other two have warped quads).
-- The 19 models with each quad cut into four: 2100 faces become 583, and the tree has 1063 faces instead of 2658.
+- The 19 models with each quad cut into four, flat shading: 2100 faces become 625, and the tree has 1137 faces
+  instead of 2658. The faces that stay apart are pieces of warped quads.
 - With the strict light rule (one light normal over the whole face) smooth models gain little: twin_doors 148 to 140
   faces instead of 74.
 
 Picture check with our painter simulation (not an engine): 60 model variants, 8.1 million pixels. Drawing order right
-in every pixel, with and without merging. Depth differs by more than 0.0001 of the model size in 24 pixels, all on
-foliage_cluster, whose quads are slightly warped.
+in every pixel, with and without merging. Depth differs by more than 0.0001 of the model size in 6 pixels, all on
+foliage_cluster. Its quads are slightly warped, and the two trees cut them in different places.
 
 ## Report without exporting
 

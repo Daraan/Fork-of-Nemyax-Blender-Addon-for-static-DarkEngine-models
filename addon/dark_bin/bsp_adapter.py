@@ -234,7 +234,7 @@ def report_lines(report, summary=None):
                  + f", tree depth: {c.get('depth_max', summary['tree_depth'] if summary else '?')}")
     if c.get("max_off_plane"):
         lines.append(f"largest face warp (off-plane distance): {c['max_off_plane']:.4g}")
-    if report.get("merge"):  # merge.better
+    if report.get("merge"):  # merge_faces.better
         lines.append(report["merge"])
     if report and not report.get("built", True):
         lines.append("not built: fix the errors below")

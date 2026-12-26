@@ -12,7 +12,7 @@ import bmesh
 import bpy
 import mathutils as mu
 
-from . import binreader, bsp_adapter, merge, writer
+from . import binreader, bsp_adapter, merge_faces, writer
 
 # Joints have to be named @_##Name the second character
 re_joint = re.compile(r"@\D*(?P<number>\d+)(?P<name>.*)", re.IGNORECASE)
@@ -873,8 +873,8 @@ def _export_tree(file_path, options):
             "code": "REPAIRED", "polys": [i for i, f in enumerate(face_ids) if f in tri],
             "msg": f"triangulated {len(tri)} non-planar / non-convex face(s) on a temporary copy"}
     cand = bsp_adapter.fit(ir, *args, built=(res, report))
-    if options.get('bsp_merge', merge.LEVELS[0]) != merge.LEVELS[0]:
-        (ir, cand, _), _ = merge.better(ir, cand, args, options['bsp_merge'])
+    if options.get('bsp_merge', merge_faces.LEVELS[0]) != merge_faces.LEVELS[0]:
+        (ir, cand, _), _ = merge_faces.better(ir, cand, args, options['bsp_merge'])
     res, report, bin_bytes, err, tried = cand
     if repaired and repaired not in report.get("warnings", ()):
         report.setdefault("warnings", []).append(repaired)

@@ -6,7 +6,8 @@ Level "flat": faces of one subobject that lie in one plane become one polygon wh
 the file changes for any point of the face:
 - same material, and both face the same way;
 - every vertex lies in the plane that gets written (the first part's normal, d from the merged
-  corners) within half the core's plane width, so the tree treats the result as a flat face;
+  corners) within a tenth of the core's plane width: the parts were one plane up to float32
+  rounding, and the tree treats the result as a flat face;
 - the outline is convex (the core's test) and has at most `max_corners` corners;
 - one linear map gives the UV of every corner, also of corners that vanish inside the face;
 - the same for the light normal (`light="fit"`): it is one value, or changes linearly over the
@@ -95,10 +96,11 @@ class _Sub:
                 self.pos.append(v)
             pid.append(k)
         used = [V[i] for p in sub["polygons"] for i in p["v"]]
-        # half the core's plane width (docs/design/core.md section 8). Half: removing corners
-        # moves the centroid, and with it the plane constant the writer derives.
+        # A tenth of the core's plane width (docs/design/core.md section 8), not below its floor
+        # of 4 float32 steps. Faces further apart are a fold, however small: merged they would
+        # get the slack of a warped face in the tree's order.
         radius = 0.5 * math.dist(*([f(v[k] for v in used) for k in range(3)] for f in (min, max))) if used else 0.0
-        self.eps = 0.5 * max(1e-5 * radius, 4.8e-7 * max((abs(c) for v in used for c in v), default=0.0))
+        self.eps = max(1e-6 * radius, 4.8e-7 * max((abs(c) for v in used for c in v), default=0.0))
         self.regions, self.fixed = {}, set()  # fixed: positions of faces that pass through
         for i, p in enumerate(sub["polygons"]):
             loop = [pid[v] for v in p["v"]]
@@ -119,9 +121,9 @@ class _Sub:
         return all(abs(_dot(n, self.pos[q]) + d) <= self.eps for q in positions)
 
     def _convex(self, n, loop):
-        """The core's test (validate.rs), at half its tolerance."""
+        """The core's test (validate.rs), at a tenth of its tolerance."""
         pts = [self.pos[q] for q in loop]
-        ec = max(self.eps, 0.5e-6 * max(math.dist(a, b) for a in pts for b in pts))
+        ec = max(self.eps, 1e-7 * max(math.dist(a, b) for a in pts for b in pts))
         for a, b in zip(pts, pts[1:] + pts[:1]):
             e = _sub(b, a)
             x = _cross(n, e)  # points to the inside
@@ -168,7 +170,8 @@ class _Sub:
                 "ids": r1["ids"] + r2["ids"], "seen": seen, "key": key}
 
     def merge(self):
-        """Greedy: join the pair that gives the face with the most corners, until none is left."""
+        """Greedy: join the pair that gives the face with the most corners, until none is left.
+        Returns the number of joins."""
         regs = self.regions
         owner = {}
 
@@ -178,7 +181,7 @@ class _Sub:
         for i, r in regs.items():
             for e in edges(r):
                 owner.setdefault(e, set()).add(i)
-        heap, fresh = [], max(regs, default=-1) + 1
+        heap, fresh, first = [], max(regs, default=-1) + 1, max(regs, default=-1) + 1
 
         def offer(i):
             for a, b in edges(regs[i]):
@@ -201,6 +204,7 @@ class _Sub:
                 owner.setdefault(e, set()).add(fresh)
             offer(fresh)
             fresh += 1
+        return fresh - first
 
     def _on_edge(self, a, b, q):
         """Position q lies on the edge a - b, between its ends."""
@@ -210,7 +214,8 @@ class _Sub:
         return 0.0 < _dot(line, rel) < size and _dot(x, x) <= self.eps * self.eps * size
 
     def straighten(self):
-        """Remove corners on straight edges (module doc). Marks the changed regions "cut"."""
+        """Remove corners on straight edges (module doc). Marks the changed regions "cut".
+        Returns the number of corners removed."""
         regs = self.regions
         users = {}
         for i, r in regs.items():
@@ -218,7 +223,7 @@ class _Sub:
                 users.setdefault(q, []).append(i)
         plain = {i: all(_linear([(self.pos[q], a[k]) for q, a in r["seen"].items()], r["n"], tol)
                         for k, tol in ((0, UV_FIT), (1, LN_FIT))) for i, r in regs.items()}
-        on = {}  # (region, a, b): positions removed from its edge a -> b
+        on, count = {}, 0  # on[region, a, b]: positions removed from its edge a -> b
         for q, us in users.items():
             if q in self.fixed or not all(plain[i] for i in us):
                 continue
@@ -233,9 +238,11 @@ class _Sub:
                 new[i, a, b] = gone
             else:
                 on.update(new)
+                count += 1
                 for i in us:
                     regs[i]["loop"].remove(q)
                     regs[i]["cut"] = True
+        return count
 
 
 def flat(ir, max_corners=MAX_CORNERS - CUT_ROOM, light="fit"):
@@ -248,7 +255,8 @@ def flat(ir, max_corners=MAX_CORNERS - CUT_ROOM, light="fit"):
         polys = sub["polygons"]
         work = _Sub(sub, max_corners, light)
         work.merge()
-        work.straighten()
+        while work.straighten() and work.merge():  # fewer corners: more may fit under the limit
+            pass
         groups = {min(r["ids"]): r for r in work.regions.values() if len(r["ids"]) > 1 or r.get("cut")}
         gone = {i for r in groups.values() for i in r["ids"]} - set(groups)
         out = []
@@ -295,10 +303,15 @@ def over_limit(res, sources):
 
 
 def key(cand):
-    """Order of two results of bsp_adapter.fit, the better one first: a written file, the exact
-    order before a relaxed one, fewer faces, the smaller file."""
+    """Order of two results of bsp_adapter.fit, the better one first. A written file; then the
+    order: the exact one before a relaxed one, fewer face pairs a relaxed order may draw wrong,
+    fewer pairs the self-check can only place within the plane width; then fewer faces; then the
+    smaller file."""
     _, report, data, _, tried = cand
-    return (data is None, len(tried), report.get("counts", {}).get("polys_out", 0), len(data or b""))
+    relaxed = next((w.get("pairs") for w in report.get("warnings", ()) if w.get("code") == "ORDER_RELAXED"), 0)
+    return (data is None, len(tried), relaxed if isinstance(relaxed, int) else 0,
+            (report.get("self_check") or {}).get("epsilon_band", 0),  # None with strategy "none"
+            report.get("counts", {}).get("polys_out", 0), len(data or b""))
 
 
 def better(ir, plain, args, level, **kw):

@@ -105,5 +105,5 @@ $env:BLENDER_USER_RESOURCES = "$env:TEMP\dark_bin_install\4.5.18"
 | `wrapper/test_build_zip.py` | build_zip wheel versions from content, so a changed core replaces the installed one (plain Python) |
 | `wrapper/test_greedy.py` | native core, strategy greedy, end to end to binreader (plain Python or Blender) |
 | `wrapper/test_features.py` | `features*` fixtures and the IR transforms, via binreader (plain Python) |
-| `wrapper/test_merge.py` | `merge.py`: what merges, corners on straight edges, the choice between the two trees, undo of cuts (plain Python, native core) |
+| `wrapper/test_merge.py` | `merge_faces.py`: what merges, corners on straight edges, the choice between the two trees, undo of cuts (plain Python, native core) |
 | `wrapper/test_operator.py` | BSP-tree export operator, report, repair, relaxed-order fallback, selection (Blender) |

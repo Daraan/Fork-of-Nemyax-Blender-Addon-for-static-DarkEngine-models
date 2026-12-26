@@ -103,7 +103,7 @@ Blender fixtures in structure but not byte for byte (`tests/test_json_models.py`
   as ordinary polygons; the legacy sorts (vgs / none / bsp) keep each copy right after its
   original.
 
-`merge.flat(ir)` (`merge.py`, export option *Merge faces*, only with the BSP tree) runs later, after the repair of
+`merge_faces.flat(ir)` (`merge_faces.py`, export option *Merge faces*, only with the BSP tree) runs later, after the repair of
 bad faces: flat neighbours of one material become one polygon with `ln`, corners on straight edges go, and vertices
 no polygon uses any more are removed from `vertices` and `normals`. Rules: `docs/dev/nonplanar.md`.
 
