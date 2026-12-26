@@ -41,3 +41,6 @@ desktop.ini
 
 # MkDocs output
 site/
+
+# local credentials, never commit
+*.env
