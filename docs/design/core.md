@@ -177,7 +177,8 @@ class Options:
     strategy: str = "auto"   # "auto" | "none" | "greedy" | "lookahead" | "restarts"
                              # | "baseline_old" | "baseline_qbsp"
     seed: int = 0
-    time_budget_ms: int = 5000   # cap for the search, 0 to 120000 (5.3)
+    time_budget_ms: int = 0  # wall-clock cap for the search, 0 = none, up to 120000 (5.3)
+    work_limit: int = 250_000_000   # counted cap for the search of lookahead and auto (5.3)
     threads: int = 0         # 0 = all cores
     epsilon: float = 0.0     # 0 = automatic (section 8)
     planar_tol: float = 0.01 # allowed warp of a face: off-plane distance / face diameter, 0 to 0.1 (8.1)
@@ -404,7 +405,8 @@ as a fatal error, or as a plain message if it is a warning.
 | `STRATEGY_FALLBACK` | The requested strategy is not available and another was used: the stub uses `none`. The native core has every strategy and does not raise it. |
 | `DEPTH_MODE_MISMATCH` | `traversal.depth` was set by hand and disagrees with `mode` (section 2). |
 | `TIME_BUDGET_CLAMPED` | `time_budget_ms` was above 120000 and was clamped. |
-| `TIME_BUDGET_REACHED` | `lookahead`, asked for by name or run as the search of `auto`, ran out of `time_budget_ms`; the rest of the tree was built with greedy picks (5.3). With `auto` it is reported even if greedy's own result was kept. |
+| `WORK_LIMIT_REACHED` | `lookahead`, asked for by name or run as the search of `auto`, stopped at `work_limit`; the rest of the tree was built with greedy picks (5.3). The result is still the same on every machine; a higher limit may give a smaller file. With `auto` it is reported even if greedy's own result was kept. |
+| `TIME_LIMIT_REACHED` | As `WORK_LIMIT_REACHED`, but `time_budget_ms` stopped the search first, so the result may differ between machines and runs. Reported instead of `WORK_LIMIT_REACHED`. |
 | `OFF_PLANE` | These faces are warped by more than ε but within `planar_tol`; they were kept. The order near them is right only up to their warp (8.1). |
 | `T_JUNCTION` | Cuts left T-vertices on these polygons (section 8): `polys` are the polygons that have a cut vertex inside one of their edges. `counts.t_junctions` counts the (vertex, edge) cases. |
 | `SLIVER` | These polygons have fragments below 1 % of the face's area (section 8). `counts.slivers` counts the fragments. |
@@ -666,12 +668,12 @@ Each is a `Strategy`. The three D-family ones differ only in how step 5 picks th
 | Name | What it does | Why it is in the set |
 |---|---|---|
 | `greedy` (D+A) | Takes a cut-free separating plane if one exists. Otherwise the candidate whose cuts add the fewest file bytes (cost model of 5.2). Ties go to the plane that breaks more conflict edges, which means fewer splits later, then to the better balance. Deterministic. | The cheapest correct tree, in the order of the objective. Fast enough to be the default. |
-| `lookahead` (D+B) | Same score, but each plane of a shortlist is rated by its own cut bytes plus the cut bytes greedy then spends in both children, down to the leaves (a greedy rollout). The shortlist is greedy's own pick and the next cheapest planes, 8 in all (`params.lookahead_width`). Greedy's pick is rated first, so the tree never costs more cut bytes than greedy's. `params.lookahead_depth` limits the rollout to that many levels; limits of 0 and 1 were worse than greedy on the foliage model. It obeys `time_budget_ms`: the deadline is checked before each candidate is rated; after it, the node takes the best candidate rated so far (greedy's pick if none), so the rest of the tree is greedy. Deterministic unless the cap is reached; then the result depends on machine speed. Costs roughly the width times the tree depth times greedy's time. | Measures whether greedy's short sight costs bytes on real models. |
+| `lookahead` (D+B) | Same score, but each plane of a shortlist is rated by its own cut bytes plus the cut bytes greedy then spends in both children, down to the leaves (a greedy rollout). The shortlist is greedy's own pick and the next cheapest planes, 8 in all (`params.lookahead_width`). Greedy's pick is rated first, so the tree never costs more cut bytes than greedy's. `params.lookahead_depth` limits the rollout to that many levels; limits of 0 and 1 were worse than greedy on the foliage model. It stops at `work_limit` (counted work, below) and at `time_budget_ms` if that is set: both are checked before each candidate is rated; after either, the node takes the best candidate rated so far (greedy's pick if none), so the rest of the tree is greedy. The work limit keeps it deterministic; only a reached time limit makes the result depend on machine speed. Costs roughly the width times the tree depth times greedy's time. | Measures whether greedy's short sight costs bytes on real models. |
 | `restarts` (D+C) | Each build picks among greedy's choice and the next cheapest planes, k = 4 in all (`params.top_k`), with probability ∝ exp(−extra cut bytes / T), T = 40 bytes (`params.temperature`). Runs 64 seeded builds per subobject (`params.restarts`) in parallel and keeps the best. Restart 0 is plain greedy, so it is never worse. A subobject whose set needs no plane is not searched. | Turns time into bytes by chance. Measured gain over greedy: 2 to 3 %, against 14 to 20 % for `lookahead` (7.1), so `auto` does not use it. |
 | `baseline_old` | Port of the old exporter: `rate()` plane choice, cut every straddler, assign by centroid sign, flatten to **one static list** (`io_scene_dark_bin.py:1684-1765`). It keeps the old tolerance: a vertex within 0.05 units of the plane counts as on it. | What users have today. It fails the certificate on every test model that needs a tree, so with `self_check` on its result is `ok: false`. |
 | `baseline_qbsp` | Classic autopartition with no conflict stop and no before/after peeling: it keeps splitting while any polygon plane has polygons on both sides, with the score `5·facing − 5·splits − abs(front − back)` (qbsp3). It uses the driver's partition rules (on-plane polygons to the facing child, one-sided candidates dropped). When no candidate is left, no polygon has a vertex behind another's plane, so the rest is a list. It never emits an empty child either. | The textbook reference. Shows what the conflict stop saves. |
 | `none` | Input order, one list per subobject. | Stub parity, byte oracle against the old exporter. |
-| `auto` | `greedy`. If the result is over either budget (polygon bytes or node bytes) and the input itself fits the polygon budget, `lookahead` within `time_budget_ms`; the better of the two results is kept and `strategy_used` names it (`greedy` or `lookahead`). No `restarts` afterwards (below). | Shipping default (the user, 2026-12-24: lookahead instead of restarts). |
+| `auto` | `greedy`, then, unless the input alone is over the polygon budget or `work_limit` is 0, `lookahead` three times within one shared `work_limit`: rollouts one level deep, two levels deep, then to the leaves (below). The best of all results is kept and `strategy_used` names it (`greedy` or `lookahead`), so it is never worse than greedy. "Best": fits both budgets first, then bytes over budget, then corners over the limit, then correctness warnings (unresolved sets, uncuttable straddlers, stuck children), then polygon plus node bytes. No `restarts` afterwards (below). | Shipping default (the user, 2026-12-24: lookahead instead of restarts; 2026-12-26: the smallest file we can find, the same bytes on any PC). |
 
 Results are compared lexicographically: certificate violations, bytes over budget, polygon bytes
 (the new faces), new vertices, node bytes (the splits), maximum depth. That is the priority list
@@ -685,20 +687,36 @@ cuts a run short, `restarts_done` in the report says so: it is the number of bui
 the subobject that got the fewest, restart 0 included, and 0 if no search ran. No restart is
 started after the deadline, but one that has started is finished.
 
-**Why `auto` runs no restarts after lookahead.** Both searches share one deadline. If lookahead
-is cut short, no time is left. If it finishes and the model still does not fit, restarts would
+**Why `auto` searches three times.** A rollout to the leaves gains most (DTrees −27 % polygon and
+node bytes against greedy), but costs about 4.5e9 work units (7 minutes). Stopped part way it gains
+almost nothing on DTrees, because the first nodes, which decide most, are rated last when the
+search is cut off deep in the tree. One-level rollouts finish at about 2.4e8 units (DTrees −10 %,
+12 s), two-level ones at about 4.6e8 more (−14 %). So `auto` runs the cheap depths first and the
+full one with what is left of the limit; each finished depth is a valid result, and the best one
+is kept. The small models finish all three within 1e6 units.
+
+**Counted work.** `Stats::work` adds n² for every set of n faces a rollout rates (each node rates
+every plane against every face), so the same input does the same work on any machine; about 12e6
+units per second on the development PC. `work_limit` (default 250e6, `DEFAULT_WORK_LIMIT`) is the
+budget of the whole search of one build; 0 makes `auto` plain greedy. `report["search"]` gives
+`work`, `work_limit`, `work_limit_reached` and `time_limit_reached`. Hash sets and maps in the
+core are only inserted into and looked up, never iterated for output, so they do not change the
+order either. With `params.progress = 1` the core prints `[darkbsp] search n of 3` and every 10 %
+of the work limit to stderr; the tree does not change.
+
+**Why `auto` runs no restarts after lookahead.** Restarts pick by `exp()`, which may round
+differently between CPUs, and they gained little on DTrees. If lookahead finishes and the model still does not fit, restarts would
 have to beat lookahead's tree with randomised greedy builds, and those stay close to greedy:
 on the generated card cluster `gen:cards:60:1` greedy writes 2010 faces, restarts 1970, lookahead
 1603 (the only one that fits); on `foliage_cluster` 343, 337 and 296. A search that could help
 there is restarts over lookahead's own shortlist rating, which is not built. `restarts` stays
 available by name, and `restarts_done` is 0 for `auto`.
 
-Time budget: `time_budget_ms` caps `lookahead` (also as the search of `auto`) and `restarts`. Default
-5000. Accepted range 0 to 120000; an export of one to two minutes on a large model is acceptable to
-the user. Larger values are clamped with a warning. 0 means greedy only (it makes `lookahead` equal
-to greedy). The budget is spent only when the greedy result is over a limit (`auto`) or when
-`restarts` or `lookahead` is asked for by name; with `auto`, a model that fits exports in well under
-a second. The budget is not a hard stop on wall time: the deadline counts from the start of the
+Time limit: `time_budget_ms` is a wall-clock cap for `lookahead` (also as the search of `auto`)
+and `restarts`, for experiments only; the add-on does not set it. Default 0, no cap; then
+`restarts` runs every restart. Accepted range 0 to 120000; larger values are clamped with a
+warning. A reached time limit makes the result depend on machine speed and is reported as
+`TIME_LIMIT_REACHED`. The limit is not a hard stop on wall time: the deadline counts from the start of the
 call, and after it the tree is finished with greedy picks, so a call can run over by about the time
 of one greedy build (7.1).
 

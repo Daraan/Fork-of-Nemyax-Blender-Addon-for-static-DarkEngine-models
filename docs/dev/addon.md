@@ -15,18 +15,16 @@ Blender 5.3.1 window. The mouse pointer and the caption are painted in.
 
 *Blender 5.3.1.*
 
-General options:
+The dialog shows the few options most exports need. *Expert options* opens the rest; each
+tooltip says what the option gains and what it costs.
+
+Normal options:
 
 | Option | Default | What it does |
 |---|---|---|
-| Use Alpha, Use Emission | on | Header flags: use the file's transparency and illumination values |
-| Use image instead of material name | on | Writes the Base Color image's name as the texture name. Off, or without an image: the material name. See "Texture names" below |
-| Double-sided (DBL) | on | Material property `DBL`: adds a turned copy of each face before the sort |
-| Unlit faces (bright) | on | Material property `bright`: writes unlit polygons |
-| TRANSP / ILLUM properties | on | Reads alpha and illumination from these properties if a material has no Principled BSDF |
-| Shading | Smooth | Light normals: Smooth, Flat or From Blender ([shading](shading.md)) |
-| Positive zero in normals | on | Writes −0.0 as 0.0. Off gives the old exporter's bytes |
 | Sort | By vertex group | See the next table |
+| Search effort | Normal | Only for *BSP tree (darkbsp)*: how long the core searches for a smaller tree (below) |
+| Shading | Smooth | Light normals: Smooth, Flat or From Blender ([shading](shading.md)) |
 | Origin | Bounding Box center | Where the model's origin goes |
 | Export only | Visible | Which objects are exported |
 
@@ -39,18 +37,53 @@ Sorts:
 | Don't sort | Keeps the input order |
 | BSP tree (darkbsp) | Uses the new core |
 
-Options of *BSP tree (darkbsp)*. The dialog shows them only for this sort:
+Search effort. The core first builds the quick tree (greedy), then searches for one with fewer
+cuts and keeps the smaller. The effort is counted work, not time, so the same model gives the
+same file on every PC; a faster PC only finishes sooner. Times and gains measured on DTrees
+(5000 faces), the largest test model; small models finish their whole search at every level in
+well under a second:
+
+| Search effort | Work limit | DTrees: time | DTrees: polygon and node bytes |
+|---|---|---|---|
+| Fast | none, quick tree only | about 2 s | as greedy |
+| Normal | 250 million | about 14 s | 10 % smaller |
+| Thorough | 700 million | about 50 s | 14 % smaller |
+| Maximum | 5000 million | about 7 min | 27 % smaller |
+| Custom | *Work limit (millions)* | | |
+
+If the search stops at the limit, the report says so: a higher level may give a smaller file.
+A model over a size limit is built again with relaxed order (below), up to 3 more times, and each
+build searches again, so the export takes up to four times as long.
+
+Progress: the export prints each build and the search's progress, every 10 % of the work limit,
+to the terminal (*Window > Toggle System Console* on Windows). Blender does not respond during a
+build, and Esc does not stop it; only closing Blender does.
+
+Expert options (*Expert options* ticked):
+
+| Option | Default | What it does |
+|---|---|---|
+| Use Alpha, Use Emission | on | Header flags: use the file's transparency and illumination values |
+| Use image instead of material name | on | Writes the Base Color image's name as the texture name. Off, or without an image: the material name. See "Texture names" below |
+| Double-sided (DBL) | on | Material property `DBL`: adds a turned copy of each face before the sort |
+| Unlit faces (bright) | on | Material property `bright`: writes unlit polygons |
+| TRANSP / ILLUM properties | on | Reads alpha and illumination from these properties if a material has no Principled BSDF |
+| Positive zero in normals | on | Writes −0.0 as 0.0. Off gives the old exporter's bytes |
+
+Expert options of *BSP tree (darkbsp)*:
 
 | Option | Default | What it does |
 |---|---|---|
 | Mode | Core default (= Full) | *Full* orders every face. *Partial* orders only translucent faces |
-| Strategy | auto | How the core picks planes ([list](bsp-core.md#strategies)) |
-| Search budget (s) | 5 | Time limit for the search. *auto* searches only if the quick result is too big |
-| Traversal | H0 | Engine model for the tree. The other two are for an engine that does not draw a split node's own lists as H0 assumes |
 | Repair bad faces | on | Triangulates warped or non-convex faces on a copy, then builds again. Your mesh stays unchanged |
 | Planarity tolerance | 0.010 | Allowed warp: distance off the plane / face diameter. 0 is strict |
 | Free split planes | off | Also tries planes that belong to no face, where that avoids a cut |
 | Sweep planes | 0 | More such planes: 1 = 13 fixed directions, 2 = also the face directions (slower) |
+| Traversal | H0 | Engine model for the tree. The other two are for an engine that does not draw a split node's own lists as H0 assumes |
+
+There is no time limit and no strategy choice in the dialog: a time limit would make the file
+depend on the PC, and the other strategies ([list](bsp-core.md#strategies)) are for tests
+(operator property `bsp_strategy`, hidden).
 
 Materials:
 

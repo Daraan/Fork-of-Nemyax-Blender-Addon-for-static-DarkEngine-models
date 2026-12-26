@@ -170,10 +170,11 @@ def ladder(name, plan, encode_errors=(), setup=True, **props):
         rep = dict(res.report)
         if len(calls) < len(plan) and plan[len(calls)]:
             plan[len(calls)](rep)
-        calls.append(dict(options.params))
-        ladder.kept.append((options.strategy, str(options.mode), options.time_budget_ms,
+        ladder.progress.append(options.params.get("progress"))  # terminal progress, every build
+        calls.append({k: v for k, v in options.params.items() if k != "progress"})
+        ladder.kept.append((options.strategy, str(options.mode), options.work_limit,
                             options.planar_tol, options.traversal.name,
-                            sorted((k, v) for k, v in options.params.items() if k not in STEP3)))
+                            sorted((k, v) for k, v in options.params.items() if k not in STEP3 and k != "progress")))
         return Edited(res, rep)
 
     def encode(ir, res):
@@ -183,7 +184,7 @@ def ladder(name, plan, encode_errors=(), setup=True, **props):
             raise err
         return real_encode(ir, res)
 
-    ladder.kept, ladder.seconds = [], []
+    ladder.kept, ladder.seconds, ladder.progress = [], [], []
     darkbsp.build, export_bin.bsp_encode.encode = build, encode
     try:
         result, path = export(name, setup, **props)
@@ -249,12 +250,19 @@ result, path, calls = ladder("cube_opaque", [lambda rep: rep.update(ok=False, er
     {"code": "NODE_BUDGET", "polys": [], "msg": "70000/65535 bytes"}]), relaxed(2)])
 check(result == {"FINISHED"} and calls == [{}, STEP2], f"NODE_BUDGET: retried {calls}")
 result, path, calls = ladder("subobjects", [over, over, relaxed(4)], bsp_strategy="greedy", bsp_mode="partial",
-                             bsp_free_planes=True, bsp_sweep_planes=1, bsp_time_budget=2.0)
+                             bsp_free_planes=True, bsp_sweep_planes=1, bsp_effort="custom", bsp_work_millions=3)
 kept = ladder.kept
 check(result == {"FINISHED"} and len(kept) == 3 and kept[0] == kept[1] == kept[2] and kept[0][0] == "greedy"
-      and "partial" in kept[0][1].lower() and kept[0][2] == 2000
+      and "partial" in kept[0][1].lower() and kept[0][2] == 3_000_000
       and kept[0][5] == [("free_planes", 1.0), ("sweep_planes", 1.0)],
       f"other options kept on every step: {kept}")
+check(ladder.progress == [1.0] * 3, f"every build prints its progress: {ladder.progress}")
+# Search effort: Fast is greedy, the others auto with their work limit; Normal by default
+for effort, want in [(None, ("auto", 250_000_000)), ("fast", ("greedy", 0)),
+                     ("thorough", ("auto", 700_000_000)), ("maximum", ("auto", 5_000_000_000))]:
+    ladder("cube_opaque", [], bsp_strategy="auto", **({"bsp_effort": effort} if effort else {}))
+    check([k[0] for k in ladder.kept] == [want[0]] and (want[1] == 0 or ladder.kept[0][2] == want[1]),
+          f"Search effort {effort or 'default'}: {want}, got {ladder.kept}")
 result, path, calls = ladder("cube_opaque", [over, relaxed()])
 check(result == {"FINISHED"} and "an unknown number of face pairs" in report()["relaxed"],
       f"no ORDER_RELAXED warning: pairs unknown: {report()['relaxed']}")

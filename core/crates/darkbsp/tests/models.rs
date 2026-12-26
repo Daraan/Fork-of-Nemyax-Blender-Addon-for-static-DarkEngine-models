@@ -269,13 +269,14 @@ fn same_arrays(mut a: Output, mut b: Output) -> bool {
 #[test]
 fn every_tree_strategy_runs_under_its_own_name_and_is_clean() {
     for (strategy, used) in [(StrategyName::Lookahead, "lookahead"), (StrategyName::Restarts, "restarts"),
-                             (StrategyName::BaselineQbsp, "baseline_qbsp"), (StrategyName::Auto, "greedy")] {
+                             (StrategyName::BaselineQbsp, "baseline_qbsp"), (StrategyName::Auto, "auto")] {
         for name in CUT_MODELS {
             let (m, mut o) = (model(name), opts(Mode::Full, strategy));
             o.params.insert("restarts".into(), 8.0);
-            o.time_budget_ms = 120_000;
             let out = run(&m, &o);
-            assert_eq!(out.report["strategy_used"], used, "{name}");
+            // auto names the build it kept
+            let got = out.report["strategy_used"].as_str().unwrap();
+            assert!(got == used || used == "auto" && (got == "greedy" || got == "lookahead"), "{name}: {got}");
             assert!(!has_warning(&out, "STRATEGY_FALLBACK"), "{name} {used}");
             // the baseline does not order child subobjects (core.md 5.4)
             if strategy == StrategyName::BaselineQbsp { assert_clean_within(&m, &out, &o) } else { assert_clean(&m, &out, &o) }
@@ -285,36 +286,36 @@ fn every_tree_strategy_runs_under_its_own_name_and_is_clean() {
 }
 
 #[test]
-fn lookahead_with_no_time_budget_is_plain_greedy_and_says_so() {
+fn lookahead_with_no_work_is_plain_greedy_and_says_so() {
     let (m, mut o) = (model("foliage_cluster"), opts(Mode::Full, StrategyName::Lookahead));
-    o.time_budget_ms = 0;
+    o.work_limit = 0;
     let l = run(&m, &o);
     assert_eq!(l.report["strategy_used"], "lookahead");
-    assert!(has_warning(&l, "TIME_BUDGET_REACHED"), "{}", l.report["warnings"]);
+    assert!(has_warning(&l, "WORK_LIMIT_REACHED"), "{}", l.report["warnings"]);
     assert!(same_arrays(l, run(&m, &opts(Mode::Full, StrategyName::Greedy))));
 }
 
 #[test]
-fn lookahead_within_its_time_budget_beats_greedy_and_has_no_warning() {
-    let (m, mut o) = (model("foliage_cluster"), opts(Mode::Full, StrategyName::Lookahead));
-    o.time_budget_ms = 120_000;
+fn lookahead_within_its_work_limit_beats_greedy_and_has_no_warning() {
+    let (m, o) = (model("foliage_cluster"), opts(Mode::Full, StrategyName::Lookahead));
     let (g, l) = (run(&m, &opts(Mode::Full, StrategyName::Greedy)), run(&m, &o));
-    assert!(!has_warning(&l, "TIME_BUDGET_REACHED"));
+    assert!(!has_warning(&l, "WORK_LIMIT_REACHED") && !has_warning(&l, "TIME_LIMIT_REACHED"));
     assert!(pgon_bytes(&l) < pgon_bytes(&g), "lookahead {} greedy {}", pgon_bytes(&l), pgon_bytes(&g));
 }
 
 #[test]
-fn a_model_that_needs_no_split_never_reaches_the_time_budget() {
+fn a_model_that_needs_no_split_never_reaches_the_work_limit() {
     let (m, mut o) = (model("nested_glass_boxes"), opts(Mode::Full, StrategyName::Lookahead));
-    o.time_budget_ms = 0;
-    assert!(!has_warning(&run(&m, &o), "TIME_BUDGET_REACHED"));
+    o.work_limit = 0;
+    assert!(!has_warning(&run(&m, &o), "WORK_LIMIT_REACHED"));
 }
 
 #[test]
-fn greedy_never_reports_a_reached_time_budget() {
+fn greedy_never_reports_a_reached_limit() {
     let (m, mut o) = (model("foliage_cluster"), opts(Mode::Full, StrategyName::Greedy));
-    o.time_budget_ms = 0;
-    assert!(!has_warning(&run(&m, &o), "TIME_BUDGET_REACHED"));
+    o.work_limit = 0;
+    let out = run(&m, &o);
+    assert!(!has_warning(&out, "WORK_LIMIT_REACHED") && !has_warning(&out, "TIME_LIMIT_REACHED"));
 }
 
 #[test]
@@ -354,12 +355,12 @@ fn restarts_with_a_fixed_seed_do_not_depend_on_the_thread_count() {
 }
 
 #[test]
-fn restarts_with_no_time_budget_are_plain_greedy() {
+fn restarts_without_a_time_limit_run_every_restart() {
     let (m, mut o) = (model("foliage_cluster"), opts(Mode::Full, StrategyName::Restarts));
-    o.time_budget_ms = 0;
-    let r = run(&m, &o);
-    assert_eq!(r.report["restarts_done"], 1);
-    assert!(same_arrays(r, run(&m, &opts(Mode::Full, StrategyName::Greedy))));
+    o.params.insert("restarts".into(), 6.0);
+    let (a, b) = (run(&m, &o), run(&m, &o));
+    assert_eq!(a.report["restarts_done"], 6);
+    assert!(same_arrays(a, b));
 }
 
 #[test]
@@ -398,32 +399,52 @@ fn the_old_exporter_port_cuts_like_the_old_exporter_and_writes_one_flat_list() {
 }
 
 #[test]
-fn auto_searches_only_when_greedy_is_over_a_budget() {
+fn auto_keeps_the_better_of_greedy_and_lookahead() {
     let m = model("foliage_cluster");
     let greedy = run(&m, &opts(Mode::Full, StrategyName::Greedy));
     let mut o = opts(Mode::Full, StrategyName::Auto);
-    o.time_budget_ms = 120_000;
-    let fits = run(&m, &o);
-    assert_eq!(fits.report["strategy_used"], "greedy");
-    assert_eq!(pgon_bytes(&fits), pgon_bytes(&greedy));
+    // the model fits either way: lookahead's smaller tree is kept all the same
+    let auto = run(&m, &o);
+    let l = run(&m, &opts(Mode::Full, StrategyName::Lookahead));
+    assert_eq!((&auto.report["strategy_used"], &auto.report["restarts_done"]), (&serde_json::json!("lookahead"), &serde_json::json!(0)), "{}", auto.report);
+    assert_eq!(auto.poly_source, l.poly_source);
+    assert!(pgon_bytes(&auto) < pgon_bytes(&greedy));
+    assert_clean(&m, &auto, &o);
 
-    // over the limit by one byte: the search is lookahead, and it is the one that is kept
-    o.pgon_limit = pgon_bytes(&greedy) as u32 - 1;
-    let tight = run(&m, &o);
-    let mut l = opts(Mode::Full, StrategyName::Lookahead);
-    l.time_budget_ms = 120_000;
-    assert_eq!((&tight.report["strategy_used"], &tight.report["restarts_done"]), (&serde_json::json!("lookahead"), &serde_json::json!(0)), "{}", tight.report);
-    assert_eq!(tight.poly_source, run(&m, &l).poly_source);
-    assert!(pgon_bytes(&tight) < pgon_bytes(&greedy));
-    assert_clean(&m, &tight, &o);
-
-    // no time for a search: greedy's result is the answer
-    o.time_budget_ms = 0;
-    assert_eq!(run(&m, &o).report["strategy_used"], "greedy");
+    // no work for a search: greedy's result is the answer
+    o.work_limit = 0;
+    assert!(same_arrays(run(&m, &o), run(&m, &opts(Mode::Full, StrategyName::Greedy))));
 
     // over the limit before any cut: no search can help, so none is run
-    (o.time_budget_ms, o.pgon_limit) = (120_000, 100);
+    (o.work_limit, o.pgon_limit) = (darkbsp::DEFAULT_WORK_LIMIT, 100);
     assert_eq!(run(&m, &o).report["strategy_used"], "greedy");
+}
+
+#[test]
+fn auto_is_never_worse_than_greedy_on_the_models() {
+    for name in CUT_MODELS {
+        let m = model(name);
+        let (g, a) = (run(&m, &opts(Mode::Full, StrategyName::Greedy)), run(&m, &opts(Mode::Full, StrategyName::Auto)));
+        let size = |o: &Output| o.report["budgets"]["pgon_bytes"].as_u64().unwrap() + o.report["budgets"]["node_bytes"].as_u64().unwrap();
+        assert!(size(&a) <= size(&g), "{name}: auto {} greedy {}", size(&a), size(&g));
+    }
+}
+
+#[test]
+fn auto_reports_a_search_that_hit_the_work_limit_and_stays_deterministic() {
+    let m = model("foliage_cluster");
+    let greedy = run(&m, &opts(Mode::Full, StrategyName::Greedy));
+    let mut o = opts(Mode::Full, StrategyName::Auto);
+    let full = run(&m, &o);
+    assert!(!has_warning(&full, "WORK_LIMIT_REACHED"), "{}", full.report["warnings"]);
+    // about two thirds of the whole search: the last, full-depth rollouts stop inside the tree
+    o.work_limit = full.report["search"]["work"].as_u64().unwrap() * 2 / 3;
+    let out = run(&m, &o);
+    assert!(has_warning(&out, "WORK_LIMIT_REACHED"), "{}", out.report["warnings"]);
+    assert_eq!(out.report["search"]["work_limit_reached"], true);
+    assert!(pgon_bytes(&out) <= pgon_bytes(&greedy));
+    assert!(pgon_bytes(&out) != pgon_bytes(&full), "the limit changed nothing: {}", pgon_bytes(&out));
+    assert!(same_arrays(out, run(&m, &o)));
 }
 
 #[test]
@@ -431,10 +452,45 @@ fn auto_reports_a_search_that_ran_out_of_time() {
     let m = model("foliage_cluster");
     let greedy = run(&m, &opts(Mode::Full, StrategyName::Greedy));
     let mut o = opts(Mode::Full, StrategyName::Auto);
-    (o.time_budget_ms, o.pgon_limit) = (1, pgon_bytes(&greedy) as u32 - 1);
+    o.time_budget_ms = 1;
     let out = run(&m, &o);
-    assert!(has_warning(&out, "TIME_BUDGET_REACHED"), "{}", out.report["warnings"]);
+    assert!(has_warning(&out, "TIME_LIMIT_REACHED"), "{}", out.report["warnings"]);
+    assert_eq!(out.report["search"]["time_limit_reached"], true);
     assert!(pgon_bytes(&out) <= pgon_bytes(&greedy));
+}
+
+/// The Python package sends its own default, so the two must agree.
+#[test]
+fn the_python_default_work_limit_is_the_core_default() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../python/darkbsp/_types.py");
+    let text = std::fs::read_to_string(path).unwrap();
+    let line = text.lines().find(|l| l.starts_with("DEFAULT_WORK_LIMIT")).expect("DEFAULT_WORK_LIMIT in _types.py");
+    let value: u64 = line.split('=').nth(1).unwrap().split('#').next().unwrap().trim().replace('_', "").parse().unwrap();
+    assert_eq!(value, darkbsp::DEFAULT_WORK_LIMIT);
+}
+
+/// The work limit, not the machine's speed, ends the search: the same bytes with every core
+/// of the machine busy as without.
+#[test]
+fn auto_gives_the_same_tree_on_a_busy_machine() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let m = model("foliage_cluster");
+    let mut o = opts(Mode::Full, StrategyName::Auto);
+    // the search stops inside the tree, so a time-bound search would differ
+    o.work_limit = run(&m, &o).report["search"]["work"].as_u64().unwrap() * 2 / 3;
+    let quiet = run(&m, &o);
+    assert!(has_warning(&quiet, "WORK_LIMIT_REACHED"));
+    let stop = AtomicBool::new(false);
+    let busy = std::thread::scope(|s| {
+        let n = std::thread::available_parallelism().map_or(4, |n| n.get()) * 2;
+        for _ in 0..n {
+            s.spawn(|| { let mut x = 0u64; while !stop.load(Ordering::Relaxed) { x = x.wrapping_mul(31).wrapping_add(1); std::hint::black_box(x); } });
+        }
+        let out = run(&m, &o);
+        stop.store(true, Ordering::Relaxed);
+        out
+    });
+    assert!(same_arrays(quiet, busy));
 }
 
 #[test]

@@ -863,20 +863,23 @@ def _export_tree(file_path, options):
         return ("darkbsp is missing: this build has no BSP core. Export cancelled.", {'CANCELLED'})
     ir_options = dict(options, sorting='none')  # the tree replaces every legacy sort
     args = (None if options['bsp_mode'] == 'default' else options['bsp_mode'],
-            options['bsp_strategy'], options['bsp_time_budget'], options['bsp_traversal'],
+            options['bsp_strategy'], options.get('bsp_work_limit'), options['bsp_traversal'],
             options['bsp_planar_tol'], options['bsp_free_planes'], options['bsp_sweep_planes'])
     face_ids = []
     ir, msg = extract_ir(ir_options, face_ids)
     if ir is None:
         return (msg, {'CANCELLED'})
-    res, report = bsp_adapter.build(ir, *args)
+    def build(step, **kw):  # one tree build, announced in the terminal (Blender's system console)
+        print(f"[dark_bin] BSP tree: {step}", flush=True)
+        return bsp_adapter.build(ir, *args, progress=True, **kw)
+    res, report = build("build 1")
     bad = bsp_adapter.repairable_polys(report)
     repaired = None
     if bad and options['bsp_repair']:
         tri = {face_ids[i] for i in bad}
         face_ids = []
         ir, msg = extract_ir(ir_options, face_ids, tri)
-        res, report = bsp_adapter.build(ir, *args)
+        res, report = build(f"again, {len(tri)} bad face(s) triangulated")
         repaired = {
             "code": "REPAIRED", "polys": [i for i, f in enumerate(face_ids) if f in tri],
             "msg": f"triangulated {len(tri)} non-planar / non-convex face(s) on a temporary copy"}
@@ -898,7 +901,8 @@ def _export_tree(file_path, options):
                 or tried and float(report.get("cut_rule", 0.0)) != tried[-1]["cut_rule"]):
             break
         tried.append(bsp_adapter.RELAXED_STEPS[len(tried)])
-        res, report = bsp_adapter.build(ir, *args, relaxed=tried[-1])
+        res, report = build(f"over the size limit, relaxed order step {len(tried)} of "
+                            f"{len(bsp_adapter.RELAXED_STEPS)}", relaxed=tried[-1])
         if repaired:
             report.setdefault("warnings", []).append(repaired)
     note = ""

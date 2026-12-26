@@ -113,7 +113,8 @@ prints a table: faces, cuts, bytes, depth, violations, time and a lower bound fo
 |---|---|
 | Model | A JSON file, a folder, or a generated model: `gen:soup:N:SEED`, `gen:cards:N:SEED`, `gen:ring:N` |
 | `--param NAME=VALUE` | Sets a [core parameter](bsp-core.md#parameters), for example `--param cut_rule=1` |
-| `--time MS` | Search budget |
+| `--work N` | Search work limit (`Options.work_limit`), default the core's 250 million |
+| `--time MS` | Wall-clock cap for the search, default 0 = none; a reached cap makes results depend on the PC |
 
 `census_table.py` prints the extra counters of a run with `census=1`.
 

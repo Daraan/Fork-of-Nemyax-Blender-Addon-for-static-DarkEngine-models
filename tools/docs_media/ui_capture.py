@@ -148,7 +148,7 @@ def steps():
     if SCENARIO == "export":
         yield from export_scenario()
     else:
-        yield from direct_scenario(**{"error": {"bsp_repair": False}, "relaxed": {"bsp_time_budget": 0.0}}.get(SCENARIO, {}))
+        yield from direct_scenario(**{"error": {"bsp_repair": False}, "relaxed": {"bsp_effort": "fast"}}.get(SCENARIO, {}))
     with open(os.path.join(OUT, f"{SCENARIO}_timeline.json"), "w", encoding="utf-8") as f:
         json.dump(timeline, f, indent=1)
 
