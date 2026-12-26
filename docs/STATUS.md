@@ -574,6 +574,9 @@ this).
 
 - .mtl import merged (565350d). Running: media and docs refresh (branch docs/media-refresh).
 
+- Media and docs refresh merged (c02457a). Open UI wording findings from it (6): cut button labels, code words,
+  "errors below", raw pair message, merge hint after import, overlapping import nodes.
+
 ## Sessions
 | ID | State | Branch | Notes |
 |----|-------|--------|-------|
