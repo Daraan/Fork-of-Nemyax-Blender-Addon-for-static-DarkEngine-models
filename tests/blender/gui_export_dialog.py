@@ -7,7 +7,7 @@ Use a throwaway BLENDER_USER_RESOURCES. Saves OUTDIR/gui_NN.png and prints PASS/
 "gui_export_dialog: N failed", and OUTDIR/result.txt holds N (Blender itself exits 0).
 Runs: an expert option changed and the box closed ("1 changed" and its line), the box open, Reset to defaults,
 the status text during the build (screenshot taken from inside the export), the report panel after an export
-with warnings and after an import, the import dialog.
+with warnings and after an import, the material panel, the import dialog, the default file browser window.
 """
 
 import os
@@ -165,7 +165,19 @@ def steps():
     yield from wait(8)
     shot("panel_import")
 
-    # 7. the import dialog: check boxes only
+    # 7. the material panel: labels above the menus. view2d.scroll_down: wheel events do not reach it
+    props = area("PROPERTIES")
+    props.spaces.active.context = 'MATERIAL'
+    yield from wait(6)
+    with bpy.context.temp_override(window=window(), area=props,
+                                   region=next(r for r in props.regions if r.type == 'WINDOW')):
+        for _ in range(30):  # Dark BIN is the last panel
+            bpy.ops.view2d.scroll_down(page=True)
+    props.tag_redraw()
+    yield from wait(8)
+    shot("material_panel")
+
+    # 8. the import dialog: check boxes only
     with bpy.context.temp_override(window=window(), area=v3d):
         bpy.ops.import_scene.dark_bin('INVOKE_DEFAULT', filepath=path)
     yield from wait(10)
@@ -178,6 +190,25 @@ def steps():
     event("ESC", "PRESS")
     event("ESC", "RELEASE")
     yield from wait(6)
+
+    # 9. the default file browser, a window of its own: the export runs and ends cleanly
+    view.filebrowser_display_type = "WINDOW"
+    path2 = os.path.join(d, "rock2.bin")
+    with bpy.context.temp_override(window=window(), area=area("VIEW_3D")):
+        bpy.ops.export_scene.dark_bin('INVOKE_DEFAULT', filepath=path2)
+    yield from wait(15)
+    wins = bpy.context.window_manager.windows
+    check(len(wins) == 2, f"file browser in its own window: {len(wins)} windows")
+    if len(wins) == 2:
+        w = wins[1]
+        w.event_simulate("MOUSEMOVE", "NOTHING", x=w.width // 2, y=w.height // 2)
+        yield from wait(3)
+        w.event_simulate("RET", "PRESS")
+        w.event_simulate("RET", "RELEASE")
+        yield from wait(20)
+    check(os.path.exists(path2) and len(bpy.context.window_manager.windows) == 1,
+          f"default file browser: exported, browser closed {os.path.exists(path2)}")
+    shot("after_default_browser")
 
 
 def tick(run=steps()):

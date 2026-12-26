@@ -904,7 +904,8 @@ def do_export(file_path, options):
                                             "polys": []})
         LAST_REPORT["lines"].append(f"total time: {time.perf_counter() - start:.1f} s")
         msg = done_sentence(file_path)
-        LAST_REPORT["result"] = ("WARNING" if "warning" in msg else "INFO", msg)
+        warned = any(m["level"] != "INFO" for m in LAST_REPORT["messages"])  # not the file name's words
+        LAST_REPORT["result"] = ("WARNING" if warned else "INFO", msg)
     else:
         LAST_REPORT["result"] = ("ERROR", msg)
     return msg, result

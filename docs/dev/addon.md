@@ -103,7 +103,7 @@ build, and Esc does not stop it; only closing Blender does. Before the build the
 status bar says "Building the BSP tree. Blender does not respond meanwhile (large models: a minute or
 more)". The report ends with the total time of all builds.
 
-Expert options (*Expert options* ticked):
+Expert options (*Expert options* opened):
 
 | Option | Default | What it does |
 |---|---|---|

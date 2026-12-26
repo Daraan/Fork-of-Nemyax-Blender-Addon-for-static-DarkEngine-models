@@ -328,16 +328,19 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         for o in bpy.data.objects:  # Edit Mode keeps its changes apart from the mesh the export reads
             if o.mode == 'EDIT':
                 o.update_from_editmode()
-        win = None if bpy.app.background else context.window
-        if win and self.sorting == 'tree':  # Blender blocks during the build: say so first
-            win.cursor_modal_set('WAIT')
-            context.workspace.status_text_set("Building the BSP tree. Blender does not respond meanwhile"
-                                              " (large models: a minute or more)")
-            bpy.ops.wm.redraw_timer(type='DRAW_WIN_SWAP', iterations=1)
+        win = None if bpy.app.background or self.sorting != 'tree' else context.window
         try:
+            if win:  # Blender blocks during the build: say so first
+                win.cursor_modal_set('WAIT')
+                context.workspace.status_text_set("Building the BSP tree. Blender does not respond meanwhile"
+                                                  " (large models: a minute or more)")
+                try:
+                    bpy.ops.wm.redraw_timer(type='DRAW_WIN_SWAP', iterations=1)
+                except RuntimeError:  # no redraw here: the export runs anyway
+                    pass
             msg, result = export_bin.do_export(self.filepath, options)
         finally:
-            if win and self.sorting == 'tree':
+            if win:
                 win.cursor_modal_restore()
                 context.workspace.status_text_set(None)
         for line in export_bin.LAST_REPORT["lines"]:
