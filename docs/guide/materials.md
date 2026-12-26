@@ -131,7 +131,7 @@ The export never replaces a file that you changed.
 
 *The picture shows an older version of the dialog.*
 
-- *Keep* is the default. With a single file the button names it: *Keep (oak.mtl is not updated)*.
+- *Keep* is the default. With a single file a line below says what it means: *Keep: oak.mtl is not updated.*
 - *Overwrite with backup* renames the old file to `oak.mtl.bak1` (then `.bak2` and so on) and writes the new one.
 - The first line of the window is the folder. *OK* writes the new files and those set to *Overwrite with backup*.
   *Cancel* or Esc writes nothing at all; the status bar says so.

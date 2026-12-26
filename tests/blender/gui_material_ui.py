@@ -30,8 +30,8 @@ os.makedirs(OUT, exist_ok=True)
 failures, shots = [], [0]
 # popup rows at ui_scale 0.62 in a 1280 x 800 window, measured on the screenshots
 # one file, no line below it (the usual reason is in the header); WHY: one file with its own reason below
-BACKUP, OK = {4: (920, 462), 5: (794, 337)}, {4: (541, 523), 5: (577, 399)}  # by major version
-BACKUP_WHY, OK_WHY = {4: (920, 462), 5: (794, 312)}, {4: (541, 549), 5: (577, 399)}
+BACKUP, OK = {4: (920, 462), 5: (794, 311)}, {4: (541, 549), 5: (577, 399)}  # by major version
+BACKUP_WHY, OK_WHY = {4: (920, 462), 5: (794, 286)}, {4: (541, 575), 5: (577, 399)}
 ALL_BACKUP, MANY_OK = {4: (920, 540), 5: (794, 338)}, {4: (541, 601), 5: (577, 399)}  # many files: the row for all
 
 
