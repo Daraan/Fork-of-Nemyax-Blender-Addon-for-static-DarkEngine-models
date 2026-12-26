@@ -198,9 +198,10 @@ def model(ob, sorting="none", export_with={}, mtl=True, **options):
     """Export, and the .mtl and maps of its first material."""
     report[ob.name] = export(ob, sorting, **export_with)
     if mtl:
-        ts = mf.plan(TXT, [ob.data.materials[0]], [ob], **options)
-        assert not ts[0].error, ts[0].error
-        mf.write(TXT, ts)
+        plan = mf.plan(TXT, [ob.data.materials[0]], [ob], **options)
+        list(mf.make(plan))
+        lines = mf.write(plan)
+        assert not any(x.startswith(("error", "warning")) for x in lines), lines
 
 
 model(box("mt_plain", material("mt_plain"), *CUBE), mtl=False)

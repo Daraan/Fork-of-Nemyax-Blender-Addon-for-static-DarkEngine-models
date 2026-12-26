@@ -16,7 +16,7 @@ blender -b MODEL.blend --python-exit-code 1 --python tools/materials/write_mtl.p
     # add --write to write it
 ```
 
-The `.blend` is not saved or changed.
+The `.blend` is not saved or changed. The script ends with exit code 1 if something could not be written.
 
 ## What you can write
 
@@ -32,17 +32,21 @@ An input without a link becomes a number in the `.mtl`; it needs no picture.
 |---|---|---|
 | Normal | `shader normal` | `wood_n.png`, RGB |
 | Specular IOR Level | `shader specular` | `wood_s.png`, R |
-| Roughness | `shader gloss`, 1 − roughness | G |
+| Roughness | `shader gloss`, 1 − roughness, at most 0.99 | G |
 | Metallic | `shader environment`, and the metal value of `shader specular` | B |
 | Emission Color | `shader illumination`, times the emission strength; only if linked | A |
 
 - 1 − roughness fits better than expected. NewDark's exponent is 2/(1−gloss)⁴ − 2 (**Document**). The usual
   conversion of Blender's roughness is 2/roughness⁴ − 2. The shape of the highlight still differs. **Inferred.**
+- Gloss stays below 1: NewDark's formula divides by zero there.
 - How strong *Specular IOR Level* must be to look as in Blender is **untested**. `specular_scale` multiplies it.
 - Glow keeps the picture's own values (sRGB), and only the brightest of R, G, B. **Inferred**: the game takes the
   colour from the texture.
 - A glow map has alpha 0 where nothing glows. We keep the RGB there. The game may change it: `tex_edge_padding 2`
   processes all alpha textures up to 256 pixels (**Document**). Whether that includes these maps is **untested**.
+- Images with more than 8 bits are written with 8. Images of different sizes are scaled to the largest one.
+- A muted link counts as no link, as in Blender. `IMAGES` leaves out an input it cannot copy (box projection, nodes in
+  between, wrong Color Space) and says so; use `BAKE`.
 - Not written: height (parallax), cube maps, the old `render_pass` layers.
 
 Other options (`--set NAME=VALUE`; the full list is `OPTIONS` in the module):
@@ -51,7 +55,7 @@ Other options (`--set NAME=VALUE`; the full list is `OPTIONS` in the module):
 |---|---|---|
 | `green` | `UP` | Green above 128 leans to the top of the image (`UP`, Blender's own way) or to the bottom (`DOWN`). NewDark's text says "DX normal format (green … points up)". Most programs call the opposite "DX". **Untested**, so every normal map gets a note |
 | `size` | 0 | Size of the maps, a power of two. 0: as the images; for `BAKE` as the Base Color image |
-| `alpha`, `uv_clamp`, `no_mipmap`, `ani_rate`, `ani_mode`, `tile_factor` | not written | The flags. They go to every material of the call |
+| `alpha`, `uv_clamp`, `no_mipmap`, `ani_rate`, `ani_mode`, `tile_factor` | not written | The flags. They go to every material of the call; from Python `per_material` sets them for one |
 
 ## The bake
 
@@ -71,6 +75,9 @@ Other options (`--set NAME=VALUE`; the full list is `OPTIONS` in the module):
 
 - The `.mtl` belongs to a texture name. Two materials with the same texture share one file; the second is refused with
   a message.
+- That also holds over several runs: a file we wrote for another material counts as `FOREIGN`. After renaming a material
+  in Blender its files are asked about once. Two `.blend` files with the same material and texture name are not told
+  apart.
 - The name is the one the `.bin` holds: 16 characters with the extension.
 - Known limit: two long names that are equal in these 16 characters are refused as the same texture. The `.bin` export
   gives the second one a number instead.
@@ -87,34 +94,59 @@ checksum: in the first line of a `.mtl`, in a text chunk of a PNG.
 | `NEW` | not there | writes |
 | `IDENTICAL` | the same bytes | leaves it |
 | `OURS` | we wrote it and nobody changed it | replaces it |
-| `FOREIGN` | edited by hand, from somebody else, or the same map with another extension | keeps it. If named in `backup`: renames it to `.bak1`, `.bak2` … and writes the new one |
+| `FOREIGN` | edited by hand, from somebody else, written for another material, or the same map with another extension | keeps it. If named in `backup`: renames it to `.bak1`, `.bak2` … and writes the new one |
 
 - The decision is per file. A hand-tuned `.mtl` stays while its maps are renewed. If the kept `.mtl` does not name a
-  new map, a warning says so.
+  new map, a warning says so. The other way round too: a new `.mtl` that uses a map we did not make.
+- A file is written completely or not at all. If a write fails, the old file is put back, the `.mtl` is not written
+  without its maps, and the other materials go on.
 - Maps have the checksum too, so a map only asks if somebody changed it.
 - `wood_n.dds` counts as `FOREIGN` for `wood_n.png`: the game takes the first extension in its list
   (**Document**), so our map would be hidden.
 - Not checked: other mod folders. An `.mtl` in a folder of lower priority than the texture is ignored (**Document**).
 
+## A source image where the map would go
+
+Your own normal map may already be `txt16/brick_n.png`. Our map has the same name. It would replace your source, and
+the next run would read our map as the source.
+
+- A finished normal map with the right green direction is used as it is: only the `.mtl` is written (`IMAGES`).
+- In all other cases (a roughness image `brick_s.png`, another green direction, `BAKE`) the material is refused. Save
+  the source under another name or in another folder.
+
 ## For developers
 
 ```python
 from dark_bin import material_files as mf
-textures = mf.plan(directory, materials, objs, maps="BAKE", green="UP")  # writes nothing
-for t in textures:
-    t.material, t.base, t.error, t.notes          # error: why there are no files
+
+p = mf.plan(directory, materials, objs, maps="BAKE", green="UP",      # quick: no pixels, no bake
+            per_material={"Glass": {"alpha": "FULL_ALPHA"}})          # flags for one material
+p.error                                  # why nothing can be planned (folder, option), else ""
+for t in p.textures:
+    t.material, t.base, t.error, t.notes # error: why this material gets no files
     for f in t.files:
-        f.name, f.state, f.old, f.data            # old: existing files in its way
-lines = mf.write(directory, textures, backup={"wood.mtl"})  # report lines
+        f.name, f.state, f.why, f.old    # why: text for a FOREIGN file; old: the files in its way
+
+for done, total, name in mf.make(p):     # slow: one material per step
+    ...                                  # progress. To cancel, stop here and do not call write()
+
+lines = mf.write(p, backup={"wood.mtl"}) # report lines
 ```
 
 - No `.bin` export is needed. `materials` can come from `export_bin.gather_materials(objs)`.
-- A dialog shows all files, asks about each `FOREIGN` one (Keep / Overwrite with backup), passes the chosen names in
-  `backup`, or does not call `write()` for Cancel.
-- `plan()` makes the maps, so it can take seconds. Do not call it from `draw()`. For a quick list use `maps="FLAGS"`.
+- **Popup:** show the files of `plan()`, ask about each `FOREIGN` one (Keep / Overwrite with backup) with `f.why` and
+  `f.old`, and pass the chosen names in `backup`. `f.old` matters: naming `wood_s.png` can rename a `WOOD_S.DDS`.
+- **Speed:** `plan()` took 5 to 20 ms for three materials. It still reads the existing files, so call it once, not in
+  `draw()`.
+- Before `make()` a map of ours has the state `OURS`; `make()` finds out if it is `IDENTICAL`.
+- **Progress:** `make()` is a generator. A modal operator can take one step per timer event. Blender does not respond
+  within a step. Cancel leaves nothing behind, in the folder or in Blender.
+- **Undo:** a plan holds text and bytes, no Blender data. It survives an undo. A material that was changed or renamed
+  since `plan()` so that its files differ gets an error.
+- **Errors:** the three functions return text for everything a user can get wrong: folder, options, missing Cycles, a
+  failed bake, a full disk. Lines of `write()` start with `error: ` or `warning: ` if there is a problem.
 - `write()` looks at the folder again. A file edited since `plan()` is kept.
 - To leave out a file that is `OURS`, remove it from `t.files` before `write()`.
-- An `OSError` (disk full, no rights) comes through. Files written before it stay.
 - Use the same `node_texture` value as the export, or the names do not match.
 - Test: `tests/blender/test_materials.py`.
 
