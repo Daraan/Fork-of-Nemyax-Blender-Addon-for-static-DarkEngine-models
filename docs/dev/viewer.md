@@ -123,7 +123,7 @@ python -I tools/viewer/check.py --viewer PATH/View.exe --out worst.png --count 2
   with one side only it is normal.
 - **overlap**: polygons in one plane that cover the same area. This comes from the file, not from the viewer.
 - Compare the numbers for patches. Single wrong pixels are mostly edge rounding.
-- Keep the two control files in the run. `zright.bin` must give 0 order pixels, `zwrong.bin` more than 0.
+- Keep the two control files in the run. `zright.bin` must give no order patches, `zwrong.bin` many.
 - It handles models with one part only (no sub-objects). Viewer windows open for up to a minute per model.
 
 ## Reading the program

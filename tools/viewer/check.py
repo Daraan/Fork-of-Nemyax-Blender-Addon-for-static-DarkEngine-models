@@ -10,7 +10,7 @@ Per model it prints, over many views:
 
 --out shows one view (the worst of the first model) for every model: viewer | correct | wrong pixels.
 "Patches" are wrong pixels that touch, 4 or more; single pixels are mostly edge rounding.
-Known-good and known-bad files must give 0 and more than 0, or the script is broken.
+A known-good file must give no order patches and a known-bad one many, or the script is broken.
 Exit code: 0 = measured, 1 = a model was not measured.
 
 One part only (no sub-objects). Colours repeat every 256 bytes of polygon records, so a few errors
