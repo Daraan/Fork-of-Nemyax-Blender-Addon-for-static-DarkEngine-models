@@ -6,7 +6,8 @@
 Use a throwaway BLENDER_USER_RESOURCES. Saves OUTDIR/gui_NN.png and prints PASS/FAIL lines; the last line is
 "gui_material_ui: N failed", and OUTDIR/result.txt holds N (Blender itself exits 0).
 Runs: bake into an empty folder (progress), a file that is not ours (popup, Keep), Esc in the popup, Overwrite
-with backup (clicks), Esc during the bake.
+with backup (clicks), Esc during the bake, another extension, a warning, two windows with a popup each, input
+during a run, an error during a run, many files (one choice for all), the report panel, a file loaded during a run.
 """
 
 import os
@@ -21,13 +22,14 @@ sys.path.insert(0, os.path.join(HERE, "..", "..", "addon"))
 import dark_bin  # noqa: E402
 
 dark_bin.register()
-from dark_bin import material_ui  # noqa: E402
+from dark_bin import material_files as mf, material_ui  # noqa: E402
 
-OUT = sys.argv[sys.argv.index("--") + 1]
+OUT = os.path.abspath(sys.argv[sys.argv.index("--") + 1])
 os.makedirs(OUT, exist_ok=True)
 failures, shots = [], [0]
 # popup rows at ui_scale 0.62 in a 1280 x 800 window, measured on the screenshots
-BACKUP, OK = {4: (920, 436), 5: (794, 312)}, {4: (541, 523), 5: (577, 399)}  # by major version
+BACKUP, OK = {4: (920, 462), 5: (794, 312)}, {4: (541, 549), 5: (577, 399)}  # by major version
+ALL_BACKUP, MANY_OK = {4: (920, 540), 5: (794, 338)}, {4: (541, 601), 5: (577, 399)}  # many files: the row for all
 
 
 def check(cond, msg):
@@ -36,12 +38,12 @@ def check(cond, msg):
         failures.append(msg)
 
 
-def window():
-    return bpy.context.window_manager.windows[0]
+def window(i=0):
+    return bpy.context.window_manager.windows[i]
 
 
-def event(kind, value, at=(640, 400)):
-    window().event_simulate(kind, value, x=at[0], y=window().height - at[1])
+def event(kind, value, at=(640, 400), w=0):
+    window(w).event_simulate(kind, value, x=at[0], y=window(w).height - at[1])
 
 
 def wait(ticks):
@@ -49,9 +51,9 @@ def wait(ticks):
         yield
 
 
-def key(k):
-    event(k, "PRESS")
-    event(k, "RELEASE")
+def key(k, w=0):
+    event(k, "PRESS", w=w)
+    event(k, "RELEASE", w=w)
 
 
 def click(at):
@@ -62,8 +64,8 @@ def click(at):
     yield from wait(6)
 
 
-def shot(what):
-    with bpy.context.temp_override(window=window()):
+def shot(what, w=0):
+    with bpy.context.temp_override(window=window(w)):
         bpy.ops.screen.screenshot(filepath=os.path.join(OUT, f"gui_{shots[0]:02d}_{what}.png"), check_existing=False)
     shots[0] += 1
 
@@ -144,7 +146,7 @@ def steps():
     yield from start(d, maps="BAKE")
     yield from confirm_browser()
     shot("popup")
-    check(material_ui.PENDING.get("plan") is not None, "popup open, plan waiting")
+    check(bool(material_ui.PENDING), "popup open, plan waiting")
     event("MOUSEMOVE", "NOTHING", (640, 400))
     yield from wait(3)
     key("RET")
@@ -183,7 +185,7 @@ def steps():
     yield from wait(2)
     key("RET")
     yield from wait(1)
-    running = material_ui.PENDING.get("plan") is not None  # else Esc would only close the file browser
+    running = bool(material_ui.PENDING)  # else Esc would only close the file browser
     event("MOUSEMOVE", "NOTHING", (640, 400))
     key("ESC")
     yield from wait(10)
@@ -226,12 +228,159 @@ def steps():
     yield from start(d3, maps="IMAGES")
     yield from confirm_browser()
     shot("warning_popup")
-    check(material_ui.PENDING.get("plan") is not None, "same texture, other needs: popup open")
+    check(bool(material_ui.PENDING), "same texture, other needs: popup open")
     event("MOUSEMOVE", "NOTHING", (640, 400))
     yield from wait(3)
     key("ESC")
     yield from wait(5)
     check(os.listdir(d3) == [], "warning popup, Esc: nothing written")
+
+    # 8. the report panel (N, tab Dark BIN): long lines are wrapped, not cut in the middle
+    area3d = next(a for a in window().screen.areas if a.type == "VIEW_3D")
+    area3d.spaces.active.show_region_ui = True
+    yield from wait(4)
+    sidebar = next(r for r in area3d.regions if r.type == "UI")
+    if hasattr(sidebar, "active_panel_category"):
+        sidebar.active_panel_category = "Dark BIN"
+    yield from wait(4)
+    shot("report_panel")
+    area3d.spaces.active.show_region_ui = False
+
+    # 9. two windows, a popup in each: the answer in one applies to its own folder only
+    clear()
+    many(1)
+    x, y = folder(), folder()
+    for f in (x, y):
+        with open(os.path.join(f, "M00.mtl"), "wb") as h:
+            h.write(b"mine\n")
+    begin(x)
+    yield from wait(8)
+    with bpy.context.temp_override(window=window()):
+        bpy.ops.wm.window_new_main()
+    yield from wait(10)
+    event("MOUSEMOVE", "NOTHING", w=1)
+    yield from wait(3)
+    begin(y, w=1)
+    yield from wait(8)
+    shot("second_window_popup", 1)
+    yield from click(BACKUP[bpy.app.version[0]])
+    shot("first_window_backup")
+    yield from click(OK[bpy.app.version[0]])
+    yield from wait(10)
+    check("M00.mtl.bak1" in os.listdir(x) and read(y, "M00.mtl") == b"mine\n"
+          and not [n for n in os.listdir(y) if ".bak" in n] and len(material_ui.PENDING) == 1,
+          f"two windows: backup in the first folder only, the second still asks: {os.listdir(x)} {os.listdir(y)}")
+    event("MOUSEMOVE", "NOTHING", w=1)
+    yield from wait(3)
+    key("RET", w=1)
+    yield from until_done()
+    check(read(y, "M00.mtl") == b"mine\n" and not material_ui.PENDING, "two windows: the second popup keeps its file")
+    with bpy.context.temp_override(window=window(1)):
+        bpy.ops.wm.window_close()
+    yield from wait(6)
+
+    # 10. input during a run waits: Tab does not switch to Edit Mode, the run goes on
+    clear()
+    many(40)
+    x = folder()
+    begin(x)
+    yield from wait(3)
+    running = bool(material_ui.PENDING)
+    event("MOUSEMOVE", "NOTHING", (640, 400))
+    key("TAB")
+    yield from wait(2)
+    yield from until_done()
+    check(running and bpy.context.object.mode == "OBJECT" and len(os.listdir(x)) == 40,
+          f"input during a run waits: mode {bpy.context.object.mode}, {len(os.listdir(x))} files")
+
+    # 11. an error inside a run: one line, nothing left running, the next export works
+    x = folder()
+    real = mf.map_files
+
+    def broken(m, *args):
+        if m.name == "M02":
+            raise KeyError("test")
+        return real(m, *args)
+
+    mf.map_files = broken
+    try:
+        begin(x)
+        yield from until_done(60)
+    finally:
+        mf.map_files = real
+    stuck = bool(material_ui.PENDING)
+    shot("error_in_run")
+    begin(x)
+    yield from until_done()
+    check(not stuck and len(os.listdir(x)) == 40,
+          f"error in a run: stopped cleanly, next export writes {len(os.listdir(x))}")
+
+    # 12. many files that are not ours: one choice for all, OK in view
+    clear()
+    many(30)
+    x = folder()
+    for i in range(30):
+        with open(os.path.join(x, f"M{i:02d}.mtl"), "wb") as h:
+            h.write(b"mine\n")
+    begin(x)
+    yield from wait(8)
+    shot("many_files")
+    yield from click(ALL_BACKUP[bpy.app.version[0]])
+    yield from click(MANY_OK[bpy.app.version[0]])
+    yield from until_done()
+    baks = [n for n in os.listdir(x) if n.endswith(".bak1")]
+    check(len(baks) == 30, f"many files: Overwrite for all makes {len(baks)} backups")
+
+    # 13. a file loaded during a run ends it: nothing left running, the next export works
+    clear()
+    many(40)
+    x = folder()
+    blend = os.path.join(os.path.dirname(x), "a.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=blend)
+    begin(x)
+    yield from wait(3)
+    running = bool(material_ui.PENDING)
+    with bpy.context.temp_override(window=window()):
+        bpy.ops.wm.open_mainfile(filepath=blend)
+    yield from wait(10)
+    left = bool(material_ui.PENDING)
+    shot("after_file_load")
+    x2 = folder()
+    begin(x2)
+    yield from until_done()
+    check(running and not left and len(os.listdir(x2)) == 40,
+          f"file loaded during a run: run ended, next export writes {len(os.listdir(x2))}")
+
+
+def folder():
+    f = os.path.join(tempfile.mkdtemp(), "obj", "txt16")
+    os.makedirs(f)
+    return f
+
+
+def clear():
+    for o in list(bpy.data.objects):
+        bpy.data.objects.remove(o)
+
+
+def many(n):
+    """A grid with n materials M00 ...: quick to write, n steps in a run."""
+    bpy.ops.mesh.primitive_grid_add(x_subdivisions=n, y_subdivisions=1)
+    o = bpy.context.active_object
+    for i in range(n):
+        m = bpy.data.materials.new(f"M{i:02d}")
+        if not m.node_tree:
+            m.use_nodes = True
+        o.data.materials.append(m)
+        o.data.polygons[i].material_index = i
+    return o
+
+
+def begin(d, w=0, **options):
+    """As if the file browser had been confirmed in window w."""
+    a = next(a for a in window(w).screen.areas if a.type == "VIEW_3D")
+    with bpy.context.temp_override(window=window(w), area=a):
+        bpy.ops.export_scene.dark_mtl('EXEC_DEFAULT', directory=d, ask=True, **options)
 
 
 def tick(run=steps()):
@@ -249,4 +398,4 @@ def tick(run=steps()):
     bpy.ops.wm.quit_blender()
 
 
-bpy.app.timers.register(tick, first_interval=1.0)
+bpy.app.timers.register(tick, first_interval=1.0, persistent=True)  # survives the file load

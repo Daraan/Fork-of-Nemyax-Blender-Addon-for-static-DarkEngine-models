@@ -5,6 +5,7 @@ The extension `dark_bin` needs Blender 4.5 or newer. It adds:
 - *File > Export > Dark Engine Static Model (.bin)*
 - *File > Import > Dark Engine Static Model (.bin)* ([Import](#import))
 - a report panel in the 3D view's sidebar (key N, tab *Dark BIN*)
+- *File > Export > Dark Engine material files (.mtl, experimental)* ([Material files](#material-files-experimental))
 
 This page is the reference. For the first steps, pictures and examples see the [user guide](../guide/README.md).
 
@@ -202,7 +203,8 @@ the name: `@s03arm` with `dark_joint = 7` is written as joint 7. Delete the prop
 
 ## Report and warnings
 
-The panel shows the last export. The system console shows the same lines in full length.
+The panel shows the last export. Long lines wrap to the panel's width; the system console shows them
+unwrapped. The last *.mtl* export has a box of its own below, so the .bin lines and their *Select* buttons stay.
 
 ![Report panel for the twin doors with a warning's face selected](media/ui_report_doors.png)
 
@@ -242,6 +244,23 @@ Known problems of the panel:
 
 - Blender shortens long lines in the middle at the default sidebar width. Read them in the console.
 - The three old sorts always report `cuts: 0`, even if the old *BSP* sort cut faces.
+
+## Material files (experimental)
+
+How to use it: [user guide](../guide/materials.md). What the files hold: [material-files.md](material-files.md).
+The dialog is `material_ui.py`; the module `material_files.py` does the work (plan, make, write).
+
+- The export makes a plan and hands it on under a job number (`PENDING[job]`) to its popup and its run. Each of
+  them takes only its own job, so exports in two windows never mix answers.
+- The popup comes only for files that are not ours, or for warnings. Over 8 such files it shows one choice for all.
+- The run makes one material per timer step. Input waits meanwhile: Esc cancels, nothing else starts. An error in
+  a step ends the run with one line in the report; the traceback goes to the console. Nothing is written then.
+- Loading a file ends a run or a popup; nothing is written.
+- Called from a script there is no popup and no run: files that are not ours are kept.
+- `//` needs a saved .blend; a folder that cannot be read gives one error line.
+
+Tests: `tests/blender/test_material_ui.py` (headless) and `tests/blender/gui_material_ui.py` (a real window,
+clicks measured per Blender version at UI scale 0.62).
 
 ## Models that are too big
 
