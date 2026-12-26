@@ -1,0 +1,10 @@
+# dark_bin sha256 24943c502a8d2be1
+# oak: written by the Blender add-on dark_bin (experimental) for texture oak
+.ifdef HWTL
+# green 255 = towards the top of the image
+shader map normal obj/txt16/oak_n
+shader normal 1
+shader map specular obj/txt16/oak_s
+shader specular 0.5 0 0
+shader gloss 1 1
+.endif

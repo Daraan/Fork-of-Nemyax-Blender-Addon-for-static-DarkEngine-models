@@ -1,0 +1,2603 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Blender add-on that imports and exports Thief / DromEd object models (.bin)">
+      
+      
+      
+        <link rel="canonical" href="https://daraan.github.io/Fork-of-Nemyax-Blender-Addon-for-static-DarkEngine-models/research/algorithms/">
+      
+      
+        <link rel="prev" href="../format/">
+      
+      
+        <link rel="next" href="../nonplanar/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>B2: Algorithms for BSP ordering of Dark Engine .bin models - Dark Engine Static Model</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#b2-algorithms-for-bsp-ordering-of-dark-engine-bin-models" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Dark Engine Static Model" class="md-header__button md-logo" aria-label="Dark Engine Static Model" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Dark Engine Static Model
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              B2: Algorithms for BSP ordering of Dark Engine .bin models
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/Daraan/Fork-of-Nemyax-Blender-Addon-for-static-DarkEngine-models" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Dark Engine Static Model" class="md-nav__button md-logo" aria-label="Dark Engine Static Model" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    Dark Engine Static Model
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Daraan/Fork-of-Nemyax-Blender-Addon-for-static-DarkEngine-models" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../guide/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    User guide
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2" id="__nav_2_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    User guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/materials/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Material files
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../dev/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Developers
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Developers
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dev/addon/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The add-on
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dev/bsp-core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The BSP core
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dev/build-and-test/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Build, test, package
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dev/tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Helper tools
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dev/results/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Results side by side
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dev/shading/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Shading: smooth, flat and custom normals
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dev/nonplanar/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Merging faces, n-gons and non-flat faces
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dev/material-files/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Material files (.mtl) and maps: experimental
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dev/viewer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Checking a model with View.exe
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dev/docs-media/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How the pictures and clips were made
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Design and research
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Design and research
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../design/core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core design
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../format_structs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    .bin (LGMD) record structures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../model_ir/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Intermediate model (IR) dark-bin-ir/1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../format/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    B1: Dark Engine static model (.bin, "LGMD") — format and rendering research
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    B2: Algorithms for BSP ordering of Dark Engine .bin models
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    B2: Algorithms for BSP ordering of Dark Engine .bin models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#0-tldr" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0. TL;DR
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#1-context-what-the-current-code-does-baseline" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Context: what the current code does (baseline)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-the-model-that-everything-else-uses" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. The model that everything else uses
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-topics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Topics
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="3. Topics">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#31-split-plane-selection-heuristics-autopartition" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.1 Split-plane selection heuristics (autopartition)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#32-search-beyond-greedy-and-known-results" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.2 Search beyond greedy, and known results
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#33-ordering-without-splitting" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.3 Ordering without splitting
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#34-merging-coplanar-fragments-and-recovering-budget" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.4 Merging coplanar fragments, and recovering budget
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#35-intersections-cycles-and-robustness" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.5 Intersections, cycles and robustness
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#36-automated-ordering-checker" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.6 Automated ordering checker
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#37-performance-rust-vs-pure-python" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.7 Performance: Rust vs pure Python
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-candidate-approaches-to-implement-and-benchmark" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Candidate approaches to implement and benchmark
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="4. Candidate approaches to implement and benchmark">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-greedy-byte-cost-score-default" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A. Greedy, byte-cost score (default)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#b-k-step-lookahead--beam-on-the-same-objective" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        B. k-step lookahead / beam on the same objective
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#c-randomised-restarts-with-optional-annealing-polish" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        C. Randomised restarts with optional annealing polish
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#d-conflict-driven-partial-order-only-what-must-be-ordered" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D. Conflict-driven, partial order ("only what must be ordered")
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-metric-set-per-model--approach--seed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Metric set (per model × approach × seed)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-open-questions-and-uncertainties" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Open questions and uncertainties
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#references" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        References
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../nonplanar/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    F: non-planar faces as a size optimisation (research, phase 1)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../nonplanar-view/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Round 1 of the non-planar probes in View.exe
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../viewer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    H: what View.exe tells us
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../newdark-hwtl/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NewDark 1.29: the graphics upgrade, and what it means for .bin and textures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#0-tldr" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0. TL;DR
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#1-context-what-the-current-code-does-baseline" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Context: what the current code does (baseline)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-the-model-that-everything-else-uses" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. The model that everything else uses
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-topics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Topics
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="3. Topics">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#31-split-plane-selection-heuristics-autopartition" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.1 Split-plane selection heuristics (autopartition)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#32-search-beyond-greedy-and-known-results" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.2 Search beyond greedy, and known results
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#33-ordering-without-splitting" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.3 Ordering without splitting
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#34-merging-coplanar-fragments-and-recovering-budget" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.4 Merging coplanar fragments, and recovering budget
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#35-intersections-cycles-and-robustness" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.5 Intersections, cycles and robustness
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#36-automated-ordering-checker" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.6 Automated ordering checker
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#37-performance-rust-vs-pure-python" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.7 Performance: Rust vs pure Python
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-candidate-approaches-to-implement-and-benchmark" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Candidate approaches to implement and benchmark
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="4. Candidate approaches to implement and benchmark">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-greedy-byte-cost-score-default" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A. Greedy, byte-cost score (default)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#b-k-step-lookahead--beam-on-the-same-objective" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        B. k-step lookahead / beam on the same objective
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#c-randomised-restarts-with-optional-annealing-polish" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        C. Randomised restarts with optional annealing polish
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#d-conflict-driven-partial-order-only-what-must-be-ordered" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        D. Conflict-driven, partial order ("only what must be ordered")
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-metric-set-per-model--approach--seed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Metric set (per model × approach × seed)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-open-questions-and-uncertainties" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Open questions and uncertainties
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#references" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        References
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<h1 id="b2-algorithms-for-bsp-ordering-of-dark-engine-bin-models">B2: Algorithms for BSP ordering of Dark Engine <code>.bin</code> models<a class="headerlink" href="#b2-algorithms-for-bsp-ordering-of-dark-engine-bin-models" title="Permanent link">&para;</a></h1>
+<p>Status: research, 2026-12-24. Format facts (byte costs, node semantics, z-buffer use) are
+<strong>parameters</strong> here. B1 (<code>format.md</code>) fixes them.</p>
+<p>Citation marks: <strong>[v]</strong> means verified this session (source opened or its abstract/index
+checked). <strong>[m]</strong> means cited from memory and not re-checked. Treat [m] numbers as
+approximate.</p>
+<hr />
+<h2 id="0-tldr">0. TL;DR<a class="headerlink" href="#0-tldr" title="Permanent link">&para;</a></h2>
+<ul>
+<li>
+<p><strong>Build around the pairwise "can occlude" relation, not around "split until every leaf has
+    one polygon".</strong></p>
+<ul>
+<li>A set of one-sided polygons whose occlusion digraph has no cycle can be drawn in one
+    fixed order from every viewpoint, with no split node and no cut.</li>
+<li>A cycle needs a <strong>split node</strong> (31 bytes). It needs a <strong>polygon cut</strong> only when no
+    cut-free separating plane exists.</li>
+<li>One-sided 2-cycles need each polygon to straddle the other's plane, for example
+    intersecting faces. Mutually facing faces, such as a room interior, have <strong>no</strong> edge.</li>
+<li>Double-sided faces cycle much more easily, but usually one of their own planes resolves
+    the cycle at zero cuts.</li>
+<li>
+<p><strong>Top recommendation: a conflict-driven greedy BSP with a byte-cost score</strong> (candidate D+A
+below).</p>
+</li>
+<li>
+<p>Recurse. Stop as soon as the node's conflict graph is acyclic and emit a topologically
+    sorted static list.</p>
+</li>
+<li>Otherwise pick the plane that breaks the most conflict edges for the fewest added bytes.</li>
+<li>In partial mode, only order-sensitive polygons count and get split. Order-insensitive
+    straddlers go to either side whole.</li>
+<li>Add randomised restarts (C) as the "try harder / over budget" mode, and lookahead or beam
+    (B) as a comparison point.</li>
+<li><strong>Checker:</strong> an exact static certificate (viewpoint-free, cheap) plus an independent
+software rasteriser with per-pixel fragment lists over about 800 viewpoints. The rasteriser
+counts mis-ordered fragment pairs.</li>
+<li><strong>Rust verdict: justified, but not for every part.</strong></li>
+<li>Measured cost of one polygon-vs-plane classification: Rust about 12 ns, CPython 3.11
+    about 670 ns, CPython 3.13 about 715 ns, so 55 to 60 times faster.</li>
+<li>A sampled-candidate greedy builder would run in a few seconds in pure Python.</li>
+<li>Search (restarts, lookahead), the full conflict graph and the raster checker need minutes
+    in Python and about a second in Rust.</li>
+</ul>
+</li>
+</ul>
+<hr />
+<h2 id="1-context-what-the-current-code-does-baseline">1. Context: what the current code does (baseline)<a class="headerlink" href="#1-context-what-the-current-code-does-baseline" title="Permanent link">&para;</a></h2>
+<p><code>io_scene_dark_bin.py</code> on <code>main</code>, lines 1681–1765:</p>
+<ul>
+<li>
+<p><code>split_plane()</code> / <code>rate()</code> sorts candidate faces by <code>(-distance of the face plane from the
+    set centroid, -area)</code>.</p>
+<ul>
+<li>It takes the first one: a face whose plane passes far from the centroid, then the largest
+    such face.</li>
+<li>This is <strong>not</strong> least-crossed or balance scoring. It never counts splits.</li>
+<li>
+<p><code>slash()</code> cuts every other face with <code>bmesh.ops.bisect_plane(dist=0.05)</code>. It then assigns
+each face by the <strong>sign of its centroid</strong> (<code>a &gt;= 0</code> goes front).</p>
+</li>
+<li>
+<p>Faces coplanar with the plane go to "front" arbitrarily.</p>
+</li>
+<li>The plane is recomputed from vertex coordinates on each pass.</li>
+<li>
+<p><code>walk()</code> flattens the tree into <strong>one static list</strong>: front paths reversed, then back paths.
+<code>reorder_faces()</code> rebuilds the bmesh in that order.</p>
+</li>
+<li>
+<p>The writer (lines 780–826) emits per subobject one raw node, or one split node per
+    child link for the subobject hierarchy. That node lists <strong>all</strong> faces of the subobject
+    in that one order.</p>
+</li>
+<li><code>encode_split_node</code> writes normal index 0 and d = 0, so the old exporter produces <strong>no
+    BSP planes at all</strong>. Read in this session.</li>
+<li>The order is the same for every viewpoint, so it cannot be correct for a model whose
+    occlusion relation is cyclic. The "3ds + external BSP.exe" option exists for real BSP
+    output.</li>
+</ul>
+</li>
+</ul>
+<p>WIP branch <code>origin/Developement---No-PIL</code>, <code>DarkBinImportExport/testing/SortingHelper.py</code>:</p>
+<ul>
+<li><code>ExportFace.FaceVisible(f1, f2)</code> is exactly the "can occlude" test of section 2: "some
+    vertex of f2 is behind f1's plane AND some vertex of f1 is in front of f2's plane", with
+    eps 1e-2.</li>
+<li><code>_FaceVisibleNPworks</code> builds the full n×n matrix.</li>
+<li><code>getConflicts*</code> read the upper triangle of the matrix (conflicts under the current order).</li>
+<li><code>SortingAlgorithms.kOpt*</code> swap faces to minimise the upper-triangle sum.<ul>
+<li>That is a local-search heuristic for the <strong>minimum feedback arc set / linear ordering
+    problem</strong>.</li>
+<li>It never splits, so it minimises the number of violated pairs but cannot reach zero when
+    there is a cycle.</li>
+<li>It is prior art for candidate D. The new design adds SCCs plus splits to remove the
+    residual conflicts.</li>
+</ul>
+</li>
+</ul>
+<p><strong>Baselines to benchmark against:</strong></p>
+<ol>
+<li>A port of <code>rate()</code> plus centroid assignment.</li>
+<li>Classic least-crossed + balance (section 3.1).</li>
+<li>BSP.exe output, if the user supplies it.</li>
+</ol>
+<hr />
+<h2 id="2-the-model-that-everything-else-uses">2. The model that everything else uses<a class="headerlink" href="#2-the-model-that-everything-else-uses" title="Permanent link">&para;</a></h2>
+<p><strong>Polygon.</strong> A convex, planar polygon with a plane <code>(n, d)</code> computed <strong>once</strong>, from the
+float32 coordinates that get written. Fragments inherit the parent's plane and never
+recompute it. Flags: <code>transparent</code>, <code>double_sided</code> (if the format or engine has it),
+material, subobject.</p>
+<p><strong>"A can occlude B" (one-sided, back-face culled).</strong> Suppose a ray from eye E hits A at p and
+then B at q, and both faces point towards E.</p>
+<ul>
+<li>E is in front of A, and q lies beyond A, so q is behind A's plane.</li>
+<li>E is in front of B, and p lies between E and B, so p is in front of B's plane.</li>
+<li>Therefore <code>occ(A,B) ⇔ ∃ vertex of B with dist_A &lt; −ε ∧ ∃ vertex of A with dist_B &gt; +ε</code>.
+    This is a necessary condition. Adding a projection-overlap test makes it tighter, but it
+    is conservative as is.</li>
+<li><strong>Edge B→A means "draw B before A".</strong> A static list is correct for all viewpoints iff it is
+    a topological order of this digraph.</li>
+</ul>
+<p>The relation gives these cases:</p>
+<ul>
+<li>The faces of a convex closed polytope (normals outward) have no edges at all, so any order
+    works. This is Schumacker's priority-cluster observation.</li>
+<li>Mutually facing faces (a concave corner or room interior seen from inside) have no edge
+    either: B lies wholly in front of A, so A cannot hide B. Expect 0 cuts and 0 split nodes.</li>
+<li>Coplanar faces facing the same way have no edge, so any order works. Use a stable
+    tie-break: input order, so decals stay above their base.</li>
+<li>Coplanar faces facing opposite ways are never both visible.</li>
+<li>
+<p><strong>A one-sided 2-cycle needs each polygon to straddle the other's plane.</strong> <code>occ(A,B)</code> and
+    <code>occ(B,A)</code> together force parts of B on both sides of A's plane, and vice versa.</p>
+<ul>
+<li>The typical case is intersecting faces, such as foliage cards crossed in an "X". There a
+    cut is unavoidable.</li>
+<li>Longer cycles (3 or more) can occur without any straddling: the classic cyclic overlap
+    of three sticks.</li>
+<li>
+<p><strong>Double-sided polygons.</strong> For the relation, treat a double-sided polygon as two one-sided
+polygons with opposite normals. For bytes and order it stays <strong>one record</strong>.</p>
+</li>
+<li>
+<p>Suppose B lies wholly in front of A's plane. Then "A before B" is required when the eye
+    is behind A, and "B before A" when it is in front of A. At record level that is a
+    2-cycle, so no static list works.</p>
+</li>
+<li><strong>A's own plane resolves it as a split node with zero cuts.</strong></li>
+<li>So double-sided foliage costs mainly nodes (31 bytes each), and cuts only where cards
+    intersect.</li>
+<li><strong>Two separate costs.</strong> Breaking a cycle always costs a split node (N bytes plus, if the
+plane is new, a 12-byte normal entry). It costs polygon cuts only if no candidate plane
+separates the cycle without straddling. The score must price both.</li>
+</ul>
+</li>
+</ul>
+<p><strong>Engine parameters B1 must provide</strong> (the algorithms branch on them):</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Back-face culling per polygon, and whether a double-sided flag exists</td>
+<td>Decides whether the one-sided relation applies</td>
+</tr>
+<tr>
+<td>Are opaque polygons z-tested and z-written? Do transparent ones z-test without z-write?</td>
+<td>Decides whether partial mode is valid and which pairs are sensitive (section 4.3)</td>
+</tr>
+<tr>
+<td>Split-node traversal: where node-own polygons are drawn (before, between or after the children)</td>
+<td>Leaf and list semantics</td>
+</tr>
+<tr>
+<td>Can a node hold an arbitrary ordered polygon list (raw/call nodes)?</td>
+<td>Static-order leaves without split nodes</td>
+</tr>
+<tr>
+<td>Must a split plane be a polygon plane, or can it be any <code>(n, d)</code>?</td>
+<td>Allows free separating planes that cut nothing</td>
+</tr>
+<tr>
+<td>Bytes: polygon header <code>H</code>, per-vertex ref <code>r</code>, vertex <code>V</code>, uv <code>U</code>, normal or light record, split node <code>N</code>, per-polygon list entry <code>l</code></td>
+<td>Byte-cost function</td>
+</tr>
+<tr>
+<td>Hard limits: 16-bit offsets per chunk, index widths</td>
+<td>Budget constraints</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Byte cost of one split</strong> of a k-gon into a k1-gon and a k2-gon, with k1 + k2 = k + 2:
+<code>Δ = H + 2r + l + (new vertices not already created by a neighbour's split) × (V + U + light)</code>.
+Each split node adds <code>N</code>.</p>
+<p>What the old writer uses, read this session from <code>extend_faces</code> and <code>encode_*_node</code> (B1 has
+the authoritative layout):</p>
+<ul>
+<li>Textured polygon record: <code>&lt;HHBBHf</code> header (12 bytes), plus 6 bytes per vertex (vertex,
+    light and uv index, 2 bytes each), plus 1 trailing byte. So H ≈ 13 and r = 6: a triangle
+    is 31 bytes, a quad 37.</li>
+<li>Each polygon also costs a 2-byte offset in its node's list, so l = 2. The offsets are
+    16-bit (<code>pack('&lt;H', addr)</code>), which is what caps the polygon chunk at 64 KB.</li>
+<li>Split node: N = 31 bytes (<code>&lt;B16sHHf3H</code>). Its plane is a <strong>normal index plus d</strong>, so an
+    arbitrary plane costs one extra 12-byte normal entry if no existing normal matches.</li>
+</ul>
+<p>Scale, assuming textured polygons and that the polygon chunk is the binding limit:</p>
+<ul>
+<li>65535 / 37 ≈ 1770 quads, or 65535 / 31 ≈ 2110 triangles, <strong>before</strong> any split.</li>
+<li><em>If</em> that holds, models with "a few thousand" faces are over the limit before BSP starts.
+    Pre-merging (section 3.4) would then be the biggest single lever.</li>
+</ul>
+<hr />
+<h2 id="3-topics">3. Topics<a class="headerlink" href="#3-topics" title="Permanent link">&para;</a></h2>
+<h3 id="31-split-plane-selection-heuristics-autopartition">3.1 Split-plane selection heuristics (autopartition)<a class="headerlink" href="#31-split-plane-selection-heuristics-autopartition" title="Permanent link">&para;</a></h3>
+<ul>
+<li>
+<p><strong>Fuchs, Kedem, Naylor (1980)</strong> introduced BSP trees for a-priori visible-surface ordering
+    [m]. Their heuristic picks, from a few candidates, the polygon plane that splits the fewest
+    others.</p>
+<ul>
+<li>"On visible surface generation by a priori tree structures", SIGGRAPH '80, Computer
+    Graphics 14(3):124–133.</li>
+<li>
+<p><strong>Thibault &amp; Naylor (1987)</strong> discuss plane-selection heuristics that trade splits against
+balance [m].</p>
+</li>
+<li>
+<p>"Set operations on polyhedra using binary space partitioning trees", SIGGRAPH '87.</p>
+</li>
+<li><strong>The common "BSP FAQ" formulation</strong> (folklore, not Thibault–Naylor's exact formula) uses
+<code>score = K·splits + |front − back|</code> with K about 3–8 [m]. Some versions add a
+minimum-balance ratio. Pick the minimum score.</li>
+<li>
+<p><strong>Naylor (1993)</strong> defines tree quality as the <strong>expected cost</strong> of operations under a
+probabilistic model [v, abstract]. Planes are chosen to minimise that expected cost, not
+the worst case. Details from memory [m]: a node's cost includes the probability that a
+query visits each subtree, roughly proportional to region size.</p>
+</li>
+<li>
+<p>"Constructing good partitioning trees", Graphics Interface '93,
+    <a href="https://graphicsinterface.org/wp-content/uploads/gi1993-27.pdf">https://graphicsinterface.org/wp-content/uploads/gi1993-27.pdf</a>.</p>
+</li>
+<li>For painter's ordering, every polygon is visited on every frame, so the query-cost part
+    matters little for us. The useful part is the idea of a <strong>weighted cost objective</strong>.</li>
+<li>
+<p><strong>Quake 2 qbsp3, <code>SelectSplitSide</code></strong> [v] scores each plane as
+<code>value = 5*facing − 5*splits − abs(front−back)</code>.</p>
+</li>
+<li>
+<p>It adds <code>+5</code> for axial planes and <code>−1000·epsilonbrush</code> for planes that cut a brush by
+    less than 1 unit (sliver avoidance).</p>
+</li>
+<li>It skips planes that would make a tiny volume, and hint faces override everything.</li>
+<li>Source:
+    <a href="https://github.com/id-Software/Quake-2-Tools/blob/master/bsp/qbsp3/brushbsp.c">https://github.com/id-Software/Quake-2-Tools/blob/master/bsp/qbsp3/brushbsp.c</a>.</li>
+<li>Two takeaways: reward coplanar "facing" polygons, which are absorbed for free, and
+    explicitly penalise near-tangent cuts.</li>
+<li><strong>Random sampling of candidates.</strong> Evaluating every polygon plane costs O(m²) per node.
+Evaluating k random candidates (k = 16–64) costs O(k·m) and is reported in practice to be
+nearly as good [m]. Paterson–Yao's random autopartition (3.2) is the extreme case, with
+k = 1.</li>
+<li>
+<p><strong>Byte-weighted cost (recommended).</strong> Replace <code>splits</code> with Σ Δbytes over straddling
+polygons (section 2), so splitting a 9-gon costs more than splitting a triangle.</p>
+</li>
+<li>
+<p>Optionally weight balance by bytes as well.</p>
+</li>
+<li>Score:
+    <code>S(P) = Δbytes(P) + w_bal·|B_front − B_back| − w_cop·(coplanar bytes absorbed) +
+    w_sliver·(#fragments with height &lt; h_min)</code>.</li>
+<li>Planes that cut nothing and have polygons on both sides are "free cuts" (Paterson–Yao),
+    so take them immediately.</li>
+<li>Deduplicate candidate planes first: many polygons share a plane.</li>
+<li><strong>Conflict-weighted variant (for D).</strong> Rank candidates by
+<code>Δbytes − w_c·(#conflict edges / cycles broken)</code>, and consider only planes of polygons that
+lie in non-trivial SCCs, plus free separating planes.</li>
+</ul>
+</li>
+</ul>
+<h3 id="32-search-beyond-greedy-and-known-results">3.2 Search beyond greedy, and known results<a class="headerlink" href="#32-search-beyond-greedy-and-known-results" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Hardness.</strong><ul>
+<li>Finding a minimum-cut <strong>autopartition</strong> is NP-hard even for segments in the plane.
+    Deciding whether a cut-free autopartition exists is also NP-hard [v, from a thesis
+    summary and the paper index; full text not read].
+    Source: de Berg &amp; Khosravi, "Optimal binary space partitions for segments in the plane",
+    IJCGA 22(3):187–206, 2012 (COCOON 2010), <a href="https://doi.org/10.1142/S0218195912500045">https://doi.org/10.1142/S0218195912500045</a>.</li>
+<li>So exact optimisation is out. Heuristics plus search are the right tool.</li>
+</ul>
+</li>
+<li><strong>Bounds (Paterson &amp; Yao 1990)</strong> [m].<ul>
+<li>"Efficient binary space partitions for hidden-surface removal and solid modeling",
+    Discrete &amp; Computational Geometry 5:485–503.</li>
+<li>Random autopartition has expected size O(n log n) for disjoint segments in 2D and O(n²)
+    for disjoint triangles in 3D.</li>
+<li>Some 3D inputs (Chazelle-type grids) need Ω(n²) fragments in any BSP.</li>
+<li>Tóth improved the 2D lower bound to Ω(n log n / log log n) [m].</li>
+<li>Survey: C. D. Tóth, "Binary space partitions: recent developments", MSRI Publ. 52
+    (2005) [m].</li>
+<li>Real models behave far better than the worst case. Near-linear growth with 10–50 %
+    fragmentation is typical folklore [m]. Measure it on our own models.</li>
+</ul>
+</li>
+<li>
+<p><strong>Evolutionary and global search.</strong> Cassen, Subramanian &amp; Michalewicz, "Near-optimal
+    construction of partitioning trees by evolutionary techniques", Graphics Interface '95
+    [v, title and abstract only]. They treat tree building as an optimisation problem with cost
+    metrics for rendering and point location.</p>
+<ul>
+<li><a href="https://graphicsinterface.org/wp-content/uploads/gi1995-31.pdf">https://graphicsinterface.org/wp-content/uploads/gi1995-31.pdf</a> (a scan; numbers not
+    extracted, so no quantitative claim is made here).</li>
+<li><strong>Practical options, cheapest first:</strong></li>
+</ul>
+<ol>
+<li><strong>k-step lookahead.</strong> At a node, score each of the top-k candidates by its own Δ plus
+    the best greedy Δ in both children (depth 2). Cost is about k× greedy per level.
+    Catches "a cheap cut now forces an expensive cut later".</li>
+<li><strong>Beam search.</strong> Keep the B best partial trees, expanded in breadth-first order (the
+    frontier is a set of open nodes). Cost is about B·k× greedy. Search spaces for whole
+    trees are awkward, so lookahead is usually the better value.</li>
+<li><strong>Randomised restarts.</strong> Pick a candidate with probability proportional to
+    <code>exp(−S/T)</code> among the top-k, run R independent builds (embarrassingly parallel) and keep
+    the best by objective. This is the simplest way to turn time into bytes.</li>
+<li><strong>Simulated annealing / subtree re-optimisation.</strong> Moves: re-pick the plane at node v
+    and rebuild v's subtree greedily. Accept by the Metropolis rule on total bytes.
+    Re-optimising a subtree is local, so it is cheaper than a full rebuild. This works best
+    as a polish after (3).</li>
+<li><strong>Branch and bound.</strong> Exact search over plane choices for small subproblems only: a
+    non-trivial SCC with at most about 12 polygons. Lower bound: each remaining 2-cycle
+    needs at least one cut of its cheaper polygon. Useful for the hard foliage clusters,
+    never for the whole model.</li>
+</ol>
+</li>
+<li>
+<p><strong>Expected gains.</strong> Greedy-to-search gains in the literature are typically single-digit to
+    roughly 20 % fewer fragments [m]. For us the payoff is binary near the budget edge: fit or
+    don't fit. Search is therefore worth running <strong>only when greedy exceeds the limit</strong>, or as
+    an opt-in.</p>
+</li>
+</ul>
+<h3 id="33-ordering-without-splitting">3.3 Ordering without splitting<a class="headerlink" href="#33-ordering-without-splitting" title="Permanent link">&para;</a></h3>
+<ul>
+<li>
+<p><strong>Schumacker et al. (1969)</strong> [m] introduced priority clusters. Polygons inside a cluster
+    get a viewpoint-independent priority (for example the faces of a convex object), and
+    clusters are separated by planes so that cluster order is computed per frame.</p>
+<ul>
+<li>"Study for applying computer-generated images to visual simulation", AFHRL-TR-69-14.</li>
+<li>This is exactly the "static list inside a leaf, BSP between clusters" design.</li>
+<li><strong>Newell, Newell &amp; Sancha (1972)</strong> [m] give the viewpoint-dependent depth sort with overlap
+tests, splitting only on cycles. That is per frame, so it is useful as the checker's
+reference idea, not for us at build time.</li>
+<li>
+<p><strong>Chen &amp; Wang, "The feudal priority algorithm on hidden-surface removal", SIGGRAPH '96</strong>
+[v, abstract: two phases, claims fewer splits than BSP].</p>
+</li>
+<li>
+<p>Detail from memory [m]: the preprocessing builds a priority tree from one-way and two-way
+    priority relations between polygons, and splits only where relations are two-way.</p>
+</li>
+<li>It is close in spirit to candidate D. Copy:
+    <a href="https://discmaster.textfiles.com/file/16650/SIGGRAPH%201996:%20Proceedings.iso/pc/papers/chen/paper.pdf">https://discmaster.textfiles.com/file/16650/SIGGRAPH%201996:%20Proceedings.iso/pc/papers/chen/paper.pdf</a>.</li>
+<li>
+<p><strong>Snyder &amp; Lengyel, "Visibility sorting and compositing without splitting…", SIGGRAPH '98</strong>
+[v, abstract: detects occlusion cycles and handles them by compositing or by merging them
+into one layer, without splitting].</p>
+</li>
+<li>
+<p>Detail from memory [m]: an occlusion graph between objects, cycles found as SCCs.</p>
+</li>
+<li><a href="https://www.microsoft.com/en-us/research/publication/visibility-sorting-and-compositing-without-splitting-for-image-layer-decompositions/">https://www.microsoft.com/en-us/research/publication/visibility-sorting-and-compositing-without-splitting-for-image-layer-decompositions/</a>.</li>
+<li><strong>de Berg, de Groot &amp; Overmars, "Perfect binary space partitions"</strong> (CGTA 1997) [m] tests
+whether a BSP with zero cuts exists. That is polynomial in some restricted cases and
+NP-hard for autopartitions in general (see 3.2).</li>
+</ul>
+</li>
+</ul>
+<p>Practical recipe:</p>
+<ol>
+<li>Build the conflict digraph over the node's polygons with <code>occ()</code> from section 2. Prefilter
+    with bounding spheres and plane-side tests. Add an optional exact projection-overlap test
+    (two convex polygons can overlap from some viewpoint unless a separating plane exists),
+    which removes false edges.</li>
+<li>
+<p>Run Tarjan SCC, O(V+E).</p>
+<ul>
+<li>Every SCC of size 1 is trivially orderable.</li>
+<li>The condensation DAG gives a static order between SCCs.</li>
+</ul>
+</li>
+<li>
+<p><strong>Stop criteria, so no further split is needed:</strong></p>
+<ul>
+<li>the graph is acyclic: emit a topological order;</li>
+<li>the set is coplanar (any facing);</li>
+<li>the set is convex (all pairs mutually "behind", which is a special case of acyclic).</li>
+</ul>
+</li>
+<li>
+<p><strong>Breaking cycles needs geometry, not only graph cuts.</strong></p>
+<ul>
+<li>A minimum feedback arc set (Eades, Lin &amp; Smyth, "A fast and effective heuristic for the
+    feedback arc set problem", IPL 47, 1993 [m]; also what the WIP kOpt does) tells you
+    which <strong>order violations</strong> are cheapest to tolerate.</li>
+<li>To get zero violations, every cycle must be separated by a split plane.</li>
+<li><strong>First try cut-free planes:</strong> the planes of SCC members that straddle nothing in the
+    node. This always works for double-sided pairs where one lies wholly on one side of
+    the other. Cost: one node.</li>
+<li>Only when no such plane exists, pick the plane among SCC member planes with the best
+    <code>(Δbytes_cuts + N) / edges removed</code>.</li>
+<li>After the split, recompute the conflict graph only for that SCC: the rest of the order
+    stands.</li>
+</ul>
+</li>
+<li>
+<p><strong>Representing "static order of sub-blocks" in the file</strong> (B1 decides):</p>
+<ul>
+<li>(a) a raw or list node holding a polygon list in order;</li>
+<li>(b) a split node whose plane separates the blocks and cuts nothing (a free separating
+    plane, which need not be a polygon plane if the format allows arbitrary planes);</li>
+<li>(c) <strong>unverified trick:</strong> a "sequence node", a split node whose plane is placed so that
+    every possible eye lies on one side (for example far outside the bounding sphere). Its
+    traversal order is then fixed. This costs one node instead of polygon splits. It needs
+    engine confirmation, because it might break bounding-sphere culling or the engine might
+    reject degenerate planes.</li>
+</ul>
+</li>
+</ol>
+<h3 id="34-merging-coplanar-fragments-and-recovering-budget">3.4 Merging coplanar fragments, and recovering budget<a class="headerlink" href="#34-merging-coplanar-fragments-and-recovering-budget" title="Permanent link">&para;</a></h3>
+<ul>
+<li>
+<p><strong>Re-merging after a split is mostly impossible in a strict BSP.</strong> Two fragments of one
+    polygon are always separated by the plane of an ancestor, so they never share a node list.
+    The real levers are:</p>
+<ol>
+<li><strong>Pre-merge before building (biggest lever).</strong> Weld vertices. Group adjacent coplanar
+    triangles or quads with the same material and the same flags, whose UVs are continuous
+    (one affine UV map across the group). Merge them into <strong>convex</strong> n-gons with
+    Hertel–Mehlhorn (triangulate the group, then drop diagonals while the polygon stays
+    convex; at most 4× optimal) [m]. Quake's <code>qbsp</code> <code>faces.c</code> <code>TryMerge</code>/<code>MergePlaneFaces</code>
+    do the same per plane [m]. This saves about <code>H + r·(shared verts)</code> per merged pair and
+    reduces candidate planes. Parameters: max vertices per polygon (format limit), and
+    planarity and UV tolerances.</li>
+<li>
+<p><strong>Unsplit pass (bottom-up collapse).</strong> After building, for each split node test whether
+    the union of its two subtrees is conflict-free, or orderable as two blocks.</p>
+<ul>
+<li>If so, replace the node with a static list.</li>
+<li>If <strong>all</strong> fragments of an original polygon now sit in one list, swap them back for
+    the original polygon and re-test acyclicity.</li>
+<li>This recovers cuts made by greedy choices that later turned out unnecessary. With D's
+    acyclic-stop it fires rarely, but it is cheap.</li>
+</ul>
+</li>
+<li>
+<p><strong>Shared split vertices.</strong> Compute each new vertex from the edge's endpoints in a
+    canonical order (lower index first), so the neighbouring polygon that shares the edge
+    reproduces it bit for bit. Deduplicate by exact key. A cut through a mesh then adds one
+    vertex per cut edge, not two.</p>
+</li>
+<li><strong>Do not split order-insensitive polygons</strong> (partial mode). A straddling opaque polygon
+    under z-buffering can go to either subtree whole.</li>
+</ol>
+</li>
+</ul>
+<h3 id="35-intersections-cycles-and-robustness">3.5 Intersections, cycles and robustness<a class="headerlink" href="#35-intersections-cycles-and-robustness" title="Permanent link">&para;</a></h3>
+<ul>
+<li>
+<p><strong>Thick planes.</strong> Classify vertices as front, back or on with <code>|dist| ≤ ε</code>. Choose ε
+    relative to model scale, for example <code>1e-5·R_bound</code>, plus an absolute floor larger than the
+    float32 ulp at the model extent. A polygon straddles only if it has vertices strictly
+    beyond <code>+ε</code> and <code>−ε</code>.</p>
+<ul>
+<li>The old code used <code>dist=0.05</code> in <code>bisect_plane</code> and <code>1e-2</code> in <code>FaceVisible</code>, in model
+    units (Dark units are feet, so these are large values).</li>
+<li>Source: Ericson, <em>Real-Time Collision Detection</em>, 2005, ch. 8.3 (thick planes, robust
+    splitting) [m].</li>
+<li><strong>Planes once, from the written data.</strong> Compute each plane with Newell's method on the
+float32 vertex coordinates that are actually written. Fragments inherit the plane. Never
+re-fit a plane to a fragment's vertices, because that is the classic cause of drift and
+cracks.</li>
+<li><strong>Non-planar input faces.</strong> Triangulate faces whose deviation from their plane exceeds ε,
+before building.</li>
+<li><strong>Slivers.</strong> Before committing a split, if a fragment's height or area is under a
+threshold, do not split: assign the whole polygon to its dominant side. This accepts a
+tiny potential ordering error, which the checker measures. Penalise such planes in the
+score, as qbsp's <code>epsilonbrush</code> does.</li>
+<li>
+<p><strong>T-junctions.</strong> A cut that ends on an edge shared with an unsplit neighbour leaves a
+T-vertex. A software rasteriser may show pixel cracks.</p>
+</li>
+<li>
+<p>Optional fix: insert that vertex into the neighbour, which costs <code>r</code> bytes and no new
+    polygon.</p>
+</li>
+<li>Default off. Measure in the engine, because sparkles may simply not be visible in Dark.</li>
+<li><strong>Intersecting polygons</strong> show up automatically as 2-cycles (section 2) and get split by
+candidate D. Coplanar overlapping faces (z-fight in the source) keep input order.</li>
+<li>
+<p><strong>Exact predicates.</strong> Shewchuk's adaptive predicates (<code>orient3d</code>; DCG 18, 1997 [m]) and
+plane-based exact BSP construction (Bernstein &amp; Fussell, "Fast, exact, linear booleans",
+SGP 2009 [m]; Campen &amp; Kobbelt, EG 2010 [m]) solve robustness for CSG.</p>
+</li>
+<li>
+<p>For ordering at our sizes this is overkill.</p>
+</li>
+<li>f64 arithmetic on f32 inputs, a thick plane, inherited planes and canonical edge
+    intersection are sufficient. The checker catches residual errors.</li>
+</ul>
+</li>
+</ul>
+<h3 id="36-automated-ordering-checker">3.6 Automated ordering checker<a class="headerlink" href="#36-automated-ordering-checker" title="Permanent link">&para;</a></h3>
+<p>There are two layers, and both are recommended.</p>
+<p><strong>(1) Static certificate.</strong> Exact under the model and independent of viewpoint. Cost:
+O(n·depth + Σ over leaves of conflict-graph size).</p>
+<ul>
+<li>For each split node, every polygon in the front subtree has all vertices at <code>dist ≥ −ε</code>,
+    and the back subtree likewise. Node-own polygons are coplanar.</li>
+<li>For each static list, no conflict edge points backwards. Recompute <code>occ()</code> independently,
+    with a separately written function or a tighter ε.</li>
+<li>Report violations as polygon pairs. This proves correctness relative to section 2's model,
+    in milliseconds.</li>
+</ul>
+<p><strong>(2) Viewpoint-sampled raster check.</strong> Empirical. It catches mistakes in the model and the
+traversal, and ε-band errors.</p>
+<ul>
+<li>
+<p><strong>Viewpoints.</strong> Fibonacci-sphere points at radii {1.1, 1.5, 3.0} × R_bound, 256 per radius
+    (768 views), looking at the centre with a 90° FOV.</p>
+<ul>
+<li>Add targeted views: for each split plane, one eye just in front of and one just behind
+    its polygon, so both traversal orders of every node are exercised. Traversal changes only
+    when the eye crosses a split plane, so distant views alone under-sample close-up errors.</li>
+<li>Optional: a few eyes inside the bounding box for walk-through props.</li>
+<li><strong>Per view:</strong></li>
+</ul>
+<ol>
+<li>Simulate the engine traversal for that eye to get the draw index of every polygon. This
+    is the only code shared with the engine model. It follows B1's semantics.</li>
+<li>Rasterise every polygon (triangle fan, edge functions, depth interpolated in 1/w) at
+    256² into per-pixel fragment lists <code>(depth, draw_idx, poly_id, transparent)</code>, applying
+    back-face culling as the engine does.</li>
+<li>
+<p>Per pixel, sort by depth and count inverted pairs: a nearer fragment i drawn before a
+    farther fragment j. Count only pairs that are <strong>order-sensitive</strong> under the engine
+    model:</p>
+<ul>
+<li>painter mode: every pair where the nearer fragment is opaque or transparent;</li>
+<li>z-buffer + transparent mode: pairs where the nearer fragment is transparent, or the
+    farther one is opaque drawn after a nearer transparent one.</li>
+<li>Ignore pairs with <code>|Δdepth| &lt; τ</code> (coplanar seams and intersection lines).</li>
+</ul>
+</li>
+</ol>
+</li>
+<li>
+<p><strong>The rasteriser must not reuse the builder's plane classification.</strong> It works on the
+    final emitted geometry (after float32 rounding), with its own depth computation.
+    Otherwise it confirms the builder's bugs.</p>
+</li>
+<li><strong>Outputs:</strong><ul>
+<li>error pixels and error pairs per view;</li>
+<li>the worst views, with eye position;</li>
+<li>the offending polygon pairs, as a histogram over views;</li>
+<li>optionally PNG dumps of the worst views.</li>
+</ul>
+</li>
+<li><strong>Complexity.</strong><ul>
+<li>Per view: O(n) set-up plus O(F log k) for F fragments at depth complexity k.</li>
+<li>At 256², F ≈ 65k × k with k ≈ 2–6, so about 130–400k fragments per view.</li>
+<li>Rust: about 2–5 ms per view, so 768 views take about 2–4 s single-threaded and under 1 s
+    with rayon.</li>
+<li>Pure Python: at 1 µs or more per fragment operation, about 2–7 minutes. Not viable inside
+    a benchmark loop.</li>
+</ul>
+</li>
+<li><strong>Alternative considered: an analytic pair test.</strong> Per view, project each candidate pair,
+    intersect the two convex projections, cast one ray through a point of the intersection and
+    compare depth order with draw order. It is resolution-free and exact, but O(n²) pairs per
+    view unless you add a screen-space grid. It needs a 2D clipper, and it does not express
+    "how many pixels are wrong". Keep it as a debug tool for a single reported pair.</li>
+</ul>
+<h3 id="37-performance-rust-vs-pure-python">3.7 Performance: Rust vs pure Python<a class="headerlink" href="#37-performance-rust-vs-pure-python" title="Permanent link">&para;</a></h3>
+<p><strong>Measured this session.</strong> The micro-benchmark classifies quads against 3000 planes. Scripts
+were in a temp directory and not committed.</p>
+<table>
+<thead>
+<tr>
+<th>Runtime</th>
+<th>ns per polygon–plane classification</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CPython 3.11.18</td>
+<td>670</td>
+</tr>
+<tr>
+<td>CPython 3.13.14</td>
+<td>715</td>
+</tr>
+<tr>
+<td>CPython 3.15.2</td>
+<td>1260 (local default; slower, build likely differs)</td>
+</tr>
+<tr>
+<td>Rust 1.100 <code>rustc -O</code>, naive scalar f64</td>
+<td>12</td>
+</tr>
+</tbody>
+</table>
+<p>Rust is about 55–60× faster than CPython 3.11/3.13. Rust could gain another 2–4× from SoA
+layout and bounding-sphere early-outs.</p>
+<p><strong>Operation-count model.</strong> n = 3000 input polygons, about 4000 after splits, depth about 14.
+The table uses c(Rust) = 12 ns and c(Py) = 0.7 µs per classification.</p>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>Classifications (about)</th>
+<th>Rust</th>
+<th>Python 3.11/3.13</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Greedy, all candidates: Σ m² ≈ 2N²</td>
+<td>32 M</td>
+<td>0.4 s</td>
+<td>22 s</td>
+</tr>
+<tr>
+<td>Greedy, k = 32 sampled: N·k·depth</td>
+<td>1.8 M</td>
+<td>20 ms</td>
+<td>1.3 s</td>
+</tr>
+<tr>
+<td>Lookahead depth 2, k = 16: k²·N·depth</td>
+<td>14 M</td>
+<td>0.2 s</td>
+<td>10 s</td>
+</tr>
+<tr>
+<td>Restarts R = 200 of sampled greedy</td>
+<td>360 M</td>
+<td>4 s (under 1 s on 8 threads)</td>
+<td>about 4 min</td>
+</tr>
+<tr>
+<td>Annealing, 10k subtree rebuilds</td>
+<td>about 1–5 G</td>
+<td>15–60 s</td>
+<td>hours</td>
+</tr>
+<tr>
+<td>Conflict graph: N² pairs × 2, before prefilter</td>
+<td>32 M</td>
+<td>0.4 s (prefiltered ≪)</td>
+<td>22 s</td>
+</tr>
+<tr>
+<td>Raster checker, 768 views</td>
+<td>(fragments, see 3.6)</td>
+<td>1–4 s</td>
+<td>2–7 min</td>
+</tr>
+<tr>
+<td>Static certificate</td>
+<td>N·depth plus leaf pairs</td>
+<td>ms</td>
+<td>under 1 s</td>
+</tr>
+</tbody>
+</table>
+<p>At n = 5000, multiply the quadratic rows by about 2.8.</p>
+<p><strong>Verdict.</strong></p>
+<ul>
+<li>A Python-only greedy with sampled candidates is feasible, and is a fine reference or
+    fallback.</li>
+<li>Search, the conflict graph on dense foliage, and the checker are where the project's
+    value lies, and in Python they are 1–2 orders of magnitude too slow for interactive export
+    or a benchmark loop.</li>
+<li><strong>Rust is justified.</strong> The interface stays flat buffers in and out (PLAN.md).</li>
+<li>CPython 3.13's experimental JIT and free-threading do not change this picture [m].</li>
+</ul>
+<hr />
+<h2 id="4-candidate-approaches-to-implement-and-benchmark">4. Candidate approaches to implement and benchmark<a class="headerlink" href="#4-candidate-approaches-to-implement-and-benchmark" title="Permanent link">&para;</a></h2>
+<p>Every candidate uses the same polygon model (section 2), the same byte-cost function, the
+same pre-merge and the same checker. Candidate D is orthogonal and can wrap A, B or C. Run
+the matrix {A, B, C} × {full, D-full, D-partial}.</p>
+<h3 id="a-greedy-byte-cost-score-default">A. Greedy, byte-cost score (default)<a class="headerlink" href="#a-greedy-byte-cost-score-default" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Score as in section 3.1: Δbytes, plus balance, plus coplanar bonus, plus sliver penalty.
+    Free cuts first. Planes deduplicated. All candidates when m ≤ 512, otherwise k = 64
+    sampled.</li>
+<li>Pros: deterministic, fast (under 0.5 s), simple.</li>
+<li>Cons: myopic, so it can paint itself into an expensive corner.</li>
+<li><strong>Ablation baselines:</strong> the ported <code>rate()</code>, <code>K·splits + |F−B|</code> with K = 5 (qbsp-like),
+    and pure least-crossed.</li>
+</ul>
+<h3 id="b-k-step-lookahead--beam-on-the-same-objective">B. k-step lookahead / beam on the same objective<a class="headerlink" href="#b-k-step-lookahead--beam-on-the-same-objective" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Depth-2 lookahead over the top k = 8–16 candidates. Optional beam B = 4–8.</li>
+<li>Pros: catches cascades, deterministic.</li>
+<li>Cons: 10–50× slower than A, with diminishing returns beyond depth 2.</li>
+<li>Expected: a few to roughly 15 % fewer bytes than A on hard models [m].</li>
+</ul>
+<h3 id="c-randomised-restarts-with-optional-annealing-polish">C. Randomised restarts with optional annealing polish<a class="headerlink" href="#c-randomised-restarts-with-optional-annealing-polish" title="Permanent link">&para;</a></h3>
+<ul>
+<li>R seeds in parallel, softmax selection over the top-k at each node. Keep the best by the
+    lexicographic objective (fits the limit, then bytes, then cuts, then depth).</li>
+<li>Polish with subtree re-optimisation under an SA acceptance rule.</li>
+<li>Pros: anytime behaviour (a time budget), trivially parallel, often the best results.</li>
+<li>Cons: non-deterministic unless seeded. Fix the seed and report it.</li>
+</ul>
+<h3 id="d-conflict-driven-partial-order-only-what-must-be-ordered">D. Conflict-driven, partial order ("only what must be ordered")<a class="headerlink" href="#d-conflict-driven-partial-order-only-what-must-be-ordered" title="Permanent link">&para;</a></h3>
+<ul>
+<li>
+<p>At each node, build the conflict graph restricted to <strong>order-sensitive</strong> polygons and
+    compute SCCs.</p>
+<ul>
+<li>Acyclic: emit a static list, or a free separating plane between blocks. Stop.</li>
+<li>Otherwise, choose a plane among the planes of SCC members. Prefer cut-free planes
+    (cost N). If there is none, rank by <code>(Δbytes_cuts + N) / edges broken</code>.</li>
+<li>Only sensitive straddlers are split. Insensitive straddlers go whole to the side that
+    holds most of their area.</li>
+<li><strong>Sensitivity set:</strong></li>
+<li><strong>full painter mode:</strong> every polygon;</li>
+<li><strong>z-buffer + transparent mode:</strong> transparent polygons, plus opaque polygons that can lie
+    behind a transparent one.</li>
+<li>Simplest valid layout in z-buffer mode: all opaque polygons first as one static list
+    (z-buffer resolves them), then a BSP over the transparent polygons only. This is valid
+    only if the engine z-buffers opaque objects (B1).</li>
+<li>Finish with the unsplit pass (section 3.4).</li>
+<li>Pros: potentially far fewer cuts, often zero on props made of convex parts. The tree is
+small, and transparent-heavy models are where it pays most.</li>
+<li>Cons: the O(m²) graph per node (fine in Rust), and correctness depends on the engine model.
+The checker is mandatory.</li>
+<li>Expected: on mostly-opaque props with some glass, D-partial should reduce cuts by a large
+factor compared with full BSP. That is a hypothesis to measure.</li>
+</ul>
+</li>
+</ul>
+<p><strong>Top recommendation:</strong> ship <strong>D + A</strong>: the conflict-driven greedy, in partial mode if B1
+confirms z-buffering, otherwise full. If the result exceeds the byte limit, automatically
+escalate to <strong>D + C</strong> under a time budget (for example 5 s). Keep B as a benchmark arm. Adopt
+it only if it beats C at equal time.</p>
+<hr />
+<h2 id="5-metric-set-per-model--approach--seed">5. Metric set (per model × approach × seed)<a class="headerlink" href="#5-metric-set-per-model--approach--seed" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Polygon-chunk bytes / limit, and every other chunk against its limit</td>
+<td>Primary feasibility test, pass or fail plus headroom</td>
+</tr>
+<tr>
+<td>Total file bytes</td>
+<td></td>
+</tr>
+<tr>
+<td>Faces in, after pre-merge, out</td>
+<td>Fragmentation ratio = out / after-merge</td>
+</tr>
+<tr>
+<td>Vertices (and UVs/normals) out; new vertices from splits</td>
+<td></td>
+</tr>
+<tr>
+<td>Cuts (polygons split), split nodes, static-list leaves</td>
+<td></td>
+</tr>
+<tr>
+<td>Tree depth: max and mean polygon depth</td>
+<td>Balance</td>
+</tr>
+<tr>
+<td>Runtime: build, checker; peak memory</td>
+<td>Per phase</td>
+</tr>
+<tr>
+<td>Certificate violations</td>
+<td>Must be 0</td>
+</tr>
+<tr>
+<td>Raster errors: error pixels and inverted pairs, summed and in the worst view; % of views with errors</td>
+<td>Under the engine model chosen by B1</td>
+</tr>
+<tr>
+<td>Slivers suppressed, T-junctions left</td>
+<td>Robustness accounting</td>
+</tr>
+<tr>
+<td>Seed and parameters</td>
+<td>Reproducibility</td>
+</tr>
+</tbody>
+</table>
+<p>Test set:</p>
+<ul>
+<li><code>DTrees292.blend</code> (recoverable from <code>e22311f</code>);</li>
+<li>synthetic cases:<ul>
+<li>a cube (expect 0 cuts and 0 nodes);</li>
+<li>a room interior with inward normals (expect 0 cuts and 0 nodes);</li>
+<li>two interpenetrating quads (expect 1 cut);</li>
+<li>an "X" foliage card pair, double-sided (expect cuts);</li>
+<li>two parallel double-sided panes (expect 1 node and 0 cuts);</li>
+<li>a ring of glass panes;</li>
+<li>a three-stick cyclic overlap;</li>
+<li>a random triangle soup (the worst case);</li>
+<li>a 1–5k-polygon prop;</li>
+</ul>
+</li>
+<li>user models when available.</li>
+</ul>
+<hr />
+<h2 id="6-open-questions-and-uncertainties">6. Open questions and uncertainties<a class="headerlink" href="#6-open-questions-and-uncertainties" title="Permanent link">&para;</a></h2>
+<ol>
+<li>
+<p><strong>Engine model (B1):</strong></p>
+<ul>
+<li>back-face culling, and the double-sided flag;</li>
+<li>z-buffer use for opaque and transparent faces;</li>
+<li>split-node draw order of node-own polygons;</li>
+<li>arbitrary planes allowed;</li>
+<li>raw or list nodes for static order;</li>
+<li>the "sequence node" trick (3.3 (c)).</li>
+</ul>
+<p>D's partial mode is only valid under specific answers.</p>
+</li>
+<li>
+<p><strong>Byte parameters</strong> H, r, V, U, N, l, and which limit actually binds: 64 KB polygon chunk,
+    vertex count, or index width. All byte numbers above are estimates.</p>
+</li>
+<li>
+<p><strong>Quantitative literature claims</strong> marked [m] (greedy vs search gains, sampled-candidate
+    quality, Paterson–Yao constants) were not re-verified. Cassen et al. '95 and Naylor '93
+    were opened only at abstract level.</p>
+</li>
+<li>
+<p><strong>Visual impact</strong> of T-junctions and sliver suppression in Dark is unknown. Measure it
+    in-engine.</p>
+</li>
+<li>
+<p>The micro-benchmark is a single kernel on synthetic data. The end-to-end constants (memory
+    traffic, splitting, the PyO3 boundary) are extrapolated.</p>
+</li>
+</ol>
+<hr />
+<h2 id="references">References<a class="headerlink" href="#references" title="Permanent link">&para;</a></h2>
+<ul>
+<li>
+<p>Fuchs, Kedem, Naylor. On visible surface generation by a priori tree structures. SIGGRAPH</p>
+<ol start="1980">
+<li>[m]</li>
+</ol>
+</li>
+<li>
+<p>Thibault, Naylor. Set operations on polyhedra using BSP trees. SIGGRAPH 1987. [m]</p>
+</li>
+<li>Naylor. Constructing good partitioning trees. GI 1993.
+    <a href="https://graphicsinterface.org/wp-content/uploads/gi1993-27.pdf">https://graphicsinterface.org/wp-content/uploads/gi1993-27.pdf</a> [v abstract]</li>
+<li>Naylor. A tutorial on binary space partitioning trees.
+    <a href="https://cgvr.cs.uni-bremen.de/teaching/geom_literatur/A%20Tutorial%20on%20Binary%20Space%20Partitioning%20Trees%20-%20Bruce%20F.%20Naylor.pdf">https://cgvr.cs.uni-bremen.de/teaching/geom_literatur/A%20Tutorial%20on%20Binary%20Space%20Partitioning%20Trees%20-%20Bruce%20F.%20Naylor.pdf</a></li>
+<li>Paterson, Yao. Efficient binary space partitions for hidden-surface removal and solid
+    modeling. DCG 5, 1990. [m]</li>
+<li>
+<p>de Berg, Khosravi. Optimal binary space partitions for segments in the plane. IJCGA 22(3),</p>
+<ol start="2012">
+<li><a href="https://doi.org/10.1142/S0218195912500045">https://doi.org/10.1142/S0218195912500045</a> [v summary]</li>
+</ol>
+</li>
+<li>
+<p>de Berg, de Groot, Overmars. Perfect binary space partitions. CGTA 1997. [m]</p>
+</li>
+<li>Tóth. Binary space partitions: recent developments. MSRI Publ. 52, 2005. [m]</li>
+<li>Cassen, Subramanian, Michalewicz. Near-optimal construction of partitioning trees by
+    evolutionary techniques. GI 1995.
+    <a href="https://graphicsinterface.org/wp-content/uploads/gi1995-31.pdf">https://graphicsinterface.org/wp-content/uploads/gi1995-31.pdf</a> [v title]</li>
+<li>Schumacker et al. Study for applying computer-generated images to visual simulation.
+    AFHRL-TR-69-14, 1969. [m]</li>
+<li>Newell, Newell, Sancha. A solution to the hidden surface problem. ACM 1972. [m]</li>
+<li>Chen, Wang. The feudal priority algorithm on hidden-surface removal. SIGGRAPH 1996.
+    <a href="https://history.siggraph.org/?p=116981">https://history.siggraph.org/?p=116981</a> [v abstract]</li>
+<li>Snyder, Lengyel. Visibility sorting and compositing without splitting for image layer
+    decompositions. SIGGRAPH 1998.
+    <a href="https://www.microsoft.com/en-us/research/publication/visibility-sorting-and-compositing-without-splitting-for-image-layer-decompositions/">https://www.microsoft.com/en-us/research/publication/visibility-sorting-and-compositing-without-splitting-for-image-layer-decompositions/</a>
+    [v abstract]</li>
+<li>
+<p>Eades, Lin, Smyth. A fast and effective heuristic for the feedback arc set problem. IPL 47,</p>
+<ol start="1993">
+<li>[m]</li>
+</ol>
+</li>
+<li>
+<p>Hertel, Mehlhorn. Fast triangulation of simple polygons. FCT 1983 (convex partition,
+    ≤ 4× optimal). [m]</p>
+</li>
+<li>id Software. Quake 2 tools, qbsp3 <code>brushbsp.c</code> <code>SelectSplitSide</code>.
+    <a href="https://github.com/id-Software/Quake-2-Tools/blob/master/bsp/qbsp3/brushbsp.c">https://github.com/id-Software/Quake-2-Tools/blob/master/bsp/qbsp3/brushbsp.c</a> [v]</li>
+<li>Ericson. Real-Time Collision Detection, ch. 8, 2005. [m]</li>
+<li>Shewchuk. Adaptive precision floating-point arithmetic and fast robust geometric
+    predicates. DCG 18, 1997. [m]</li>
+<li>Bernstein, Fussell. Fast, exact, linear booleans. SGP 2009. [m]</li>
+<li>Campen, Kobbelt. Exact and robust (self-)intersections for polygonal meshes. EG 2010. [m]</li>
+<li>Prior art in this repo: <code>origin/Developement---No-PIL</code>
+    <code>DarkBinImportExport/testing/SortingHelper.py</code> (<code>FaceVisible</code>, <code>_FaceVisibleNPworks</code>,
+    <code>getConflicts*</code>) and <code>SortingAlgorithms.py</code> (<code>kOpt*</code>).</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.sections", "navigation.indexes", "navigation.top", "content.code.copy"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

@@ -1,0 +1,1859 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Blender add-on that imports and exports Thief / DromEd object models (.bin)">
+      
+      
+      
+        <link rel="canonical" href="https://daraan.github.io/Fork-of-Nemyax-Blender-Addon-for-static-DarkEngine-models/dev/nonplanar/">
+      
+      
+        <link rel="prev" href="../shading/">
+      
+      
+        <link rel="next" href="../material-files/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>Merging faces, n-gons and non-flat faces - Dark Engine Static Model</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#merging-faces-n-gons-and-non-flat-faces" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Dark Engine Static Model" class="md-header__button md-logo" aria-label="Dark Engine Static Model" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Dark Engine Static Model
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Merging faces, n-gons and non-flat faces
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/Daraan/Fork-of-Nemyax-Blender-Addon-for-static-DarkEngine-models" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Dark Engine Static Model" class="md-nav__button md-logo" aria-label="Dark Engine Static Model" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    Dark Engine Static Model
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Daraan/Fork-of-Nemyax-Blender-Addon-for-static-DarkEngine-models" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../guide/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    User guide
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2" id="__nav_2_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    User guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/materials/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Material files
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Developers
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Developers
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../addon/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The add-on
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bsp-core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The BSP core
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../build-and-test/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Build, test, package
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Helper tools
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../results/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Results side by side
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../shading/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Shading: smooth, flat and custom normals
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Merging faces, n-gons and non-flat faces
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Merging faces, n-gons and non-flat faces
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#export-option-merge-faces" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Export option "Merge faces"
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Export option &#34;Merge faces&#34;">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#how-the-result-is-chosen" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How the result is chosen
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#report" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Report
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#light" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Light
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#import-undo-bsp-cuts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Import: "Undo BSP cuts"
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-flat-saves" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What Flat saves
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#report-without-exporting" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Report without exporting
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#level-folded" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Level Folded
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Level Folded">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-we-know-and-what-we-do-not" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What we know and what we do not
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#import" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Import
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#background-what-folding-could-save-without-a-tree" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Background: what folding could save without a tree
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material-files/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Material files (.mtl) and maps: experimental
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../viewer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Checking a model with View.exe
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../docs-media/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How the pictures and clips were made
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Design and research
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Design and research
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../design/core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core design
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../format_structs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    .bin (LGMD) record structures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../model_ir/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Intermediate model (IR) dark-bin-ir/1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../research/format/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    B1: Dark Engine static model (.bin, "LGMD") — format and rendering research
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../research/algorithms/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    B2: Algorithms for BSP ordering of Dark Engine .bin models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../research/nonplanar/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    F: non-planar faces as a size optimisation (research, phase 1)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../research/nonplanar-view/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Round 1 of the non-planar probes in View.exe
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../research/viewer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    H: what View.exe tells us
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../research/newdark-hwtl/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NewDark 1.29: the graphics upgrade, and what it means for .bin and textures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#export-option-merge-faces" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Export option "Merge faces"
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Export option &#34;Merge faces&#34;">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#how-the-result-is-chosen" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How the result is chosen
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#report" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Report
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#light" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Light
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#import-undo-bsp-cuts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Import: "Undo BSP cuts"
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-flat-saves" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What Flat saves
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#report-without-exporting" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Report without exporting
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#level-folded" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Level Folded
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Level Folded">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-we-know-and-what-we-do-not" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What we know and what we do not
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#import" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Import
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#background-what-folding-could-save-without-a-tree" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Background: what folding could save without a tree
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<h1 id="merging-faces-n-gons-and-non-flat-faces">Merging faces, n-gons and non-flat faces<a class="headerlink" href="#merging-faces-n-gons-and-non-flat-faces" title="Permanent link">&para;</a></h1>
+<p>State 2026-12-26. Numbers are from our own tools, not the game.</p>
+<ul>
+<li><strong>Built:</strong> merging flat faces at export (level <em>Flat</em>).</li>
+<li><strong>Built, not checked in the game:</strong> merging into folded faces (level <em>Folded</em>). See <a href="#level-folded">below</a>.</li>
+</ul>
+<h2 id="export-option-merge-faces">Export option "Merge faces"<a class="headerlink" href="#export-option-merge-faces" title="Permanent link">&para;</a></h2>
+<p>In the export dialog, with the draw order <em>Automatic (BSP tree)</em>. Values: <em>Off</em> (default), <em>Flat</em>, <em>Folded</em>.</p>
+<p><em>Flat</em> merges faces of one object part into one face if all of this holds:</p>
+<ul>
+<li>Same material. Both face the same way.</li>
+<li>They lie in one plane. Allowed distance: a tenth of the plane width of the core, about 0.000001 of the part's
+    radius. That is float rounding. A fold larger than that stays a fold.</li>
+<li>The outline of the result is convex.</li>
+<li>One linear map gives the UV of every corner. This includes corners that vanish inside the new face.</li>
+<li>The same for the light normal: one value, or a linear change over the face.</li>
+<li>The result has at most 24 corners. Corners on straight edges do not count in the end, see below.</li>
+</ul>
+<p>Then it removes corners on straight edges:</p>
+<ul>
+<li>Only if every face with that corner has it on a straight edge. So no face ends in the middle of another face's
+    edge.</li>
+<li>Vertices that no face uses afterwards are not written.</li>
+</ul>
+<p>Your mesh in Blender stays unchanged.</p>
+<h3 id="how-the-result-is-chosen">How the result is chosen<a class="headerlink" href="#how-the-result-is-chosen" title="Permanent link">&para;</a></h3>
+<ol>
+<li>The tree is built without merging, as before.</li>
+<li>If something merges, the tree is built again from the merged faces.</li>
+<li>The better result is written. Order of comparison:<ol>
+<li>a file that fits the limits;</li>
+<li>the drawing order: the exact order before a relaxed one, then fewer face pairs the relaxed order may draw
+    wrong, then fewer pairs the self-check can place only within the plane width;</li>
+<li>fewer faces;</li>
+<li>the smaller file.</li>
+</ol>
+</li>
+</ol>
+<p>So the file is never worse than with <em>Off</em>. The build takes about twice as long when something merges.</p>
+<p>The merged tree is not used if a piece of a merged face has more than 27 corners after the cuts.</p>
+<h3 id="report">Report<a class="headerlink" href="#report" title="Permanent link">&para;</a></h3>
+<p>One line in the export report:</p>
+<ul>
+<li><code>merge (flat): 12 faces with 36 corners into 6 with 24</code></li>
+<li><code>merge (flat): nothing to merge</code></li>
+<li><code>merge (flat): 40 faces with 120 corners into 16 with 72, not used: the tree without merging is as good</code></li>
+</ul>
+<p>Face numbers in warnings are still those of the faces before merging. <em>Select faces</em> works as before.</p>
+<h3 id="light">Light<a class="headerlink" href="#light" title="Permanent link">&para;</a></h3>
+<ul>
+<li>A cut of the tree gives the new vertex the light normal between the two ends of its edge. Merging assumes the same:
+    light changes linearly over a flat face.</li>
+<li>If the engine lights a face differently, a merged face with different light normals at its corners can be shaded
+    a little differently. Not checked in the game.</li>
+<li>With the export option <em>Shading: Flat</em> every face has one light normal. Then a merged face has that one light
+    normal at every corner, as its parts had.</li>
+<li>DromEd check still needed: a flat, smoothly lit face next to a light, subdivided, exported with <em>Off</em> and <em>Flat</em>.</li>
+</ul>
+<h3 id="import-undo-bsp-cuts">Import: "Undo BSP cuts"<a class="headerlink" href="#import-undo-bsp-cuts" title="Permanent link">&para;</a></h3>
+<ul>
+<li>It joins the pieces of a merged face again. Checked on 19 models, triangulated and subdivided: all merged faces
+    come back with flat shading. With smooth shading 4 of 1657 do not: a cut ran through two existing corners, the
+    known limit of the undo.</li>
+<li>It cannot bring back the faces from before the merge, the removed corners or the removed vertices. They are not
+    in the file.</li>
+</ul>
+<h2 id="what-flat-saves">What Flat saves<a class="headerlink" href="#what-flat-saves" title="Permanent link">&para;</a></h2>
+<p><code>tools/nonplanar/merge_report.py --tree</code>, strategy auto, without Blender. File size in bytes; an export from Blender can
+differ by some bytes.</p>
+<table>
+<thead>
+<tr>
+<th>Model</th>
+<th>Faces</th>
+<th>Faces after merging</th>
+<th>File without</th>
+<th>File with</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The 19 test and bench models as they are</td>
+<td>537</td>
+<td>537</td>
+<td>same</td>
+<td>same</td>
+</tr>
+<tr>
+<td>DTrees as it is</td>
+<td>849</td>
+<td>849</td>
+<td>same</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Rocks (triangles, no two in one plane)</td>
+<td>320</td>
+<td>320</td>
+<td>same</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Cube, triangulated</td>
+<td>12</td>
+<td>6</td>
+<td>941</td>
+<td>779</td>
+</tr>
+<tr>
+<td>twin_doors, triangulated</td>
+<td>148</td>
+<td>74</td>
+<td>8449</td>
+<td>6223</td>
+</tr>
+<tr>
+<td>bottles_in_crate, triangulated</td>
+<td>140</td>
+<td>62</td>
+<td>7777</td>
+<td>5525</td>
+</tr>
+<tr>
+<td>Cylinder with 16 sides, triangulated</td>
+<td>60</td>
+<td>18</td>
+<td>3789</td>
+<td>2631</td>
+</tr>
+<tr>
+<td>DTrees, triangulated</td>
+<td>1416</td>
+<td>1052</td>
+<td>not written: 80434 polygon bytes</td>
+<td>172708 (63545 polygon bytes, relaxed order)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Models built from quads gain nothing. Flat merging helps triangulated and subdivided meshes.</li>
+<li>The triangulated DTrees only fits the polygon limit with merging.</li>
+<li>A triangulated test model with merging gives the same file as the model built from quads (17 of 19 models; the
+    other two have warped quads).</li>
+<li>The 19 models with each quad cut into four, flat shading: 2100 faces become 625, and the tree has 1137 faces
+    instead of 2658. The faces that stay apart are pieces of warped quads.</li>
+<li>With the strict light rule (one light normal over the whole face) smooth models gain little: twin_doors 148 to 140
+    faces instead of 74.</li>
+</ul>
+<p>Picture check with our painter simulation (not an engine): 60 model variants, 8.1 million pixels. Drawing order right
+in every pixel, with and without merging. Depth differs by more than 0.0001 of the model size in 6 pixels, all on
+foliage_cluster. Its quads are slightly warped, and the two trees cut them in different places.</p>
+<h2 id="report-without-exporting">Report without exporting<a class="headerlink" href="#report-without-exporting" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><span class="n">python</span> <span class="n">-I</span> <span class="n">tools</span><span class="p">/</span><span class="n">nonplanar</span><span class="p">/</span><span class="n">merge_report</span><span class="p">.</span><span class="n">py</span> <span class="n">MODEL</span><span class="p">.</span><span class="n">bin</span>           <span class="c"># or a test model .json, or an IR .json.gz</span>
+<span class="n">python</span> <span class="n">-I</span> <span class="n">tools</span><span class="p">/</span><span class="n">nonplanar</span><span class="p">/</span><span class="n">merge_report</span><span class="p">.</span><span class="n">py</span> <span class="p">-</span><span class="n">-tree</span> <span class="n">MODEL</span><span class="p">.</span><span class="n">bin</span>    <span class="c"># also builds both trees (needs the native core)</span>
+<span class="n">python</span> <span class="n">-I</span> <span class="n">tools</span><span class="p">/</span><span class="n">nonplanar</span><span class="p">/</span><span class="n">merge_report</span><span class="p">.</span><span class="n">py</span> <span class="p">-</span><span class="n">-flat-shading</span>      <span class="c"># all repo models, each face with its own light normal</span>
+</code></pre></div>
+<p>It prints faces and polygon bytes before and after, for the export's rule and for two other light rules.</p>
+<h2 id="level-folded">Level Folded<a class="headerlink" href="#level-folded" title="Permanent link">&para;</a></h2>
+<p><strong>Not checked in the game.</strong> It does everything <em>Flat</em> does. Then, after the tree is built, it merges faces that meet
+at a small angle into one folded polygon.</p>
+<p>A folded polygon is a fan: all its parts touch one corner, and that corner is stored first. Drawn as triangles from
+the first stored corner, it is exactly its parts.</p>
+<p>Faces fold into one polygon if all of this holds:</p>
+<ul>
+<li>They stand in the same list of one tree node, before or after its children.</li>
+<li>Each is flat. All touch one corner and follow each other around it.</li>
+<li>Same material. Equal UV and equal light normal at the corners they share. So flat-shaded faces never fold.</li>
+<li>No two of them can hide each other.</li>
+<li>The outline is convex and has at most 27 corners.</li>
+<li>No part turns more than the <em>Fold angle</em> (default 12°) away from the folded polygon's normal.</li>
+<li>The polygon takes the first part's place in the list. A part may pass another face on its way there only if
+    neither can hide the other.</li>
+</ul>
+<p>The tree and its planes do not change. Sizes count after folding: a tree that is too big for the limits is written
+if it fits once folded.</p>
+<p>Report line: <code>fold (12 degrees): 18 faces into 10</code>.</p>
+<h3 id="what-we-know-and-what-we-do-not">What we know and what we do not<a class="headerlink" href="#what-we-know-and-what-we-do-not" title="Permanent link">&para;</a></h3>
+<p>Our painter simulation, 60 views per model. Not an engine.</p>
+<table>
+<thead>
+<tr>
+<th>Model</th>
+<th>Faces</th>
+<th>Polygon bytes</th>
+<th>Wrong pixels if each triangle is culled by itself</th>
+<th>Wrong pixels if the whole polygon is culled by its stored plane</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Cylinder, 16 sides</td>
+<td>18 to 10</td>
+<td>810 to 610</td>
+<td>0</td>
+<td>1.1 %</td>
+</tr>
+<tr>
+<td>Barrel</td>
+<td>74 to 47</td>
+<td>2834 to 2159</td>
+<td>0</td>
+<td>0.07 %</td>
+</tr>
+<tr>
+<td>Sphere (quads)</td>
+<td>128 to 99</td>
+<td>4544 to 3819</td>
+<td>0</td>
+<td>0.14 %</td>
+</tr>
+<tr>
+<td>Icosphere</td>
+<td>320 to 158</td>
+<td>9920 to 5870</td>
+<td>0</td>
+<td>0.48 %</td>
+</tr>
+<tr>
+<td>Torus</td>
+<td>207 to 184</td>
+<td>7305 to 6730</td>
+<td>0</td>
+<td>0.008 %</td>
+</tr>
+<tr>
+<td>Bumpy rock</td>
+<td>575 to 512</td>
+<td>18731 to 17156</td>
+<td>0</td>
+<td>0.04 %</td>
+</tr>
+<tr>
+<td>DTrees</td>
+<td>1601 to 1564</td>
+<td>57485 to 56560</td>
+<td>same as unfolded</td>
+<td>same as unfolded</td>
+</tr>
+<tr>
+<td>Boxes, the 19 test and bench models</td>
+<td>no fold</td>
+<td>same</td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>With per-triangle culling the picture is the same as without folding.</li>
+<li>With whole-polygon culling there are holes near the outline of round shapes.</li>
+<li>View.exe (the 1998 viewer, not NewDark) does both tests. Measured there on the export's folded files, 100 views:
+    holes in 0.76 % of the model's pixels (cylinder), 0.30 % (icosphere), 0.05 % (barrel), 0.01 % (rock). Never a
+    pixel too many. No change in the order.</li>
+<li>View.exe, model cut by the screen edge: folded polygons change shape. The cylinder lost 1.1 % of its pixels, the
+    rock 0.01 %.</li>
+<li>NewDark: not known. DromEd checks needed first: the test models <code>np_cull</code> and <code>np_crown</code> (from
+    <code>tools/nonplanar/probes.py</code>, questions in <code>probes_readme.txt</code>), and a textured folded face (is the texture mapped
+    per triangle?).</li>
+<li>The order checker gives the same verdict for a folded file, taken as triangles, as for the plain file (8 solids
+    and 19 models).</li>
+<li>A smaller <em>Fold angle</em> gives fewer and smaller holes and saves less.</li>
+</ul>
+<h3 id="import">Import<a class="headerlink" href="#import" title="Permanent link">&para;</a></h3>
+<ul>
+<li>A folded file imports. Each folded polygon becomes one n-gon that is not flat.</li>
+<li>Blender triangulates such an n-gon in its own way, not from the first corner. It can look slightly different.</li>
+<li><em>Undo BSP cuts</em> cannot join a piece that became part of a folded polygon.</li>
+<li>Exporting the imported model again: <em>Repair bad faces</em> triangulates the n-gons that are warped too much.</li>
+</ul>
+<h2 id="background-what-folding-could-save-without-a-tree">Background: what folding could save without a tree<a class="headerlink" href="#background-what-folding-could-save-without-a-tree" title="Permanent link">&para;</a></h2>
+<p>Short version of <a href="../../research/nonplanar/">the study</a> and <a href="../../research/nonplanar-view/">the View.exe probes</a>.</p>
+<p>Polygon bytes saved by merging faces into folded polygons, before any tree. With the tree the saving is smaller:
+only faces in one list of a node can fold (rock: 8 % instead of 33 %).</p>
+<table>
+<thead>
+<tr>
+<th>Model type</th>
+<th>Folds up to 12°</th>
+<th>Up to 25°, concave outlines allowed</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Cylinder</td>
+<td>25 %</td>
+<td>25 %</td>
+</tr>
+<tr>
+<td>Barrel</td>
+<td>32 %</td>
+<td>42 %</td>
+</tr>
+<tr>
+<td>Sphere (quads)</td>
+<td>23 %</td>
+<td>50 %</td>
+</tr>
+<tr>
+<td>Bumpy rock</td>
+<td>33 %</td>
+<td>44 %</td>
+</tr>
+<tr>
+<td>Torus, column</td>
+<td>0 %</td>
+<td>30–34 %</td>
+</tr>
+<tr>
+<td>DTrees</td>
+<td>not measured</td>
+<td>16.5 %</td>
+</tr>
+<tr>
+<td>Boxes, cards, flat-shaded models</td>
+<td>0 %</td>
+<td>0 %</td>
+</tr>
+</tbody>
+</table>
+<p>What View.exe showed. View.exe is the 1998 viewer, <strong>not NewDark</strong>.</p>
+<table>
+<thead>
+<tr>
+<th>Question</th>
+<th>View.exe</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Where do the triangles of a face start?</td>
+<td>first stored corner (good for merging)</td>
+</tr>
+<tr>
+<td>Back faces</td>
+<td>both the whole face and each triangle are tested: folded faces can leave thin gaps</td>
+</tr>
+<tr>
+<td>Face cut by the screen edge</td>
+<td>folded faces change shape, convex ones too (size at small angles not measured)</td>
+</tr>
+<tr>
+<td>Corners</td>
+<td>crashes above 32 after clipping; 27 written corners is the safe number (calculated)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>The textured start mode of View.exe fills a face without triangles; folded faces are wrong there.</li>
+<li>If NewDark does the same, folded merging either accepts small jumps at the screen edge or is dropped.</li>
+<li>The checks with the test models <code>np_cull</code> and <code>np_crown</code> (from <code>tools/nonplanar/probes.py</code>, questions in
+    <code>probes_readme.txt</code>) come first.</li>
+<li>The corner limit also matters without merging: the exporter writes the user's own faces with up to 255 corners.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.sections", "navigation.indexes", "navigation.top", "content.code.copy"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

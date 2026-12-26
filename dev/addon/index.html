@@ -1,0 +1,2385 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Blender add-on that imports and exports Thief / DromEd object models (.bin)">
+      
+      
+      
+        <link rel="canonical" href="https://daraan.github.io/Fork-of-Nemyax-Blender-Addon-for-static-DarkEngine-models/dev/addon/">
+      
+      
+        <link rel="prev" href="../">
+      
+      
+        <link rel="next" href="../bsp-core/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>The add-on - Dark Engine Static Model</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#the-add-on" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Dark Engine Static Model" class="md-header__button md-logo" aria-label="Dark Engine Static Model" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Dark Engine Static Model
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              The add-on
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/Daraan/Fork-of-Nemyax-Blender-Addon-for-static-DarkEngine-models" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Dark Engine Static Model" class="md-nav__button md-logo" aria-label="Dark Engine Static Model" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    Dark Engine Static Model
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Daraan/Fork-of-Nemyax-Blender-Addon-for-static-DarkEngine-models" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../guide/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    User guide
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2" id="__nav_2_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    User guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/materials/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Material files
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Developers
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Developers
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The add-on
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The add-on
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#export-dialog" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Export dialog
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Export dialog">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#search-effort" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Search effort
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#not-quite-flat-faces" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Not quite flat faces
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#progress" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Progress
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#expert-options" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Expert options
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#texture-names" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Texture names
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#shading" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Shading
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-an-export-does" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What an export does
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#joint-numbers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Joint numbers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#report-and-warnings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Report and warnings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#material-files-experimental" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Material files (experimental)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#models-that-are-too-big" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Models that are too big
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#import" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Import
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Import">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#undoing-cuts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Undoing cuts
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-to-know" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What to know
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-bin-writer-and-its-limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The .bin writer and its limits
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bsp-core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The BSP core
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../build-and-test/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Build, test, package
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Helper tools
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../results/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Results side by side
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../shading/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Shading: smooth, flat and custom normals
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../nonplanar/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Merging faces, n-gons and non-flat faces
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material-files/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Material files (.mtl) and maps: experimental
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../viewer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Checking a model with View.exe
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../docs-media/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How the pictures and clips were made
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Design and research
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Design and research
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../design/core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core design
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../format_structs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    .bin (LGMD) record structures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../model_ir/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Intermediate model (IR) dark-bin-ir/1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../research/format/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    B1: Dark Engine static model (.bin, "LGMD") — format and rendering research
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../research/algorithms/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    B2: Algorithms for BSP ordering of Dark Engine .bin models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../research/nonplanar/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    F: non-planar faces as a size optimisation (research, phase 1)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../research/nonplanar-view/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Round 1 of the non-planar probes in View.exe
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../research/viewer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    H: what View.exe tells us
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../research/newdark-hwtl/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NewDark 1.29: the graphics upgrade, and what it means for .bin and textures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#export-dialog" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Export dialog
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Export dialog">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#search-effort" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Search effort
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#not-quite-flat-faces" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Not quite flat faces
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#progress" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Progress
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#expert-options" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Expert options
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#texture-names" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Texture names
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#shading" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Shading
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-an-export-does" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What an export does
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#joint-numbers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Joint numbers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#report-and-warnings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Report and warnings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#material-files-experimental" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Material files (experimental)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#models-that-are-too-big" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Models that are too big
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#import" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Import
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Import">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#undoing-cuts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Undoing cuts
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-to-know" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What to know
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-bin-writer-and-its-limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The .bin writer and its limits
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<h1 id="the-add-on">The add-on<a class="headerlink" href="#the-add-on" title="Permanent link">&para;</a></h1>
+<p>The extension <code>dark_bin</code> needs Blender 4.5 or newer. It adds:</p>
+<ul>
+<li><em>File &gt; Export &gt; Dark Engine Static Model (.bin)</em></li>
+<li><em>File &gt; Import &gt; Dark Engine Static Model (.bin)</em> (<a href="#import">Import</a>)</li>
+<li>a report panel in the 3D view's sidebar (key N, tab <em>Dark BIN</em>)</li>
+<li><em>File &gt; Export &gt; Dark Engine material files (.mtl, experimental)</em> (<a href="#material-files-experimental">Material files</a>)</li>
+</ul>
+<p>This page is the reference. For the first steps, pictures and examples see the <a href="../../guide/">user guide</a>.</p>
+<p><a href="../media/ui_export.mp4">Clip: an export from the menu to the selected faces of a report entry (29 s)</a>. It shows a real
+Blender 5.3.1 window. The mouse pointer and the caption are painted in.</p>
+<h2 id="export-dialog">Export dialog<a class="headerlink" href="#export-dialog" title="Permanent link">&para;</a></h2>
+<p><img alt="Export dialog with the expert options open" src="../media/ui_export_dialog.png" /></p>
+<p><em>Blender 5.3.1, with Expert options open. The rest of the box is further down.</em></p>
+<p>The dialog shows the few options most exports need. <em>Expert options</em> opens the rest; each
+tooltip says in short what it does; the tables below give gain, cost and measurements. Menus have
+their label above them. Expert options stay active while the box is closed, so the closed line
+counts the changed ones (<em>Expert options (1 changed)</em>) and lists them (<code>expert_changed()</code>); <em>Reset to
+defaults</em> in the box sets them back. Objects in Edit Mode are exported with their unsaved edits.</p>
+<p>Normal options:</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Default</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Objects (<code>export_filter</code>)</td>
+<td>Visible</td>
+<td>Which objects are exported</td>
+</tr>
+<tr>
+<td>Origin</td>
+<td>Bounding Box center</td>
+<td>Where the model's origin goes</td>
+</tr>
+<tr>
+<td>Texture name from image (<code>node_texture</code>)</td>
+<td>on</td>
+<td>Writes the Base Color image's name as the texture name. Off, or without an image: the material name. See "Texture names" below</td>
+</tr>
+<tr>
+<td>Shading</td>
+<td>Smooth</td>
+<td>Light normals: Smooth, Flat or From Blender (<a href="../shading/">shading</a>)</td>
+</tr>
+<tr>
+<td>Double-sided materials (DBL)</td>
+<td>on</td>
+<td>Material property <code>DBL</code>: adds a turned copy of each face before the sort, so those materials cost twice the faces</td>
+</tr>
+<tr>
+<td>Draw order (<code>sorting</code>)</td>
+<td>Automatic (BSP tree)</td>
+<td>See the next table</td>
+</tr>
+<tr>
+<td>Search effort</td>
+<td>Normal</td>
+<td>Only for <em>Automatic (BSP tree)</em>: how long the core searches for a smaller tree (<a href="#search-effort">below</a>)</td>
+</tr>
+<tr>
+<td>Not quite flat faces (<code>bsp_warp</code>)</td>
+<td>Smaller file</td>
+<td>Only for <em>Automatic (BSP tree)</em>: size against correctness for faces that are not quite flat (<a href="#not-quite-flat-faces">below</a>)</td>
+</tr>
+</tbody>
+</table>
+<p>Draw orders:</p>
+<table>
+<thead>
+<tr>
+<th>Draw order</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Automatic (BSP tree)</td>
+<td>The default. A real BSP tree from the new core: every face in the right order from every side, few cuts</td>
+</tr>
+<tr>
+<td>By vertex group</td>
+<td>Faces in the alphabetical order of their vertex group names: you set the order by hand. No cuts</td>
+</tr>
+<tr>
+<td>Don't sort</td>
+<td>Keeps the mesh's own order. No cuts</td>
+</tr>
+<tr>
+<td>Old exporter (for comparing)</td>
+<td>The old exporter's sort: cuts faces, then writes one fixed list, so the order is wrong from some sides wherever a tree is needed. For comparing with old files</td>
+</tr>
+</tbody>
+</table>
+<p>The three older sorts come from nemyax's exporter of 2016 (<code>io_scene_dark_bin.py</code> 0.4.20161124,
+the first commit of this repository).</p>
+<h3 id="search-effort">Search effort<a class="headerlink" href="#search-effort" title="Permanent link">&para;</a></h3>
+<p>The core first builds the quick tree (greedy), then searches for one with fewer
+cuts and keeps the better. The effort is counted work, not time, so the same model gives the
+same file on every PC; a faster PC only finishes sooner. Whole exports of DTrees (849 faces in,
+the largest test model), which fits only with relaxed order (below); small models finish their
+whole search at every level in well under a second:</p>
+<table>
+<thead>
+<tr>
+<th>Search effort</th>
+<th>Work limit</th>
+<th>Export time</th>
+<th>Faces</th>
+<th>Polygon + node bytes (against Fast)</th>
+<th>Relaxed steps</th>
+<th>Hard / wrong pairs (order_check)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Fast</td>
+<td>none, quick tree only</td>
+<td>6 s</td>
+<td>1671</td>
+<td>90477</td>
+<td>2</td>
+<td>2582 / 109993</td>
+</tr>
+<tr>
+<td>Normal</td>
+<td>250 million</td>
+<td>36 s</td>
+<td>1601</td>
+<td>85259 (−6 %)</td>
+<td>2</td>
+<td>2361 / 99624</td>
+</tr>
+<tr>
+<td>Thorough</td>
+<td>700 million</td>
+<td>47 s</td>
+<td>1813</td>
+<td>91435 (+1 %)</td>
+<td>1</td>
+<td>1924 / 113379</td>
+</tr>
+<tr>
+<td>Maximum</td>
+<td>5000 million</td>
+<td>3 min</td>
+<td>1561</td>
+<td>76957 (−15 %)</td>
+<td>1</td>
+<td>1609 / 111577</td>
+</tr>
+<tr>
+<td>Custom</td>
+<td><em>Work limit (millions)</em></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>The export takes the first relaxed step that fits, so a longer search can fit one step earlier
+with a larger file (Thorough above). A finished search is never worse than greedy in bytes on the
+same step; the wrong-pair count is not part of that comparison. If the search stops at the limit,
+the report says so: a higher level may give a smaller file. A build whose quick tree is more than
+1.5 times over a size limit is not searched, because no search measured so far gains that much:
+the export relaxes the order anyway. Each build that is searched searches again from the start.</p>
+<h3 id="not-quite-flat-faces">Not quite flat faces<a class="headerlink" href="#not-quite-flat-faces" title="Permanent link">&para;</a></h3>
+<p>A face within <em>Planarity tolerance</em> is kept whole although it is not quite flat
+(<a href="../../design/core/">core.md 8.1</a>):</p>
+<ul>
+<li><em>Smaller file</em> (default): its warp counts as flat for its neighbours too, so fewer cuts. Near
+    warped faces a pair may be drawn in the wrong order from some side.</li>
+<li><em>Better order</em>: only a face's own warp gets slack; flat faces are ordered exactly. More cuts.</li>
+<li>A model without warped faces gives the same file with both.</li>
+<li><em>Better order</em> applies to the tree without relaxed order. A model that fits only with relaxed
+    order gets <em>Smaller file</em> for those builds, and the report says so: on DTrees the other rule made
+    the relaxed picture worse.</li>
+<li>The other way to exact order: <em>Planarity tolerance</em> 0 (Expert options) splits every warped face
+    into triangles (with <em>Repair bad faces</em>).</li>
+</ul>
+<p>Measured with Search effort Normal (2026-12-26). "Pairs" are the face pairs the self-check says
+may be drawn in the wrong order next to warped faces (<code>EPSILON_BAND</code>), plus those of the relaxed
+order (<code>ORDER_RELAXED</code>); the rocks are generated by <code>tools/nonplanar</code> (<code>warp_cost.py</code>):</p>
+<table>
+<thead>
+<tr>
+<th>Model</th>
+<th>Planarity tolerance</th>
+<th>Smaller file: bytes / pairs</th>
+<th>Better order: bytes / pairs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Rock, 44 warped faces</td>
+<td>0.01 (default)</td>
+<td>36383 / 1251</td>
+<td>40340 (+11 %) / 156</td>
+</tr>
+<tr>
+<td>Rock, fan faces</td>
+<td>0.1</td>
+<td>22345 / 3057</td>
+<td>33362 (+49 %) / 2105</td>
+</tr>
+<tr>
+<td>Rock, 86 warped faces</td>
+<td>0.1</td>
+<td>28025 / 2829</td>
+<td>37492 (+34 %) / 1222</td>
+</tr>
+<tr>
+<td>DTrees</td>
+<td>0.01 (default)</td>
+<td>157776 / 14314 + 99624 relaxed</td>
+<td>the same file: it fits only with relaxed order</td>
+</tr>
+</tbody>
+</table>
+<p>With a high tolerance, lowering <em>Planarity tolerance</em> gains more for the same bytes than <em>Better order</em>
+(<a href="../../design/core/">core.md 8.1</a>).</p>
+<h3 id="progress">Progress<a class="headerlink" href="#progress" title="Permanent link">&para;</a></h3>
+<p>The export prints each build and the search's progress, every 10 % of the work limit,
+to the terminal (<em>Window &gt; Toggle System Console</em> on Windows). Blender does not respond during a
+build, and Esc does not stop it; only closing Blender does. Before the build the cursor waits and the
+status bar says "Building the BSP tree. Blender does not respond meanwhile (large models: a minute or
+more)". The report ends with the total time of all builds.</p>
+<h3 id="expert-options">Expert options<a class="headerlink" href="#expert-options" title="Permanent link">&para;</a></h3>
+<p>With <em>Expert options</em> opened:</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Default</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Use Alpha, Use Emission</td>
+<td>on</td>
+<td>Switches in the file header: the game uses the materials' transparency and glow. Off: all opaque, nothing glows. The values: the Principled BSDF's Alpha; Emission strength from an Emission node, else the highest of R, G, B of Emission</td>
+</tr>
+<tr>
+<td>TRANSP / ILLUM properties</td>
+<td>on</td>
+<td>Where those values come from for a material without a Principled BSDF: its custom properties <code>TRANSP</code> and <code>ILLUM</code>. With a Principled BSDF they come from Alpha and Emission</td>
+</tr>
+<tr>
+<td>Unlit faces (bright)</td>
+<td>on</td>
+<td>Material property <code>bright</code>: writes unlit polygons</td>
+</tr>
+</tbody>
+</table>
+<p>So <em>Use Alpha</em> / <em>Use Emission</em> decide whether the game uses the values; <em>TRANSP / ILLUM</em> decides
+where the values come from for materials without a Principled BSDF. They do not overlap.</p>
+<p>Not in the dialog, for tests and scripts: <code>fix_zero_normals</code> (<em>Positive zero in normals</em>, on: writes −0.0 as 0.0;
+off gives the old exporter's bytes) and <code>bsp_traversal</code> (<em>Traversal</em>, H0: the engine model for the tree; the other two
+are for an engine that does not draw a split node's own lists as H0 assumes). The changed count and <em>Reset to
+defaults</em> include them.</p>
+<p>Expert options of <em>Automatic (BSP tree)</em>:</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Default</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Merge faces</td>
+<td>Off</td>
+<td><em>Flat</em> merges faces in one plane where material, UV map and light fit, and removes corners on straight edges. The smaller of the trees with and without merging is written, so the build takes about twice as long. <em>Folded</em> also merges faces that meet at a small angle; not checked in the game; the 1998 viewer leaves thin gaps at the outline of such polygons (<a href="../nonplanar/">details</a>)</td>
+</tr>
+<tr>
+<td>Fold angle</td>
+<td>12°</td>
+<td>Only with <em>Folded</em>: how far a face may turn away from the folded polygon it becomes part of</td>
+</tr>
+<tr>
+<td>Mode</td>
+<td>Full</td>
+<td><em>Full</em> orders every face. <em>Partial</em> orders only translucent faces: smaller file, but NewDark does not depth-test faces inside an object (DromEd test 2026-12-24), so solid faces can show through each other</td>
+</tr>
+<tr>
+<td>Repair bad faces</td>
+<td>on</td>
+<td>Triangulates warped or non-convex faces on a copy, then builds again. Your mesh stays unchanged. Cost: more faces and a second build. Off: such faces cancel the export</td>
+</tr>
+<tr>
+<td>Planarity tolerance</td>
+<td>0.010</td>
+<td>Allowed warp: distance off the plane / face diameter. 0 is strict. Higher: fewer triangles from Repair, but a warped face can be drawn in the wrong order (see <a href="#not-quite-flat-faces">Not quite flat faces</a>)</td>
+</tr>
+<tr>
+<td>Free split planes</td>
+<td>off</td>
+<td>Also tries planes that pass between two faces, where that avoids a cut (below)</td>
+</tr>
+<tr>
+<td>Sweep planes</td>
+<td>0</td>
+<td>Another, independent source of such planes: 1 = 13 fixed directions, 2 = also the face directions. 0 = off (below)</td>
+</tr>
+</tbody>
+</table>
+<p>Free split planes and Sweep planes are independent: each adds planes that cut nothing, and <em>Sweep
+planes</em> 0 turns off only the sweep. Measured with Search effort Normal (2026-12-26), file bytes
+and export time. An export from Blender gives a few bytes more for some models (bottles_in_crate 72, chandelier
+184; cause not checked); the percentages hardly change:</p>
+<table>
+<thead>
+<tr>
+<th>Model</th>
+<th>Both off</th>
+<th>Free planes</th>
+<th>Sweep 1</th>
+<th>Free + sweep 1</th>
+<th>Free + sweep 2</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>bottles_in_crate</td>
+<td>5525</td>
+<td>4945 (−10.5 %, no cut)</td>
+<td>4995</td>
+<td>4895</td>
+<td>4895</td>
+</tr>
+<tr>
+<td>chandelier</td>
+<td>7295</td>
+<td>7295</td>
+<td>7569 (+3.8 %)</td>
+<td>7569</td>
+<td>7545</td>
+</tr>
+<tr>
+<td>tree_tiers</td>
+<td>2957</td>
+<td>2957</td>
+<td>3157 (+6.8 %)</td>
+<td>3157</td>
+<td>3157</td>
+</tr>
+<tr>
+<td>foliage_cluster</td>
+<td>34859, 0.7 s</td>
+<td>34001 (−2.5 %), 1.2 s</td>
+<td>35595, 1.0 s</td>
+<td>35358, 1.3 s</td>
+<td>35504, 1.7 s</td>
+</tr>
+<tr>
+<td>DTrees</td>
+<td>157776, 70 s</td>
+<td>158532 (+0.5 %, 18 fewer faces), 105 s</td>
+<td>166532 (+5.5 %), 71 s</td>
+<td>161395, 100 s</td>
+<td>162264, 192 s</td>
+</tr>
+<tr>
+<td>the other 8 bench models</td>
+<td></td>
+<td>same</td>
+<td>same</td>
+<td>same</td>
+<td>same</td>
+</tr>
+</tbody>
+</table>
+<p>Free planes help where crossing parts have a gap between them, and cost up to about 2 times the
+build time; on DTrees the new plane normals cost more bytes than the 18 saved faces. Sweep planes
+made most files bigger: each direction used adds a normal entry; level 2 costs up to about 3 times
+the build time. Both stay off by default.</p>
+<p>There is no time limit and no strategy choice in the dialog: a time limit would make the file
+depend on the PC, and the other strategies (<a href="../bsp-core/#strategies">list</a>) are for tests
+(operator property <code>bsp_strategy</code>, hidden).</p>
+<p>Materials:</p>
+<ul>
+<li>The add-on takes them from the final mesh, so faces and materials added by modifiers count.</li>
+<li>Every face needs a material. An empty slot or no slot cancels the export, with any sort.</li>
+<li>Exception: if no exported face has a material, the export still works.</li>
+</ul>
+<p><em>Partial</em> gives smaller files. In NewDark it is wrong wherever opaque faces overlap
+(<a href="../results/#unsorted-partial-full">picture</a>).</p>
+<h3 id="texture-names">Texture names<a class="headerlink" href="#texture-names" title="Permanent link">&para;</a></h3>
+<p>The texture name is the name of the Base Color image in Blender, not its file path. Blender adds a number if a name is
+taken. The export leaves it out behind an image extension: <code>wood.gif.001</code> is written as <code>wood.gif</code>. <code>wood.001</code> stays,
+because the number may be part of the name. The same holds for material names.</p>
+<p>If two different pictures get the same name, the export writes it for both and warns. To choose the names yourself:</p>
+<ul>
+<li>rename the image in Blender, or</li>
+<li>switch off <em>Texture name from image</em> and name the materials. A material without an image always uses its
+    own name.</li>
+</ul>
+<h2 id="shading">Shading<a class="headerlink" href="#shading" title="Permanent link">&para;</a></h2>
+<p>The export option <em>Shading</em> decides the light normals in the file: <em>Smooth</em> (default, close to the old
+exporter), <em>Flat</em>, or <em>From Blender</em> (exactly what Blender shows, custom normals too). A material can
+override it in <em>Material Properties &gt; Dark BIN</em>. The mesh is never changed. That panel also has the check boxes
+<em>Double-sided (DBL)</em> and <em>Unlit (bright)</em>. They read and write the custom properties <code>DBL</code> and <code>bright</code>
+(<code>custom_switch()</code>: on sets 1, off removes the property), so files and scripts that set them by hand keep working.
+How this works and what is unproven: <a href="../shading/">shading.md</a>.</p>
+<h2 id="what-an-export-does">What an export does<a class="headerlink" href="#what-an-export-does" title="Permanent link">&para;</a></h2>
+<p><code>ExportDarkBin.execute</code> calls <code>export_bin.do_export</code>. For a BSP tree, <code>_export_tree</code> runs these steps:</p>
+<ol>
+<li><code>extract_ir</code> turns the objects into the <a href="../../model_ir/">IR</a>: a root, child subobjects with joints,
+    materials and faces. It remembers the Blender face behind each polygon, and refuses faces without a material.</li>
+<li><code>bsp_adapter.build</code> sends flat buffers to the core. It gets a result and a report back.</li>
+<li>Did the core report <code>NOT_PLANAR</code> or <code>NOT_CONVEX</code>? With <em>Repair bad faces</em> on, those faces are triangulated
+    on a copy and the core runs again.</li>
+<li>Is the tree over a size limit? Then the <a href="#models-that-are-too-big">relaxed fallback</a> runs.</li>
+<li><code>bsp_encode.encode</code> applies the cuts to the IR. New corners get a position, UV and light normal.</li>
+<li><code>writer.build_bin</code> makes the bytes.</li>
+<li><code>binreader</code> reads the bytes back. The sizes in the report come from there.</li>
+</ol>
+<p>If a step fails, no file is written.</p>
+<h2 id="joint-numbers">Joint numbers<a class="headerlink" href="#joint-numbers" title="Permanent link">&para;</a></h2>
+<p>Every child object is a moving part (it rotates unless it has a <em>Limit Location</em> constraint). The
+number in its name is its joint: <code>@s03arm</code> is joint 3. The first number after <code>@</code> counts.</p>
+<ul>
+<li>Several parts may share a number. They then move together, for example the parts of a crane.</li>
+<li>A part without a number in its name gets joint 0, the lowest.</li>
+<li>The root part keeps -1.</li>
+</ul>
+<p>An imported part has its joint number in the custom property <code>dark_joint</code>. The property wins over
+the name: <code>@s03arm</code> with <code>dark_joint = 7</code> is written as joint 7. Delete the property to use the name.</p>
+<h2 id="report-and-warnings">Report and warnings<a class="headerlink" href="#report-and-warnings" title="Permanent link">&para;</a></h2>
+<p>The status bar shows one sentence per export or import, for example "Exported rock.bin: 309 faces, 102 cuts,
+15 % of the size limit, 3 warnings. Details: sidebar (N) &gt; Dark BIN". The panel <em>Dark BIN report</em> starts with the
+same sentence, then each problem in plain words with its <em>Select</em> button below, then the technical lines (also in
+the system console). The last import and the last <em>.mtl</em> export have a box each below, so the .bin lines and their
+<em>Select</em> buttons stay. Long lines wrap to the panel's width.</p>
+<p><img alt="Report panel for the twin doors with a warning's face selected" src="../media/ui_report_doors.png" /></p>
+<p><em>Blender 5.3.1, model <code>twin_doors</code>: a warning, then an entry that is usually harmless, then the technical lines.</em></p>
+<ul>
+<li>A <em>Select …</em> button opens Edit Mode and selects the faces of that message.</li>
+<li>Here it selected the lower face of the lintel, seen edge-on. The door leaves graze it when they turn.</li>
+</ul>
+<p>Errors cancel the export. This is a warped and a non-convex face with <em>Repair bad faces</em> off:</p>
+<p><img alt="Export refused, with the warped face selected" src="../media/ui_error.png" /></p>
+<p><em>Blender 5.3.1.</em></p>
+<table>
+<thead>
+<tr>
+<th>Error</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>NOT_PLANAR</code>, <code>NOT_CONVEX</code>: "N faces are not flat / not convex"</td>
+<td>Turn on <em>Repair bad faces</em>, triangulate yourself, or raise <em>Planarity tolerance</em> (warped faces only)</td>
+</tr>
+<tr>
+<td><code>DEGENERATE</code>: "N faces have no area"</td>
+<td>Dissolve or delete them</td>
+</tr>
+<tr>
+<td>"Faces of ... have no material"</td>
+<td>Assign a material to the faces of the named objects. Also when no face has one: the game would have no texture to show</td>
+</tr>
+<tr>
+<td><code>PGON_BUDGET</code>, <code>NODE_BUDGET</code>: "Model too big: ... need N % of the space a .bin has"</td>
+<td>Too big even after the fallback. Use fewer or merged faces, or split the model</td>
+</tr>
+<tr>
+<td>"Nothing written: no mesh object is selected" (and the like per <em>Objects</em>)</td>
+<td>Select the model, or set <em>Objects</em> to <em>Visible</em></td>
+</tr>
+</tbody>
+</table>
+<p>Usually harmless entries are information (icon <em>i</em>): listed after the warnings, still with their <em>Select</em> button,
+and not counted as warnings in the status bar sentence. They are <code>T_JUNCTION</code>, <code>SLIVER</code>, <code>OFF_PLANE</code>, <code>REPAIRED</code>,
+<code>WORK_LIMIT_REACHED</code>, <code>EPSILON_BAND</code> without faces, and <code>ORDER_RELAXED</code> when its self-check found no wrong pair
+(<code>bsp_adapter.level()</code>; it looks at the entry, not only its code). In the technical lines they start with <code>info:</code>.
+All others are warnings.</p>
+<table>
+<thead>
+<tr>
+<th>Entry</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>T_JUNCTION</code></td>
+<td>A cut put a corner on the edge of an uncut neighbour. It can show as a pinhole</td>
+</tr>
+<tr>
+<td><code>SLIVER</code></td>
+<td>A cut left a piece below 1 % of its face's area</td>
+</tr>
+<tr>
+<td><code>OFF_PLANE</code></td>
+<td>Slightly warped faces were kept</td>
+</tr>
+<tr>
+<td><code>REPAIRED</code></td>
+<td>Warped or non-convex faces were split into triangles on a copy</td>
+</tr>
+<tr>
+<td><code>WORK_LIMIT_REACHED</code></td>
+<td>The search stopped at the <em>Search effort</em> limit; a higher level may give a smaller file</td>
+</tr>
+<tr>
+<td><code>SUBOBJECT_MOTION</code></td>
+<td>A child's joint runs into a parent face or another child. The order holds only for the poses in the message</td>
+</tr>
+<tr>
+<td><code>SUBOBJECT_UNORDERED</code></td>
+<td>The core found no order for a child that is right from every side, for example because it runs through a face. It is drawn where the fewest faces are wrong. The warning is cautious: sometimes nothing is wrong</td>
+</tr>
+<tr>
+<td><code>SUBOBJECT_ORDER</code></td>
+<td>A child at rest is drawn in the wrong order with faces of its parent or of another child</td>
+</tr>
+<tr>
+<td><code>ORDER_RELAXED</code></td>
+<td>The fallback was used. Some face pairs can be drawn in the wrong order (information if the self-check found none)</td>
+</tr>
+<tr>
+<td><code>EPSILON_BAND</code></td>
+<td>Next to slightly warped faces the order is right only up to their warp. To reduce it: <em>Not quite flat faces</em> &gt; <em>Better order</em>, or a lower <em>Planarity tolerance</em> (0 = exact)</td>
+</tr>
+<tr>
+<td>File name over 15 characters</td>
+<td>DromEd does not load the file. It is written anyway</td>
+</tr>
+<tr>
+<td>"Texture name too long: ... was cut to ..."</td>
+<td>The .bin holds 16 characters of the texture name, extension included. Rename the image or material</td>
+</tr>
+<tr>
+<td>"... has no UV map"</td>
+<td>The texture will not show correctly. Unwrap the object</td>
+</tr>
+</tbody>
+</table>
+<p>All codes are in <a href="../../design/core/">core.md 3.3</a>.</p>
+<p>Known problems of the panel:</p>
+<ul>
+<li>The three old sorts always report 0 cuts, even if <em>Old exporter (for comparing)</em> cut faces.</li>
+</ul>
+<h2 id="material-files-experimental">Material files (experimental)<a class="headerlink" href="#material-files-experimental" title="Permanent link">&para;</a></h2>
+<p>How to use it: <a href="../../guide/materials/">user guide</a>. What the files hold: <a href="../material-files/">material-files.md</a>.
+The dialog is <code>material_ui.py</code>; the module <code>material_files.py</code> does the work (plan, make, write).</p>
+<ul>
+<li>The export makes a plan and hands it on under a job number (<code>PENDING[job]</code>) to its popup and its run. Each of
+    them takes only its own job, so exports in two windows never mix answers.</li>
+<li>The popup comes only for files that are not ours or in use (<code>FOREIGN</code>), or for warnings. Over 8 such files it shows one
+    choice for all, and how many of them are in use or imported.
+    If all were changed by hand or not made by us, the heading says so. Otherwise each file has its reason below it.</li>
+<li>The run makes one material per timer step; the status text names it ("Baking oak (1/3). Esc cancels after this
+    material"). Input waits meanwhile: Esc cancels, nothing else starts. An error in
+    a step ends the run with one line in the report; the traceback goes to the console. Nothing is written then.</li>
+<li>Loading a file ends a run or a popup; nothing is written.</li>
+<li>Cancel in the popup: a report from <code>cancel()</code> never reaches the window, so a timer sets the status text for 5 s
+    and the panel line.</li>
+<li>Presets keep the options, not the folder and not <code>ask</code> (<code>SKIP_PRESET</code>).</li>
+<li>Called from a script there is no popup and no run: files that are not ours are kept.</li>
+<li><code>//</code> needs a saved .blend; a folder that cannot be read gives one error line.</li>
+</ul>
+<p>Tests: <code>tests/blender/test_material_ui.py</code> (headless) and <code>tests/blender/gui_material_ui.py</code> (a real window,
+clicks measured per Blender version at UI scale 0.62). <code>tests/blender/gui_export_dialog.py</code> checks the .bin export
+dialog, <em>Reset to defaults</em>, the status text during the build and the report panel in a real window. Blender 4.5
+needs <code>--gpu-backend vulkan</code> there, or its screenshots come out grey.</p>
+<h2 id="models-that-are-too-big">Models that are too big<a class="headerlink" href="#models-that-are-too-big" title="Permanent link">&para;</a></h2>
+<p>The add-on tries up to three rules and takes the first result that fits:</p>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>Cut rule</th>
+<th>A face that lies across a split plane</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>strict</td>
+<td>is always cut. The order is right from every side</td>
+</tr>
+<tr>
+<td>2</td>
+<td>relaxed</td>
+<td>is cut only if it really crosses a face that lies on the plane</td>
+</tr>
+<tr>
+<td>3</td>
+<td>relaxed, min part 5 %</td>
+<td>as step 2. It also stays whole if the smaller piece is under 5 % of its area</td>
+</tr>
+</tbody>
+</table>
+<p>If step 3 is still too big, the export is cancelled ("Model too big: ... A relaxed drawing order did not fit
+either."). A relaxed export says "The model only just fits. To save space, 7.9 % of its face pairs (109993) may be
+drawn in the wrong order". The add-on stops earlier in two cases:</p>
+<ul>
+<li>The faces are over the limit before any cut. No rule can help; the message says "its N faces alone need ...".</li>
+<li>The strategy is <code>none</code> or <code>baseline_*</code>. These do not know the relaxed rule.</li>
+</ul>
+<p><img alt="Report of a tree that only fits with the relaxed order" src="../media/ui_relaxed.png" /></p>
+<p><em>Blender 5.3.1, the DTrees test tree with 849 faces, Search effort Fast.</em></p>
+<p>Measured on this tree with Search effort Fast (greedy):</p>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>Polygon bytes (limit 65535)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>188474</td>
+</tr>
+<tr>
+<td>2</td>
+<td>69128</td>
+</tr>
+<tr>
+<td>3</td>
+<td>60063, fits</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>109993 of 1395285 face pairs (7.9 %) can be drawn in the wrong order from some side.</li>
+<li>All three builds took about 6 s with Fast and 36 s with Normal (2026-12-26, see Search effort above).</li>
+</ul>
+<p>A file from step 2 or 3 always carries a warning with the number of pairs.
+<a href="../results/#relaxed-order">The results page</a> shows the effect. <code>tests/wrapper/test_operator.py</code> tests all three
+steps with the real core.</p>
+<h2 id="import">Import<a class="headerlink" href="#import" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Default</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Group in new collection</td>
+<td>on</td>
+<td>Puts the model into its own collection</td>
+</tr>
+<tr>
+<td>Undo BSP cuts</td>
+<td>on</td>
+<td>Joins the pieces of faces that a BSP tree has cut</td>
+</tr>
+<tr>
+<td>Custom normals</td>
+<td>on</td>
+<td>Takes the light normals of the file as custom normals and sets the new materials to <em>From Blender</em>, so an export writes them again. Off: flat shading</td>
+</tr>
+<tr>
+<td>Merge flat faces</td>
+<td>off</td>
+<td>Also merges flat neighbours if material, texture and light run on. Results stay convex</td>
+</tr>
+<tr>
+<td>Double-sided faces to DBL</td>
+<td>off</td>
+<td>Keeps the front face and sets the material property <code>DBL</code>. Only if every face of the material has a back with the same UVs</td>
+</tr>
+<tr>
+<td>Material files (.mtl)</td>
+<td>on</td>
+<td>Experimental: also loads bumps, highlights and glow from the <code>.mtl</code> files and maps beside the textures (<a href="../material-files/#import">details</a>). Off: only the textures</td>
+</tr>
+<tr>
+<td>Test pattern for replace0-3</td>
+<td>on</td>
+<td>A test pattern for the <code>replace0</code> to <code>replace3</code> textures</td>
+</tr>
+<tr>
+<td>For 3ds + BSP.exe (old way)</td>
+<td>off</td>
+<td>Experimental, for the 3ds way (<a href="../../guide/#oldschool-vhots">explained</a>). Our exporter refuses such a scene</td>
+</tr>
+</tbody>
+</table>
+<p>The report line in Blender and the console say what happened: faces in the file, cuts undone, missing textures.</p>
+<p>What an import does (<code>import_bin.do_import</code>):</p>
+<ol>
+<li><code>binreader</code> reads the file. A damaged file or an AI mesh stops here, and the scene stays as it was.</li>
+<li><code>unsplit.undo_cuts</code> joins the pieces.</li>
+<li><code>bin_to_ir.to_ir</code> makes the <a href="../../model_ir/">IR</a>, the same form the exporter uses.</li>
+<li><code>import_bin</code> makes materials, meshes and objects from it. <code>material_import</code> adds what the <code>.mtl</code> files say.</li>
+</ol>
+<h3 id="undoing-cuts">Undoing cuts<a class="headerlink" href="#undoing-cuts" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Files of our exporter: all faces come back, bit for bit, in nearly every case. The rare exception is a cut that runs
+    exactly through two corners of a face.</li>
+<li>Files of other tools (BSP.exe): these tools leave fewer traces. Two pieces are joined only if a corner disappears
+    in a straight edge. There is no proof that every join is right.</li>
+<li>Files of the old <em>BSP</em> sort have no tree. Use <em>Merge flat faces</em>.</li>
+<li><code>unsplit.py</code> tells the tools apart by the material numbers. Ours start at 0, no other file we saw does.</li>
+<li>Details and numbers: <a href="https://github.com/Daraan/Fork-of-Nemyax-Blender-Addon-for-static-DarkEngine-models/blob/main/docs/plans/bin-import.md#3-unsplit-exact-reversal">the plan</a>.</li>
+</ul>
+<h3 id="what-to-know">What to know<a class="headerlink" href="#what-to-know" title="Permanent link">&para;</a></h3>
+<ul>
+<li>An imported model that is exported again keeps its light normals (<a href="../shading/#imported-models">shading</a>).</li>
+<li>The joint number is kept as the object property <code>dark_joint</code>. The exporter reads it first, before the name
+    (<a href="#joint-numbers">joint numbers</a>).</li>
+<li>A material of the scene is reused only if its values are the same as in the file, and in its <code>.mtl</code> if there is one.
+    Otherwise a new one is made.</li>
+<li>Textures are searched in <code>txt</code> and <code>txt16</code> beside the file, with any extension. Blender cannot read GIF and PCX
+    files, so these give a placeholder if there is no other file.</li>
+<li>Faces with a colour instead of a texture keep the colour. An export writes them as textured faces.</li>
+<li>Vhots are named <code>vhot&lt;ID&gt;</code>.</li>
+<li>An object <code>bbox</code> appears only if the box in the file is not simply the box of the mesh.</li>
+</ul>
+<h2 id="the-bin-writer-and-its-limits">The .bin writer and its limits<a class="headerlink" href="#the-bin-writer-and-its-limits" title="Permanent link">&para;</a></h2>
+<p><code>writer.py</code> turns the IR into bytes. It uses only the standard library.</p>
+<ul>
+<li>Old sorts: it lays out the nodes itself. The bytes equal the old exporter's, apart from two fixes that can be
+    switched off. The fixtures in <code>tests/fixtures/</code> guard this.</li>
+<li>BSP tree: it takes the node bytes from <code>bsp_encode.py</code>.</li>
+<li>The byte layout is in <a href="../../format_structs/">format_structs.md</a> and <a href="../../research/format/">format.md</a>.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Limit</th>
+<th>Value</th>
+<th>Note</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Polygon bytes</td>
+<td>65535</td>
+<td>13 + 6n for a polygon with n corners, 13 + 4n without texture</td>
+</tr>
+<tr>
+<td>Node bytes</td>
+<td>65535</td>
+<td>list 19 + 2n, split 31 + 2n, call 23 + 2n, subobject 3 (n = polygons in the node)</td>
+</tr>
+<tr>
+<td>Corners per polygon, materials, vhots, subobjects</td>
+<td>255 each</td>
+<td>One-byte fields</td>
+</tr>
+<tr>
+<td>File name</td>
+<td>15 characters</td>
+<td>DromEd's limit, only a warning</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>A textured quad takes 37 bytes, so 1771 quads fill the polygon chunk.</li>
+<li>The writer enforces the two byte limits for BSP trees. Old sorts stop only when a field overflows.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.sections", "navigation.indexes", "navigation.top", "content.code.copy"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

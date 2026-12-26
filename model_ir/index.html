@@ -1,0 +1,1545 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Blender add-on that imports and exports Thief / DromEd object models (.bin)">
+      
+      
+      
+        <link rel="canonical" href="https://daraan.github.io/Fork-of-Nemyax-Blender-Addon-for-static-DarkEngine-models/model_ir/">
+      
+      
+        <link rel="prev" href="../format_structs/">
+      
+      
+        <link rel="next" href="../research/format/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>Intermediate model (IR) dark-bin-ir/1 - Dark Engine Static Model</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#intermediate-model-ir-dark-bin-ir1" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="Dark Engine Static Model" class="md-header__button md-logo" aria-label="Dark Engine Static Model" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Dark Engine Static Model
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Intermediate model (IR) dark-bin-ir/1
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/Daraan/Fork-of-Nemyax-Blender-Addon-for-static-DarkEngine-models" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="Dark Engine Static Model" class="md-nav__button md-logo" aria-label="Dark Engine Static Model" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    Dark Engine Static Model
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Daraan/Fork-of-Nemyax-Blender-Addon-for-static-DarkEngine-models" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../guide/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    User guide
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2" id="__nav_2_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    User guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guide/materials/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Material files
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../dev/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Developers
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Developers
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dev/addon/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The add-on
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dev/bsp-core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The BSP core
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dev/build-and-test/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Build, test, package
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dev/tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Helper tools
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dev/results/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Results side by side
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dev/shading/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Shading: smooth, flat and custom normals
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dev/nonplanar/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Merging faces, n-gons and non-flat faces
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dev/material-files/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Material files (.mtl) and maps: experimental
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dev/viewer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Checking a model with View.exe
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dev/docs-media/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How the pictures and clips were made
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Design and research
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Design and research
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../design/core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core design
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../format_structs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    .bin (LGMD) record structures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Intermediate model (IR) dark-bin-ir/1
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Intermediate model (IR) dark-bin-ir/1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#shape" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Shape
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#differences-from-the-test-model-schema" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Differences from the test-model schema
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#material-sources-export_binmaterial_ir" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Material sources (export_bin.material_ir)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ir-transforms-writerpy-run-by-extract_ir-before-any-sort-or-bsp-build" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        IR transforms (writer.py, run by extract_ir before any sort or BSP build)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#from-a-bin-back-to-the-ir-bin_to_irpy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        From a .bin back to the IR (bin_to_ir.py)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-the-writer-derives" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the writer derives
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../research/format/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    B1: Dark Engine static model (.bin, "LGMD") — format and rendering research
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../research/algorithms/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    B2: Algorithms for BSP ordering of Dark Engine .bin models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../research/nonplanar/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    F: non-planar faces as a size optimisation (research, phase 1)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../research/nonplanar-view/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Round 1 of the non-planar probes in View.exe
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../research/viewer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    H: what View.exe tells us
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../research/newdark-hwtl/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NewDark 1.29: the graphics upgrade, and what it means for .bin and textures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#shape" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Shape
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#differences-from-the-test-model-schema" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Differences from the test-model schema
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#material-sources-export_binmaterial_ir" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Material sources (export_bin.material_ir)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#ir-transforms-writerpy-run-by-extract_ir-before-any-sort-or-bsp-build" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        IR transforms (writer.py, run by extract_ir before any sort or BSP build)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#from-a-bin-back-to-the-ir-bin_to_irpy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        From a .bin back to the IR (bin_to_ir.py)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-the-writer-derives" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the writer derives
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<h1 id="intermediate-model-ir-dark-bin-ir1">Intermediate model (IR) <code>dark-bin-ir/1</code><a class="headerlink" href="#intermediate-model-ir-dark-bin-ir1" title="Permanent link">&para;</a></h1>
+<p>The IR is the boundary between Blender and the <code>.bin</code> writer:</p>
+<div class="highlight"><pre><span></span><code>Blender scene --export_bin.extract_ir()--&gt; IR --writer.build_bin()--&gt; .bin bytes
+                 (addon/dark_bin, bpy)          (addon/dark_bin/writer.py, stdlib only)
+</code></pre></div>
+<p>It is a plain dict of lists, strings and numbers, so it round-trips through JSON exactly (Python
+<code>json</code> writes floats with <code>repr</code>). Examples: <code>tests/fixtures/ir/*.json.gz</code>, one per fixture,
+dumped from Blender 4.5.18 (5.3.1 produces the identical IR).</p>
+<p>It is the test-model schema (<code>tests/models/README.md</code>, <code>dark-bin-test-model/1</code>) plus the values
+that only Blender computes. <code>bsp_adapter.py</code> turns this shape into flat buffers for the BSP
+core, and <code>bsp_encode.py</code> turns the core's result back into it: polygons reordered and cut, vertices
+added, the derived fields (<code>normal</code>, <code>normals</code>) filled.</p>
+<p><code>addon/dark_bin/testmodel.py</code> (<code>to_ir</code>) builds an IR from a test model without Blender (Newell
+face normals, averaged vertex normals, bbox through the parent matrices). Its output matches the
+Blender fixtures in structure but not byte for byte (<code>tests/test_json_models.py</code>).</p>
+<h2 id="shape">Shape<a class="headerlink" href="#shape" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code>{
+  "schema": "dark-bin-ir/1",
+  "use_trans": true,          // header mat_flags bit 0 (UI "Use Alpha")
+  "use_illum": true,          // header mat_flags bit 1 (UI "Use Emission")
+  "bbox": {"min": [x, y, z], "max": [x, y, z]},   // model space, after the origin shift
+  "materials": [
+    {"name": "glass",         // written name: image name or material name, max 16 chars
+     "alpha": 0.5,            // aux "trans" field (main writes Principled Alpha as is)
+     "emission": 0.0,         // aux "illum" field, clamped to &lt;= 1 by the writer
+     "transparent": true,     // classification hint for the BSP core; the writer ignores it
+     "double_sided": true,    // optional, only when true: see "IR transforms"
+     "bright": true}          // optional, only when true: polygons written unlit (type 0x03)
+  ],
+  "subobjects": [             // depth-first order: a parent, then each child's whole subtree
+    {
+      "name": "base",         // max 8 chars after ASCII escaping; made unique by the writer
+      "parent": null,         // index of an earlier subobject; null only for subobject 0
+      "matrix": [[...4 rows of 4...]],  // local to the parent, row-major; ignored for the root
+      "motion": {"type": "none", "min": 0.0, "max": 0.0},  // none | rotate | slide
+      "joint": -1,            // joint id (parm), -1 = none
+      "vhots": [{"id": 1, "pos": [x, y, z]}],
+      "vertices": [[x, y, z], ...],     // subobject space
+      "normals":  [[x, y, z], ...],     // per vertex, parallel to "vertices"
+      "polygons": [
+        {"v": [0, 3, 2, 1],             // indices into "vertices", CCW = front (Blender)
+         "mat": 0,                      // index into "materials"
+         "uv": [[u, v], ...],           // per corner, same order as "v" (V already flipped)
+         "normal": [x, y, z],           // face normal
+         "ln": [[x, y, z], ...],        // optional: light normal per corner (else the vertex's);
+                                         // the Blender exporter fills it (export option Shading)
+         "d": 0.0}                      // optional: plane constant (else derived, see below)
+      ],
+      "plane_normals": [[x, y, z], ...]  // optional: normals of free BSP split planes (bsp_encode),
+                                         // added after the polygons' normals, same de-duplication
+    }
+  ]
+}
+</code></pre></div>
+<h2 id="differences-from-the-test-model-schema">Differences from the test-model schema<a class="headerlink" href="#differences-from-the-test-model-schema" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Test model</th>
+<th>IR</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>normals</code>, polygon <code>normal</code></td>
+<td>absent</td>
+<td>required. Blender computes them in float32; the writer stores them as given and derives the polygon plane <code>d</code> and the packed vertex-light normals from them.</td>
+</tr>
+<tr>
+<td><code>uv</code></td>
+<td>Blender convention</td>
+<td>V flipped (<code>1 - v</code>), as main wrote it. Only polygons whose material slot holds a material are flipped (main's behaviour).</td>
+</tr>
+<tr>
+<td><code>vertices</code></td>
+<td>per subobject</td>
+<td>the same, but <em>not</em> deduplicated: one entry per Blender vertex. The writer merges equal coordinates (packed float32 bytes) into one <code>.bin</code> vertex; lights still depend on each Blender vertex's own normal.</td>
+</tr>
+<tr>
+<td><code>matrix</code></td>
+<td>local to parent</td>
+<td>the matrix main wrote: <code>origin_shift @ matrix_world</code> for root children, <code>matrix_local</code> deeper. The root's matrix is ignored (main writes zeros).</td>
+</tr>
+<tr>
+<td><code>motion</code></td>
+<td><code>none</code> allowed on a child</td>
+<td>a child without a Limit Rotation / Limit Location constraint is <code>rotate</code> with limits 0 (main's rule).</td>
+</tr>
+<tr>
+<td><code>materials</code></td>
+<td><code>transparent</code>, <code>alpha</code>, optional <code>props</code>, <code>principled</code></td>
+<td>adds <code>emission</code>; <code>transparent</code> is <code>0 &lt; alpha &lt; 1</code> (main treats alpha 0 as opaque). <code>props</code> DBL / bright become <code>double_sided</code> / <code>bright</code>; without a Principled BSDF, <code>alpha</code> / <code>emission</code> come from <code>props</code> TRANSP / ILLUM.</td>
+</tr>
+<tr>
+<td><code>bbox</code>, <code>use_trans</code>, <code>use_illum</code>, <code>joint</code></td>
+<td>absent</td>
+<td>added.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="material-sources-export_binmaterial_ir">Material sources (<code>export_bin.material_ir</code>)<a class="headerlink" href="#material-sources-export_binmaterial_ir" title="Permanent link">&para;</a></h2>
+<ul>
+<li>Principled BSDF (found by name, else the shader linked to the material output) with an
+    <code>Emission Color</code> input: <code>alpha</code> = its Alpha, <code>emission</code> = max(R, G, B) x Emission Strength, or,
+    when Emission Color is linked, the linked node's <code>Strength</code> (through a Shader to RGB node, as
+    the WIP branch's importer builds it); a linked node without <code>Strength</code> (a texture) uses the
+    Emission Strength socket. This is main's path plus guards.</li>
+<li>Otherwise (no node tree, no such shader): the NewDark Toolkit custom properties
+    <code>TRANSP</code> (default 1.0) and <code>ILLUM</code> (default 0.0), as the WIP branch read them. Operator switch
+    "TRANSP / ILLUM properties" (<code>custom_props</code>, default on); off gives 1.0 / 0.0.</li>
+<li><code>double_sided</code>: custom property <code>DBL</code> present and not 0 (switch <code>double_sided</code>, default on).</li>
+<li><code>bright</code>: custom property <code>bright</code> present and not 0 (switch <code>bright_faces</code>, default on).
+    The WIP branch tested presence only; a value of 0 switching it off is this repo's addition.</li>
+</ul>
+<h2 id="ir-transforms-writerpy-run-by-extract_ir-before-any-sort-or-bsp-build">IR transforms (<code>writer.py</code>, run by <code>extract_ir</code> before any sort or BSP build)<a class="headerlink" href="#ir-transforms-writerpy-run-by-extract_ir-before-any-sort-or-bsp-build" title="Permanent link">&para;</a></h2>
+<ul>
+<li><code>fix_zero_normals(ir)</code>: face normal components <code>-0.0</code> become <code>0.0</code> (the WIP branch's fix in
+    <code>extend_faces</code>). On by default since 2026-12-24 (user's decision): operator switch "Positive
+    zero in normals" (<code>fix_zero_normals</code>), default <code>writer.FIX_ZERO_NORMALS = True</code>. It changes the
+    bytes of 30 existing fixtures (sign bits; in <code>nested_glass_boxes.bsp</code> two normals merge), so
+    the fixture tests pin it off (<code>tests/blender/cases.py</code> OPTIONS). Open: the user checks the
+    files for differences in DromEd (TODO at the flag).</li>
+<li><code>double_sided(ir, face_ids)</code>: after each polygon of a <code>double_sided</code> material, a copy with
+    reversed <code>v</code> and <code>uv</code>, normal <code>0.0 - c</code> (never <code>-0.0</code>), <code>ln</code> = the original's light normals
+    (its <code>ln</code>, else its vertex normals) reversed and negated, and <code>d</code> negated when present. Same
+    vertices: no new vertex (the WIP branch added one per corner; the writer merges equal positions
+    anyway). All subobjects, not only the root as in the WIP branch. The BSP core gets the copies
+    as ordinary polygons; the legacy sorts (vgs / none / bsp) keep each copy right after its
+    original.</li>
+</ul>
+<p><code>merge_faces.flat(ir)</code> (<code>merge_faces.py</code>, export option <em>Merge faces</em>, only with the BSP tree) runs later, after the repair of
+bad faces: flat neighbours of one material become one polygon with <code>ln</code>, corners on straight edges go, and vertices
+no polygon uses any more are removed from <code>vertices</code> and <code>normals</code>. Rules: <code>docs/dev/nonplanar.md</code>.
+<code>merge_faces.Fold</code> (level <em>Folded</em>) changes the polygons after <code>bsp_encode.apply_result</code>: a folded polygon has a new
+<code>normal</code>, no <code>d</code>, and its apex last in <code>v</code>, because the writer stores the corners reversed.</p>
+<p>Polygon order is the draw order inside a subobject's node (main writes one raw, call or split
+node per subobject; see <code>docs/research/format.md</code> §2.7). The writer never reorders.</p>
+<p><strong>Vertex order after BSP cuts:</strong> <code>bsp_encode.apply_result</code> puts the vertices made by cuts behind the original vertices
+of their subobject. Keep it so: the importer (<code>unsplit.py</code>) relies on it to tell cuts from the model's own edges.
+<code>tests/wrapper/test_unsplit.py</code> checks it.</p>
+<h2 id="from-a-bin-back-to-the-ir-bin_to_irpy">From a <code>.bin</code> back to the IR (<code>bin_to_ir.py</code>)<a class="headerlink" href="#from-a-bin-back-to-the-ir-bin_to_irpy" title="Permanent link">&para;</a></h2>
+<p><code>to_ir(binreader.read_bin(data))</code> fills the same shape. Differences:</p>
+<ul>
+<li><code>ln</code> and <code>d</code> are always there, as stored. <code>normals</code> are the averages of <code>ln</code>.</li>
+<li>Only materials that a face uses are listed. A material with lit and unlit faces becomes two (<code>bright</code>).</li>
+<li>Alpha 0 becomes 1. Alpha and emission count only if the header switch is on.</li>
+<li>Extra keys, which the writer ignores: material <code>color</code> <code>[r, g, b]</code> (colour material, or no material at all) and
+    polygon <code>untextured</code>.</li>
+<li>A polygon in no node is left out. A subobject without a parent hangs under the first one.</li>
+</ul>
+<h2 id="what-the-writer-derives">What the writer derives<a class="headerlink" href="#what-the-writer-derives" title="Permanent link">&para;</a></h2>
+<p>Everything main computed in Python, reproduced exactly:</p>
+<ul>
+<li>index numbering by first occurrence: vertices by packed coordinates over vertex order; UVs by
+    value, lights by (material, <code>.bin</code> vertex, packed normal) and normals by packed value, over
+    polygon and corner order;</li>
+<li>polygon records (<code>13 + 6n</code> bytes, corners reversed: engine winding), plane <code>d = -(n . centroid)</code>
+    unless the polygon has <code>"d"</code>; type byte <code>0x1B</code> (texture mapped <code>0x03</code> + lit <code>0x18</code>, main's
+    constant), <code>0x03</code> for <code>bright</code> materials (the WIP branch's <code>encode_pgon</code>);</li>
+<li>light normals from <code>"ln"</code> when present, else the corner vertex's normal;</li>
+<li>node chunk (one subobject node plus raw / call / split chain per subobject);</li>
+<li>header radius, max polygon radius and node spheres. main used mathutils (float32) for these;
+    the writer emulates it (<code>_mag32</code>), checked against mathutils on 200k random vectors;</li>
+<li>names (ASCII, truncated, de-duplicated), material and subobject records, header offsets.
+    Materials with the same name, alpha and emission share one slot, for example the lit and the
+    <code>bright</code> material of one texture. With another alpha or emission each has its own slot, with the
+    same name (main wrote <code>wood.gif</code> and <code>wood.gif1</code>). Only different names that are equal after 16
+    characters get a number.</li>
+</ul>
+<p><code>writer.BinLimitError</code> is raised when a field overflows: a polygon starting after byte 65535
+of the polygon chunk, more than 65535 vertices / lights / UVs / normals, more than 255
+materials, vhots or subobjects, or a material index above 255.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.sections", "navigation.indexes", "navigation.top", "content.code.copy"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

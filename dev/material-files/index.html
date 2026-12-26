@@ -1,0 +1,2433 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Blender add-on that imports and exports Thief / DromEd object models (.bin)">
+      
+      
+      
+        <link rel="canonical" href="https://daraan.github.io/Fork-of-Nemyax-Blender-Addon-for-static-DarkEngine-models/dev/material-files/">
+      
+      
+        <link rel="prev" href="../nonplanar/">
+      
+      
+        <link rel="next" href="../viewer/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>Material files (.mtl) and maps: experimental - Dark Engine Static Model</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#material-files-mtl-and-maps-experimental" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Dark Engine Static Model" class="md-header__button md-logo" aria-label="Dark Engine Static Model" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Dark Engine Static Model
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Material files (.mtl) and maps: experimental
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/Daraan/Fork-of-Nemyax-Blender-Addon-for-static-DarkEngine-models" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Dark Engine Static Model" class="md-nav__button md-logo" aria-label="Dark Engine Static Model" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    Dark Engine Static Model
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Daraan/Fork-of-Nemyax-Blender-Addon-for-static-DarkEngine-models" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../guide/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    User guide
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2" id="__nav_2_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    User guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/materials/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Material files
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Developers
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Developers
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../addon/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The add-on
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../bsp-core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The BSP core
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../build-and-test/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Build, test, package
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Helper tools
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../results/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Results side by side
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../shading/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Shading: smooth, flat and custom normals
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../nonplanar/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Merging faces, n-gons and non-flat faces
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Material files (.mtl) and maps: experimental
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Material files (.mtl) and maps: experimental
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#try-it" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Try it
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-you-can-write" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What you can write
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-bake" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The bake
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#names" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Names
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#files-that-are-already-there" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Files that are already there
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-source-image-where-the-map-would-go" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A source image where the map would go
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#import" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Import
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Import">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#export-after-an-import" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Export after an import
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#for-developers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        For developers
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="For developers">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#how-it-fits-together" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How it fits together
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#rules-that-must-not-break" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Rules that must not break
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#change-something" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Change something
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-blender-does-that-you-may-not-expect" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What Blender does that you may not expect
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#test-it" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Test it
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#use-it-from-python" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Use it from Python
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#maps-and-our-shading" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Maps and our shading
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Maps and our shading">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#does-the-order-of-faces-still-matter" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Does the order of faces still matter?
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#later-bake-from-a-detailed-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Later: bake from a detailed model
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#test-package-for-dromed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Test package for DromEd
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../viewer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Checking a model with View.exe
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../docs-media/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How the pictures and clips were made
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Design and research
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Design and research
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../design/core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core design
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../format_structs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    .bin (LGMD) record structures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../model_ir/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Intermediate model (IR) dark-bin-ir/1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../research/format/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    B1: Dark Engine static model (.bin, "LGMD") — format and rendering research
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../research/algorithms/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    B2: Algorithms for BSP ordering of Dark Engine .bin models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../research/nonplanar/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    F: non-planar faces as a size optimisation (research, phase 1)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../research/nonplanar-view/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Round 1 of the non-planar probes in View.exe
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../research/viewer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    H: what View.exe tells us
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../research/newdark-hwtl/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NewDark 1.29: the graphics upgrade, and what it means for .bin and textures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#try-it" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Try it
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-you-can-write" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What you can write
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-bake" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The bake
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#names" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Names
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#files-that-are-already-there" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Files that are already there
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-source-image-where-the-map-would-go" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A source image where the map would go
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#import" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Import
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Import">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#export-after-an-import" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Export after an import
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#for-developers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        For developers
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="For developers">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#how-it-fits-together" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How it fits together
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#rules-that-must-not-break" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Rules that must not break
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#change-something" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Change something
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-blender-does-that-you-may-not-expect" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What Blender does that you may not expect
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#test-it" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Test it
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#use-it-from-python" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Use it from Python
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#maps-and-our-shading" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Maps and our shading
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Maps and our shading">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#does-the-order-of-faces-still-matter" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Does the order of faces still matter?
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#later-bake-from-a-detailed-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Later: bake from a detailed model
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#test-package-for-dromed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Test package for DromEd
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<h1 id="material-files-mtl-and-maps-experimental">Material files (.mtl) and maps: experimental<a class="headerlink" href="#material-files-mtl-and-maps-experimental" title="Permanent link">&para;</a></h1>
+<p>NewDark 1.29 can draw normal and specular maps. They are named in a text file <code>wood.mtl</code> beside the texture
+<code>wood.png</code> (<a href="../../research/newdark-hwtl/">research</a>). The module <code>addon/dark_bin/material_files.py</code> writes such files
+from Blender materials. <code>addon/dark_bin/material_import.py</code> reads them back when a <code>.bin</code> is imported (<a href="#import">Import</a>).</p>
+<p><strong>Nothing here was tried in the game.</strong> The <code>.bin</code> export does not use the module; the <code>.mtl</code> export is separate.
+How to use it is in the <a href="../../guide/materials/">user guide</a>. This page is the reference, and for people and agents who
+change the code: start at <a href="#for-developers">For developers</a>.</p>
+<p>In this page <strong>Document</strong> means NewDark's text files say it, <strong>Inferred</strong> means we conclude it, <strong>Untested</strong> means
+nobody knows yet.</p>
+<h2 id="try-it">Try it<a class="headerlink" href="#try-it" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code>blender<span class="w"> </span>-b<span class="w"> </span>MODEL.blend<span class="w"> </span>--python-exit-code<span class="w"> </span><span class="m">1</span><span class="w"> </span>--python<span class="w"> </span>tools/materials/write_mtl.py<span class="w"> </span>--<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--out<span class="w"> </span>PATH/obj/txt16<span class="w"> </span>--set<span class="w"> </span><span class="nv">maps</span><span class="o">=</span>BAKE<span class="w">            </span><span class="c1"># prints what it would write</span>
+<span class="w">    </span><span class="c1"># add --write to write it</span>
+</code></pre></div>
+<p>The <code>.blend</code> is not saved or changed. The script ends with exit code 1 if something could not be written.</p>
+<h2 id="what-you-can-write">What you can write<a class="headerlink" href="#what-you-can-write" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th><code>maps</code></th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>FLAGS</code></td>
+<td>Only the flags below, no pictures. They work without HWTL (<strong>Document</strong>)</td>
+</tr>
+<tr>
+<td><code>IMAGES</code> (default)</td>
+<td>Copies images that are linked straight to the Principled BSDF; the normal map through a <em>Normal Map</em> node. The bytes stay the same</td>
+</tr>
+<tr>
+<td><code>BAKE</code></td>
+<td>Bakes whatever is linked to these inputs, with Cycles</td>
+</tr>
+</tbody>
+</table>
+<p>An input without a link becomes a number in the <code>.mtl</code>; it needs no picture.</p>
+<table>
+<thead>
+<tr>
+<th>Principled input</th>
+<th><code>.mtl</code></th>
+<th>Map</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Normal</td>
+<td><code>shader normal</code></td>
+<td><code>wood_n.png</code>, RGB</td>
+</tr>
+<tr>
+<td>Specular IOR Level</td>
+<td><code>shader specular</code></td>
+<td><code>wood_s.png</code>, R</td>
+</tr>
+<tr>
+<td>Roughness</td>
+<td><code>shader gloss</code>, 1 − roughness, at most 0.99</td>
+<td>G</td>
+</tr>
+<tr>
+<td>Metallic</td>
+<td><code>shader environment</code>, and the metal value of <code>shader specular</code></td>
+<td>B</td>
+</tr>
+<tr>
+<td>Emission Color</td>
+<td><code>shader illumination</code>, times the emission strength; only if linked</td>
+<td>A</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>1 − roughness fits better than expected. NewDark's exponent is 2/(1−gloss)⁴ − 2 (<strong>Document</strong>). The usual
+    conversion of Blender's roughness is 2/roughness⁴ − 2. The shape of the highlight still differs. <strong>Inferred.</strong></li>
+<li>Gloss stays below 1: NewDark's formula divides by zero there.</li>
+<li>How strong <em>Specular IOR Level</em> must be to look as in Blender is <strong>untested</strong>. <code>specular_scale</code> multiplies it.</li>
+<li>Glow keeps the picture's own values (sRGB), and only the brightest of R, G, B. <strong>Inferred</strong>: the game takes the
+    colour from the texture.</li>
+<li>A glow map has alpha 0 where nothing glows. We keep the RGB there. The game may change it: <code>tex_edge_padding 2</code>
+    processes all alpha textures up to 256 pixels (<strong>Document</strong>). Whether that includes these maps is <strong>untested</strong>.</li>
+<li>A glow image with alpha: <code>IMAGES</code> copies its colours and ignores the alpha. Blender shows less glow where alpha is
+    low, and <code>BAKE</code> gives what Blender shows. A note says so. In a 16-bit image the colour is lost where alpha is 0.</li>
+<li>Images with more than 8 bits are written with 8. Images of different sizes are scaled to the largest one.</li>
+<li>A muted link counts as no link, as in Blender. <code>IMAGES</code> leaves out an input it cannot copy (box projection, nodes in
+    between, wrong Color Space) and says so; use <code>BAKE</code>.</li>
+<li>Not written: height (parallax), cube maps, the old <code>render_pass</code> layers.</li>
+</ul>
+<p>Other options (<code>--set NAME=VALUE</code>; the full list is <code>OPTIONS</code> in the module):</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>green</code></td>
+<td><code>UP</code></td>
+<td>Green above 128 leans to the top of the image (<code>UP</code>, Blender's own way) or to the bottom (<code>DOWN</code>). NewDark's text says "DX normal format (green … points up)". Most programs call the opposite "DX". <strong>Untested</strong>, so every normal map gets a note</td>
+</tr>
+<tr>
+<td><code>size</code></td>
+<td>0</td>
+<td>Size of the maps, a power of two. 0: as the images; for <code>BAKE</code> as the Base Color image</td>
+</tr>
+<tr>
+<td><code>alpha</code>, <code>uv_clamp</code>, <code>no_mipmap</code>, <code>ani_rate</code>, <code>ani_mode</code>, <code>tile_factor</code></td>
+<td>not written</td>
+<td>The flags. They go to every material of the call; from Python <code>per_material</code> sets them for one</td>
+</tr>
+</tbody>
+</table>
+<h2 id="the-bake">The bake<a class="headerlink" href="#the-bake" title="Permanent link">&para;</a></h2>
+<ul>
+<li>It uses a flat square with UV 0 to 1, not your object. A map belongs to a texture, and a texture may repeat or
+    overlap on the object. A bake on the object would lose everything outside 0 to 1.</li>
+<li>The square gets the size that the texture has on the object, because the slope of a <em>Bump</em> node depends on it.</li>
+<li>Nodes that depend on the object (Object coordinates, Ambient Occlusion, a noise without UV) can come out
+    different. The plan has a note then.</li>
+<li>Everything happens in a scene of its own with a copy of the material. Your scene, selection, mode and render engine
+    are not touched. Tested in Blender 4.5.18 and 5.3.1, headless, also from Edit Mode. With a
+    window, and with an undo between list and bake, it was tried by hand only.</li>
+<li>Blender does not respond during a bake. Time for all maps of a noise material (one PC, two Blenders at once):
+    512: 0.6 s, 1024: 2 s, 2048: 12 s. Packing without NumPy: reading an image and writing the PNG takes 0.3 to 0.7 s
+    at 1024, 1.5 to 3 s at 2048 and 5 to 11 s at 4096 (the same PC on different runs).</li>
+<li>One sample per pixel. Detail finer than a pixel of the map gets rough edges.</li>
+</ul>
+<h2 id="names">Names<a class="headerlink" href="#names" title="Permanent link">&para;</a></h2>
+<ul>
+<li>The <code>.mtl</code> belongs to a texture, not to a material: the game looks for <code>&lt;texture name&gt;.mtl</code>.</li>
+<li>The texture name is the one the <code>.bin</code> holds. <code>node_texture</code> is the export's option <em>Texture name from image</em> and must have the same value: on, the Base Color image's name; off, the material's name. The test exports a
+    <code>.bin</code> with both values and compares.</li>
+<li>The texture must be there too, in the same path of the game or a mod. If the output folder has no image with that
+    name, a note says so.</li>
+<li>Two materials with the same texture share one <code>.mtl</code>. If they need the same files, one set is written. If not, the
+    first material makes the file, the second gets an error that names the difference, and the first gets a warning. A
+    material of the <code>.blend</code> that is not part of the call gives the same warning, also if it could not have a <code>.mtl</code> of
+    its own.</li>
+<li>"The same files" means: the same <code>.mtl</code> lines, the same size of the maps, and the same images or nodes behind them.
+    For <code>BAKE</code> the node trees are compared (types, values, links), so a copied material counts as the same. An image
+    that was loaded twice (<code>wood.png.001</code>) counts as one. Not compared: how large the texture is on the objects of each material.
+    The strength of a <em>Bump</em> follows the first material.</li>
+<li>If two <code>.blend</code> files use the same texture with different settings, the last one written counts. The list and the
+    report then say "last written for material X". That is information, not a question. If both materials have the same
+    name, such as <code>Material</code>, the line is missing: we cannot tell them apart.</li>
+<li>A material name such as <code>wood.001</code> as texture name: the game ignores extensions (<strong>Document</strong>), so <code>.001</code> probably
+    does not count (<strong>Inferred</strong>) and the files are <code>wood.mtl</code> and <code>wood.png</code>. A note says so.</li>
+<li>The name in the <code>.bin</code> has at most 16 characters, with the extension. Two longer names that are equal then get a
+    number, and so do their <code>.mtl</code> files. The numbers depend on the order: plan with the materials of one model, from
+    <code>export_bin.gather_materials</code>.</li>
+<li>A material is refused if one of its maps would have the name of another material's texture (<code>wood_n</code>).</li>
+<li>The path of the maps in the <code>.mtl</code> starts at the folder <code>obj</code>. Outside an <code>obj</code> folder it is <code>obj/txt16</code>.</li>
+</ul>
+<h2 id="files-that-are-already-there">Files that are already there<a class="headerlink" href="#files-that-are-already-there" title="Permanent link">&para;</a></h2>
+<p>You may edit an <code>.mtl</code> by hand. Such a file is never replaced unless you name it. Every file we write carries a
+checksum and the texture name: in the first two lines of a <code>.mtl</code>, in a text chunk of a PNG.</p>
+<table>
+<thead>
+<tr>
+<th>State</th>
+<th>Meaning</th>
+<th><code>write()</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>NEW</code></td>
+<td>not there</td>
+<td>writes</td>
+</tr>
+<tr>
+<td><code>IDENTICAL</code></td>
+<td>the same bytes</td>
+<td>leaves it</td>
+</tr>
+<tr>
+<td><code>OURS</code></td>
+<td>we wrote it for this texture and nobody changed it</td>
+<td>replaces it</td>
+</tr>
+<tr>
+<td><code>FOREIGN</code></td>
+<td>edited by hand, from somebody else, written for another texture, the same map with another extension, a picture that a material in Blender uses, or see <a href="#export-after-an-import">Export after an import</a></td>
+<td>keeps it. If named in <code>backup</code>: renames it to <code>.bak1</code>, <code>.bak2</code> … and writes the new one</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>The decision is per file. A hand-tuned <code>.mtl</code> stays while its maps are renewed. If the kept <code>.mtl</code> does not name a
+    new map, a warning says so. The other way round too: a new <code>.mtl</code> that uses a map we did not make.</li>
+<li>A file is written completely or not at all. If a write fails, the old file is put back, the <code>.mtl</code> is not written
+    without its maps, and the other materials go on.</li>
+<li>If you copy our <code>wood.mtl</code> to <code>brick.mtl</code>, the copy is yours: exporting brick asks (<code>f.why</code>: "written for texture
+    wood"). Files from before the texture name was noted have none. They count as ours, as before.</li>
+<li>Maps have the checksum too, so a map only asks if somebody changed it.</li>
+<li><code>wood_n.dds</code> counts as <code>FOREIGN</code> for <code>wood_n.png</code>: the game takes the first extension in its list
+    (<strong>Document</strong>), so our map would be hidden.</li>
+<li>Not checked: other mod folders. An <code>.mtl</code> in a folder of lower priority than the texture is ignored (<strong>Document</strong>).</li>
+</ul>
+<h2 id="a-source-image-where-the-map-would-go">A source image where the map would go<a class="headerlink" href="#a-source-image-where-the-map-would-go" title="Permanent link">&para;</a></h2>
+<p>Your own normal map may already be <code>txt16/brick_n.png</code>. Our map has the same name. It would replace your source, and
+the next run would read our map as the source.</p>
+<ul>
+<li>A finished normal map with the right green direction is used as it is: only the <code>.mtl</code> is written (<code>IMAGES</code>).
+    It must be saved: the game reads the file, not what Blender holds.</li>
+<li>In all other cases (a roughness image <code>brick_s.png</code>, another green direction, <code>BAKE</code>) the file counts as <code>FOREIGN</code>: the
+    window asks, and a script keeps it (user decision: warn and ask, do not refuse).</li>
+<li><strong>Keep</strong> keeps all files of that material, also the <code>.mtl</code>: a new <code>.mtl</code> would not fit the old map.</li>
+<li><strong>Overwrite with backup</strong> renames the source to <code>.bak1</code>. The material in Blender still points to the old name, so it shows
+    our map after a reload, and the next export would take that as the source. The window says so.</li>
+<li>This counts for every material of the <code>.blend</code> that shows the picture (<code>used_files()</code>), and also if this export leaves the
+    picture out, for example for its Color Space.</li>
+<li>The window comes before the maps are made, so it asks for each such file. <code>write()</code> leaves a file alone whose pixels are
+    the same, whatever the answer.</li>
+</ul>
+<h2 id="import">Import<a class="headerlink" href="#import" title="Permanent link">&para;</a></h2>
+<p>The <code>.bin</code> importer looks for <code>&lt;texture name&gt;.mtl</code> in <code>txt16</code> and <code>txt</code> beside the model, first in the folder of the
+texture. Its maps must lie in these two folders as well. The import writes no file.</p>
+<table>
+<thead>
+<tr>
+<th><code>.mtl</code></th>
+<th>In Blender</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>shader map normal</code>, <code>shader normal</code></td>
+<td><em>Normal Map</em> node, <em>Strength</em></td>
+</tr>
+<tr>
+<td><code>shader specular</code></td>
+<td><em>Specular IOR Level</em>: number, or R of the map</td>
+</tr>
+<tr>
+<td><code>shader gloss</code></td>
+<td><em>Roughness</em> = 1 − gloss: number, or G</td>
+</tr>
+<tr>
+<td><code>shader environment</code></td>
+<td><em>Metallic</em>: number, or B</td>
+</tr>
+<tr>
+<td><code>shader illumination</code> with a map</td>
+<td><em>Emission Color</em> = texture × A^2.2, <em>Emission Strength</em>. The colour from the texture is <strong>inferred</strong></td>
+</tr>
+<tr>
+<td><code>force_opaque</code>, <code>force_alpha_key</code>, <code>force_full_alpha</code></td>
+<td><em>Alpha in .mtl</em></td>
+</tr>
+<tr>
+<td><code>uv_clamp</code>, <code>no_mipmap</code>, <code>ani_*</code>, <code>tile_factor</code>, <code>terrain_scale</code>, <code>edge_padding</code> and other simple flags, <code>shader height</code>, <code>shader diffuse</code>, <code>shader illumination</code> without a map</td>
+<td>Not shown. Kept in the material property <code>dark_mtl_lines</code>, and every <code>.mtl</code> export writes them again. You can edit or delete it</td>
+</tr>
+<tr>
+<td><code>render_pass</code>, <code>env_map</code>, <code>illum_map</code>, <code>shader water</code>, cube maps, unknown lines, the part that is not for HWTL</td>
+<td>Not used. The report names them</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Missing numbers are 0, NewDark's default (<strong>Document</strong>). A <code>.mtl</code> without any <code>shader</code> line leaves these inputs alone.
+    A normal map without <code>shader normal</code> therefore does not show; the report says so.</li>
+<li><strong>Lines that were missing:</strong> the material property <code>dark_mtl_absent</code> names them. An export leaves such a line out as long
+    as its value is unchanged. <code>all</code>: the file had no <code>shader</code> line.</li>
+<li><strong>Green:</strong> we write the direction as a comment (<code># green 255 = towards the top of the image</code>), because the format has
+    no place for it. The importer reads that comment. Without it, it takes <em>up</em> and the report says so. <em>Down</em> becomes
+    <em>Convention: DirectX</em> in Blender 5, and three nodes that turn green in 4.5.</li>
+<li><strong>Glow of the <code>.bin</code>:</strong> the <code>.bin</code> has its own glow value, which can differ from the map's strength (export without <em>Use
+    Emission</em>). Then the material property <code>ILLUM</code> keeps the value of the <code>.bin</code>, and the <code>.bin</code> export uses it as long as
+    the <em>Mix</em> node of the import is somewhere behind <em>Emission Color</em>. With other nodes <em>Emission Strength</em> counts. The <code>.mtl</code>
+    export takes <em>Emission Strength</em>. A <code>.mtl</code> has four digits; if both give the same four, Blender gets the number of the <code>.bin</code>.</li>
+<li><code>.ifdef HWTL</code> is true, <code>DX6</code>, <code>0</code> and settings of the game (<code>$name</code>) count as not set; the report names the last ones.
+    <code>include</code> works for files of the same folder. Text behind a <code>;</code> is a comment (<a href="../../research/newdark-hwtl/#material-files">source</a>).</li>
+<li><strong>Brackets</strong> count only after <code>render_pass</code>: in the same line, or in the next one that is no comment and no <code>.ifdef</code>. If its bracket is never closed, the rest of the file is not used, and the
+    report says so.</li>
+<li>Of a line that is there twice the last one counts; the report names the others. It names 8 unused lines, the system
+    console up to 500.</li>
+<li><strong>Import again:</strong> a map that is already loaded is read again from its file, unless you painted on it and did not save.
+    A material with maps is only used again for a <code>.bin</code> that has the same <code>.mtl</code>. Without one, or with the option off, you get
+    a material without maps.</li>
+<li><strong>Files of others:</strong> paths are only compared with the names in <code>txt16</code> and <code>txt</code>, so nothing outside can be opened, not even
+    through a link. Limits: 256 KB for a <code>.mtl</code> with all its includes, 5000 lines each, 32 includes, 4096 pixels for a map (read from its header before
+    Blender loads it). What is broken gives a line in the report.</li>
+<li>Blender cannot read PCX, GIF and CEL maps.</li>
+</ul>
+<h3 id="export-after-an-import">Export after an import<a class="headerlink" href="#export-after-an-import" title="Permanent link">&para;</a></h3>
+<p>The importer marks its nodes (<code>dark_mtl</code>). The exporter knows such maps and copies them, in <em>Copy images</em> <strong>and</strong> in <em>Bake</em>:
+same size, all four channels, also those that no line uses and the height in a normal map. If you change nodes in between or
+put another picture on one input, that input is exported as always and the other channels still come from the map. For the
+glow that means every change of the <em>Mix</em> and <em>Power</em> nodes. A <em>UV Map</em> node changes nothing
+if it names the map that is used anyway. Another UV map or a <em>Mapping</em> node does.</p>
+<p>An export into the folder where the maps lie leaves them alone and writes only the <code>.mtl</code>. If a map would have to change there
+(other green direction, another picture on one input), the window asks, as for any
+<a href="#a-source-image-where-the-map-would-go">source image</a>.</p>
+<p>It also asks if no material shows the imported map any more, because its file may be the only copy. The import marks the image
+and gives it a <em>Fake User</em> for that. To end the questions, delete the image in Blender. The protection needs the image at its place: it ends if the image is packed (then the pixels are in the
+<code>.blend</code>) or gets another path, and there is none for a map that was missing at the import.</p>
+<p><strong>A map that cannot be read:</strong> if the file behind an <em>Image Texture</em> node is gone, the material is refused and the file is
+named. <em>Bake</em> checks every node that it bakes, and both ways check the imported maps. Otherwise Cycles would bake its
+magenta. The texture itself may be missing if nothing is baked from it. Nodes behind a muted link, or a glow with <em>Emission Strength</em> 0, do not count.</p>
+<p><strong>Lines that would get lost:</strong> if the export of an imported material would drop the <code>shader map</code> lines or all <code>shader</code> lines
+of our <code>.mtl</code> in the folder, that <code>.mtl</code> counts as <code>FOREIGN</code>: the window asks, and <em>Keep</em> is the default. This happens after
+an import that did not find a map, and with <em>No maps</em>.</p>
+<p>Tested in 4.5.18 and 5.3.1 (<code>tests/blender/test_material_import.py</code>): scene, export A, import, export B gives the same <code>.mtl</code>
+lines and the same pixels, for the chest and for every line and channel the exporter writes, with both modes on both sides.</p>
+<p>What does <strong>not</strong> come back:</p>
+<table>
+<thead>
+<tr>
+<th>What</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The first two lines of a <code>.mtl</code>, the text chunk in a PNG</td>
+<td>They name the material. After an import it is called like the texture: <code>oak.png</code>, not <code>oak</code></td>
+</tr>
+<tr>
+<td>Numbers below 0.00005, and the lines or the map that only they use</td>
+<td>A <code>.mtl</code> has four digits, so they are 0. The import report names a map that no line uses</td>
+</tr>
+<tr>
+<td>Images and nodes behind the maps (<em>Bump</em>, <em>Noise</em>, separate pictures)</td>
+<td>The files hold only the result</td>
+</tr>
+<tr>
+<td>Colour of the glow</td>
+<td>A map holds one value for the glow</td>
+</tr>
+<tr>
+<td>The options <em>green</em>, <em>size</em>, <code>specular_scale</code></td>
+<td>Each export uses its own. With another <em>green</em> the map is turned, with <em>size</em> it is scaled. <code>specular_scale</code> is already in the numbers</td>
+</tr>
+</tbody>
+</table>
+<p>Files of others, in addition:</p>
+<table>
+<thead>
+<tr>
+<th>What</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Lines the report calls "not used"</td>
+<td>No place in Blender</td>
+</tr>
+<tr>
+<td>Flags inside <code>.ifdef HWTL</code> come back outside of it, so they also count without HWTL</td>
+<td>The import keeps the line, not the place</td>
+</tr>
+<tr>
+<td>Comments, order of the lines, <code>include</code>, upper case</td>
+<td>The export writes its own form</td>
+</tr>
+<tr>
+<td>Names of maps</td>
+<td>In another folder they become <code>&lt;texture&gt;_n</code> and <code>&lt;texture&gt;_s</code></td>
+</tr>
+<tr>
+<td>Metal and reflection with different numbers; incidence and blur of <code>shader environment</code></td>
+<td>Blender has one <em>Metallic</em>. The export writes 0 and 1. The report says so</td>
+</tr>
+<tr>
+<td><code>shader gloss</code> above 0.99 as a plain number</td>
+<td>The export stays below 1</td>
+</tr>
+<tr>
+<td>More than four digits behind the point</td>
+<td>The export rounds</td>
+</tr>
+<tr>
+<td>DDS, TGA, BMP, 16-bit maps</td>
+<td>Become PNG with 8 bits</td>
+</tr>
+<tr>
+<td>Maps whose size is not a power of two</td>
+<td>The export into another folder refuses the material, as for any map. Choose a <em>Map size</em></td>
+</tr>
+</tbody>
+</table>
+<h2 id="for-developers">For developers<a class="headerlink" href="#for-developers" title="Permanent link">&para;</a></h2>
+<h3 id="how-it-fits-together">How it fits together<a class="headerlink" href="#how-it-fits-together" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code>plan()   names, states, .mtl text      quick: no pixels, no bake, safe for a popup
+  recipe()        what one material needs: linked inputs, numbers, map names, size
+  state()         what lies in the folder: NEW, IDENTICAL, OURS, FOREIGN
+make()   pixels, one material per step
+  copied_maps()   IMAGES: bytes of the linked images
+  baked_maps()    BAKE: Cycles, flat square, a scene of its own
+  map_files()     channels packed, green turned, PNG with checksum
+write()  looks at the folder again, then writes. The .mtl comes last
+</code></pre></div>
+<p><code>make()</code> calls <code>recipe()</code> again and compares <code>needs()</code>: the user may have changed the material since <code>plan()</code>. That
+includes materials that only share the files of another one.</p>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Job</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>addon/dark_bin/material_files.py</code></td>
+<td>All the logic. No operator, no <code>bpy.ops</code> but the bake, no dialog text</td>
+</tr>
+<tr>
+<td><code>addon/dark_bin/material_import.py</code></td>
+<td><code>load()</code> reads a <code>.mtl</code>, <code>apply()</code> builds the nodes. <code>packed()</code> and <code>packed_normal()</code> in <code>material_files.py</code> read them back: change both together</td>
+</tr>
+<tr>
+<td><code>addon/dark_bin/material_ui.py</code></td>
+<td>The export dialog, the question before a file is replaced, progress, report</td>
+</tr>
+<tr>
+<td><code>tools/materials/write_mtl.py</code></td>
+<td>Command line for it</td>
+</tr>
+<tr>
+<td><code>tools/materials/test_package.py</code></td>
+<td>Models and questions for DromEd</td>
+</tr>
+<tr>
+<td><code>tests/blender/test_materials.py</code></td>
+<td>Its tests</td>
+</tr>
+<tr>
+<td><code>tests/blender/test_material_import.py</code></td>
+<td>Import, and the full cycle export, import, export</td>
+</tr>
+<tr>
+<td><code>tests/blender/test_material_ui.py</code>, <code>gui_material_ui.py</code></td>
+<td>Tests of the dialog, without and with a window</td>
+</tr>
+<tr>
+<td><code>tools/docs_media/make_examples.py</code>, <code>mtl_pictures.py</code></td>
+<td>The chest of the user guide and its pictures</td>
+</tr>
+</tbody>
+</table>
+<h3 id="rules-that-must-not-break">Rules that must not break<a class="headerlink" href="#rules-that-must-not-break" title="Permanent link">&para;</a></h3>
+<p>Each has a test. If you change one of these on purpose, ask the user first.</p>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Why</th>
+<th>Test (text of the <code>check</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A file that is not ours, or was edited, is never replaced without a backup</td>
+<td>Users tune <code>.mtl</code> files by hand</td>
+<td>"hand-edited .mtl: FOREIGN", "a .dds that would hide the map: FOREIGN"</td>
+</tr>
+<tr>
+<td><code>write()</code> looks at the folder again</td>
+<td>A file can be edited while the popup is open</td>
+<td>block "states, and what write() keeps"</td>
+</tr>
+<tr>
+<td>A file is whole or not there, the <code>.mtl</code> comes last</td>
+<td>A <code>.mtl</code> must not name a map that is missing</td>
+<td>block "failed writes"</td>
+</tr>
+<tr>
+<td>The user's scene, selection, mode and <code>bpy.data</code> stay as they are</td>
+<td>The export runs in the middle of their work</td>
+<td>"scene, mode, selection, node trees and bpy.data as before"</td>
+</tr>
+<tr>
+<td>The names are those of a real <code>.bin</code> export</td>
+<td>The game looks for <code>&lt;texture name&gt;.mtl</code></td>
+<td>block "the names in a real .bin"</td>
+</tr>
+<tr>
+<td>A source image of any material is never overwritten by our map without a question, and <em>Keep</em> keeps the <code>.mtl</code> with it</td>
+<td>The next run would read our map as its source</td>
+<td>blocks "a source image that lies where our map goes" and "a source is safe also where"</td>
+</tr>
+<tr>
+<td>"The same files" is only said if it is true</td>
+<td>The second material would silently get the wrong maps</td>
+<td>block "two materials with one texture"</td>
+</tr>
+<tr>
+<td>The green direction is named in the <code>.mtl</code> and noted in the report</td>
+<td>It is <strong>untested</strong></td>
+<td>"a DirectX image is turned for UP"</td>
+</tr>
+<tr>
+<td>What a user can get wrong comes back as text</td>
+<td>An exception would hide the report of the other materials</td>
+<td>checks on <code>error</code></td>
+</tr>
+<tr>
+<td>An import writes nothing and opens nothing outside <code>txt16</code> and <code>txt</code></td>
+<td><code>.mtl</code> files come from anybody</td>
+<td><code>test_material_import.py</code>, <code>test_hostile</code>, and every <code>load()</code> there</td>
+</tr>
+<tr>
+<td>Export, import, export: same <code>.mtl</code> lines, same pixels</td>
+<td>An import must not wear a model down</td>
+<td><code>test_material_import.py</code>, <code>test_cycle</code>, <code>test_chest</code></td>
+</tr>
+<tr>
+<td>The <code>.bin</code> does not depend on the option <em>Material files (.mtl)</em>. It is <strong>not</strong> the same as before the import: vertices, lights and polygons can differ, also without the option</td>
+<td>A material must not change the model</td>
+<td><code>test_cycle</code>, <code>test_glow_digits</code></td>
+</tr>
+<tr>
+<td>An imported map that the <code>.blend</code> still links at its place is never replaced without a question. It is never baked from a missing file, or left out without a note</td>
+<td>The file may be the only copy</td>
+<td><code>test_own_folder</code>, <code>test_check_import</code>, <code>test_missing</code>, <code>test_changed_nodes</code></td>
+</tr>
+<tr>
+<td>No NumPy, no other packages</td>
+<td>The module needs nothing else; only <code>tools/</code> uses NumPy</td>
+<td>none: look at the imports</td>
+</tr>
+<tr>
+<td>No claim about the game without a test in the game</td>
+<td>NewDark's text and a DromEd test already disagree once: <a href="#does-the-order-of-faces-still-matter">the order of faces</a></td>
+<td>none</td>
+</tr>
+</tbody>
+</table>
+<h3 id="change-something">Change something<a class="headerlink" href="#change-something" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Task</th>
+<th>Where</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A new flag from NewDark's <code>material-format.txt</code></td>
+<td><code>OPTIONS</code>, <code>FLAGS</code>, <code>flag_lines()</code>, the table above, block "flags and numbers" of the test</td>
+</tr>
+<tr>
+<td>Another Principled input in the specular map</td>
+<td><code>CHANNELS</code> (position = channel), <code>shader_lines()</code>, <code>values</code> in <code>recipe()</code>, the 0 to 1 direction in <code>map_files()</code></td>
+</tr>
+<tr>
+<td>A third map, for example height</td>
+<td><code>recipe()</code> (names in <code>r.maps</code>, <code>lies_at</code>, <code>taken</code> in <code>plan()</code>), <code>map_files()</code>, <code>shader_lines()</code></td>
+</tr>
+<tr>
+<td>A map with another ending than <code>_n</code> and <code>_s</code></td>
+<td>The same places; search for <code>"_n"</code> and <code>"_s"</code></td>
+</tr>
+<tr>
+<td>The wording of a note or error</td>
+<td>The module, then "If something is wrong" in the <a href="../../guide/materials/#if-something-is-wrong">user guide</a></td>
+</tr>
+</tbody>
+</table>
+<p><code>needs()</code> compares two materials with one texture by the <code>.mtl</code> text, the size, and the images or the <code>signature()</code> of
+the nodes behind the maps. If a new option changes a map but none of these, add it there.</p>
+<h3 id="what-blender-does-that-you-may-not-expect">What Blender does that you may not expect<a class="headerlink" href="#what-blender-does-that-you-may-not-expect" title="Permanent link">&para;</a></h3>
+<ul>
+<li>In Edit Mode the object's mesh has no UV data. Use <code>evaluated_get().to_mesh()</code>, as <code>uv_size()</code> does.</li>
+<li>After an undo, references to materials are dead. A plan keeps names (<code>key()</code>).</li>
+<li><code>Image.save()</code> can change the RGB where alpha is 0. So <code>png()</code> writes the bytes itself.</li>
+<li>sRGB images with more than 8 bits are linear in <code>Image.pixels</code>; 8-bit ones are not. See <code>planes()</code>.</li>
+<li><code>Image.pixels</code> starts at the bottom row, a PNG at the top row.</li>
+<li><code>Image.pixels</code> of an sRGB image with more than 8 bits is multiplied by alpha, except with <em>Channel Packed</em>.</li>
+<li>The <em>Image Texture</em> node also multiplies by alpha if its Alpha output is not linked.</li>
+<li><code>Image.scale()</code> weighs colours with alpha. <code>scaled()</code> uses an opaque copy.</li>
+<li>Cycles has no <em>Shader to RGB</em>. The importer builds that node for glow, so <code>source()</code> looks through it.</li>
+<li>A bake in another Blender version can differ in some bytes. Then the state is <code>OURS</code>, not <code>IDENTICAL</code>.</li>
+<li>A bake writes to the image of the <em>active</em> node of the material copy, and needs <code>temp_override</code> with the scene.</li>
+<li>Blender 5 has <em>Convention</em> on the Normal Map node; 4.5 does not (<code>points_down()</code>).</li>
+</ul>
+<h3 id="test-it">Test it<a class="headerlink" href="#test-it" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><span class="s2">"</span><span class="nv">$B45</span><span class="s2">"</span><span class="w"> </span>-b<span class="w"> </span>--factory-startup<span class="w"> </span>--python-exit-code<span class="w"> </span><span class="m">1</span><span class="w"> </span>--python<span class="w"> </span>tests/blender/test_materials.py
+<span class="s2">"</span><span class="nv">$B53</span><span class="s2">"</span><span class="w"> </span>-b<span class="w"> </span>--factory-startup<span class="w"> </span>--python-exit-code<span class="w"> </span><span class="m">1</span><span class="w"> </span>--python<span class="w"> </span>tests/blender/test_materials.py
+<span class="c1"># the same for tests/blender/test_material_import.py; `-- cycle`, `changed`, `text` or `files` runs one part</span>
+</code></pre></div>
+<ul>
+<li>Set <code>B45</code>, <code>B53</code> and <code>BLENDER_USER_RESOURCES</code> as in <a href="../build-and-test/#what-you-need">Build and test</a>. Run both
+    versions; they behave differently in the bake and the Normal Map node.</li>
+<li>A change that affects names, shading or <code>export_bin.py</code> also needs <code>tests/blender/test_light.py</code> and
+    <code>tests/test_regression.py</code>.</li>
+<li>Check that a new test can fail: break the code on purpose once. For pixels, use values that differ in every channel
+    and are not symmetric, or a swapped channel or a turned image goes unnoticed.</li>
+<li>The suite runs without a window. <code>gui_material_ui.py</code> clicks through popup, backup and Esc in a real one. For new
+    click positions see the skill <code>.claude/skills/blender-ui-video</code>.</li>
+<li>To see the result, render the chest again (<a href="../docs-media/">pictures</a>). <code>mtl_pictures.py</code> reads the written <code>.mtl</code>
+    files, so a wrong channel or green direction shows as wrong light.</li>
+</ul>
+<h3 id="use-it-from-python">Use it from Python<a class="headerlink" href="#use-it-from-python" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">dark_bin</span><span class="w"> </span><span class="kn">import</span> <span class="n">material_files</span> <span class="k">as</span> <span class="n">mf</span>
+
+<span class="n">p</span> <span class="o">=</span> <span class="n">mf</span><span class="o">.</span><span class="n">plan</span><span class="p">(</span><span class="n">directory</span><span class="p">,</span> <span class="n">materials</span><span class="p">,</span> <span class="n">objs</span><span class="p">,</span> <span class="n">maps</span><span class="o">=</span><span class="s2">"BAKE"</span><span class="p">,</span> <span class="n">green</span><span class="o">=</span><span class="s2">"UP"</span><span class="p">,</span>      <span class="c1"># quick: no pixels, no bake</span>
+            <span class="n">per_material</span><span class="o">=</span><span class="p">{</span><span class="s2">"Glass"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"alpha"</span><span class="p">:</span> <span class="s2">"FULL_ALPHA"</span><span class="p">}})</span>          <span class="c1"># flags for one material</span>
+<span class="n">p</span><span class="o">.</span><span class="n">error</span>                                  <span class="c1"># why nothing can be planned (folder, option), else ""</span>
+<span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">p</span><span class="o">.</span><span class="n">textures</span><span class="p">:</span>
+    <span class="n">t</span><span class="o">.</span><span class="n">material</span><span class="p">,</span> <span class="n">t</span><span class="o">.</span><span class="n">base</span><span class="p">,</span> <span class="n">t</span><span class="o">.</span><span class="n">error</span><span class="p">,</span> <span class="n">t</span><span class="o">.</span><span class="n">notes</span> <span class="c1"># error: why this material gets no files</span>
+    <span class="n">t</span><span class="o">.</span><span class="n">skipped</span>                            <span class="c1"># no files and nothing wrong: FLAGS, and no flag is set</span>
+    <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">t</span><span class="o">.</span><span class="n">files</span><span class="p">:</span>
+        <span class="n">f</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">f</span><span class="o">.</span><span class="n">state</span><span class="p">,</span> <span class="n">f</span><span class="o">.</span><span class="n">why</span><span class="p">,</span> <span class="n">f</span><span class="o">.</span><span class="n">old</span>    <span class="c1"># why: about a FOREIGN file, or who had an OURS file written; old: files in its way</span>
+
+<span class="k">for</span> <span class="n">done</span><span class="p">,</span> <span class="n">total</span><span class="p">,</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">mf</span><span class="o">.</span><span class="n">make</span><span class="p">(</span><span class="n">p</span><span class="p">):</span>     <span class="c1"># slow: one material per step</span>
+    <span class="o">...</span>                                  <span class="c1"># progress. To cancel, stop here and do not call write()</span>
+
+<span class="n">lines</span> <span class="o">=</span> <span class="n">mf</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">backup</span><span class="o">=</span><span class="p">{</span><span class="s2">"wood.mtl"</span><span class="p">})</span> <span class="c1"># report lines</span>
+</code></pre></div>
+<ul>
+<li>No <code>.bin</code> export is needed. <code>materials</code> can come from <code>export_bin.gather_materials(objs)</code>.</li>
+<li><strong>Popup:</strong> show the files of <code>plan()</code>, ask about each <code>FOREIGN</code> one (Keep / Overwrite with backup) with <code>f.why</code> and
+    <code>f.old</code>, and pass the chosen names in <code>backup</code>. <code>f.old</code> matters: naming <code>wood_s.png</code> can rename a <code>WOOD_S.DDS</code>.</li>
+<li><strong>Speed:</strong> <code>plan()</code> took 5 to 20 ms for three materials. It still reads the existing files, so call it once, not in
+    <code>draw()</code>.</li>
+<li>Before <code>make()</code> a map of ours has the state <code>OURS</code>; <code>make()</code> finds out if it is <code>IDENTICAL</code>.</li>
+<li><strong>Progress:</strong> <code>make()</code> is a generator. A modal operator can take one step per timer event. Blender does not respond
+    within a step. It yields <em>before</em> each material, so the last one is done only when the generator ends
+    (<code>StopIteration</code>): do not stop at <code>done + 1 == total</code>.</li>
+<li><strong>Cancel:</strong> drop the plan. <code>make()</code> has written nothing and leaves nothing in Blender. Do not call <code>write()</code> then: it
+    writes the materials that are already finished.</li>
+<li>Names in <code>per_material</code> that are not in <code>materials</code> are ignored.</li>
+<li><strong>Undo:</strong> a plan holds text and bytes, no Blender data. It survives an undo. A material that was changed or renamed
+    since <code>plan()</code> so that its files differ gets an error.</li>
+<li><strong>Errors:</strong> the three functions return text for everything a user can get wrong: folder, options, missing Cycles, a
+    failed bake, a full disk. Lines of <code>write()</code> start with <code>error:</code> or <code>warning:</code> if there is a problem.</li>
+<li><code>write()</code> looks at the folder again. A file edited since <code>plan()</code> is kept.</li>
+<li>To leave out a file that is <code>OURS</code>, remove it from <code>t.files</code> before <code>write()</code>.</li>
+<li>Pass the export's <code>node_texture</code> value, or the names do not match.</li>
+<li>A second material with the same needs has no files, no error, and a note. Notes that start with <code>warning:</code> belong in
+    the popup.</li>
+<li>A material with <code>FLAGS</code> and no flag has <code>skipped</code>, no error; <code>write()</code> lists it without a prefix. If another material
+    with the same texture sets a flag, that one gets a <code>warning:</code> note, because the flag applies to both.</li>
+</ul>
+<h2 id="maps-and-our-shading">Maps and our shading<a class="headerlink" href="#maps-and-our-shading" title="Permanent link">&para;</a></h2>
+<p>The <code>.bin</code> stores a light normal per face corner, chosen by the option <em>Shading</em> and the material's own setting
+(<a href="../shading/">shading</a>).</p>
+<table>
+<thead>
+<tr>
+<th>Topic</th>
+<th>Document</th>
+<th>Inferred</th>
+<th>Untested</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Light normals and normal map</td>
+<td>The map's vector is mixed with (0, 0, 1), so it is relative to the surface</td>
+<td>The base is the light normal of the <code>.bin</code>: <em>Smooth</em> gives a round and bumpy surface, <em>Flat</em> bumps on flat faces</td>
+<td>Whether HWTL uses our light normals or the face normal. <code>mt_round</code>, <code>mt_round_fl</code></td>
+</tr>
+<tr>
+<td>Our maps and <em>Shading</em></td>
+<td></td>
+<td><code>IMAGES</code> and <code>BAKE</code> never see the mesh normals. One map fits every <em>Shading</em></td>
+<td></td>
+</tr>
+<tr>
+<td>Tangents</td>
+<td></td>
+<td>The <code>.bin</code> stores none, so the engine must work them out from the UVs</td>
+<td>Mirrored and turned UVs, pieces of cut faces. <code>mt_uv</code>, <code>mt_cut</code></td>
+</tr>
+<tr>
+<td>Static light</td>
+<td>HWTL lights are only dynamic lights and AnimLights</td>
+<td>Static light stays per corner; bumps may not show in it</td>
+<td>The test's second column</td>
+</tr>
+<tr>
+<td>Unlit faces (<code>bright</code>)</td>
+<td></td>
+<td>These faces ignore light, so normal and specular maps cannot show. The plan has a note</td>
+<td>Whether HWTL lights them after all. <code>mt_bright</code></td>
+</tr>
+<tr>
+<td>Glow</td>
+<td><code>shader illumination</code> × map A</td>
+<td>The <code>.bin</code> also holds one glow value for the whole material. With a glow map and strength 1 the whole face may glow. Then export without <em>Use Emission</em></td>
+<td><code>mt_glow</code> against <code>mt_glow_map</code></td>
+</tr>
+<tr>
+<td>See-through materials (<code>.bin</code> alpha)</td>
+<td></td>
+<td>A separate value; no <code>shader</code> line changes it</td>
+<td>Highlights on glass</td>
+</tr>
+<tr>
+<td>Texture alpha</td>
+<td>Only 0 and 255: alpha test, treated as opaque, "will always render with correct z-sorting". Other values: blended. <code>force_alpha_key</code>, <code>force_full_alpha</code>, <code>force_opaque</code> choose</td>
+<td><code>force_opaque</code> makes holes solid</td>
+<td>See below</td>
+</tr>
+</tbody>
+</table>
+<h3 id="does-the-order-of-faces-still-matter">Does the order of faces still matter?<a class="headerlink" href="#does-the-order-of-faces-still-matter" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Document:</strong> <code>alpha_test_as_opaque</code> (on by default) avoids errors "where other parts or objects get incorrectly
+    drawn on top", and alpha test helps "vegetation that has a lot of intersecting polygons". That sounds like a depth
+    test inside one object.</li>
+<li><strong>DromEd test by the user (2026-12-24):</strong> faces of one object are not depth-tested against each other.</li>
+<li>These two do not fit together. The test may have used another case or renderer. <code>mt_ord_opq</code>, <code>mt_ord_key</code> and
+    <code>mt_ord_full</code> have two panels in the wrong order to settle it, with HWTL on and off.</li>
+<li>Until then keep the BSP tree with mode <em>Full</em>, also for <code>force_alpha_key</code>.</li>
+<li>Mode <em>Partial</em> orders only faces whose <em>material</em> alpha is between 0 and 1. It does not know a texture with smooth
+    alpha or <code>force_full_alpha</code>. <strong>Inferred</strong> from our code: do not use <em>Partial</em> for these.</li>
+</ul>
+<h2 id="later-bake-from-a-detailed-model">Later: bake from a detailed model<a class="headerlink" href="#later-bake-from-a-detailed-model" title="Permanent link">&para;</a></h2>
+<p>Not built. It is the one bake that depends on mesh normals. Blender bakes the difference between the detailed surface
+and the normals of the low model, so these must be the ones the <code>.bin</code> gets, not what the viewport shows:</p>
+<ol>
+<li>Copy the evaluated low model into the bake scene.</li>
+<li>Take the corner normals from <code>export_bin.get_mesh(..., shading=...)</code> (layer <code>LIGHT_LAYER</code>; <code>light_normals</code> has
+    applied <em>Shading</em> and the material's setting) and set them on the copy with <code>normals_split_custom_set</code>.</li>
+<li>Bake with <em>Selected to Active</em>, a cage distance and a margin.</li>
+</ol>
+<p>It also needs a UV map without overlaps, inside 0 to 1. The map then fits only this model and this <em>Shading</em>:
+changing <em>Shading</em> means a new bake. Corners made by a cut are interpolated by the exporter, so cuts should not
+break it (<strong>Inferred</strong>). Blender's tangents (MikkTSpace) and the engine's may differ (<strong>Untested</strong>), so do this after
+the test package has answers.</p>
+<h2 id="test-package-for-dromed">Test package for DromEd<a class="headerlink" href="#test-package-for-dromed" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code>blender<span class="w"> </span>-b<span class="w"> </span>--factory-startup<span class="w"> </span>--python-exit-code<span class="w"> </span><span class="m">1</span><span class="w"> </span>--python<span class="w"> </span>tools/materials/test_package.py<span class="w"> </span>--<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--out<span class="w"> </span>FOLDER<span class="w"> </span>--core<span class="w"> </span>PATH/core/python
+</code></pre></div>
+<p>It writes <code>FOLDER/mtl_test.zip</code>: 17 small models, their textures and a README with the steps, the questions and a
+table for the answers. The first models are controls: <code>mt_flag</code> shows whether the <code>.mtl</code> files are found at all,
+<code>mt_num</code> whether <code>shader</code> lines work on objects.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.sections", "navigation.indexes", "navigation.top", "content.code.copy"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

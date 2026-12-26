@@ -1,0 +1,1734 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Blender add-on that imports and exports Thief / DromEd object models (.bin)">
+      
+      
+      
+        <link rel="canonical" href="https://daraan.github.io/Fork-of-Nemyax-Blender-Addon-for-static-DarkEngine-models/research/viewer/">
+      
+      
+        <link rel="prev" href="../nonplanar-view/">
+      
+      
+        <link rel="next" href="../newdark-hwtl/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>H: what View.exe tells us - Dark Engine Static Model</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#h-what-viewexe-tells-us" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Dark Engine Static Model" class="md-header__button md-logo" aria-label="Dark Engine Static Model" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Dark Engine Static Model
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              H: what View.exe tells us
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/Daraan/Fork-of-Nemyax-Blender-Addon-for-static-DarkEngine-models" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Dark Engine Static Model" class="md-nav__button md-logo" aria-label="Dark Engine Static Model" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    Dark Engine Static Model
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Daraan/Fork-of-Nemyax-Blender-Addon-for-static-DarkEngine-models" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../guide/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    User guide
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2" id="__nav_2_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    User guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/materials/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Material files
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../dev/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Developers
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Developers
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dev/addon/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The add-on
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dev/bsp-core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The BSP core
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dev/build-and-test/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Build, test, package
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dev/tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Helper tools
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dev/results/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Results side by side
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dev/shading/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Shading: smooth, flat and custom normals
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dev/nonplanar/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Merging faces, n-gons and non-flat faces
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dev/material-files/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Material files (.mtl) and maps: experimental
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dev/viewer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Checking a model with View.exe
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../dev/docs-media/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How the pictures and clips were made
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Design and research
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Design and research
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../design/core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core design
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../format_structs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    .bin (LGMD) record structures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../model_ir/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Intermediate model (IR) dark-bin-ir/1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../format/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    B1: Dark Engine static model (.bin, "LGMD") — format and rendering research
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../algorithms/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    B2: Algorithms for BSP ordering of Dark Engine .bin models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../nonplanar/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    F: non-planar faces as a size optimisation (research, phase 1)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../nonplanar-view/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Round 1 of the non-planar probes in View.exe
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    H: what View.exe tells us
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    H: what View.exe tells us
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-summary" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Summary
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-what-it-is" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. What it is
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-drawing-order" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Drawing order
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-polygons-with-more-than-three-corners" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Polygons with more than three corners
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-shader" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Shader
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-transparency" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Transparency
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-joints" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. Joints
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8-side-finding-joint-number--1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8. Side finding: joint number -1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#9-which-dromed-questions-it-can-answer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9. Which DromEd questions it can answer
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#10-direct3d" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        10. Direct3D
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#11-pixel-exact-check-run-2026-12-26" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        11. Pixel-exact check (run 2026-12-26)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#12-not-checked" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12. Not checked
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../newdark-hwtl/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NewDark 1.29: the graphics upgrade, and what it means for .bin and textures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-summary" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Summary
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-what-it-is" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. What it is
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-drawing-order" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Drawing order
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-polygons-with-more-than-three-corners" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Polygons with more than three corners
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-shader" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Shader
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-transparency" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Transparency
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-joints" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. Joints
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8-side-finding-joint-number--1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8. Side finding: joint number -1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#9-which-dromed-questions-it-can-answer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9. Which DromEd questions it can answer
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#10-direct3d" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        10. Direct3D
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#11-pixel-exact-check-run-2026-12-26" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        11. Pixel-exact check (run 2026-12-26)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#12-not-checked" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        12. Not checked
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<h1 id="h-what-viewexe-tells-us">H: what View.exe tells us<a class="headerlink" href="#h-what-viewexe-tells-us" title="Permanent link">&para;</a></h1>
+<p>Date: 2026-12-25. Branch <code>research/viewer</code>. How to use the program: <a href="../../dev/viewer/">dev/viewer.md</a>.</p>
+<p><strong>Everything here is about View.exe, not NewDark.</strong> Each answer has a label:</p>
+<ul>
+<li><strong>[seen]</strong>: a picture or a run showed it.</li>
+<li><strong>[code]</strong>: read in the program, not seen running.</li>
+<li><strong>[files]</strong>: read in <code>.bin</code> files.</li>
+<li><strong>[guess]</strong>: a conclusion that is not proven.</li>
+</ul>
+<h2 id="1-summary">1. Summary<a class="headerlink" href="#1-summary" title="Permanent link">&para;</a></h2>
+<ul>
+<li>It runs on Windows 11, and it loads every <code>.bin</code> of ours that we tried.</li>
+<li>It has no depth test in its normal display. It walks the node tree exactly as <code>format.md</code> describes.</li>
+<li>It repeats all six DromEd verdicts of the user that we compared (section 3).</li>
+<li>It hides back faces by <strong>both</strong> tests: the stored plane and the corner order.</li>
+<li>Triangle fans start at the <strong>first stored corner</strong>. The textured mode it starts in does not
+    use a fan at all; after <code>[</code> (linear) it does. Details: <a href="../nonplanar-view/">nonplanar-view.md</a>.</li>
+<li>The shader (FLAT, GOURAUD, PHONG) is <strong>not</strong> in the polygon type. It is in the corner normals.</li>
+<li><code>trans</code> in the material is opacity. This agrees with our exporter.</li>
+<li>Side finding: our exporter writes joint number -1 for moving parts without a number (section 8).</li>
+</ul>
+<h2 id="2-what-it-is">2. What it is<a class="headerlink" href="#2-what-it-is" title="Permanent link">&para;</a></h2>
+<ul>
+<li>"BSP Viewer" by Looking Glass, built 1998-10-15, 32-bit, 868416 bytes, not signed. SHA-256 starts <code>6BC3FC99</code>.</li>
+<li>It contains the model library of that time, and a software renderer. A Direct3D 6 display is optional.</li>
+<li>The symbols are still in the file, so its functions could be found by name. No source was used.</li>
+<li>Command line <strong>[seen]</strong>: <code>View.exe [options] a.bin [b.bin ...]</code>. <code>-h</code> prints the help.</li>
+<li>Other options <strong>[code]</strong>: <code>-ppal.gif</code> or <code>-upal.gif</code> palette, <code>-m</code>, <code>-dd3d</code> Direct3D, <code>-cFILE</code> command file.</li>
+<li>Commands typed after <code>:</code> or read from <code>view.cfg</code> <strong>[code]</strong>: load, fov, range, model, display, alpha, sun and others.</li>
+<li>Textures <strong>[seen]</strong>: it looks beside the <code>.bin</code> and in the folder named by the variable <code>RAW</code>. If one is missing,
+    it opens a file dialog. After Cancel it draws a built-in pattern that looks like coloured noise.</li>
+<li>Texture formats <strong>[seen]</strong>: <code>.pcx</code> works. <code>.png</code> and <code>.bmp</code> do not, although the help lists <code>.bmp</code>. They give the
+    built-in pattern without a question. <code>.gif</code>, <code>.tga</code>,
+    <code>.tif</code>, <code>.lbm</code> and <code>.cel</code> are accepted by <strong>[code]</strong>.</li>
+<li>Versions: 3 and 4 load <strong>[seen]</strong>. Below 3 is rejected <strong>[code]</strong>.</li>
+</ul>
+<p>Direct3D was tried later, with the user's permission (section 10).</p>
+<h2 id="3-drawing-order">3. Drawing order<a class="headerlink" href="#3-drawing-order" title="Permanent link">&para;</a></h2>
+<ul>
+<li>Normal display: painter, no depth test <strong>[seen, code]</strong>. Reversing the order spoils the picture.</li>
+<li>Node rules <strong>[code]</strong>, the same as in <code>format.md</code>:<ul>
+<li>raw: polygons in list order.</li>
+<li>call: polygons before, called subtree, polygons after.</li>
+<li>split: polygons before, far child, near child, polygons after. "In front" means n·p + d ≥ 0.</li>
+</ul>
+</li>
+<li><code>bottles_f</code>, <code>bottles_x</code> and <code>cross_f</code> are right in normal order and wrong in reversed order <strong>[seen]</strong>.</li>
+<li>Five foreign models look right too, one of version 3, four of them with split nodes <strong>[seen]</strong>.</li>
+<li>A display with a depth buffer exists (<code>zd3d</code>) <strong>[code]</strong>. We did not run it.</li>
+</ul>
+<p>Compared with the user's DromEd verdicts:</p>
+<table>
+<thead>
+<tr>
+<th>Files</th>
+<th>DromEd</th>
+<th>View.exe</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>zwrong</code> / <code>zright</code></td>
+<td>wrong / right</td>
+<td>the same</td>
+</tr>
+<tr>
+<td><code>feat</code> v6 / v7</td>
+<td>flap painted over card / right</td>
+<td>the same</td>
+</tr>
+<tr>
+<td><code>shrub_u</code> / <code>shrub_s</code></td>
+<td>wrong / right</td>
+<td>the same</td>
+</tr>
+<tr>
+<td><code>mixedvg_p</code> / <code>mixedvg_f</code></td>
+<td>wrong / right</td>
+<td>the same</td>
+</tr>
+<tr>
+<td><code>banners_p</code> / <code>banners_f</code></td>
+<td>lamp always on top / no complaint</td>
+<td>the same: in <code>_p</code> a banner covers the nearer post, seen from the post's side</td>
+</tr>
+<tr>
+<td><code>doors_f</code> v7e</td>
+<td>frame painted over the open leaf, seen from below</td>
+<td>the same, at 45° and 90°</td>
+</tr>
+<tr>
+<td><code>doors_f</code>, <code>doors_bf</code> from <code>dark_bin_doors_fix.zip</code></td>
+<td>no verdict yet</td>
+<td>right at 0°, 45° and 90° (<code>_bf</code> also at -90°), 4 views each</td>
+</tr>
+</tbody>
+</table>
+<h2 id="4-polygons-with-more-than-three-corners">4. Polygons with more than three corners<a class="headerlink" href="#4-polygons-with-more-than-three-corners" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Back faces [seen]:</strong> <code>np_cull</code> shows only the pieces where the stored plane <em>and</em> the corner order face the eye.</li>
+<li><strong>Folded polygons [seen]:</strong> <code>np_fold</code> at 100°: the merged polygons vanish as a whole when the stored plane turns away.</li>
+<li><strong>Fan [seen]:</strong> <code>np_crown</code> in solid mode: only piece 1 is right. The fan starts at the first stored corner.</li>
+<li><strong>Textured mode [seen]:</strong> no piece of <code>np_crown</code> is right. The outline is filled as if it were convex.
+    After <code>[</code> (linear textures) it is a fan like in solid mode.</li>
+<li><strong>Direct3D [seen]:</strong> <code>np_cull</code> hides the same pieces as the software display (front and back view), and
+    <code>np_crown</code> has the same shapes. So: both tests, and a fan from the first stored corner.</li>
+<li><strong>Corner limit [seen]:</strong> 32 corners work until the screen edge cuts the polygon: that adds corners.
+    Every size we tried from 33 to 128 crashes the filled modes. Wireframe still draws 64.</li>
+<li><strong>Merged round shapes [seen]:</strong> <code>np_ball_m</code> has gaps in its outline in textured mode. <code>np_cyl_m</code> looks fine.</li>
+</ul>
+<p>For the non-planar plan: this program is one more reason to keep faces planar and convex. It does not
+decide what NewDark does.</p>
+<h2 id="5-shader">5. Shader<a class="headerlink" href="#5-shader" title="Permanent link">&para;</a></h2>
+<p>Question: where does a <code>.bin</code> store FLAT, GOURAUD or PHONG?</p>
+<ul>
+<li><strong>[code]</strong> The program only asks whether the type has a light bit (<code>type &amp; 0x18</code>). If so, it lights each
+    corner by that corner's own normal. If not, the polygon is unlit.</li>
+<li><strong>[seen]</strong> <code>0x1B</code>, <code>0x13</code> and <code>0x0B</code> look the same. <code>0x03</code> is unlit. A ball of type <code>0x1B</code> with face normals
+    in its corners looks flat.</li>
+<li><strong>[files]</strong> 441 public fan-mission models have 64941 polygons. All are <code>0x1B</code>, except 30 of <code>0x59</code> (no texture).</li>
+<li><strong>[files]</strong> 17 materials there have a face normal in every corner, so they are flat. Their type is still
+    <code>0x1B</code>. 214 materials are smooth and 149 are partly smooth.</li>
+<li><strong>[files]</strong> About 20 models came with their source. All use PHONG and have shared corner normals.</li>
+</ul>
+<p>Conclusion:</p>
+<ul>
+<li>FLAT is written as face normals in the corners <strong>[guess, strong]</strong>. No source file with FLAT was there to prove it.</li>
+<li>GOURAUD and PHONG share corner normals. We found nothing in the file that tells them apart <strong>[guess]</strong>.
+    An importer cannot restore that choice. A flat or smooth guess from the normals is possible.</li>
+</ul>
+<p>How the light is computed (2026-12-26):</p>
+<ul>
+<li><strong>[code]</strong> One directional light, fixed in the world. Corner brightness = ambient + diffuse * max(0, normal . light).
+    Both are 0.5 at start. Key <code>1</code> moves 0.1 to diffuse, <code>2</code> moves it back. No highlights.</li>
+<li><strong>[seen, code]</strong> The brightness is blended across the face (Gouraud). There are 16 steps from black to the
+    texture colour, in a 256-colour palette. So gentle gradients show bands.</li>
+<li><strong>[seen]</strong> Flat, smooth, sharp-edged and custom normals from Blender all look different
+    (<code>tools/viewer/normals_demo.py</code>).</li>
+</ul>
+<p>Textures and slots (2026-12-26):</p>
+<ul>
+<li><strong>[code, seen]</strong> A textured face holds a slot number (<code>data</code>, u16). View.exe fills its texture table only from
+    material records, by each record's slot byte. It reads the table without a check: drawing a face with a slot
+    that no record has crashes it (<code>_r3_use_g2</code>, read of address 0, called from <code>_md_render_pgon</code>). The extra
+    material byte after the face's UVs does not matter.</li>
+<li><strong>[code, seen]</strong> It stops reading texture records at the first record that is not a texture (type byte not 0).
+    A texture record behind it is not loaded. Our writer writes type 0 only.</li>
+<li><strong>[files]</strong> <code>writer.build_bin</code> passes a material number that is not in the material list through, without an
+    error. <code>tools/nonplanar/solids.py</code> gives cylinder and barrel caps material 1, and <code>merge_report.solid</code> lists one
+    material, so those two solids crash. The add-on export did not produce such a face in any file tried, also not
+    for a mesh without a material.</li>
+<li>Not known: what NewDark does with such a face.</li>
+</ul>
+<h2 id="6-transparency">6. Transparency<a class="headerlink" href="#6-transparency" title="Permanent link">&para;</a></h2>
+<ul>
+<li>The software display draws glass opaque <strong>[seen]</strong>.</li>
+<li>The Direct3D code uses <code>trans</code> as opacity, and blends only if <code>trans</code> is above 0 <strong>[code]</strong>. So 0 means
+    "not translucent".</li>
+<li>openDarkEngine uses 1 - <code>trans</code> instead. The original code supports our exporter.</li>
+<li><code>trans</code> and <code>illum</code> are read only from version 4 files, and only when the header flags say so <strong>[code]</strong>.</li>
+</ul>
+<h2 id="7-joints">7. Joints<a class="headerlink" href="#7-joints" title="Permanent link">&para;</a></h2>
+<ul>
+<li>Rotation turns the part around its local x axis. Slide moves it along that axis <strong>[code; turning also seen]</strong>.</li>
+<li>A positive angle turns by the right-hand rule: with the axis along +x, the top (+z) moves towards -y <strong>[seen]</strong>.
+    This is the axis our design assumes. Whether NewDark turns the same way is still open.</li>
+<li>The leaves of <code>twin_doors</code> therefore fold down around their lower edge, like a drawbridge. The test model
+    has its x axis lying flat. For a normal door the part's own x axis must point up, along the hinge.</li>
+<li><code>subjoint_f</code>: joints 1 to 6 each follow their own value <strong>[seen]</strong>.</li>
+</ul>
+<h2 id="8-side-finding-joint-number--1">8. Side finding: joint number -1<a class="headerlink" href="#8-side-finding-joint-number--1" title="Permanent link">&para;</a></h2>
+<ul>
+<li><code>export_bin.py</code> writes joint -1 for a moving child without a number in its name. <code>testmodel.py</code> does the same.
+    The leaves of <code>twin_doors</code> and of all <code>doors_*</code> files are such children.</li>
+<li>View.exe uses the number as an index without a check. It reads the slot before its table of joint values.
+    Both leaves share that slot, and at start it held a leftover value of about 74° <strong>[seen]</strong>. The doors
+    therefore look open while joints are off.</li>
+<li>The doors were open in the user's DromEd test too. Either the user opened them, or the cause is the same
+    <strong>[guess]</strong>.</li>
+<li>To settle it: export the doors with numbers (<code>@s01...</code>, <code>@s02...</code>) and look again in DromEd. If they are
+    then shut at rest, the exporter should give a number or warn.</li>
+</ul>
+<h2 id="9-which-dromed-questions-it-can-answer">9. Which DromEd questions it can answer<a class="headerlink" href="#9-which-dromed-questions-it-can-answer" title="Permanent link">&para;</a></h2>
+<p>It can check in advance:</p>
+<ul>
+<li>order mistakes in lists, split nodes, calls and child parts, also with moving joints</li>
+<li>whether the original loader accepts a file</li>
+<li>flat, smooth and unlit shading</li>
+</ul>
+<p>It cannot decide for NewDark:</p>
+<ul>
+<li>the back-face rule, the fan start and concave outlines (<code>np_cull</code>, <code>np_fold</code>, <code>np_fan</code>, <code>np_crown</code>)</li>
+<li>the corner limit (<code>np_ngon*</code>)</li>
+<li>translucency, texture alpha and clipping</li>
+<li>which way a positive joint value turns a door in the game</li>
+<li>anything about NewDark's hardware renderer, including a depth test (what its documents
+    say: <a href="../newdark-hwtl/">newdark-hwtl.md</a>)</li>
+</ul>
+<p>Its answers to the first two groups are a good first guess, because NewDark comes from the same code base.
+The DromEd probes stay necessary.</p>
+<h2 id="10-direct3d">10. Direct3D<a class="headerlink" href="#10-direct3d" title="Permanent link">&para;</a></h2>
+<p>Run on 2026-12-26, then stopped at the user's request: the display takes over the whole screen and interrupts
+work. <strong>Not worth repeating.</strong> It gave no new answer, and it is not NewDark's renderer.</p>
+<ul>
+<li><strong>Start [seen]:</strong> <code>-dd3d</code> gives 640x480. It needs about 4 seconds. The desktop came back after every run,
+    also after crashes.</li>
+<li><strong>Resolution [seen]:</strong> a command file with <code>res 800 600</code> and then <code>display d3d 0</code>, without <code>-dd3d</code>, gave
+    800x600 in 3 of 4 starts. The fourth stopped with "Failed to load device texture from sysmem texture".
+    1024x768 and 1600x1200 crashed or quit. So did the <code>r</code> key.</li>
+<li><strong>Unstable [seen]:</strong> some starts show an "Assertion Failed" box about texture memory. Cancel ignores it.</li>
+<li><strong>Textures [seen, one file]:</strong> textured mode drew our placeholder textures black. Solid mode works.</li>
+<li><strong>Screenshot [seen]:</strong> the <code>P</code> key writes <code>viewNNN.pcx</code>, also in Direct3D.</li>
+</ul>
+<h2 id="11-pixel-exact-check-run-2026-12-26">11. Pixel-exact check (run 2026-12-26)<a class="headerlink" href="#11-pixel-exact-check-run-2026-12-26" title="Permanent link">&para;</a></h2>
+<p><code>tools/viewer/check.py</code> compares solid-mode pictures with its own depth-correct rendering.</p>
+<ul>
+<li><strong>[code]</strong> In solid mode a polygon's colour comes from the low byte of its record's address.</li>
+<li><strong>[seen]</strong> In the script's 480x478 crop the projection has focal length 320 and centre 239.5 / 238.5.
+    Where the order is right, the rendering matches the viewer up to single edge pixels.</li>
+<li><strong>[seen]</strong> On closed models with warped polygons, the stored-plane test leaves holes.</li>
+<li>The rendering draws every fan triangle. It does not model the culling by corner order.</li>
+<li><strong>[seen]</strong> A polygon can have any palette colour, the background's too. So the script takes every view
+    with two background colours and counts what changes between them as background.</li>
+</ul>
+<h2 id="12-not-checked">12. Not checked<a class="headerlink" href="#12-not-checked" title="Permanent link">&para;</a></h2>
+<ul>
+<li>In Direct3D: depth buffer (<code>zd3d</code>), corner limit, translucency.</li>
+<li><code>.cmp</code> files, slide joints in a picture.</li>
+<li>Drag and drop itself. A start with a full path from another folder worked, which should be the same.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.sections", "navigation.indexes", "navigation.top", "content.code.copy"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
