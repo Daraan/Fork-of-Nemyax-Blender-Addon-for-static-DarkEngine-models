@@ -108,9 +108,11 @@ How the light is computed (2026-12-26):
 Textures and slots (2026-12-26):
 
 - **[code, seen]** A textured face holds a slot number (`data`, u16). View.exe fills its texture table only from
-  material records, by each record's slot byte. It reads the table without a check: a face with a slot that no
-  record has crashes it (`_r3_use_g2`, read of address 0, called from `_md_render_pgon`). The extra material byte
-  after the face's UVs does not matter.
+  material records, by each record's slot byte. It reads the table without a check: drawing a face with a slot
+  that no record has crashes it (`_r3_use_g2`, read of address 0, called from `_md_render_pgon`). The extra
+  material byte after the face's UVs does not matter.
+- **[code, seen]** It stops reading texture records at the first record that is not a texture (type byte not 0).
+  A texture record behind it is not loaded. Our writer writes type 0 only.
 - **[files]** `writer.build_bin` passes a material number that is not in the material list through, without an
   error. `tools/nonplanar/solids.py` gives cylinder and barrel caps material 1, and `merge_report.solid` lists one
   material, so those two solids crash. The add-on export did not produce such a face in any file tried, also not

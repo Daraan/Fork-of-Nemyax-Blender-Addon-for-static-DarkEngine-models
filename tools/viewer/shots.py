@@ -17,6 +17,7 @@ import colorsys
 import ctypes
 import ctypes.wintypes as wt
 import hashlib
+import itertools
 import math
 import os
 import shutil
@@ -49,7 +50,8 @@ LINE = b"\xff\0\xff"
 
 def missing_slots(model):
     """Texture slots that textured faces name and no material record has. View.exe crashes when it draws one."""
-    records = {material[2] for material in model["materials"] if material[1] == 0}
+    # View.exe stops reading texture records at the first record of another type
+    records = {material[2] for material in itertools.takewhile(lambda m: m[1] == 0, model["materials"])}
     return sorted({p["data"] for p in model["polygons"] if p["type"] & 0xE7 == 3} - records)
 
 
