@@ -312,7 +312,7 @@ lines = mf.write(p)
 check(get(d, "wood.mtl") == edited and get(d, "wood_s.png") == p.textures[0].files[0].data != old_map
       and "kept wood.mtl" in lines[1] and len(lines) == 2, f".mtl edited after plan: kept, our map renewed. {lines}")
 f = one(m, d).files[-1]
-check((f.state, f.why) == ("FOREIGN", "edited, or not ours"), "hand-edited .mtl: FOREIGN")
+check((f.state, f.why) == ("FOREIGN", "changed by hand, or not made by this add-on"), "hand-edited .mtl: FOREIGN")
 put(d, "wood.mtl.bak1", b"older")
 mf.write(p, backup=["wood.mtl"])
 check(get(d, "wood.mtl.bak2") == edited and get(d, "wood.mtl.bak1") == b"older" and b"tile_factor 2" in get(d, "wood.mtl"),
@@ -508,7 +508,7 @@ check("shader gloss 0.5 0" in body(one(mute)), "muted link: the number counts, a
 boxed = Mat("Box", "box.png")
 boxed.image("Roughness", image("bx", [[(9,) * 3] * 4] * 4)).projection = "BOX"
 t = one(boxed)
-check([f.name for f in t.files] == ["box.mtl"] and "needs BAKE" in t.notes[0], f"box projection: left out. {t.notes}")
+check([f.name for f in t.files] == ["box.mtl"] and "Set Maps to Bake" in t.notes[0], f"box projection: left out. {t.notes}")
 
 # the folder in the .mtl, from a relative path
 d = folder("obj", "txt")
@@ -666,7 +666,7 @@ check("Cycles" in p.textures[0].error and snapshot_data() == state, f"Cycles swi
 addon_utils.enable("cycles")
 noise = Mat("Noise", "noise.png")
 noise.links.new(noise.node("TexNoise").outputs[0], noise.bsdf.inputs["Roughness"])
-check("flat square" in one(noise, maps="BAKE").notes[0] and "needs BAKE" in one(noise).notes[0],
+check("flat square" in one(noise, maps="BAKE").notes[0] and "Set Maps to Bake" in one(noise).notes[0],
       "procedural texture: BAKE notes the flat square, IMAGES leaves it out")
 glow = Mat("Imported", "glow.png").set(Emission_Strength=1.0)  # as the importer builds a plain glow
 em, conv = glow.node("Emission", Strength=0.5), glow.node("ShaderToRGB")

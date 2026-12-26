@@ -6,6 +6,7 @@ Called from a script, it runs at once and keeps every file that is not ours. See
 """
 
 import itertools
+import os
 import textwrap
 import traceback
 
@@ -45,19 +46,53 @@ def warnings(p):
     return [f"{t.material}: {n[len('warning: '):]}" for t in p.textures for n in t.notes if n.startswith("warning: ")]
 
 
+def plural(n, word):
+    return f"{n} {word}{'s' * (n != 1)}"
+
+
+def sentence(p, lines, notes):
+    """(level, the one line for the status bar and the top of the panel). Left-out inputs count as a
+    warning there, but stay notes in the list (no popup for them)."""
+    wrote = [ln.split(": written")[0] for ln in lines if ": written" in ln and not ln.startswith(("error: ", "warning: "))]
+    mtl = sum(n.endswith(".mtl") for n in wrote)
+    folder = os.path.basename(os.path.normpath(p.directory)) or p.directory
+    if wrote:
+        text = f"Wrote {plural(mtl, '.mtl file')} and {plural(len(wrote) - mtl, 'map')} to {folder}"
+    elif lines and all(ln.endswith(": already up to date") for ln in lines):
+        text = f"Material files in {folder} already up to date"
+    else:
+        text = "No material file written"
+    left = sum(" left out: " in n for t in p.textures for n in t.notes)
+    errors = sum(ln.startswith("error: ") for ln in lines + notes)
+    warned = sum(ln.startswith("warning: ") for ln in lines + notes)
+    text += ((f", {plural(left, 'input')} left out" if left else "")
+             + (f", {plural(errors, 'error')}" if errors else "") + (f", {plural(warned, 'warning')}" if warned else "") + ".")
+    return ('WARNING' if left or errors or warned else 'INFO'), text
+
+
 def finish(op, p, backup):
     """write() and report; returns the operator result."""
     lines = mf.write(p, backup)
-    notes = [f"warning: {t.material}: {n[len('warning: '):]}" if n.startswith("warning: ") else f"note: {t.material}: {n}"
-             for t in p.textures for n in t.notes]
-    lines = ["Material files (experimental) in " + p.directory] + lines + notes
-    REPORT[:] = lines
-    for line in lines:
+    who = {}  # note: materials. The same note (green, scaled maps ...) once per export
+    for t in p.textures:
+        for n in t.notes:
+            if t.material not in who.setdefault(n, []):
+                who[n].append(t.material)
+    notes = [f"warning: {', '.join(ms)}: {n[len('warning: '):]}" if n.startswith("warning: ") else f"note: {', '.join(ms)}: {n}"
+             for n, ms in who.items()]
+    level, head = sentence(p, lines, notes)
+    REPORT[:] = [head, "Material files (experimental) in " + p.directory] + lines + notes
+    for line in REPORT:
         print("[dark_bin]", line)
-    problems = [ln for ln in lines if ln.startswith(("error: ", "warning: "))]
     # WARNING, not ERROR: the other materials were written, and ERROR raises in a script call
-    op.report({'WARNING'} if problems else {'INFO'}, "\n".join(problems or lines))
+    op.report({level}, head + export_bin.DETAILS)
     return {'FINISHED'}
+
+
+NONE_ON = {"selected": "the selected objects. Check Materials of, or add a material",
+           "visible": "the visible objects. Check Materials of, or add a material",
+           "collection": "the objects of the active collection. Check Materials of, or add a material",
+           "all": "any object. Add a material"}
 
 
 CHOICES = (("KEEP", "Keep", "Leave the file as it is"),
@@ -75,10 +110,12 @@ class ExportDarkMtl(bpy.types.Operator):
     '''Write NewDark material files (.mtl) and maps for the materials, without a .bin. Experimental'''
     bl_idname = "export_scene.dark_mtl"
     bl_label = "Write material files"
+    bl_options = {'PRESET'}
 
-    directory: StringProperty(subtype='DIR_PATH')
-    filter_folder: BoolProperty(default=True, options={'HIDDEN'})
-    ask: BoolProperty(default=False, options={'HIDDEN', 'SKIP_SAVE'})  # set by invoke: popup and progress
+    # SKIP_PRESET: a preset holds the options only; it must not switch off the popup (ask)
+    directory: StringProperty(subtype='DIR_PATH', options={'SKIP_PRESET'})
+    filter_folder: BoolProperty(default=True, options={'HIDDEN', 'SKIP_PRESET'})
+    ask: BoolProperty(default=False, options={'HIDDEN', 'SKIP_SAVE', 'SKIP_PRESET'})  # set by invoke: popup and progress
     maps: EnumProperty(
         name="Maps",
         items=(("FLAGS", "No maps", "Only the alpha setting of each material (Material > Dark BIN)"),
@@ -87,13 +124,13 @@ class ExportDarkMtl(bpy.types.Operator):
         default="IMAGES",
         description="What goes beside the .mtl files")
     green: EnumProperty(
-        name="Normal map green",
-        items=(("UP", "Up (Blender)", "Green leans to the image's top, as in Blender"),
-               ("DOWN", "Down", "Green leans to the image's bottom")),
+        name="Bump direction",
+        items=(("UP", "As in Blender", "Normal map green leans to the image's top, as in Blender"),
+               ("DOWN", "Inverted", "Normal map green leans to the image's bottom")),
         default="UP",
-        description="Which way normal maps lean. Not checked in the game")
+        description="Which way the normal maps' bumps point. Which way the game needs is not tested")
     node_texture: BoolProperty(
-        name="Use image instead of material name",
+        name="Texture name from image",
         default=True,
         description="As in the .bin export; must match it, or the names differ")
     export_filter: EnumProperty(
@@ -141,14 +178,15 @@ class ExportDarkMtl(bpy.types.Operator):
         if not any(t.files for t in p.textures) and not any(t.error for t in p.textures):
             every_skipped = p.textures and all(t.skipped for t in p.textures)
             self.report({'WARNING'}, "No maps: set Alpha in .mtl on a material (Material > Dark BIN)"
-                        if every_skipped else "No materials to write")
+                        if every_skipped else f"No materials found on {NONE_ON[self.export_filter]}."
+                        if not p.textures else "No material files to write")
             return {'CANCELLED'}
         if not self.ask:  # script: no questions, files that are not ours are kept
             for _ in mf.make(p):
                 pass
             return finish(self, p, ())
         job = str(next(JOBS))
-        PENDING[job] = {"plan": p, "backup": set()}
+        PENDING[job] = {"plan": p, "backup": set(), "maps": self.maps}
         # the popup and the modal run take over; this operator is done
         if foreign(p) or warnings(p):
             bpy.ops.dark_bin.mtl_confirm('INVOKE_DEFAULT', job=job)
@@ -191,7 +229,7 @@ class DARKBIN_OT_mtl_confirm(bpy.types.Operator):
                 col.label(text=part, icon='ERROR' if not i else 'BLANK1')
         if len(self.files) > MANY:
             names = ", ".join(i.name for i in self.files)
-            col.label(text=f"{len(self.files)} files were not written by us, or were changed:")
+            col.label(text=f"{len(self.files)} files are already there, changed by hand or not made by this add-on:")
             for part in textwrap.wrap(names, 75, max_lines=3, placeholder=" ..."):
                 col.label(text=part, icon='BLANK1')
             row = col.row()
@@ -199,13 +237,16 @@ class DARKBIN_OT_mtl_confirm(bpy.types.Operator):
             row.prop_enum(self, "choice", "KEEP")
             row.prop_enum(self, "choice", "BACKUP")
         elif self.files:
-            col.label(text="These files were not written by us, or were changed:")
+            col.label(text=("This file is" if len(self.files) == 1 else "These files are")
+                      + " already there, changed by hand or not made by this add-on:")
         for item in self.files if len(self.files) <= MANY else ():
             row = col.row()
             row.label(text=item.name)
-            row.prop_enum(item, "choice", "KEEP")
+            row.prop_enum(item, "choice", "KEEP", text=f"Keep ({item.name} is not updated)" if len(self.files) == 1
+                          else "Keep")
             row.prop_enum(item, "choice", "BACKUP")  # expand=True loses the labels in a popup
-            why = item.why + (f" (replaces {item.old})" if item.old and item.old != item.name else "")
+            why = ("" if item.why == mf.CHANGED_BY_HAND else item.why) + (
+                f" (replaces {item.old})" if item.old and item.old != item.name else "")
             for part in textwrap.wrap(why, 80):
                 col.label(text=part, icon='BLANK1')
         col.label(text="OK writes the new files and those set to Overwrite. Cancel writes nothing.")
@@ -222,8 +263,8 @@ class DARKBIN_OT_mtl_confirm(bpy.types.Operator):
 
     def cancel(self, context):
         PENDING.pop(self.job, None)
-        # a report made here never reaches the Info editor (both versions): the console only
-        print("[dark_bin] Material files: cancelled, nothing written")
+        print("[dark_bin]", CANCEL_TEXT)
+        bpy.app.timers.register(say_cancelled, first_interval=0.01)
 
 
 class DARKBIN_OT_mtl_run(bpy.types.Operator):
@@ -238,7 +279,7 @@ class DARKBIN_OT_mtl_run(bpy.types.Operator):
         job = PENDING.get(self.job)
         if job is None:
             return {'CANCELLED'}
-        self.plan, self.backup = job["plan"], job["backup"]
+        self.plan, self.backup, self.maps = job["plan"], job["backup"], job.get("maps")
         self.steps = mf.make(self.plan)
         wm = context.window_manager
         self.timer = wm.event_timer_add(0.05, window=context.window)
@@ -249,7 +290,8 @@ class DARKBIN_OT_mtl_run(bpy.types.Operator):
     def modal(self, context, event):
         if event.type == 'ESC':
             self.end(context)
-            self.report({'INFO'}, "Material files: cancelled, nothing written")
+            REPORT[:] = [CANCEL_TEXT]
+            self.report({'INFO'}, CANCEL_TEXT)
             return {'CANCELLED'}
         if event.type != 'TIMER':
             return {'RUNNING_MODAL'}  # input waits: every Esc is ours, nothing else starts meanwhile
@@ -265,7 +307,8 @@ class DARKBIN_OT_mtl_run(bpy.types.Operator):
                                    " Details in the console")
             return {'CANCELLED'}
         context.window_manager.progress_update(done)
-        context.workspace.status_text_set(f"Material files: {name} ({done + 1}/{total}). Esc cancels")
+        doing = {"BAKE": "Baking", "IMAGES": "Copying images:"}.get(self.maps, "Material files:")
+        context.workspace.status_text_set(f"{doing} {name} ({done + 1}/{total}). Esc cancels after this material")
         return {'RUNNING_MODAL'}
 
     def cancel(self, context):  # Blender ends the run, e.g. a file is loaded
@@ -280,6 +323,23 @@ class DARKBIN_OT_mtl_run(bpy.types.Operator):
         context.window_manager.progress_end()
         if context.workspace:
             context.workspace.status_text_set(None)
+
+
+CANCEL_TEXT = "Material files: cancelled, nothing written"
+
+
+def status(text):
+    """Status text in every window; None clears it."""
+    for w in bpy.context.window_manager.windows:
+        with bpy.context.temp_override(window=w):
+            w.workspace.status_text_set(text)
+
+
+def say_cancelled():
+    # a report from a popup's cancel(), or from an operator a timer calls, never reaches the window
+    REPORT[:] = [CANCEL_TEXT]
+    status(CANCEL_TEXT)
+    bpy.app.timers.register(lambda: status(None) if not PENDING else None, first_interval=5.0)
 
 
 def menu_func(self, context):

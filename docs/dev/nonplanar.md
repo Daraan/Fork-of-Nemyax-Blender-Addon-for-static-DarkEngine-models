@@ -7,7 +7,7 @@ State 2026-12-26. Numbers are from our own tools, not the game.
 
 ## Export option "Merge faces"
 
-In the export dialog, with the sort *BSP tree (darkbsp)*. Values: *Off* (default), *Flat*, *Folded*.
+In the export dialog, with the draw order *Automatic (BSP tree)*. Values: *Off* (default), *Flat*, *Folded*.
 
 *Flat* merges faces of one object part into one face if all of this holds:
 
@@ -72,7 +72,8 @@ Face numbers in warnings are still those of the faces before merging. *Select fa
 
 ## What Flat saves
 
-`tools/nonplanar/merge_report.py --tree`, strategy auto. File size in bytes.
+`tools/nonplanar/merge_report.py --tree`, strategy auto, without Blender. File size in bytes; an export from Blender can
+differ by some bytes.
 
 | Model | Faces | Faces after merging | File without | File with |
 |---|---|---|---|---|
@@ -154,8 +155,9 @@ Our painter simulation, 60 views per model. Not an engine.
   pixel too many. No change in the order.
 - View.exe, model cut by the screen edge: folded polygons change shape. The cylinder lost 1.1 % of its pixels, the
   rock 0.01 %.
-- NewDark: not known. DromEd checks needed first: `np_cull` and `np_crown` from the DromEd note, and a textured
-  folded face (is the texture mapped per triangle?).
+- NewDark: not known. DromEd checks needed first: the test models `np_cull` and `np_crown` (from
+  `tools/nonplanar/probes.py`, questions in `probes_readme.txt`), and a textured folded face (is the texture mapped
+  per triangle?).
 - The order checker gives the same verdict for a folded file, taken as triangles, as for the plain file (8 solids
   and 19 models).
 - A smaller *Fold angle* gives fewer and smaller holes and saves less.
@@ -195,5 +197,6 @@ What View.exe showed. View.exe is the 1998 viewer, **not NewDark**.
 
 - The textured start mode of View.exe fills a face without triangles; folded faces are wrong there.
 - If NewDark does the same, folded merging either accepts small jumps at the screen edge or is dropped.
-- The checks `np_cull` and `np_crown` in the DromEd note come first.
+- The checks with the test models `np_cull` and `np_crown` (from `tools/nonplanar/probes.py`, questions in
+  `probes_readme.txt`) come first.
 - The corner limit also matters without merging: the exporter writes the user's own faces with up to 255 corners.

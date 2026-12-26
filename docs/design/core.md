@@ -533,6 +533,8 @@ Session D must be able to build the wrapper before the core exists.
 
 ## 4. Crate layout, tests, fuzzing
 
+The code is laid out differently today: see [the core page](../dev/bsp-core.md#where-to-look-in-the-code).
+
 ```
 core/                       cargo workspace
   Cargo.toml
@@ -1523,7 +1525,7 @@ milestones. The stock-file half of M7 waits for the user's files and does not bl
 | 1 | Stock Thief 2 `.bin` files? | Can be provided later. They stay outside the repository; tools take a path. | 6.4 step 3, M7 |
 | 2 | DromEd probes? | Possible later. | 6.4 step 4 (probe list) |
 | 3 | NewDark only? | Yes. The software renderer is out of scope. `full` stays the default until the z-buffer is confirmed, then `partial`. | header, section 2, 3.2 `DEFAULT_MODE`, 5.4 |
-| 4 | Search time during export? | One to two minutes on large models is acceptable. Default 5 s stays; up to 120000 ms allowed. | 3.2, 5.3 |
+| 4 | Search time during export? | One to two minutes on large models is acceptable. Default 5 s stays; up to 120000 ms allowed. Replaced on 2026-12-26 by a counted work limit; there is no time limit by default (5.3). | 3.2, 5.3 |
 | 5 | Non-convex / non-planar faces? | Assume flat, planar, convex faces. The core only reports; the wrapper may repair cheaply, with an opt-out. | 3.4 |
 | 6 | Coplanar pre-merge? | Stays with the user in Blender. Out of the first version. | 5.3, risk 6 |
 | 7 | What to optimise? | A simple BSP, optimised for the final file size: fewest new faces from cuts first, then fewer splits, then balance. | 5.2 cost model, 5.3 objective and `greedy`, M3 to M5 |

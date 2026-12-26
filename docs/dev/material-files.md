@@ -80,8 +80,7 @@ Other options (`--set NAME=VALUE`; the full list is `OPTIONS` in the module):
 ## Names
 
 - The `.mtl` belongs to a texture, not to a material: the game looks for `<texture name>.mtl`.
-- The texture name is the one the `.bin` holds. `node_texture` is the export's option *Use image instead of material
-  name* and must have the same value: on, the Base Color image's name; off, the material's name. The test exports a
+- The texture name is the one the `.bin` holds. `node_texture` is the export's option *Texture name from image* and must have the same value: on, the Base Color image's name; off, the material's name. The test exports a
   `.bin` with both values and compares.
 - The texture must be there too, in the same path of the game or a mod. If the output folder has no image with that
   name, a note says so.
@@ -232,7 +231,6 @@ the nodes behind the maps. If a new option changes a map but none of these, add 
   files, so a wrong channel or green direction shows as wrong light.
 
 ### Use it from Python
-
 
 ```python
 from dark_bin import material_files as mf

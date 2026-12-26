@@ -8,6 +8,7 @@ are undone by unsplit.py.
 import glob
 import math
 import os
+import re
 import struct
 
 import bmesh
@@ -409,6 +410,29 @@ def make_objects(ir, file_path, options, lines):
     if objs[0].name in bpy.context.view_layer.objects:
         bpy.context.view_layer.objects.active = objs[0]
     return objs
+
+
+LAST = {"result": None, "lines": []}  # the last import, for the report panel: (level, sentence), lines
+
+
+def result(file_path, lines, objs):
+    """(level, sentence) of an import for the status bar and the panel."""
+    text = "\n".join(lines)
+    undone = re.search(r"^BSP cuts undone: (\d+)", text, re.M)
+    missing = re.findall(r"^Texture (.+?): no file in txt or txt16", text, re.M)
+    unreadable = re.findall(r"^Texture (.+?): Blender cannot read", text, re.M)
+    faces = sum(len(o.data.polygons) for o in objs)
+    out = [f"Imported {os.path.basename(file_path)}: {faces} face{'s' * (faces != 1)}"
+           + (f" ({undone[1]} cut{'s' * (undone[1] != '1')} undone)" if undone else "")]
+    if missing:
+        one = len(missing) == 1
+        out.append(f"{len(missing)} texture{'' if one else 's'} not found ({', '.join(missing)}). Put"
+                   f" {'it' if one else 'them'} into a folder txt16 or txt beside the .bin and import again")
+    if unreadable:
+        out.append(f"{len(unreadable)} texture{'s' * (len(unreadable) > 1)} Blender cannot read"
+                   f" ({', '.join(unreadable)}): a placeholder is shown. Save a PNG copy beside {'it' if len(unreadable) == 1 else 'each'} and"
+                   " import again")
+    return ("WARNING" if len(out) > 1 else "INFO"), ". ".join(out) + "."
 
 
 def do_import(file_path, options):

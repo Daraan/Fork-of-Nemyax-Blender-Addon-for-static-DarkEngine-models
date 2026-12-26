@@ -70,8 +70,8 @@ The work limit (`Options.work_limit`, default 250 million) counts the faces the 
 not seconds, so a faster PC finishes sooner but writes the same file. `auto` searches with
 look-ahead one level deep first, then two levels, then to the leaves, all within one limit, and
 keeps the best tree: a search cut off deep in the tree gains almost nothing, a finished shallow one
-gains a lot (DTrees: −10 % bytes at 250 million, −27 % when the full search finishes at about
-4500 million). The add-on's *Search effort* sets the limit ([addon](addon.md#export-dialog)).
+gains a lot (DTrees, strict tree: −10 % bytes at 250 million, −27 % when the full search finishes at
+about 4500 million; the export of DTrees uses the relaxed order and [gains less](addon.md#search-effort)). The add-on's *Search effort* sets the limit ([addon](addon.md#export-dialog)).
 `time_budget_ms` still exists as a wall-clock cap for experiments; a reached time limit is
 reported as `TIME_LIMIT_REACHED`, because then the result depends on the PC.
 
@@ -168,6 +168,7 @@ What to expect:
 | `free_planes` | 0 | 1 = also planes that pass between two faces | Free split planes |
 | `sweep_planes` | 0 | 1 = planes in gaps along 13 fixed directions, 2 = also along face normals | Sweep planes |
 | `cut_rule` | 0 | 1 = relaxed cut rule | Set by the fallback |
+| `warp_band` | 1 | 0 to 1: the share of a face's warp that counts for its neighbours too. 1 = smaller file, 0 = flat faces are ordered exactly | Not quite flat faces: Smaller file sends nothing, Better order 0 |
 | `min_part` | 0 | Smallest piece a cut may leave, as a share of the face (0 to 0.5). Needs `cut_rule` 1 | Set by the fallback |
 | `lookahead_width` | 8 | Planes tried per node | No |
 | `search_reach` | 0 (off) | `auto` does not search if greedy's tree is over a size limit by more than this factor | 1.5, always |

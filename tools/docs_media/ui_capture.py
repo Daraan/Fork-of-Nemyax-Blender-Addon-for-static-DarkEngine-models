@@ -139,13 +139,13 @@ def export_steps():
     area("FILE_BROWSER").spaces.active.show_region_toolbar = False
     yield
     yield
-    shot("The options are on the right. Sort decides the draw order", SORT, 1.5, True)
+    shot("The options are on the right. Draw order decides how the game sorts the faces", SORT, 1.5, True)
     yield from click(SORT)
     event("MOUSEMOVE", "NOTHING", SORT_TREE)
     yield
-    shot("BSP tree (darkbsp) is the new sort", SORT_TREE, 1.2, True)
+    shot("Automatic (BSP tree) is the new draw order", SORT_TREE, 1.2, True)
     yield from click(SORT_TREE)
-    shot("Its options appear: mode, strategy, search budget, repair, extra planes", EXPORT_BIN, 2.0, True)
+    shot("Its options appear: Search effort and Not quite flat faces", EXPORT_BIN, 2.0, True)
     yield from click(EXPORT_BIN)
     yield
     shot("The report: bytes against the limits, faces, cuts, warnings", first_select(), 2.2, True)
