@@ -105,8 +105,8 @@ class ExportDarkMtl(bpy.types.Operator):
         default="visible")
     size: EnumProperty(
         name="Map size",
-        items=(("0", "Like the images", "The size of the largest linked image"),
-               *((str(n), f"{n} x {n}", "") for n in (256, 512, 1024, 2048, 4096))),
+        items=(("0", "Like the images", "Copy images: the largest linked image. Bake: the Base Color image, else 512"),
+               *((str(n), f"{n} x {n}", "") for n in (64, 128, 256, 512, 1024, 2048, 4096))),
         default="0",
         description="Size of the normal and specular maps")
 
