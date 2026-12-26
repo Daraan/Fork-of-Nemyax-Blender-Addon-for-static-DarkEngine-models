@@ -11,7 +11,7 @@ Proves the packaging chain only: Rust crate, then an abi3 wheel built with matur
 
 - Rust stable, host `x86_64-pc-windows-gnu` (rustup, `--default-host x86_64-pc-windows-gnu`). No MSVC needed.
 - `uv tool install maturin` (1.17.0 tested), and `uv python install 3.11`.
-- Portable Blender 4.5.18 and 5.3.1. Paths are in `C:\Users\DanielSperber\tools\blender\README.txt`.
+- Portable Blender 4.5.18 and 5.3.1. Paths are in `%USERPROFILE%\tools\blender\README.txt`.
 
 ## Reproduce
 
@@ -33,8 +33,8 @@ New-Item -ItemType Directory -Force extension\wheels
 Copy-Item target\wheels\wheel_smoke-0.1.0-cp311-abi3-win_amd64.whl extension\wheels\
 
 # 2. extension zip
-$B45 = "C:\Users\DanielSperber\tools\blender\4.5.18\blender-4.5.18-windows-x64\blender.exe"
-$B53 = "C:\Users\DanielSperber\tools\blender\5.3.1\blender-5.3.1-windows-x64\blender.exe"
+$B45 = "$HOME\tools\blender\4.5.18\blender-4.5.18-windows-x64\blender.exe"
+$B53 = "$HOME\tools\blender\5.3.1\blender-5.3.1-windows-x64\blender.exe"
 & $B45 --command extension build --source-dir extension --output-dir dist
 #   -> dist\wheel_smoke_ext-0.1.0.zip
 

@@ -1,12 +1,12 @@
 # Tests
 
-Blender: portable builds from `C:\Users\DanielSperber\tools\blender\README.txt`. Always set
+Blender: portable builds from `%USERPROFILE%\tools\blender\README.txt`. Always set
 `BLENDER_USER_RESOURCES` to a throwaway folder so the real Blender config is never touched.
 Commands are PowerShell, run from the repo root.
 
 ```powershell
-$B45 = "C:\Users\DanielSperber\tools\blender\4.5.18\blender-4.5.18-windows-x64\blender.exe"
-$B53 = "C:\Users\DanielSperber\tools\blender\5.3.1\blender-5.3.1-windows-x64\blender.exe"
+$B45 = "$HOME\tools\blender\4.5.18\blender-4.5.18-windows-x64\blender.exe"
+$B53 = "$HOME\tools\blender\5.3.1\blender-5.3.1-windows-x64\blender.exe"
 $env:BLENDER_USER_RESOURCES = "$env:TEMP\dark_bin_tests"
 ```
 
