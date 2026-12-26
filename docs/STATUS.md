@@ -1,12 +1,12 @@
 # Status (owned by the orchestrator)
 
-Updated: 2026-12-24
+Updated: 2026-12-26
 
 ## Decisions
 - Plan: `docs/PLAN.md` (gate 1 answered 2026-12-24).
 - Stay local: no push, no CI for now. Linux and macOS wheels postponed.
 - License: postponed. `SPDX:GPL-3.0-or-later` is a placeholder in the spike only.
-- Blender: 4.5 LTS and 5.3 only for now (portable zips in `C:\Users\DanielSperber\tools\blender\`).
+- Blender: 4.5 LTS and 5.3 only for now (portable zips in `<tools>\blender\`).
   5.2 LTS later.
 - Rust: install approved. No MSVC linker on this machine, so the GNU toolchain or cargo-xwin is
   the fallback. VS Build Tools need the user's OK.
@@ -27,7 +27,7 @@ this).
 - Toolchain: rustup stable 1.100.1, host x86_64-pc-windows-gnu (no MSVC), maturin 1.17, PyO3 0.30.1.
   **Build workaround:** `PYO3_USE_RAW_DYLIB=0` plus `PYO3_CROSS_LIB_DIR=<uv py3.11>\libs`. The
   `.pyd` depends only on python3.dll and system DLLs.
-- Blender: `C:\Users\DanielSperber\tools\blender\README.txt`. Isolate runs with
+- Blender: `<tools>\blender\README.txt`. Isolate runs with
   `BLENDER_USER_RESOURCES`.
 - Unverified: GUI "Install from Disk" (the zip is attached to the task for the user), MSVC
   builds, Linux and macOS.
@@ -545,7 +545,7 @@ this).
   - F: EPSILON_BAND now names face pairs drawn in any order because of warp (report only; DTrees full at default:
     58715 pairs, upper count). Real fix (changes cuts and bytes) not approved.
   - D, user's rule: an unnumbered moving part gets joint 0, root stays -1; equal numbers move together.
-  - G: importer with Undo BSP cuts, custom normals, merge flat faces. Exporter does not yet write custom normals
+  - G: importer with Undo BSP cuts, custom normals, merge flat faces. Exporter did not yet write custom normals (it does now)
     or read `dark_joint` (plan stage 3).
   - H: non-planar probes round 1 in View.exe only (docs/research/nonplanar-view.md); Direct3D modes not run.
   - Root .gitignore added (user).
@@ -553,8 +553,8 @@ this).
 ## Open questions
 - Reference exporter: **main** (the WIP branch is broken). WIP pieces are cherry-picked.
 - Can the user supply a stock Thief 2 `.bin` with translucency? It would settle the runtime node semantics.
-- Scope of the old features (import, GIF, vhots, subobjects): unanswered. Default: keep export
-  of static and subobject models; import is nice to have for verifying round trips.
+- Asked 2026-12-26: background export with Esc or *Fast* as default; refuse a model without material;
+  clearer option names; check boxes for double-sided and unlit.
 
 ## Sessions
 | ID | State | Branch | Notes |
@@ -567,7 +567,7 @@ this).
 | C  | archived by the user (2026-12-25) | core/bsp (merged) | core work moves to other sessions |
 | D  | done, session:986a2000-640b-4c23-a231-adc45f750a05 | addon/wrapper (merged) | deterministic search, Search effort presets; open: export cannot be cancelled |
 | E  | done, session:1b493131-19e1-4eb3-abfd-28137db121ed | docs/dev-guide (squash-merged) | developer guide |
-| F  | done, session:4aa942af-033e-4804-b991-96248415b661 | research/nonplanar (merged) | Merge faces Off/Flat/Folded; new warped-face rule in core, off (user to decide) |
+| F  | done, session:4aa942af-033e-4804-b991-96248415b661 | research/nonplanar (merged) | Merge faces Off/Flat/Folded; new warped-face rule in core, export option *Warped faces* |
 | G  | done, session:88c8f80e-b7cc-4e77-94c4-576506726cd6 | plan/bin-import (merged) | importer + 9 review fixes; user guide docs/guide with examples and video |
 | H  | idle, session:70fd15ae-18df-4a55-9fcc-753321b3d5d1 | research/viewer (merged) | takes all View.exe work on .bin files (user, 2026-12-26); tools/viewer/check.py merged |
 | M  | module, export dialog and docs merged (e287236); M does screenshots and videos; review fixes, pictures and videos merged (1124ac6); UI/UX check in (note:c6b679c9), D does the small fixes; user decides renames, DBL/bright check boxes, no-material refusal, background export; documentation check running; session:962e3c03-35d4-4a31-b9d4-d073d8265394 | addon/materials | subtask: experimental NewDark .mtl export and map baking; no export-dialog wiring by M; then D adds a .mtl-only export (user, 2026-12-26), never overwriting .mtl silently |
