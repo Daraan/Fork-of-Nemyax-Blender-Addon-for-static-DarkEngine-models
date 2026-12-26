@@ -40,7 +40,8 @@ OPTIONS = {
     "green": ("UP", ("UP", "DOWN")),  # green over 128 leans to the image's top (OpenGL style) / bottom
     "size": (0, int),  # of the maps, a power of two; 0: like the images, BAKE: like the base image
     "specular_scale": (1.0, float),  # times Specular IOR Level
-    "node_texture": (True, bool),  # texture name from the image, as the .bin export's option
+    # texture name from the Base Color image, False: from the material. Must be what the .bin export got
+    "node_texture": (True, bool),
     # flags that work without HWTL; per_material can set them for one material (FLAGS)
     "alpha": ("AUTO", ("AUTO", "OPAQUE", "ALPHA_KEY", "FULL_ALPHA")),
     "uv_clamp": (False, bool),
@@ -70,11 +71,18 @@ def key(item):
     return item.name, item.library.filepath if item.library else None
 
 
-def base_name(m, options):
-    """The texture's base name as the .bin holds it (cut to its 16 bytes), without extension."""
-    image = export_bin._base_image(m, options)  # as material_ir, which prints a line per material
-    name = export_bin.texture_name(image.name if image else m.name)
-    return os.path.splitext(writer.encode_names([name], 16)[0].rstrip(b"\0").decode("ascii"))[0]
+def texture_name(m, options):
+    """The texture name the .bin export writes for a material (material_ir prints a line per call)."""
+    image = export_bin._base_image(m, options)
+    return export_bin.texture_name(image.name if image else m.name)
+
+
+def base_names(names):
+    """{texture name: file name without extension} as in a .bin with these textures, in this order: cut
+    to 16 characters, numbered if two are equal then (writer._encode_materials)."""
+    names = list(dict.fromkeys(names))
+    return {n: os.path.splitext(e.rstrip(b"\0").decode("ascii"))[0]
+            for n, e in zip(names, writer.encode_names(names, 16))}
 
 
 def resource_folder(directory):
@@ -90,8 +98,8 @@ def checksum(data):
 
 
 def owner(name, data):
-    """The material we wrote this file for (label()), None: not ours, or changed since. Line ends do
-    not count in a .mtl."""
+    """The material we wrote this file for (label(), only information: a file belongs to the texture),
+    None: not ours, or changed since. Line ends do not count in a .mtl."""
     if name.lower().endswith(".mtl"):
         head, _, body = data.replace(b"\r\n", b"\n").partition(b"\n")
         if head != f"# {MARK}{checksum(body)}".encode():
@@ -103,8 +111,9 @@ def owner(name, data):
 
 
 def state(directory, name, material, data=None):
-    """(state, why it is FOREIGN, existing files that write() has to replace or rename for this one).
-    material: label() of the material the file is for. Without data IDENTICAL counts as OURS."""
+    """(state, why it is FOREIGN or who had an OURS file written, existing files that write() has to
+    replace or rename for this one). material: label() of the material that wants the file now. Without
+    data IDENTICAL counts as OURS."""
     base, ext = os.path.splitext(name.lower())
     # the game takes the first extension it finds: a wood_n.dds would hide our wood_n.png
     same = {base + e for e in (IMAGE_EXTS if ext != ".mtl" else (ext,))}
@@ -120,7 +129,7 @@ def state(directory, name, material, data=None):
         return IDENTICAL, "", old
     if who is None:
         return FOREIGN, "edited, or not ours", old
-    return (OURS, "", old) if who == material else (FOREIGN, f"written for material {who}", old)
+    return OURS, "" if who == material else f"last written for material {who}", old
 
 
 def back_up(path):
@@ -514,7 +523,7 @@ def mtl_text(m, flags, shader):
 class File:
     name: str
     state: str  # NEW, IDENTICAL (only after make() for a map), OURS, FOREIGN
-    why: str  # why it is FOREIGN, for the user
+    why: str  # for the user: why it is FOREIGN, or that another material had an OURS file written
     old: list  # existing files in its way (itself, or the same map with another extension)
     data: bytes = None  # None: a map that make() has not filled in yet
 
@@ -528,6 +537,7 @@ class Texture:
     notes: list = field(default_factory=list)
     error: str = ""
     key: tuple = ()
+    texture: str = ""  # the name in the .bin before it is cut to 16 characters
 
 
 @dataclass
@@ -641,6 +651,23 @@ def map_files(m, base, r, objs, o, notes):
     return files
 
 
+def needs(m, r):
+    """What decides a texture's files: the .mtl lines and what is behind each map."""
+    behind = {}
+    for k, x in r.inputs.items():
+        image = getattr(getattr(x, "node", x), "image", None)
+        behind[k] = f"{k} from {image.name}" if image else f"{k} from the nodes of {m.name}"
+        if k == "Normal" and points_down(r.normal):
+            behind[k] += " (DirectX)"
+    return r.text.split("\n")[2:-1], list(behind.values())
+
+
+def difference(a, b):
+    """What b needs that a does not give, as text; "": nothing."""
+    return "; ".join([x for part_a, part_b in zip(a, b) for x in part_b if x not in part_a]
+                     or [f"without {x}" for part_a, part_b in zip(a, b) for x in part_a if x not in part_b])
+
+
 def bad_option(options, names):
     """Text about the first option that is unknown or has a wrong value, else None."""
     for k, v in options.items():
@@ -672,32 +699,56 @@ def plan(directory, materials, objs=(), per_material=None, **options):
     if p.error:
         return p
     common = {**{k: default for k, (default, _) in OPTIONS.items()}, **options}
-    names = {m: base_name(m, common) for m in bpy.data.materials if m in materials or m.users}
-    done = {}
+    raw = {m: texture_name(m, common) for m in bpy.data.materials if m in materials or m.users}
+    bases = base_names(raw[m] for m in materials)  # as one .bin with these materials has them
+    names = {m: bases.get(n) or base_names([n])[n] for m, n in raw.items()}
+    there = {os.path.splitext(f.lower())[0] for f in os.listdir(p.directory) if f.lower().endswith(IMAGE_EXTS)}
+    done = {}  # base name: (Texture, needs())
     for m in materials:
         base, o = names[m], {**common, **per_material.get(m.name, {})}
-        t = Texture(m.name, base, key=key(m))
+        t = Texture(m.name, base, key=key(m), texture=raw[m])
         p.textures.append(t)
         p.options[t.key] = o
         try:
             if not base or re.search(r'[\\/:*?"<>|]', base):
                 raise Unusable("its texture name cannot be a file name. Use plain letters and digits")
-            if base.lower() in done:
-                raise Unusable(f"material {done[base.lower()]} has the same texture name, and there is"
-                               " one .mtl per texture")
             maps = {base.lower() + "_n", base.lower() + "_s"} if o["maps"] != "FLAGS" else set()
             taken = sorted(names[x] for x in names if names[x].lower() in maps)
             if taken:
                 raise Unusable(f"its map would be named like the texture {', '.join(taken)} of another"
                                " material. Rename one of them")
-            done[base.lower()] = m.name
-            others = [x.name for x in names if x not in materials and names[x].lower() == base.lower()]
-            if others:
-                t.notes.append(f"the .mtl also applies to material {', '.join(others)} (same texture name)")
+            r = recipe(m, base, p.directory, o, t.notes)
+            mine = needs(m, r)
+            if base.lower() in done:  # one .mtl per texture: the first material makes it
+                first, given = done[base.lower()]
+                other = difference(given, mine)
+                if other:
+                    first.notes.insert(0, f"warning: material {m.name} has the same texture and needs"
+                                          f" another .mtl. This one follows {first.material}")
+                    raise Unusable(f"texture {base} gets the .mtl of material {first.material}, but this"
+                                   f" material needs: {other}. Give one of them another texture name")
+                t.notes = [f"the same files as for material {first.material}"]
+                continue
+            done[base.lower()] = t, mine
+            for x in names:
+                if x not in materials and names[x].lower() == base.lower():
+                    try:
+                        other = difference(mine, needs(x, recipe(x, base, p.directory, common, [])))
+                    except Unusable:
+                        other = ""
+                    if other:
+                        t.notes.insert(0, f"warning: material {x.name} has the same texture and needs"
+                                          f" another .mtl: {other}. This one follows {m.name}")
             if re.search(r"[^\w\-.]", base):
                 t.notes.append("a space or special character in the texture name: not known whether a"
                                " .mtl can hold it")
-            r = recipe(m, base, p.directory, o, t.notes)
+            if base.lower() not in there:
+                t.notes.append(f"no texture {base} with an image extension in this folder. The .bin and"
+                               " the .mtl both need it, in the same path of the game or a mod")
+            ending = os.path.splitext(t.texture)[1]
+            if ending and ending.lower() not in IMAGE_EXTS + (".jpg",):
+                t.notes.append(f"the .bin says {t.texture}. The game ignores an extension, so {ending} probably"
+                               f" does not count and the texture is {base} (not tested)")
             text = r.text.encode("ascii")
             t.files = [File(n, *state(p.directory, n, label(m.name), data), data)
                        for n, data in (*((n, None) for n in r.maps), (base + ".mtl", text))]
@@ -717,8 +768,8 @@ def make(p):
         yield i, len(todo), t.material
         m, o, notes = bpy.data.materials.get(t.key), p.options[t.key], []
         try:
-            if m is None or base_name(m, o) != t.base:
-                raise Unusable("the material was renamed or removed since the list was made")
+            if m is None or texture_name(m, o) != t.texture:
+                raise Unusable("the material or its texture was renamed or removed since the list was made")
             r = recipe(m, t.base, p.directory, o, [])
             if [f.name for f in t.files] != [*r.maps, t.base + ".mtl"]:
                 raise Unusable("the material was changed since the list was made")
@@ -760,7 +811,6 @@ def put(directory, name, data, now, old, lines):
             os.remove(path + TMP)
         raise
     lines += [f"{os.path.basename(a)}: renamed to {os.path.basename(b)}" for a, b in moved]
-    lines.append(f"{name}: written")
 
 
 def write(p, backup=()):
@@ -796,6 +846,7 @@ def write(p, backup=()):
                               for n in wrote if n.lower() not in text]
                 else:
                     put(p.directory, f.name, f.data, now, old, lines)
+                    lines.append(f"{f.name}: written" + (f" ({why})" if now == OURS and why else ""))
                     wrote.append(stem)
                     if is_mtl:
                         lines += [f"warning: {f.name} now uses {', '.join(o)}, which we did not make. Its"
