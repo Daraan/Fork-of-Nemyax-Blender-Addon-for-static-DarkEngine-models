@@ -35,6 +35,8 @@ def main():
         for sorting in cases.SORTINGS:
             setup()
             path = os.path.join(out_dir, f"{name}.{sorting}.bin")
+            if os.path.exists(path):  # of an earlier run: a REJECT must leave no .bin
+                os.remove(path)
             try:
                 msg, result = exporter.do_export(path, cases.options(sorting, overrides))
             except Exception as e:  # main raises struct.error outside its try block
