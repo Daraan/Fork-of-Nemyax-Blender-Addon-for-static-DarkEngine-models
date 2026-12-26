@@ -1,0 +1,388 @@
+"""The merge step of the export (addon/dark_bin/merge.py), level "flat":
+
+    python tests/wrapper/test_merge.py        # needs the native darkbsp (core/build_wheel.sh)
+
+Hand-built cases: what merges and what does not (material, UV, light normal, fold, outline,
+corner limit, double-sided, doubled vertices), and that everything else passes through untouched.
+Then every model of bench/models and tests/models (without big_*), as it is, triangulated and with
+each quad cut into 4 (flat and smooth light normals): the merged model has the same area per material, the tree built from it
+passes the core's self-check, no polygon is over the corner limit, the choice between the tree with
+and without merging is never the worse one, and "Undo BSP cuts" brings the merged faces back.
+"""
+
+import copy
+import glob
+import json
+import math
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+sys.path[:0] = [os.path.join(REPO, "addon", "dark_bin"), os.path.join(REPO, "core", "python")]
+import binreader  # noqa: E402
+import bsp_adapter  # noqa: E402
+import darkbsp  # noqa: E402
+import merge  # noqa: E402
+import testmodel  # noqa: E402
+import unsplit  # noqa: E402
+import writer  # noqa: E402
+
+f32 = writer._f32
+failures = []
+
+
+def check(cond, msg):
+    if not cond:
+        print("FAIL " + msg)
+        failures.append(msg)
+
+
+def model(verts, polys, mats=None, uv=None, materials=1):
+    """IR of one subobject. polys: vertex index lists. UV: x / 4, y / 4 unless given per corner."""
+    uv = uv or [[[verts[i][0] / 4, verts[i][1] / 4] for i in p] for p in polys]
+    return testmodel.to_ir({
+        "materials": [{"name": f"m{i}", "transparent": False, "alpha": 1.0} for i in range(materials)],
+        "subobjects": [{
+            "name": "a", "parent": None, "matrix": [[float(i == j) for j in range(4)] for i in range(4)],
+            "motion": {"type": "none", "min": 0.0, "max": 0.0}, "vhots": [],
+            "vertices": [[float(c) for c in v] for v in verts],
+            "polygons": [{"v": list(p), "mat": mats[i] if mats else 0, "uv": uv[i]}
+                         for i, p in enumerate(polys)]}]})
+
+
+def polys(ir, sub=0):
+    return ir["subobjects"][sub]["polygons"]
+
+
+def cycle(p):
+    """Corner list from its smallest vertex on: equal for the same outline and direction."""
+    v = p["v"]
+    k = v.index(min(v))
+    return v[k:] + v[:k]
+
+
+def area(ir):
+    """Area per (subobject, material), each face measured along its own normal."""
+    out = {}
+    for s, sub in enumerate(ir["subobjects"]):
+        for p in sub["polygons"]:
+            pts = [sub["vertices"][i] for i in p["v"]]
+            a = 0.0
+            for q, r in zip(pts[1:], pts[2:]):
+                e, g = [q[k] - pts[0][k] for k in range(3)], [r[k] - pts[0][k] for k in range(3)]
+                c = (e[1] * g[2] - e[2] * g[1], e[2] * g[0] - e[0] * g[2], e[0] * g[1] - e[1] * g[0])
+                a += sum(c[k] * p["normal"][k] for k in range(3)) / 2
+            out[s, p["mat"]] = out.get((s, p["mat"]), 0.0) + a
+    return out
+
+
+SQUARE = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+TWO = [[0, 1, 2], [0, 2, 3]]
+
+
+def test_pair():
+    ir = model(SQUARE, TWO)
+    before = copy.deepcopy(ir)
+    out, src = merge.flat(ir)
+    check(ir == before, "the input IR is not changed")
+    ps = polys(out)
+    check(len(ps) == 1 and cycle(ps[0]) == [0, 1, 2, 3], f"two triangles become the quad: {ps}")
+    check(src == [[0, 1]], f"sources {src}")
+    p = ps[0]
+    check(p["uv"] == [[SQUARE[i][0] / 4, 1.0 - SQUARE[i][1] / 4] for i in p["v"]], "UV per corner kept")
+    check(p["ln"] == [[0.0, 0.0, 1.0]] * 4 and p["normal"] == polys(ir)[0]["normal"] and p["mat"] == 0,
+          "light normals written per corner, normal and material of the first part")
+    check(out["subobjects"][0]["vertices"] is ir["subobjects"][0]["vertices"], "vertices untouched")
+    check(merge.MAX_CORNERS == 27, "corner limit 27")
+
+
+def test_refused():
+    """Each change to the pair must stop the merge, and then the IR comes back as it was."""
+    def same(name, ir, **kw):
+        out, src = merge.flat(ir, **kw)
+        check(out is ir and src == [[i] for i in range(len(polys(ir)))], f"no merge: {name}")
+
+    same("two materials", model(SQUARE, TWO, mats=[0, 1], materials=2))
+    seam = [[[0, 0], [.25, 0], [.25, .25]], [[.5, 0], [.75, .25], [.5, .25]]]
+    same("UV seam", model(SQUARE, TWO, uv=seam))
+    bent = [[[0, 0], [.25, 0], [.25, .25]], [[0, 0], [.25, .25], [.1, .25]]]
+    same("UV equal on the shared edge but stretched in one part", model(SQUARE, TWO, uv=bent))
+    ir = model(SQUARE, TWO)
+    polys(ir)[1]["ln"] = [[0.6, 0.0, 0.8], [0.0, 0.0, 1.0], [0.0, 0.0, 1.0]]
+    same("light normal differs at a shared corner", ir)
+    ir = model(SQUARE, TWO)
+    polys(ir)[1]["ln"] = [[0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [0.6, 0.0, 0.8]]
+    same("light normal differs at the far corner, and not linearly", ir)
+    same("fold", model(SQUARE[:3] + [(0, 1, 0.5)], TWO))
+    same("fold of 1e-4", model(SQUARE[:3] + [(0, 1, 1e-4)], TWO))
+    same("back to back", model(SQUARE, [[0, 1, 2], [2, 1, 0]]))
+    same("corner limit", model(SQUARE, TWO), max_corners=3)
+    warped = [(0, 0, 0), (1, 0, 0), (1, 1, 0.3), (0, 1, 0), (2, 0, 0)]
+    same("a warped face is no part", model(warped, [[0, 1, 2, 3], [1, 4, 2]]))
+    dart = [(0, 0, 0), (2, 0, 0), (0.5, 0.5, 0), (0, 2, 0)]
+    same("outline not convex", model(dart, [[0, 1, 2], [0, 2, 3]]))
+
+
+def test_light_rules():
+    ir = model(SQUARE[:3] + [(0, 1, 1e-7)], TWO)
+    check(len(polys(merge.flat(ir)[0])) == 1, "a fold far below the plane width still merges")
+    # light normals that are one linear function of the position, but not one value
+    ir = model(SQUARE, TWO)
+    for p in polys(ir):
+        p["ln"] = [[0.05 * SQUARE[i][0], 0.05 * SQUARE[i][1], 1.0] for i in p["v"]]
+    check(merge.flat(ir, light="same")[0] is ir, "light 'same': one light normal over the whole face")
+    check(len(polys(merge.flat(ir)[0])) == 1, "light 'fit' (the default): a linear change is allowed")
+    polys(ir)[1]["ln"][2] = [0.3, 0.0, 1.0]
+    check(merge.flat(ir)[0] is ir, "light 'fit': the far corner does not fit")
+    check(len(polys(merge.flat(ir, light="corners")[0])) == 1, "light 'corners': shared corners only")
+
+
+def test_outlines():
+    ell = [(0, 0, 0), (1, 0, 0), (2, 0, 0), (0, 1, 0), (1, 1, 0), (2, 1, 0), (0, 2, 0), (1, 2, 0)]
+    out, src = merge.flat(model(ell, [[0, 1, 4, 3], [1, 2, 5, 4], [3, 4, 7, 6]]))
+    check(sorted(len(p["v"]) for p in polys(out)) == [4, 5] and sorted(map(len, src)) == [1, 2],
+          f"L of three squares: two merge, the third would make it concave ({src})")
+    V = out["subobjects"][0]["vertices"]
+    check(sorted(tuple(V[i]) for i in max(polys(out), key=lambda p: len(p["v"]))["v"])
+          == [(0, 0, 0), (0, 1, 0), (1, 1, 0), (2, 0, 0), (2, 1, 0)] and len(V) == 7,
+          "the corner in the middle of the long edge goes, the one where the third square ends stays")
+    grid = [(x, y, 0) for y in range(4) for x in range(4)]
+    quads = [[x + 4 * y, x + 1 + 4 * y, x + 5 + 4 * y, x + 4 + 4 * y] for y in range(3) for x in range(3)]
+    ir = model(grid, quads)
+    out, src = merge.flat(ir)
+    sub = out["subobjects"][0]
+    check(len(polys(out)) == 1 and len(polys(out)[0]["v"]) == 4 and src == [list(range(9))],
+          f"3 x 3 squares become one square ({src})")
+    check(sorted(map(tuple, sub["vertices"])) == [(0, 0, 0), (0, 3, 0), (3, 0, 0), (3, 3, 0)]
+          and len(sub["normals"]) == 4, "the 12 vertices no face uses are gone")
+    check(area(out) == area(ir), "area kept")
+    # corners on straight edges of faces that do not merge
+    mid = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (1, 2, 0), (0, 2, 0), (2, 0, 0), (2, 2, 0), (2, 1, 0)]
+    out, src = merge.flat(model(mid, [[0, 1, 2, 3, 4], [1, 5, 6, 3, 2]], mats=[0, 1], materials=2))
+    check([len(p["v"]) for p in polys(out)] == [4, 4] and src == [[0], [1]],
+          "a corner in the middle of an edge goes from both faces that have it")
+    same = model(mid, [[0, 1, 2, 3, 4], [1, 5, 7, 2], [2, 7, 6, 3]], mats=[0, 1, 1], materials=2)
+    seam = copy.deepcopy(same)
+    polys(seam)[1]["uv"][3] = [0.9, 0.9]
+    polys(seam)[2]["uv"][0] = [0.9, 0.9]
+    out, src = merge.flat(seam)
+    check(out is seam, "it stays where another face has a real corner there (no face may end inside an edge)")
+    out, src = merge.flat(same)
+    check([len(p["v"]) for p in polys(out)] == [4, 4] and src == [[0], [1, 2]], f"and goes once those merge ({src})")
+    lit = copy.deepcopy(same)
+    polys(lit)[0]["ln"] = [[0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [0.6, 0.0, 0.8], [0.0, 0.0, 1.0], [0.0, 0.0, 1.0]]
+    out, src = merge.flat(lit)
+    check([len(p["v"]) for p in polys(out)] == [5, 5], "it stays if the light normal there is off the line")
+    # a slow bend: every corner is close to the line through its neighbours, the whole edge is not
+    sag = [(x, -2e-5 * x * (10 - x), 0) for x in range(11)] + [(10, 10, 0), (0, 10, 0)]
+    ir = model(sag, [list(range(13))])
+    out, _ = merge.flat(ir)
+    left = len(polys(out)[0]["v"])
+    check(4 < left < 13, f"corners of a slow bend are not all removed ({left} of 13 left)")
+    check(all(abs(a - b) < 2e-3 for a, b in zip(area(out).values(), area(ir).values())), "and the area stays")
+
+
+def test_corner_limit():
+    n = 40
+    ring = [(math.cos(2 * math.pi * i / n), math.sin(2 * math.pi * i / n), 0) for i in range(n)]
+    ir = model(ring, [[0, i, i + 1] for i in range(1, n - 1)])
+    for cap in (24, 27):
+        out, src = merge.flat(ir, max_corners=cap)
+        sizes = sorted(len(p["v"]) for p in polys(out))
+        check(max(sizes) == cap and len(sizes) == 2, f"40-gon, limit {cap}: {sizes}")
+        check(all(abs(a - b) < 1e-12 for a, b in zip(area(out).values(), area(ir).values())), "area kept")
+        check(sorted(i for s in src for i in s) == list(range(n - 2)), "every face in one group")
+
+
+def test_double_sided():
+    ir = model(SQUARE, TWO)
+    ir["materials"][0]["double_sided"] = True
+    ir, _ = writer.double_sided(ir)
+    out, src = merge.flat(ir)
+    ps = polys(out)
+    check(len(ps) == 2 and src == [[0, 2], [1, 3]], f"a double-sided card: front and back each merge ({src})")
+    check(cycle(ps[0]) == [0, 1, 2, 3] and cycle(ps[1]) == [0, 3, 2, 1]
+          and ps[1]["normal"] == [0.0, 0.0, -1.0] and ps[1]["ln"] == [[0.0, 0.0, -1.0]] * 4, "the back faces back")
+
+
+def test_passes_through():
+    # doubled vertices (one per face, as from two Blender objects), and a face that cannot take part
+    verts = SQUARE[:3] + [(5, 5, 5), (5, 5, 5), (6, 5, 5)] + [SQUARE[0], SQUARE[2], SQUARE[3]]
+    ir = model(verts, [[0, 1, 2], [3, 4, 5], [6, 7, 8]], uv=[[[0, 0]] * 3] * 3)
+    odd = polys(ir)[1]
+    out, src = merge.flat(ir)
+    ps = polys(out)
+    check(len(ps) == 2 and src == [[0, 2], [1]], f"doubled vertices merge by position ({src})")
+    check(ps[1] is odd, "a face with two corners at one place is passed through as it is")
+    check(sorted(ps[0]["v"]) == [0, 1, 2, 8], f"original vertex indices are kept ({ps[0]['v']})")
+    two = model(SQUARE, TWO)
+    two["subobjects"].append(dict(copy.deepcopy(two["subobjects"][0]), name="b", parent=0))
+    two["subobjects"][1]["polygons"].pop()
+    out, src = merge.flat(two)
+    check(src == [[0, 1], [2]] and polys(out, 1) is polys(two, 1), f"polygon ids run over the subobjects ({src})")
+
+
+def test_report_ids():
+    report = {"errors": [{"code": "X", "polys": [1]}], "warnings": [{"code": "Y", "polys": [0, 1]}, {"code": "Z"}]}
+    merge.to_input_ids(report, [[0, 3], [1, 2, 4]])
+    check(report["errors"][0]["polys"] == [1, 2, 4] and report["warnings"][0]["polys"] == [0, 3, 1, 2, 4],
+          "polygon ids of a report are turned back into those before merging")
+
+
+def test_choice():
+    def cand(data, steps, faces):
+        return (None, {"counts": {"polys_out": faces}}, data, None, [{}] * steps)
+
+    check(merge.key(cand(b"x" * 9, 0, 5)) < merge.key(cand(None, 0, 1)), "a written file beats none")
+    check(merge.key(cand(b"x" * 9, 0, 5)) < merge.key(cand(b"x", 1, 1)), "then the exact order beats a relaxed one")
+    check(merge.key(cand(b"x" * 9, 1, 4)) < merge.key(cand(b"x", 1, 5)), "then fewer faces")
+    check(merge.key(cand(b"x", 1, 4)) < merge.key(cand(b"xx", 1, 4)), "then the smaller file")
+    res = {"poly_source": [0, 1, 1], "poly_loop_start": [0, 28, 31, 59]}
+    check(merge.over_limit(res, [[0], [1, 2]]) == [2], "a piece of a merged face over 27 corners is found")
+    check(merge.over_limit(res, [[0], [1]]) == [], "faces of the model itself are not judged")
+
+
+# --- with the core -----------------------------------------------------------------------------
+
+def triangulated(ir):
+    for s in ir["subobjects"]:
+        s["polygons"] = [dict(p, v=[p["v"][i] for i in t], uv=[p["uv"][i] for i in t])
+                         for p in s["polygons"] for t in ((0, k, k + 1) for k in range(1, len(p["v"]) - 1))]
+    return ir
+
+
+def shaded(ir, flat=True):
+    """As the exporter hands a model over: each face with its own normal (float32), double-sided
+    copies in. flat: that normal is the light normal at every corner (Shading: flat); else the
+    light normals are those of the vertices (smooth)."""
+    for s in ir["subobjects"]:
+        for p in s["polygons"]:
+            p["normal"] = [f32(c) for c in testmodel.face_normal([s["vertices"][v] for v in p["v"]])]
+            if flat:
+                p["ln"] = [list(p["normal"])] * len(p["v"])
+    return writer.double_sided(ir)[0]
+
+
+def quartered(ir):
+    for s in ir["subobjects"]:
+        V, made, out = s["vertices"], {}, []
+
+        def mid(ids):
+            key = tuple(sorted(ids))
+            if key not in made:
+                made[key] = len(V)
+                V.append([f32(sum(V[i][a] for i in ids) / len(ids)) for a in range(3)])
+                s["normals"].append(s["normals"][ids[0]])
+            return made[key]
+        for p in s["polygons"]:
+            if len(p["v"]) != 4:
+                out.append(p)
+                continue
+            v, uv = p["v"], p["uv"]
+            m = [mid((v[i], v[(i + 1) % 4])) for i in range(4)]
+            muv = [[f32((a + b) / 2) for a, b in zip(uv[i], uv[(i + 1) % 4])] for i in range(4)]
+            c, cuv = mid(tuple(v)), [f32(sum(x[a] for x in uv) / 4) for a in (0, 1)]
+            out += [dict(p, v=[v[i], m[i], c, m[i - 1]], uv=[uv[i], muv[i], cuv, muv[i - 1]]) for i in range(4)]
+        s["polygons"] = out
+    return ir
+
+
+def models():
+    for path in sorted(glob.glob(os.path.join(REPO, "bench", "models", "*.json"))
+                       + glob.glob(os.path.join(REPO, "tests", "models", "*.json"))):
+        name = os.path.splitext(os.path.basename(path))[0]
+        if not name.startswith("big_"):
+            with open(path, encoding="utf-8") as f:
+                yield name, testmodel.to_ir(json.load(f))
+
+
+def outline(corners):
+    k = min(range(len(corners)), key=lambda i: corners[i:] + corners[:i])
+    return tuple(corners[k:] + corners[:k])
+
+
+def faces(m, polygons):
+    return [outline([(tuple(m["vertices"][v]), tuple(m["uvs"][u]), m["lights"][x][2])
+                     for v, u, x in zip(p["verts"], p["uvs"], p["lights"])]) for p in polygons]
+
+
+def warped(report):
+    """Input faces the core treats as warped (off their plane by more than the plane width)."""
+    return {p for w in report["warnings"] if w["code"] == "OFF_PLANE" for p in w["polys"]}
+
+
+def test_models():
+    irs = list(models())
+    check(len(irs) >= 17, "models found")
+    args = (None, "greedy", 0.0)
+    for variant, change, flat in (("as is", lambda ir: ir, True), ("triangulated", triangulated, True),
+                                  ("quartered", quartered, True), ("quartered smooth", quartered, False)):
+        total = dict.fromkeys(("faces", "merged", "used", "out plain", "out chosen", "back"), 0)
+        for name, ir in irs:
+            where = f"{name}, {variant}"
+            ir = shaded(change(copy.deepcopy(ir)), flat)
+            small, src = merge.flat(ir)
+            a, b = area(ir), area(small)
+            check(a.keys() == b.keys() and all(abs(a[k] - b[k]) <= 1e-6 * abs(a[k]) for k in a),
+                  f"{where}: area per material kept")
+            plain = bsp_adapter.fit(ir, *args)
+            (m_ir, cand, used), line = merge.better(ir, plain, args, "FLAT")
+            check(merge.key(cand) <= merge.key(plain), f"{where}: the choice is never worse")
+            check(bool(used) == (cand is not plain) and line.startswith("merge"), f"{where}: {line}")
+            total["faces"] += sum(map(len, src))
+            total["merged"] += len(src)
+            total["used"] += bool(used)
+            total["out plain"] += plain[1]["counts"]["polys_out"]
+            total["out chosen"] += cand[1]["counts"]["polys_out"]
+            if not used:
+                continue
+            res, report, data = cand[:3]
+            sc = report["self_check"]
+            check(report["ok"] and not sc["hard"] and not sc["structure"], f"{where}: self-check")
+            check(warped(report) <= warped(plain[1]) and not merge.over_limit(res, src),
+                  f"{where}: no warped face made, none over the corner limit")
+            check(set(p for e in report["warnings"] for p in e.get("polys", ())) <= set(range(sum(map(len, src)))),
+                  f"{where}: report ids are input ids")
+            # Undo BSP cuts brings back the merged faces, not the ones before merging
+            m = binreader.read_bin(data)
+            back, _ = unsplit.undo_cuts(m)
+            have = faces(m, [p for sub in back for p in sub])
+            ref = binreader.read_bin(writer.build_bin(m_ir))
+            want = faces(ref, ref["polygons"])
+            total["back"] += sum(f in have for f in want) - len(want)
+        print(f"{variant:17}{total}")
+        # smooth: the new vertices have light normals off the line, so their corners stay, and a cut
+        # through two of them is a cut through existing corners, which the undo keeps
+        # (docs/plans/bin-import.md, section 3)
+        known = 4 if variant == "quartered smooth" else 0
+        check(-total["back"] <= known, f"{variant}: {-total['back']} merged faces not back after Undo BSP cuts")
+        if variant != "as is":
+            check(total["used"] >= (14 if known else 19) and total["out chosen"] < total["out plain"],
+                  f"{variant}: merging is used")
+
+
+def test_cube():
+    with open(os.path.join(REPO, "tests", "models", "cube_opaque.json"), encoding="utf-8") as f:
+        ir = testmodel.to_ir(json.load(f))
+    whole = bsp_adapter.fit(shaded(copy.deepcopy(ir)), None, "greedy", 0.0)
+    tri, ir = shaded(triangulated(copy.deepcopy(ir))), shaded(ir)
+    args = (None, "greedy", 0.0)
+    (_, cand, used), line = merge.better(tri, bsp_adapter.fit(tri, *args), args, "FLAT")
+    check(used and len(cand[2]) < len(bsp_adapter.fit(tri, *args)[2]), f"triangulated cube: {line}")
+    a, b = binreader.summary(binreader.read_bin(cand[2])), binreader.summary(binreader.read_bin(whole[2]))
+    check((a["polygons"], a["polygon_bytes"]) == (b["polygons"], b["polygon_bytes"]) == (6, 222),
+          f"triangulated cube with merging has the cube's 6 quads ({a['polygons']}, {a['polygon_bytes']})")
+    check(line == "merge (flat): 12 faces with 36 corners into 6 with 24", line)
+    (_, cand, used), line = merge.better(ir, whole, args, "FLAT")
+    check(cand is whole and not used and "nothing" in line, f"cube: {line}")
+
+
+if darkbsp.BACKEND != "native":
+    print("FAIL test_merge needs the native darkbsp: bash core/build_wheel.sh")
+    sys.exit(1)
+for test in (test_pair, test_refused, test_light_rules, test_outlines, test_corner_limit, test_double_sided,
+             test_passes_through, test_report_ids, test_choice, test_models, test_cube):
+    test()
+print(f"test_merge: {len(failures)} failed")
+sys.exit(bool(failures))

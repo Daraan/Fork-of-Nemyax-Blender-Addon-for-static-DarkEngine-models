@@ -186,6 +186,15 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         default=bsp_adapter.DEFAULT_SWEEP_PLANES, min=0, max=bsp_adapter.MAX_SWEEP_PLANES,
         description="Extra cut-free split planes: 0 off; 1 = 13 fixed directions;"
                     " 2 = also face directions, slower")
+    bsp_merge: EnumProperty(
+        name="Merge faces",
+        items=(("OFF", "Off", "Write the faces as they are"),
+               ("FLAT", "Flat",
+                "Merge faces of one material that lie in one plane into one convex face, where one"
+                " UV map and one light normal (or a linear change of it) fit all of them, and"
+                " remove corners on straight edges. The tree is built with and without merging and"
+                " the smaller one is written, so the build takes about twice as long")),
+        default="OFF")
     use_origin: EnumProperty(
         name="Origin",
         items=(
@@ -222,7 +231,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             box.label(text=f"darkbsp backend: {bsp.BACKEND}" if bsp else "darkbsp missing",
                       icon='NONE' if bsp and bsp.BACKEND == "native" else 'ERROR')
             for prop in ('bsp_mode', 'bsp_strategy', 'bsp_time_budget', 'bsp_traversal', 'bsp_repair',
-                         'bsp_planar_tol', 'bsp_free_planes', 'bsp_sweep_planes'):
+                         'bsp_planar_tol', 'bsp_free_planes', 'bsp_sweep_planes', 'bsp_merge'):
                 box.prop(self, prop)
         layout.separator()
         layout.label(text="-- Objects to be exported --")
@@ -250,7 +259,8 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             'bsp_repair': self.bsp_repair,
             'bsp_planar_tol': self.bsp_planar_tol,
             'bsp_free_planes': self.bsp_free_planes,
-            'bsp_sweep_planes': self.bsp_sweep_planes}
+            'bsp_sweep_planes': self.bsp_sweep_planes,
+            'bsp_merge': self.bsp_merge}
         msg, result = export_bin.do_export(self.filepath, options)
         lines = export_bin.LAST_REPORT["lines"]
         long_name = export_bin.name_warning(self.filepath)

@@ -161,7 +161,7 @@ class Edited:
 def ladder(name, plan, encode_errors=(), setup=True, **props):
     """Export `name` with plan[i](report) applied to the report of build call i and
     encode_errors[i] (an exception or None) raised by encode call i. Returns result, path, params."""
-    real_build, real_encode, calls, encodes = darkbsp.build, export_bin.bsp_encode.encode, [], []
+    real_build, real_encode, calls, encodes = darkbsp.build, export_bin.bsp_adapter.bsp_encode.encode, [], []
 
     def build(mesh, options):
         t0 = time.perf_counter()
@@ -184,11 +184,11 @@ def ladder(name, plan, encode_errors=(), setup=True, **props):
         return real_encode(ir, res)
 
     ladder.kept, ladder.seconds = [], []
-    darkbsp.build, export_bin.bsp_encode.encode = build, encode
+    darkbsp.build, export_bin.bsp_adapter.bsp_encode.encode = build, encode
     try:
         result, path = export(name, setup, **props)
     finally:
-        darkbsp.build, export_bin.bsp_encode.encode = real_build, real_encode
+        darkbsp.build, export_bin.bsp_adapter.bsp_encode.encode = real_build, real_encode
     return result, path, calls
 
 
@@ -271,7 +271,7 @@ check("CANCELLED" in result and not os.path.exists(path) and calls == [{}, STEP2
       and any("node bytes. Relaxed order tried too" in r for r in result)
       and any(ln.startswith("error: WRITER") for ln in report()["lines"]),
       f"encoder over a limit on every step: cancelled {result}")
-result, path, calls = ladder("cube_opaque", [], [export_bin.bsp_encode.EncodeError("bad node")])
+result, path, calls = ladder("cube_opaque", [], [export_bin.bsp_adapter.bsp_encode.EncodeError("bad node")])
 check("CANCELLED" in result and calls == [{}], f"encoder inconsistency: not retried {calls}")
 for codes in (["DEGENERATE"], ["PGON_BUDGET", "TOO_MANY_CORNERS"]):  # a size error among others too
     def fail(rep, codes=codes):
@@ -697,6 +697,45 @@ load_model.clear_scene()
 plane_mesh("NoMats", [], [0, 0])
 result, path = refused("no_mats")
 check(result == {"FINISHED"} and os.path.exists(path), f"scene without materials: written {result}")
+
+# 4d. "Merge faces" (merge.py): off by default; flat merges what looks the same
+def tri_cube():
+    (obj,) = load_model.build_scene(os.path.join(cases.MODELS_DIR, "cube_opaque.json"))
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    bm.to_mesh(obj.data)
+    bm.free()
+
+
+def written(path):
+    with open(path, "rb") as f:
+        return [p["num"] for p in export_bin.binreader.read_bin(f.read())["polygons"]]
+
+
+by_name["tri_cube"] = (tri_cube, {"vertex_normals": False})
+prop = bpy.ops.export_scene.dark_bin.get_rna_type().properties["bsp_merge"]
+check(prop.default == "OFF" and [i.identifier for i in prop.enum_items] == ["OFF", "FLAT"], "Merge faces: Off by default")
+result, path = export("tri_cube", shading="FLAT")
+check(result == {"FINISHED"} and written(path) == [3] * 12 and not any("merge" in ln for ln in report()["lines"]),
+      "triangulated cube, merge off: 12 triangles, no merge line")
+result, path = export("tri_cube", shading="FLAT", bsp_merge="FLAT")
+check(result == {"FINISHED"} and written(path) == [4] * 6, f"triangulated cube, merge flat: {written(path)}")
+check("merge (flat): 12 faces with 36 corners into 6 with 24" in report()["lines"], f"merge line: {report()['lines']}")
+result, path = export("tri_cube", shading="SMOOTH", bsp_merge="FLAT")
+check(result == {"FINISHED"} and written(path) == [4] * 6,
+      f"triangulated cube, smooth shading: the light normals change linearly over a side, it merges ({written(path)})")
+# after a repair: the 4 triangles of the concave hexagon merge into convex faces; ids stay input ids
+result, path = export("concave", vertex_normals=False, shading="FLAT", bsp_merge="FLAT")
+s = report()
+check(result == {"FINISHED"} and len(written(path)) < 4 and any(c == "REPAIRED" and len(p) == 4 for c, p in s["items"])
+      and all(i < len(s["face_ids"]) for _, p in s["items"] for i in p),
+      f"concave hexagon, repair then merge: {written(path)}, {s['items']}")
+result, path = export("dtrees_3b_lod", bsp_strategy="greedy", bsp_merge="FLAT")
+s = report()
+check(result == {"FINISHED"} and any(ln.startswith("merge (flat): ") for ln in s["lines"])
+      and all(i < len(s["face_ids"]) for _, p in s["items"] for i in p),
+      f"dtrees_3b_lod, merge flat: {[ln for ln in s['lines'] if ln.startswith('merge')]}")
 
 # 5. darkbsp missing: clean refusal
 saved = sys.modules.get("darkbsp")

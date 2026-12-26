@@ -103,6 +103,10 @@ Blender fixtures in structure but not byte for byte (`tests/test_json_models.py`
   as ordinary polygons; the legacy sorts (vgs / none / bsp) keep each copy right after its
   original.
 
+`merge.flat(ir)` (`merge.py`, export option *Merge faces*, only with the BSP tree) runs later, after the repair of
+bad faces: flat neighbours of one material become one polygon with `ln`, corners on straight edges go, and vertices
+no polygon uses any more are removed from `vertices` and `normals`. Rules: `docs/dev/nonplanar.md`.
+
 Polygon order is the draw order inside a subobject's node (main writes one raw, call or split
 node per subobject; see `docs/research/format.md` §2.7). The writer never reorders.
 

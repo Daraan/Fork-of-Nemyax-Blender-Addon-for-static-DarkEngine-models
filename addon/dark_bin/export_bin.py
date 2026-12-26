@@ -12,7 +12,7 @@ import bmesh
 import bpy
 import mathutils as mu
 
-from . import binreader, bsp_adapter, bsp_encode, writer
+from . import binreader, bsp_adapter, merge, writer
 
 # Joints have to be named @_##Name the second character
 re_joint = re.compile(r"@\D*(?P<number>\d+)(?P<name>.*)", re.IGNORECASE)
@@ -872,27 +872,12 @@ def _export_tree(file_path, options):
         repaired = {
             "code": "REPAIRED", "polys": [i for i, f in enumerate(face_ids) if f in tri],
             "msg": f"triangulated {len(tri)} non-planar / non-convex face(s) on a temporary copy"}
+    cand = bsp_adapter.fit(ir, *args, built=(res, report))
+    if options.get('bsp_merge', merge.LEVELS[0]) != merge.LEVELS[0]:
+        (ir, cand, _), _ = merge.better(ir, cand, args, options['bsp_merge'])
+    res, report, bin_bytes, err, tried = cand
+    if repaired and repaired not in report.get("warnings", ()):
         report.setdefault("warnings", []).append(repaired)
-    tried = []  # relaxed steps run because the tree was over a size limit
-    while True:
-        bin_bytes = err = None
-        if report.get("ok"):
-            try:
-                bin_bytes = bsp_encode.encode(ir, res)
-            except (writer.BinLimitError, bsp_encode.EncodeError) as e:
-                err = e
-        # only the chunk budgets: other overflows (over 255 materials, vhots or subobjects) do
-        # not shrink with fewer cuts
-        too_big = bsp_adapter.size_failed(report) or isinstance(err, writer.BudgetError)
-        if (not too_big or len(tried) == len(bsp_adapter.RELAXED_STEPS)
-                or report.get("budgets", {}).get("over_before_cuts")  # no cut rule can help
-                # the core did not apply the last step (no echo; strategy none or a baseline)
-                or tried and float(report.get("cut_rule", 0.0)) != tried[-1]["cut_rule"]):
-            break
-        tried.append(bsp_adapter.RELAXED_STEPS[len(tried)])
-        res, report = bsp_adapter.build(ir, *args, relaxed=tried[-1])
-        if repaired:
-            report.setdefault("warnings", []).append(repaired)
     note = ""
     if tried:
         rule = ("cut rule: crossing only, min part "

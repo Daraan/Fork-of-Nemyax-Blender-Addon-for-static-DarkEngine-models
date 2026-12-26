@@ -58,6 +58,7 @@ python tests/wrapper/test_encode.py   # Result path == .none fixtures; hand-buil
 & $PY311 tests/wrapper/test_greedy.py # native core, strategy greedy: cuts, budgets, planes, lights, DBL, free and sweep planes, child joints; every file through order_check
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_greedy.py   # same, from scenes
 python tests/wrapper/test_unsplit.py  # native core: cut models come back bit for bit (17 models, 5 variants, DTrees)
+python tests/wrapper/test_merge.py    # native core: export option "Merge faces" (hand-built cases; 19 models as they are, triangulated, subdivided)
 python tests/wrapper/test_features.py # WIP material switches: DBL copies, bright type, TRANSP/ILLUM aux
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_operator.py   # repo add-on
 ```
@@ -104,4 +105,5 @@ $env:BLENDER_USER_RESOURCES = "$env:TEMP\dark_bin_install\4.5.18"
 | `wrapper/test_build_zip.py` | build_zip wheel versions from content, so a changed core replaces the installed one (plain Python) |
 | `wrapper/test_greedy.py` | native core, strategy greedy, end to end to binreader (plain Python or Blender) |
 | `wrapper/test_features.py` | `features*` fixtures and the IR transforms, via binreader (plain Python) |
+| `wrapper/test_merge.py` | `merge.py`: what merges, corners on straight edges, the choice between the two trees, undo of cuts (plain Python, native core) |
 | `wrapper/test_operator.py` | BSP-tree export operator, report, repair, relaxed-order fallback, selection (Blender) |

@@ -1,0 +1,329 @@
+"""Merge faces before the BSP tree is built (export option "Merge faces"). bpy-free, stdlib only.
+
+    ir --flat()--> ir with fewer, larger polygons --bsp_adapter.fit()--> tree, .bin bytes
+
+Level "flat": faces of one subobject that lie in one plane become one polygon when nothing in
+the file changes for any point of the face:
+- same material, and both face the same way;
+- every vertex lies in the plane that gets written (the first part's normal, d from the merged
+  corners) within half the core's plane width, so the tree treats the result as a flat face;
+- the outline is convex (the core's test) and has at most `max_corners` corners;
+- one linear map gives the UV of every corner, also of corners that vanish inside the face;
+- the same for the light normal (`light="fit"`): it is one value, or changes linearly over the
+  face. That is what a cut of the tree assumes too: a cut vertex gets the light normal between
+  those of its edge. The other rules are for measuring (tools/nonplanar/merge_report.py): "same"
+  asks for one light normal over the whole face, "corners" only for equal light normals at the
+  shared corners.
+Then corners on straight edges go: a corner is removed from every face that has it, and only if
+it lies on a straight edge in each of them (so no face ends at the middle of another's edge), UV
+and light normal of each are linear over the face, and the new edge still passes within the plane
+width of every corner removed from it.
+Vertices are matched by position, as the writer does. Vertices that no face uses any more are
+taken out of the vertex list; nothing else in it changes.
+
+better() builds the tree for the merged model too and keeps the better of the two.
+"""
+
+import heapq
+import math
+from struct import pack
+
+try:
+    from . import bsp_adapter, writer
+except ImportError:  # plain-Python tests import the module directly
+    import bsp_adapter
+    import writer
+
+# View.exe crashes above 32 corners after clipping; 27 written corners is the calculated safe
+# number (docs/dev/nonplanar.md). NewDark's limit is not known.
+MAX_CORNERS = 27
+# shortcut: a cut can add a corner, so merged faces stop this far below the limit; a piece that
+# still ends over it rejects the whole merged tree (over_limit). Split such pieces instead if
+# that ever happens on a real model.
+CUT_ROOM = 3
+UV_FIT = 1e-4   # largest distance of a corner's UV from the linear map
+LN_FIT = 2e-3   # the same for light normals: half a step of the packed value
+LEVELS = ("OFF", "FLAT")
+
+
+def _sub(a, b):
+    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+
+def _dot(a, b):
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def _linear(points, n, tol):
+    """True if one linear map position -> value fits all (position, value) pairs of a flat face
+    with normal n."""
+    p0, t0 = points[0]
+    far = max(points, key=lambda c: math.dist(c[0], p0))
+    e1 = _sub(far[0], p0)
+    e2 = _cross(n, e1)  # second axis in the plane
+    third = max(points, key=lambda c: abs(_dot(_sub(c[0], p0), e2)))
+    a1, a2, b2 = _dot(e1, e1), _dot(_sub(third[0], p0), e1), _dot(_sub(third[0], p0), e2)
+    if a1 == 0.0 or abs(b2) < 1e-12 * a1:
+        return True
+    for k in range(len(t0)):
+        g1 = (far[1][k] - t0[k]) / a1
+        g2 = (third[1][k] - t0[k] - g1 * a2) / b2
+        for p, t in points:
+            d = _sub(p, p0)
+            if abs(t0[k] + g1 * _dot(d, e1) + g2 * _dot(d, e2) - t[k]) > tol:
+                return False
+    return True
+
+
+class _Sub:
+    """One subobject. A region is a dict: loop (position ids, counter-clockwise), corner
+    {position id: (vertex index, uv, light normal)} for the loop, seen {position id: (uv, light
+    normal)} for every position it ever had, key {position id: packed uv and light}, n (normal),
+    mat, ids (input polygons, local)."""
+
+    def __init__(self, sub, max_corners, light):
+        self.max_corners, self.light = max_corners, light
+        V = sub["vertices"]
+        index, self.pos, pid = {}, [], []
+        for v in V:
+            k = index.setdefault(pack("<3f", *v), len(index))
+            if k == len(self.pos):
+                self.pos.append(v)
+            pid.append(k)
+        used = [V[i] for p in sub["polygons"] for i in p["v"]]
+        # half the core's plane width (docs/design/core.md section 8). Half: removing corners
+        # moves the centroid, and with it the plane constant the writer derives.
+        radius = 0.5 * math.dist(*([f(v[k] for v in used) for k in range(3)] for f in (min, max))) if used else 0.0
+        self.eps = 0.5 * max(1e-5 * radius, 4.8e-7 * max((abs(c) for v in used for c in v), default=0.0))
+        self.regions, self.fixed = {}, set()  # fixed: positions of faces that pass through
+        for i, p in enumerate(sub["polygons"]):
+            loop = [pid[v] for v in p["v"]]
+            n = p["normal"]
+            if len(set(loop)) != len(loop) or len(loop) < 3 or not self._in_plane(n, loop, loop):
+                self.fixed.update(loop)
+                continue  # passes through as it is
+            ln = p.get("ln") or [sub["normals"][v] for v in p["v"]]
+            corner = {q: (v, uv, l) for q, v, uv, l in zip(loop, p["v"], p["uv"], ln)}
+            self.regions[i] = {
+                "loop": loop, "corner": corner, "n": n, "mat": p["mat"], "ids": [i],
+                "seen": {q: c[1:] for q, c in corner.items()},
+                "key": {q: pack("<2f", *c[1]) + writer.pack_light(c[2]) for q, c in corner.items()}}
+
+    def _in_plane(self, n, loop, positions):
+        """Every position within the plane width of the plane the writer derives for the loop."""
+        d = writer._f32(writer.find_d(n, [self.pos[q] for q in loop]))
+        return all(abs(_dot(n, self.pos[q]) + d) <= self.eps for q in positions)
+
+    def _convex(self, n, loop):
+        """The core's test (validate.rs), at half its tolerance."""
+        pts = [self.pos[q] for q in loop]
+        ec = max(self.eps, 0.5e-6 * max(math.dist(a, b) for a in pts for b in pts))
+        for a, b in zip(pts, pts[1:] + pts[:1]):
+            e = _sub(b, a)
+            x = _cross(n, e)  # points to the inside
+            lim = -ec * math.sqrt(_dot(e, e))
+            if any(_dot(x, _sub(q, a)) < lim for q in pts):
+                return False
+        return True
+
+    def join(self, r1, r2):
+        """The two regions as one, or None: they must share one unbroken chain of edges, with
+        equal UV and light normal at its corners."""
+        if r1["mat"] != r2["mat"]:
+            return None
+        l1, l2 = r1["loop"], r2["loop"]
+        e2 = set(zip(l2, l2[1:] + l2[:1]))
+        k = len(l1)
+        shared = [(l1[(i + 1) % k], l1[i]) in e2 for i in range(k)]  # edge i -> i+1 of r1
+        count = sum(shared)
+        if count == 0 or count == k:
+            return None
+        start = next(i for i in range(k) if shared[i] and not shared[i - 1])
+        if not all(shared[(start + j) % k] for j in range(count)):
+            return None  # two separate chains: the union would have a hole or a pinch
+        chain = [l1[(start + j) % k] for j in range(count + 1)]
+        if any(r1["key"][q] != r2["key"][q] for q in chain):
+            return None
+        rest1 = [l1[(start + count + j) % k] for j in range(k - count + 1)]  # chain end ... chain start
+        at = l2.index(chain[0])
+        loop = rest1 + [l2[(at + j) % len(l2)] for j in range(1, len(l2) - count)]
+        if len(set(loop)) != len(loop) or len(loop) > self.max_corners:
+            return None
+        n = r1["n"]
+        seen = {**r2["seen"], **r1["seen"]}
+        key = {**r2["key"], **r1["key"]}
+        if _dot(n, r2["n"]) <= 0.0 or not self._in_plane(n, loop, seen) or not self._convex(n, loop):
+            return None
+        if not _linear([(self.pos[q], a[0]) for q, a in seen.items()], n, UV_FIT):
+            return None
+        if self.light == "same" and len({packed[8:] for packed in key.values()}) > 1:
+            return None
+        if self.light == "fit" and not _linear([(self.pos[q], a[1]) for q, a in seen.items()], n, LN_FIT):
+            return None
+        return {"loop": loop, "corner": {**r2["corner"], **r1["corner"]}, "n": n, "mat": r1["mat"],
+                "ids": r1["ids"] + r2["ids"], "seen": seen, "key": key}
+
+    def merge(self):
+        """Greedy: join the pair that gives the face with the most corners, until none is left."""
+        regs = self.regions
+        owner = {}
+
+        def edges(r):
+            return zip(r["loop"], r["loop"][1:] + r["loop"][:1])
+
+        for i, r in regs.items():
+            for e in edges(r):
+                owner.setdefault(e, set()).add(i)
+        heap, fresh = [], max(regs, default=-1) + 1
+
+        def offer(i):
+            for a, b in edges(regs[i]):
+                for j in owner.get((b, a), ()):
+                    m = self.join(regs[i], regs[j]) if j != i else None
+                    if m:
+                        heapq.heappush(heap, (-len(m["loop"]), min(i, j), max(i, j)))
+        for i in list(regs):
+            offer(i)
+        while heap:
+            _, i, j = heapq.heappop(heap)
+            m = self.join(regs[i], regs[j]) if i in regs and j in regs else None
+            if m is None:
+                continue
+            for k in (i, j):
+                for e in edges(regs.pop(k)):
+                    owner[e].discard(k)
+            regs[fresh] = m
+            for e in edges(m):
+                owner.setdefault(e, set()).add(fresh)
+            offer(fresh)
+            fresh += 1
+
+    def _on_edge(self, a, b, q):
+        """Position q lies on the edge a - b, between its ends."""
+        line, rel = _sub(self.pos[b], self.pos[a]), _sub(self.pos[q], self.pos[a])
+        size = _dot(line, line)
+        x = _cross(line, rel)
+        return 0.0 < _dot(line, rel) < size and _dot(x, x) <= self.eps * self.eps * size
+
+    def straighten(self):
+        """Remove corners on straight edges (module doc). Marks the changed regions "cut"."""
+        regs = self.regions
+        users = {}
+        for i, r in regs.items():
+            for q in r["loop"]:
+                users.setdefault(q, []).append(i)
+        plain = {i: all(_linear([(self.pos[q], a[k]) for q, a in r["seen"].items()], r["n"], tol)
+                        for k, tol in ((0, UV_FIT), (1, LN_FIT))) for i, r in regs.items()}
+        on = {}  # (region, a, b): positions removed from its edge a -> b
+        for q, us in users.items():
+            if q in self.fixed or not all(plain[i] for i in us):
+                continue
+            new = {}
+            for i in us:
+                loop = regs[i]["loop"]
+                k = loop.index(q)
+                a, b = loop[k - 1], loop[(k + 1) % len(loop)]
+                gone = on.get((i, a, q), []) + [q] + on.get((i, q, b), [])
+                if len(loop) <= 3 or not all(self._on_edge(a, b, g) for g in gone):
+                    break
+                new[i, a, b] = gone
+            else:
+                on.update(new)
+                for i in us:
+                    regs[i]["loop"].remove(q)
+                    regs[i]["cut"] = True
+
+
+def flat(ir, max_corners=MAX_CORNERS - CUT_ROOM, light="fit"):
+    """(ir, sources): the IR with flat neighbours merged and straight corners removed, and per
+    polygon of it the input polygons it is made of (ids over the subobjects in index order,
+    core.md 3.2). A merged polygon stands where its first part stood. The input IR is returned
+    itself if nothing changes."""
+    subs, sources, base, merged = [], [], 0, False
+    for sub in ir["subobjects"]:
+        polys = sub["polygons"]
+        work = _Sub(sub, max_corners, light)
+        work.merge()
+        work.straighten()
+        groups = {min(r["ids"]): r for r in work.regions.values() if len(r["ids"]) > 1 or r.get("cut")}
+        gone = {i for r in groups.values() for i in r["ids"]} - set(groups)
+        out = []
+        for i, p in enumerate(polys):
+            if i in gone:
+                continue
+            r = groups.get(i)
+            if r:
+                corners = [r["corner"][q] for q in r["loop"]]
+                p = {"v": [c[0] for c in corners], "mat": r["mat"], "uv": [c[1] for c in corners],
+                     "normal": r["n"], "ln": [c[2] for c in corners]}
+            out.append(p)
+            sources.append([base + k for k in sorted(r["ids"])] if r else [base + i])
+        base += len(polys)
+        if not groups:
+            subs.append(sub)
+            continue
+        merged = True
+        V = sub["vertices"]
+        place = [pack("<3f", *v) for v in V]
+        idle = ({place[i] for p in polys for i in p["v"]} - {place[i] for p in out for i in p["v"]})
+        if idle:  # vertices only the merged faces had, at corners that are gone
+            keep = [i for i in range(len(V)) if place[i] not in idle]
+            new = {old: k for k, old in enumerate(keep)}
+            out = [dict(p, v=[new[i] for i in p["v"]]) for p in out]
+            sub = dict(sub, vertices=[V[i] for i in keep], normals=[sub["normals"][i] for i in keep])
+        subs.append(dict(sub, polygons=out))
+    return (dict(ir, subobjects=subs) if merged else ir), sources
+
+
+def to_input_ids(report, sources):
+    """Turn the polygon ids of a report on the merged model back into ids of the model before."""
+    for kind in ("errors", "warnings"):
+        for e in report.get(kind, ()):
+            if "polys" in e:
+                e["polys"] = [i for p in e["polys"] for i in sources[p]]
+
+
+def over_limit(res, sources):
+    """Output polygons that are pieces of a merged face and have more than MAX_CORNERS corners."""
+    start = res["poly_loop_start"]
+    return [q for q, s in enumerate(res["poly_source"])
+            if len(sources[s]) > 1 and start[q + 1] - start[q] > MAX_CORNERS]
+
+
+def key(cand):
+    """Order of two results of bsp_adapter.fit, the better one first: a written file, the exact
+    order before a relaxed one, fewer faces, the smaller file."""
+    _, report, data, _, tried = cand
+    return (data is None, len(tried), report.get("counts", {}).get("polys_out", 0), len(data or b""))
+
+
+def better(ir, plain, args, level, **kw):
+    """Build the tree for the merged model too and keep the better result. plain:
+    bsp_adapter.fit(ir, *args). Returns ((ir, result of fit, sources or None), report line): the
+    merged IR with its sources if merging won, else the arguments. The line is also in the
+    chosen report ("merge"); polygon ids in a merged report are those of the model before."""
+    small, sources = flat(ir, **kw)
+    corners = [sum(len(p["v"]) for s in m["subobjects"] for p in s["polygons"]) for m in (ir, small)]
+    faces = f"{sum(map(len, sources))} faces with {corners[0]} corners into {len(sources)} with {corners[1]}"
+    if small is ir:
+        choice, line = (ir, plain, None), "nothing to merge"
+    else:
+        cand = bsp_adapter.fit(small, *args)
+        over = over_limit(cand[0], sources) if cand[2] else []
+        to_input_ids(cand[1], sources)
+        if over:
+            choice, line = (ir, plain, None), (f"{faces}, not used: {len(over)} pieces of merged faces have"
+                                               f" more than {MAX_CORNERS} corners after the cuts")
+        elif key(cand) < key(plain):
+            choice, line = (small, cand, sources), f"{faces}"
+        else:
+            why = ("the tree without merging is as good" if cand[2] else
+                   "the build fails with the merged faces" + (" too" if plain[2] is None else ""))
+            choice, line = (ir, plain, None), f"{faces}, not used: {why}"
+    line = f"merge ({level.lower()}): {line}"
+    choice[1][1]["merge"] = line
+    return choice, line

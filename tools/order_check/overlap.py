@@ -53,8 +53,10 @@ for d in sys.argv[1:]:
                         if len(sub) < 3: break
                     if len(sub) >= 3:
                         s = abs(area(sub, n))
-                        if s > 1e-5 * min(abs(area(polys[i], n)), abs(area(polys[j], n))) and s > 1e-9:
+                        areas = abs(area(polys[i], n)), abs(area(polys[j], n))
+                        # above float32 rounding of cut vertices: such slivers are 1e-7 of the larger face
+                        if s > 1e-5 * min(areas) and s > 1e-6 * max(areas):
                             pairs += 1; total += s
         if pairs:
-            hit += 1; print(f"  {os.path.basename(path)}: {pairs} pairs, shared area {total:.4f}")
+            hit += 1; print(f"  {os.path.basename(path)}: {pairs} pairs, shared area {total:.3g}")
     print(d, "files with overlap:", hit, "of", len(files))

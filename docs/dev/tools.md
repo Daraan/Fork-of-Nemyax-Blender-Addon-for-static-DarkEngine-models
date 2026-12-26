@@ -85,6 +85,20 @@ python addon/dark_bin/binreader.py --roundtrip tests/fixtures/subobjects.vgs.bin
 - Prints sizes and counts, for example polygon bytes and nodes.
 - Checks that reading and writing the file gives the same bytes.
 
+## overlap.py: faces that cover each other in one plane
+
+`python -I tools/order_check/overlap.py MODEL.bin` (or a folder)
+
+It lists pairs of polygons that share area in the same stored plane. Pieces of a cut face must never do that. Two
+faces of the model itself may, for example a decal in the plane of its wall.
+
+## nonplanar/merge_report.py: what would "Merge faces" save?
+
+`python -I tools/nonplanar/merge_report.py [--tree] [--flat-shading] [MODEL.bin | MODEL.json ...]`
+
+It prints faces and polygon bytes before and after merging, and with `--tree` the tree without merging and the one
+the export would write. It changes nothing. See [Merging faces](nonplanar.md#report-without-exporting).
+
 ## viewer/shots.py: pictures from the original viewer
 
 `python -I tools/viewer/shots.py --viewer PATH/View.exe --out sheet.png OLD.bin NEW.bin`
