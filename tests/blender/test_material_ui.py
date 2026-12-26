@@ -68,6 +68,36 @@ export()
 with open(path) as f:
     check("force_alpha_key" in f.read(), "alpha of one material reaches its .mtl")
 
+# two materials, one texture, different needs: a warning for the popup, an error for the second
+image = bpy.data.images.new("shared.png", 4, 4)
+pair = []
+for n, rough in (("A", 0.2), ("B", 0.8)):
+    mat = bpy.data.materials.new(n)
+    if not mat.node_tree:
+        mat.use_nodes = True
+    tex = mat.node_tree.nodes.new("ShaderNodeTexImage")
+    tex.image = image
+    bsdf = mat.node_tree.nodes["Principled BSDF"]
+    mat.node_tree.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    bsdf.inputs["Roughness"].default_value = rough
+    pair.append(mat)
+bpy.ops.mesh.primitive_plane_add()
+plane = bpy.context.active_object
+for mat in pair:
+    plane.data.materials.append(mat)
+plane.data.polygons[0].material_index = 1  # a plane has one face: B only would hide A
+bpy.ops.mesh.primitive_plane_add(location=(3, 0, 0))
+extra = bpy.context.active_object
+extra.data.materials.append(pair[0])
+for o in bpy.context.view_layer.objects:
+    o.select_set(o in (plane, extra))
+warned = material_ui.warnings(mf.plan(d, *export_bin.gather_materials([extra, plane])[:1], [extra, plane]))
+export(export_filter="selected")
+lines = export_bin.LAST_REPORT["lines"]
+check(len(warned) == 1 and sum(ln.startswith(("warning: A: material B", "warning: B: material A")) for ln in lines) == 1
+      and sum(ln.startswith(("error: A:", "error: B:")) for ln in lines) == 1,
+      f"same texture, other needs: a warning for the popup, an error for the second: {warned} {lines}")
+
 try:  # an ERROR report raises in a script call
     bpy.ops.export_scene.dark_mtl(directory=os.path.join(d, "missing"))
     error = ""

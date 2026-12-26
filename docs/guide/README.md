@@ -157,6 +157,8 @@ To add a property: *Material Properties > Custom Properties > New*. Then click t
 If one texture is used with different settings, for example lit and unlit, the import gives you one material for each.
 All of them keep the texture's name on export.
 
+Normal and specular maps for NewDark 1.29 (`.mtl` files, experimental): see [Material files](materials.md).
+
 ## Texture names
 
 The exporter writes the **name of the image in Blender**, not its file path. A number that Blender added is left out:

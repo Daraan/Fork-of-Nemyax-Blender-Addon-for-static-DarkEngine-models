@@ -5,6 +5,8 @@ material per timer event (progress in the status bar, Esc cancels) > write() > r
 script, it runs at once and keeps every file that is not ours. See docs/dev/material-files.md.
 """
 
+import textwrap
+
 import bpy
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, StringProperty
 
@@ -31,17 +33,23 @@ def foreign(p):
     return [f for t in p.textures for f in t.files if f.state == "FOREIGN"]
 
 
+def warnings(p):
+    """Notes the user should see before writing (two materials, one texture)."""
+    return [f"{t.material}: {n[len('warning: '):]}" for t in p.textures for n in t.notes if n.startswith("warning: ")]
+
+
 def finish(op, p, backup):
     """write() and report; returns the operator result."""
     lines = mf.write(p, backup)
-    notes = [f"note: {t.material}: {n}" for t in p.textures for n in t.notes]
+    notes = [f"warning: {t.material}: {n[len('warning: '):]}" if n.startswith("warning: ") else f"note: {t.material}: {n}"
+             for t in p.textures for n in t.notes]
     lines = ["Material files (experimental) in " + p.directory] + lines + notes
     export_bin.LAST_REPORT.update(lines=lines, items=[], relaxed=None, textures=[])
     for line in lines:
         print("[dark_bin]", line)
-    errors = [ln for ln in lines if ln.startswith("error: ")]
-    op.report({'ERROR'} if errors else {'WARNING'} if any(ln.startswith("warning: ") for ln in lines)
-              else {'INFO'}, "\n".join(errors or lines))
+    problems = [ln for ln in lines if ln.startswith(("error: ", "warning: "))]
+    # WARNING, not ERROR: the other materials were written, and ERROR raises in a script call
+    op.report({'WARNING'} if problems else {'INFO'}, "\n".join(problems or lines))
     return {'FINISHED'}
 
 
@@ -95,8 +103,10 @@ class ExportDarkMtl(bpy.types.Operator):
 
     def draw(self, context):
         self.layout.label(text="Experimental", icon='EXPERIMENTAL')
-        for prop in ('maps', 'green', 'node_texture', 'export_filter'):
-            self.layout.prop(self, prop)
+        for prop in ('maps', 'green', 'export_filter'):  # label above: the side panel is narrow
+            self.layout.label(text=self.properties.bl_rna.properties[prop].name + ":")
+            self.layout.prop(self, prop, text="")
+        self.layout.prop(self, 'node_texture')
         self.layout.label(text="Alpha per material: Material > Dark BIN")
 
     def execute(self, context):
@@ -117,7 +127,7 @@ class ExportDarkMtl(bpy.types.Operator):
             return finish(self, p, ())
         PENDING.update(plan=p, backup=set())
         # the popup and the modal run take over; this operator is done
-        if foreign(p):
+        if foreign(p) or warnings(p):
             bpy.ops.dark_bin.mtl_confirm('INVOKE_DEFAULT')
         else:
             bpy.ops.dark_bin.mtl_run('INVOKE_DEFAULT')
@@ -127,28 +137,34 @@ class ExportDarkMtl(bpy.types.Operator):
 class DARKBIN_OT_mtl_confirm(bpy.types.Operator):
     '''Files that are already there and are not ours: keep them or overwrite with a backup'''
     bl_idname = "dark_bin.mtl_confirm"
-    bl_label = "Files already there"
+    bl_label = "Write material files?"
     bl_options = {'INTERNAL'}
 
     files: CollectionProperty(type=DARKBIN_MtlFile)
+    warnings: StringProperty()  # one per line
 
     def invoke(self, context, event):
         self.files.clear()
         for f in foreign(PENDING["plan"]):
             item = self.files.add()
             item.name, item.why, item.old = f.name, f.why, ", ".join(f.old)
+        self.warnings = "\n".join(warnings(PENDING["plan"]))
         return context.window_manager.invoke_props_dialog(self, width=520)
 
     def draw(self, context):
         col = self.layout.column()
-        col.label(text="These files were not written by us, or were changed:")
+        for line in filter(None, self.warnings.split("\n")):
+            for i, part in enumerate(textwrap.wrap(line, 90)):
+                col.label(text=part, icon='ERROR' if not i else 'BLANK1')
+        if self.files:
+            col.label(text="These files were not written by us, or were changed:")
         for item in self.files:
             row = col.row()
             row.label(text=item.name)
             row.prop_enum(item, "choice", "KEEP")
             row.prop_enum(item, "choice", "BACKUP")  # expand=True loses the labels in a popup
             col.label(text=f"    {item.why}" + (f" (replaces {item.old})" if item.old != item.name else ""))
-        col.label(text="Our other files are written. Cancel writes nothing.")
+        col.label(text="OK writes the other files. Cancel writes nothing.")
 
     def execute(self, context):
         if "plan" not in PENDING:

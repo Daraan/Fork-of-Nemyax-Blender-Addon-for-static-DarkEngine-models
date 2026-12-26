@@ -128,13 +128,15 @@ def steps():
     # 1. empty folder, bake: no popup, progress in the status bar
     yield from start(d, maps="BAKE")
     shot("browser")
-    yield from confirm_browser()
+    event("MOUSEMOVE", "NOTHING", (640, 300))
+    yield from wait(2)
+    key("RET")
+    yield from wait(2)
     shot("progress")
-    progress = (window().workspace.status_text_get() if hasattr(window().workspace, "status_text_get") else None)
     yield from until_done()
     names = sorted(os.listdir(d))
     check({"Wood.mtl", "Rough.mtl"} <= set(names) and any(n.startswith("Rough_s") for n in names),
-          f"bake into an empty folder, no popup: {names} (status {progress})")
+          f"bake into an empty folder, no popup: {names}")
 
     # 2. a file that is not ours: popup, Keep (the default)
     with open(os.path.join(d, "Wood.mtl"), "wb") as f:
@@ -186,6 +188,35 @@ def steps():
     yield from wait(10)
     yield from until_done(50)
     check(os.listdir(d2) == [] and not material_ui.PENDING, f"Esc during the bake: nothing written {os.listdir(d2)}")
+
+    # 6. two materials, one texture, different needs: the warning shows in the popup
+    image = bpy.data.images.new("shared.png", 4, 4)
+    bpy.ops.mesh.primitive_plane_add(location=(4, 0, 0))
+    plane = bpy.context.active_object
+    for n, rough in (("A", 0.2), ("B", 0.8)):
+        m = bpy.data.materials.new(n)
+        if not m.node_tree:
+            m.use_nodes = True
+        tex = m.node_tree.nodes.new("ShaderNodeTexImage")
+        tex.image = image
+        bsdf = m.node_tree.nodes["Principled BSDF"]
+        m.node_tree.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+        bsdf.inputs["Roughness"].default_value = rough
+        plane.data.materials.append(m)
+    bpy.ops.mesh.primitive_plane_add(location=(7, 0, 0))
+    bpy.context.active_object.data.materials.append(bpy.data.materials["B"])
+    plane.data.polygons[0].material_index = 0
+    d3 = os.path.join(tempfile.mkdtemp(), "obj", "txt16")
+    os.makedirs(d3)
+    yield from start(d3, maps="IMAGES")
+    yield from confirm_browser()
+    shot("warning_popup")
+    check(material_ui.PENDING.get("plan") is not None, "same texture, other needs: popup open")
+    event("MOUSEMOVE", "NOTHING", (640, 400))
+    yield from wait(3)
+    key("ESC")
+    yield from wait(5)
+    check(os.listdir(d3) == [], "warning popup, Esc: nothing written")
 
 
 def tick(run=steps()):
