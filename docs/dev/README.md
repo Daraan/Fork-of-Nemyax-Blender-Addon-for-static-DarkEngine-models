@@ -85,6 +85,7 @@ Files in `addon/dark_bin/`:
 ## Pages
 
 - [The add-on](addon.md): export dialog, report, warnings, import, size limits
+- [Shading](shading.md): flat, smooth, Gouraud, Phong and how Blender shading is exported
 - [The BSP core](bsp-core.md): how it orders and cuts, strategies, parameters, joints
 - [Results side by side](results.md): pictures, numbers, missing DromEd screenshots
 - [Helper tools](tools.md): checker, `.bin` inspection, benchmark
