@@ -4,8 +4,8 @@
 
 Loads each model in textured mode with placeholder textures, under a minimal debugger, and turns it through
 six views. Prints the function that faulted and the callers found on its stack, and whether the file names a
-texture slot without a material record. Exit code 1 if a model crashed. Opens viewer windows. Windows, 64-bit
-Python, stdlib only. See docs/dev/viewer.md.
+texture slot without a material record. Exit code 1 if a model crashed or was not checked.
+Opens viewer windows. Windows, 64-bit Python, stdlib only. See docs/dev/viewer.md.
 """
 
 import argparse
@@ -39,6 +39,8 @@ def fault(api, folder, file, model):
     try:
         while time.time() < end:
             if not kernel.WaitForDebugEvent(event, 100):
+                if any(c == "#32770" for _, c in viewer.windows()):
+                    raise RuntimeError("the viewer opened a dialog")
                 if viewer.window is None:
                     viewer.window = next((h for h, c in viewer.windows() if c.startswith(shots.WINDOW_CLASS)), None)
                     turn = time.time() + 0.7  # the model loads after the window opens
@@ -99,18 +101,23 @@ def main():
         at = addresses[bisect.bisect_right(addresses, address) - 1]
         return f"{symbols[at]}+{address - at:x}"
 
-    api, crashed = shots.windows_api(), False
+    api, crashed, failed = shots.windows_api(), False, False
     for path in args.models:
-        with tempfile.TemporaryDirectory(prefix="view_exe_") as folder:
-            shutil.copyfile(args.viewer, os.path.join(folder, "View.exe"))
-            names = {}
-            with open(path, "rb") as f:
-                data, model = shots.patched(f.read(), names)
-            with open(os.path.join(folder, "m.bin"), "wb") as f:
-                f.write(data)
-            for texture, file in names.items():
-                shots.write_texture(os.path.join(folder, file), texture)
-            found = fault(api, folder, "m.bin", model)
+        try:
+            with tempfile.TemporaryDirectory(prefix="view_exe_") as folder:
+                shutil.copyfile(args.viewer, os.path.join(folder, "View.exe"))
+                names = {}
+                with open(path, "rb") as f:
+                    data, model = shots.patched(f.read(), names)
+                with open(os.path.join(folder, "m.bin"), "wb") as f:
+                    f.write(data)
+                for texture, file in names.items():
+                    shots.write_texture(os.path.join(folder, file), texture)
+                found = fault(api, folder, "m.bin", model)
+        except (RuntimeError, OSError, ValueError, KeyError, IndexError, struct.error) as error:
+            print(f"{path}: FAILED, {error}")
+            failed = True
+            continue
         slots = shots.missing_slots(model)
         note = f" (faces name texture slot {slots} without a material record)" if slots else ""
         if not found:
@@ -119,9 +126,9 @@ def main():
         crashed = True
         address, (write, target), words = found
         callers = [n for n in map(name, words) if n][:8]
-        print(f"{path}: access violation in {name(address)}, {'write' if write else 'read'} of {target:#x}{note}")
+        print(f"{path}: access violation in {name(address) or hex(address)}, {'write' if write else 'read'} of {target:#x}{note}")
         print(f"  on the stack: {', '.join(callers)}")
-    return int(crashed)
+    return int(crashed or failed)
 
 
 if __name__ == "__main__":

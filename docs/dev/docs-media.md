@@ -72,6 +72,15 @@ media encode_clip "$OUT/uiframes" "$OUT/ui_export.mp4" 10
 media crop "$OUT/ui/export_05.png" "$OUT/dialog.png" 0 80 1280 770
 ```
 
+Install video (`../guide/media/install.mp4`): use an **empty** profile (no extension), and a folder that holds only an empty
+`start.blend` and the zip as `dark_bin-0.6.0.zip`. If the install fails, the script prints a traceback and writes no timeline.
+
+```bash
+capture install "$DEMO/install/start.blend" 800
+media ui_clip "$OUT/ui/install_timeline.json" "$OUT/installframes" 10
+media encode_clip "$OUT/installframes" docs/guide/media/install.mp4 10
+```
+
 For the user guide:
 
 ```bash

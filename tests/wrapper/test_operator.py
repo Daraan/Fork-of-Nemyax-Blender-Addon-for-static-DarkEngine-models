@@ -110,12 +110,12 @@ text = "\n".join(report()["lines"])
 check(sweep.default == 0 and sweep.hard_max == 2 and result == {"FINISHED"} and "cuts: 0," in text
       and "sweep planes 1" in text, f"bottles_in_crate sweep planes 1 (default {sweep.default}): "
                                     f"{result} {report()['lines'][3:]}")
-# "Partial" is labelled weaker (no depth test inside an object in NewDark); default stays core default (full)
+# "Partial" is labelled weaker (no depth test inside an object in NewDark); default stays Full
 mode = bpy.ops.export_scene.dark_bin.get_rna_type().properties["bsp_mode"]
 bpy.ops.export_scene.dark_bin(filepath=os.path.join(out_dir, "bottles_partial.bin"),
                               **dict(cases.options("tree"), bsp_strategy="greedy", bsp_mode="partial"))
 text = "\n".join(report()["lines"])
-check(mode.default == "default" and "weaker" in mode.enum_items["partial"].name.lower()
+check(mode.default == "full" and "weaker" in mode.enum_items["partial"].name.lower()
       and "mode partial (weaker" in text, f"partial labelled weaker (default {mode.default}): {report()['lines'][3:]}")
 # file names: DromEd takes at most 15 characters without extension; longer is written with a warning
 by_name["cube_opaque"][0]()
@@ -756,7 +756,11 @@ check(result == {"FINISHED"} and any(ln.startswith("merge (flat): ") for ln in s
 # 4d2. "Warped faces" (params.warp_band, core.md 8.1): Smaller file sends nothing, so the core keeps
 # its rule 1 and the default output does not change; More accurate sends 0 to every strict build
 # (also the merged one, with any Search effort), and the relaxed steps fall back to rule 1
-prop = bpy.ops.export_scene.dark_bin.get_rna_type().properties["bsp_warp"]
+props = bpy.ops.export_scene.dark_bin.get_rna_type().properties
+check(props["sorting"].default == "tree" and props["bsp_mode"].default == "full"
+      and [i.identifier for i in props["bsp_mode"].enum_items] == ["full", "partial"],
+      "dialog defaults: Sort BSP tree, Mode Full (no separate 'core default')")
+prop = props["bsp_warp"]
 check(prop.default == "SMALL" and [i.identifier for i in prop.enum_items] == ["SMALL", "ACCURATE"],
       "Warped faces: Smaller file by default")
 result, path, calls = ladder("tri_cube", [], shading="FLAT", bsp_strategy="greedy")
