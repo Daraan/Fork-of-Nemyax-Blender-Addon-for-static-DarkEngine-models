@@ -433,6 +433,13 @@ def _build_bin(ir, encode_nodes=None):
     offs = _Offsets()
     bright = frozenset(i for i, m in enumerate(ir["materials"]) if m.get("bright"))
     slots, materials = _share_slots(ir["materials"])
+    # a face naming a material without a record would name a texture slot that does not exist
+    # (View.exe crashes on it); a model without any material keeps its numbers as they are
+    for si, sub in enumerate(subs if slots else ()):
+        for pi, p in enumerate(sub["polygons"]):
+            if p["mat"] not in slots:
+                raise ValueError(f"subobject {si}, polygon {pi}: material {p['mat']} has no material"
+                                 f" record (the model has {len(slots)})")
     geos = [_encode_geometry(s, offs, bright, slots) for s in subs]
     records = [g["records"] for g in geos]
     if encode_nodes is None:

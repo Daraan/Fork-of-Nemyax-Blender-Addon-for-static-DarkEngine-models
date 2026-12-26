@@ -237,7 +237,35 @@ def child_split_roundtrip():
         check(True, "child: rejects a polygon chunk not grouped by subobject")
 
 
+def material_records():
+    """A face whose material has no record is refused (it would name a texture slot that does not
+    exist); a model without any material keeps its numbers, byte for byte as before."""
+    import copy
+    import writer
+    with gzip.open(os.path.join(REPO, "tests", "fixtures", "ir", "cube_opaque.none.json.gz"), "rt") as f:
+        ir = json.load(f)
+    good = writer.build_bin(ir)
+    bad = copy.deepcopy(ir)
+    bad["subobjects"][0]["polygons"][3]["mat"] = len(ir["materials"])
+    try:
+        writer.build_bin(bad)
+        check(False, "material without a record: refused")
+    except ValueError as e:
+        check("polygon 3" in str(e) and "no material record" in str(e), f"material without a record: refused ({e})")
+    check(writer.build_bin(copy.deepcopy(ir)) == good, "valid input: the same bytes")
+    bare = dict(copy.deepcopy(ir), materials=[])
+    check(len(writer.build_bin(bare)) > 0, "a model without materials still writes")
+    sys.path.insert(0, os.path.join(REPO, "tools", "nonplanar"))
+    import merge_report
+    import solids
+    for model in (solids.cylinder(), solids.barrel()):  # caps use material 1
+        cap = merge_report.solid(model)
+        check(len(cap["materials"]) == 2 and len(writer.build_bin(cap)) > 0,
+              f"tools/nonplanar {model['name']}: a record for the caps' material, writes")
+
+
 parity()
+material_records()
 split_roundtrip()
 child_split_roundtrip()
 print(f"test_encode: {len(failures)} failed")
