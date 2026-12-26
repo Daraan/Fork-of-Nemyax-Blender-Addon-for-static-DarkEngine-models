@@ -131,7 +131,7 @@ def select_first():
 def export_scenario():
     shot("A model in Blender. The report of an export will show in the sidebar (N), tab Dark BIN", FILE, 2.0, True)
     yield from export_steps()
-    shot("Every entry has a button that selects its faces", SELECT, 2.0, True)
+    shot("The Select button below an entry selects its faces", SELECT, 2.0, True)
     yield from press(SELECT)
     assert bpy.context.object.mode == "EDIT", "the click missed the Select button"
     shot("The faces are selected in Edit Mode", SELECT, 2.5)

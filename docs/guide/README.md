@@ -210,7 +210,7 @@ settings:
 
 ![Material settings of the lantern's flame, and its vhot](media/material.png)
 
-*The flame of the [lantern](#examples): unlit through `bright` = 1. The small cube is a vhot.*
+*The flame of the [lantern](#examples): "Unlit (bright)" is ticked. The small cube is a vhot.*
 
 The two check boxes are the custom properties `bright` and `DBL` = 1 on the material, so older files and scripts
 that set those properties by hand keep working. Unticking a box removes its property.

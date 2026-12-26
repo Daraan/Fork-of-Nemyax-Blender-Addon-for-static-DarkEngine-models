@@ -97,7 +97,7 @@ Then save an empty scene as `$DEMO/empty/empty.blend`, as `my_vase.blend` beside
 | `mtl_import` | `my_scene.blend` | 800 | `mtl_import.png` = 05: 250 90 1000 610; `mtl_import_oak.png` = 06: 300 110 680 615; `mtl_import_rune.png` = 07: 290 125 700 585 |
 | `export` | `plant.blend` | 880 | developer guide: `ui_export.mp4`; `ui_export_dialog.png` = 05: 0 80 1280 770 |
 | `report` | `empty.blend` | 800 | `ui_report_doors.png` = 00: 240 95 1010 600 |
-| `error` | `empty.blend` | 800 | `ui_error.png` = 00: 180 95 1070 525 |
+| `error` | `empty.blend` | 800 | `ui_error.png` = 00: 200 95 1050 525 |
 | `relaxed` | `empty.blend` | 880 | `ui_relaxed.png` = 00: 240 95 1010 755 |
 
 ```bash
