@@ -15,6 +15,13 @@ from . import bsp_adapter, export_bin, import_bin, material_ui, merge_faces, wri
 DETAILS = " Details: sidebar (N) > Dark BIN"  # after the status bar sentence
 
 
+def labelled(layout, data, prop):
+    """A menu with its label above: beside it, the label is cut at the default dialog width."""
+    col = layout.column(align=True)
+    col.label(text=data.bl_rna.properties[prop].name + ":")
+    col.prop(data, prop, text="")
+
+
 class ImportDarkBin(bpy.types.Operator, ImportHelper):
     '''Load a Dark Engine Static Model File'''
     bl_idname = "import_scene.dark_bin"
@@ -61,11 +68,9 @@ class ImportDarkBin(bpy.types.Operator, ImportHelper):
     path_mode: path_reference_mode
 
     def draw(self, context):
-        self.layout.prop(self, 'use_collections', icon='GROUP')
-        for prop in ('undo_cuts', 'custom_normals', 'merge_flat', 'dbl_pairs'):
+        for prop in ('use_collections', 'undo_cuts', 'custom_normals', 'merge_flat', 'dbl_pairs',
+                     'fancy_txtrepl', 'support_3ds_export'):
             self.layout.prop(self, prop)
-        self.layout.prop(self, 'fancy_txtrepl', icon='TEXTURE_DATA')
-        self.layout.prop(self, 'support_3ds_export', icon='ERROR')
 
     def execute(self, context):
         try:
@@ -166,14 +171,14 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         description="Which faces the tree orders")
     bsp_effort: EnumProperty(
         name="Search effort",
-        items=(("fast", "Fast", "Quick tree, no search. Largest test model: 6 s"),
-               ("normal", "Normal", "Searches for fewer cuts. Largest test model: 35 s, 6 % smaller"),
-               ("thorough", "Thorough", "Searches longer. Largest test model: 50 s"),
-               ("maximum", "Maximum", "Full search. Largest test model: 3 min, 15 % smaller"),
+        items=(("fast", "Fast", "Quick tree, no search"),
+               ("normal", "Normal", "Searches for fewer cuts. Largest test model: 6 % smaller than Fast"),
+               ("thorough", "Thorough", "Searches longer than Normal"),
+               ("maximum", "Maximum", "Full search. Largest test model: 15 % smaller than Fast"),
                ("custom", "Custom", "Set the work limit yourself")),
         default=bsp_adapter.DEFAULT_EFFORT,
-        description="More effort: fewer cuts, longer export. Same file on every PC. Small models"
-                    " take under a second at every level")
+        description="More effort: fewer cuts, longer export. Simple models: under a second. Rough"
+                    " or dense ones: several seconds to over a minute")
     bsp_work_millions: IntProperty(
         name="Work limit (millions)",
         default=bsp_adapter.EFFORTS[bsp_adapter.DEFAULT_EFFORT] // 1_000_000, min=0, max=100_000,
@@ -223,7 +228,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
                ("FLAT", "Flat",
                 "Merges faces in one plane into one face where material, UV and light fit."
                 " Triangulated models get smaller. Cost: 2x build time"),
-               ("FOLDED", "Folded (not checked in the game)",
+               ("FOLDED", "Folded (untested)",
                 "Flat, plus faces meeting at a small angle become one polygon. Smaller round"
                 " shapes. May show thin gaps at the outline")),
         default="OFF")
@@ -249,37 +254,45 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
 
     def draw(self, context):
         layout = self.layout
-        if context.active_object and context.active_object.mode == 'EDIT':
-            layout.label(text="You are in Edit Mode.\nMesh data maybe not up to date", icon='ERROR')
-        if export_bin.name_warning(self.filepath):
-            layout.label(text=f"File name over {export_bin.MAX_NAME_LEN} characters: DromEd"
-                              " will not load it", icon='ERROR')
-        layout.prop(self, 'sorting')
+        if export_bin.name_warning(self.filepath):  # the game's limit; the full sentence is in the report
+            layout.label(text=f"File name too long (max. {export_bin.MAX_NAME_LEN})", icon='ERROR')
+        labelled(layout, self.properties, 'sorting')
         if self.sorting == 'tree':
             bsp = bsp_adapter.load()
             if not bsp or bsp.BACKEND != "native":
                 layout.label(text=f"darkbsp backend: {bsp.BACKEND}" if bsp else "darkbsp missing", icon='ERROR')
-            layout.prop(self, 'bsp_effort')
+            labelled(layout, self.properties, 'bsp_effort')
             if self.bsp_effort == 'custom':
                 layout.prop(self, 'bsp_work_millions')
-            layout.prop(self, 'bsp_warp')
-        for prop in ('shading', 'node_texture', 'double_sided', 'use_origin', 'export_filter'):
-            layout.prop(self, prop)
-        layout.prop(self, 'show_expert', icon='PREFERENCES')
-        if self.show_expert:
+            labelled(layout, self.properties, 'bsp_warp')
+        labelled(layout, self.properties, 'shading')
+        layout.prop(self, 'node_texture')
+        layout.prop(self, 'double_sided')
+        labelled(layout, self.properties, 'use_origin')
+        labelled(layout, self.properties, 'export_filter')
+        changed = expert_changed(self)
+        row = layout.row()
+        row.alignment = 'LEFT'
+        row.prop(self, 'show_expert', emboss=False, icon='DOWNARROW_HLT' if self.show_expert else 'RIGHTARROW',
+                    text=f"Expert options ({len(changed)} changed)" if changed else "Expert options")
+        if not self.show_expert:
+            col = layout.column(align=True)
+            for line in changed:  # options that stay active while hidden
+                col.label(text=line, icon='BLANK1')
+        else:
             box = layout.box()
-            box.prop(self, 'clear', icon='XRAY')
-            box.prop(self, 'bright', icon='LIGHT')
-            for prop in ('custom_props', 'bright_faces', 'fix_zero_normals'):
+            for prop in ('clear', 'bright', 'custom_props', 'bright_faces', 'fix_zero_normals'):
                 box.prop(self, prop)
             if self.sorting == 'tree':
                 box.label(text="BSP tree")
-                box.prop(self, 'bsp_merge')
+                labelled(box, self.properties, 'bsp_merge')
                 if self.bsp_merge == "FOLDED":
                     box.prop(self, 'bsp_fold_angle')
-                for prop in ('bsp_mode', 'bsp_repair', 'bsp_planar_tol', 'bsp_free_planes',
-                             'bsp_sweep_planes', 'bsp_traversal'):
+                labelled(box, self.properties, 'bsp_mode')
+                for prop in ('bsp_repair', 'bsp_planar_tol', 'bsp_free_planes', 'bsp_sweep_planes'):
                     box.prop(self, prop)
+                labelled(box, self.properties, 'bsp_traversal')
+            box.operator(DARKBIN_OT_reset_expert.bl_idname, icon='LOOP_BACK')
         layout.separator()
         layout.label(text="-- Objects to be exported --")
         for o in export_bin.get_objs_toexport(self.export_filter):
@@ -335,6 +348,46 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         else:
             self.report({export_bin.LAST_REPORT["result"][0]}, msg + DETAILS)
         return result
+
+
+EXPERT = ('clear', 'bright', 'custom_props', 'bright_faces', 'fix_zero_normals', 'bsp_merge', 'bsp_fold_angle',
+          'bsp_mode', 'bsp_repair', 'bsp_planar_tol', 'bsp_free_planes', 'bsp_sweep_planes', 'bsp_traversal')
+
+
+def expert_changed(op):
+    """'Name: value' for each expert option that differs from its default."""
+    out = []
+    for prop in EXPERT:
+        rna, value = op.properties.bl_rna.properties[prop], getattr(op, prop)
+        if rna.type == 'FLOAT':
+            if abs(value - rna.default) < 1e-6:
+                continue
+            shown = f"{value:g}"
+        elif value == rna.default:
+            continue
+        elif rna.type == 'BOOLEAN':
+            shown = "on" if value else "off"
+        elif rna.type == 'ENUM':
+            shown = rna.enum_items[value].name
+        else:
+            shown = str(value)
+        out.append(f"{rna.name}: {shown}")
+    return out
+
+
+class DARKBIN_OT_reset_expert(bpy.types.Operator):
+    """Set every expert option back to its default"""
+    bl_idname = "dark_bin.reset_expert"
+    bl_label = "Reset to defaults"
+    bl_options = {'INTERNAL'}
+
+    def execute(self, context):
+        op = getattr(context.space_data, "active_operator", None)
+        if op is None or op.bl_idname != "EXPORT_SCENE_OT_dark_bin":
+            return {'CANCELLED'}
+        for prop in EXPERT:
+            op.properties.property_unset(prop)
+        return {'FINISHED'}
 
 
 class SelectDarkBinPolys(bpy.types.Operator):
@@ -456,11 +509,11 @@ class DARKBIN_PT_material(bpy.types.Panel):
         return context.material is not None
 
     def draw(self, context):
-        self.layout.prop(context.material, "dark_shader")
-        self.layout.prop(context.material, "dark_mtl_alpha")
+        labelled(self.layout, context.material, "dark_shader")
+        labelled(self.layout, context.material, "dark_mtl_alpha")
 
 
-CLASSES = (ImportDarkBin, ExportDarkBin, SelectDarkBinPolys, DARKBIN_PT_report, DARKBIN_PT_material)
+CLASSES = (ImportDarkBin, ExportDarkBin, DARKBIN_OT_reset_expert, SelectDarkBinPolys, DARKBIN_PT_report, DARKBIN_PT_material)
 
 
 def register():

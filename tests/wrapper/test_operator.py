@@ -857,6 +857,51 @@ texts = [m["text"] for m in report()["messages"]]
 check(result == {"FINISHED"} and any(t.startswith("No material on any face") for t in texts),
       f"no material at all: warned, written {result} {texts}")
 
+# 4d. Edit Mode: changes not yet in the mesh (a vertex and the UVs moved) are exported, as after leaving it
+load_model.clear_scene()
+bpy.ops.mesh.primitive_cube_add()
+cube = bpy.context.object
+cube.data.materials.append(bpy.data.materials.new("box"))
+result, path = export("cube_opaque", setup=False, export_filter="all")
+with open(path, "rb") as f:
+    before = f.read()
+bpy.ops.object.mode_set(mode="EDIT")
+bm = bmesh.from_edit_mesh(cube.data)
+bm.verts.ensure_lookup_table()
+bm.verts[0].co.x += 0.5
+uv = bm.loops.layers.uv.active
+for face in bm.faces:
+    for loop in face.loops:
+        loop[uv].uv.x += 0.25
+bmesh.update_edit_mesh(cube.data)
+result, path = export("cube_opaque", setup=False, export_filter="all")
+with open(path, "rb") as f:
+    in_edit = f.read()
+bpy.ops.object.mode_set(mode="OBJECT")
+result2, path = export("cube_opaque", setup=False, export_filter="all")
+with open(path, "rb") as f:
+    after = f.read()
+check(result == result2 == {"FINISHED"} and in_edit == after != before,
+      f"Edit Mode: the moved vertex and UVs are exported, the same bytes as in Object Mode {result} {result2}")
+
+# 4e. Expert options: the ones that differ from their defaults, shown while the box is closed
+rna = bpy.ops.export_scene.dark_bin.get_rna_type()
+defaults = {p: rna.properties[p].default for p in dark_bin.EXPERT}
+
+
+class Op:
+    class properties:
+        bl_rna = rna
+
+
+op = Op()
+op.__dict__.update(defaults)
+check(dark_bin.expert_changed(op) == [], f"expert options at their defaults: nothing changed {dark_bin.expert_changed(op)}")
+op.bsp_mode, op.bsp_repair, op.bsp_planar_tol = "partial", False, defaults["bsp_planar_tol"] + 0.01
+check(dark_bin.expert_changed(op) == ["Mode: Partial (weaker)", "Repair bad faces: off",
+                                      f"Planarity tolerance: {op.bsp_planar_tol:g}"],
+      f"expert options changed: listed {dark_bin.expert_changed(op)}")
+
 # 5. darkbsp missing: clean refusal
 saved = sys.modules.get("darkbsp")
 sys.modules["darkbsp"] = None  # import darkbsp -> ImportError
