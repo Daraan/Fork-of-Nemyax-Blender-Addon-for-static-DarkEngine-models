@@ -1,10 +1,12 @@
 """Import of material files (.mtl) and maps, addon/dark_bin/material_import.py (run inside Blender 4.5 / 5.3):
 
-    blender -b --factory-startup --python-exit-code 1 --python tests/blender/test_material_import.py [-- cycle|files]
+    blender -b --factory-startup --python-exit-code 1 --python tests/blender/test_material_import.py [-- cycle|changed|text|files]
 
 cycle: scene > .bin, .mtl, maps in folder A > import into an empty file > export to folder B > A and B are the
 same, for every `shader` line, channel and mode, and for the chest of the user guide. files: values in Blender,
 .mtl files of others, broken and huge content, paths that lead out of the folder, and that nothing is written.
+changed: exports of an imported material that was changed, whose files are gone, or into its own folder.
+text: brackets, limits, report lines, which images are reused. The groups can run at the same time.
 """
 
 import itertools
@@ -287,7 +289,6 @@ def test_chest():
         check(not diff and len(tree(b)) >= 5, f"chest, {maps}: A and B are the same. {diff} {mine}")
     # the files of the guide themselves
     b = folder()
-    shutil.copytree(os.path.join(source, "txt16"), os.path.join(folder(), "txt16"), dirs_exist_ok=True)
     empty()
     before = tree(source)
     import_bin.do_import(os.path.join(source, "chest.bin"), {})
@@ -555,8 +556,7 @@ def test_reuse():
 def test_folders():
     path = model("uv_clamp")
     os.mkdir(os.path.join(path, "TXT"))
-    for name in ("wood.mtl", "wood_s.png"):
-        shutil.copyfile(os.path.join(path, "txt16", "wood.png"), os.path.join(path, "TXT", "wood_s.png"))
+    shutil.copyfile(os.path.join(path, "txt16", "wood.png"), os.path.join(path, "TXT", "wood_s.png"))
     with open(os.path.join(path, "TXT", "wood.mtl"), "w") as f:
         f.write("no_mipmap\nshader specular 1 1\nshader map specular obj/txt/wood_s")
     report, m, _ = loaded(path)
@@ -606,7 +606,448 @@ def test_glow():
               f".bin glow {strength}, Use Emission {bright}, map glow 2: both stay. {aux} {m.get('ILLUM')}")
 
 
-groups = {"cycle": (test_cycle, test_chest),
+# --- what an export does with an imported material that was changed, or whose files are gone -------
+
+BOTH = ("IMAGES", "BAKE")
+PLAIN = """.ifdef HWTL
+# green 255 = towards the top of the image
+shader map normal obj/txt16/wood_n
+shader normal 0.5
+shader map specular obj/txt16/wood_s
+shader specular 1 1 1
+shader gloss 1 1
+shader environment 1 1 0 1
+shader illumination 2 1
+.endif
+"""
+
+
+def full(mtl=PLAIN, seed=0):
+    return model(mtl, maps={"wood_n.png": normals(16), "wood_s.png": planes(4, 16, seed)})
+
+
+def export(maps, path=None, **options):
+    """(plan of the first texture, .mtl lines, {file: bytes}) of an export into a new folder or `path`."""
+    b = path or folder()
+    p = write_mtl(b, maps=maps, **options)
+    files = tree(os.path.join(b, "txt16"))
+    return p.textures[0], text(files["wood.mtl"]) if "wood.mtl" in files else [], files
+
+
+def rows(png):
+    """The planes of a PNG, bottom row first."""
+    w, h, n, data = pixels(png)
+    flat = b"".join(data[y * (n * w + 1) + 1:(y + 1) * (n * w + 1)] for y in reversed(range(h)))
+    return [flat[c::n] for c in range(n)]
+
+
+def nodes_of(m, kind):
+    return [n for n in m.node_tree.nodes if n.bl_idname == "ShaderNode" + kind]
+
+
+def between(m, socket, kind, **values):
+    """Puts a node into the link that ends at this socket."""
+    n = m.node_tree.nodes.new("ShaderNode" + kind)
+    for k, v in values.items():
+        n.inputs[k].default_value = v
+    before = socket.links[0].from_socket
+    m.node_tree.links.new(before, next(s for s in n.inputs if s.name in ("Color", "Vector")))
+    m.node_tree.links.new(n.outputs[0], socket)
+
+
+def test_glow_digits():
+    """The .mtl has four digits, the .bin more: it keeps them."""
+    for strength in (0.33333, 1 / 3, 0.12344, 0.99997, 0.00004, 0.33335, 0.7, 1.00004, 2.0):
+        empty()
+        a, off, on = folder(), folder(), folder()
+        m = material("wood", "wood.png", Emission_Strength=strength)
+        link(m, "Emission Color", picture("glow.png", [planes(1, 16)[0]] * 3, 16, "sRGB"))
+        strip([m])
+        write_bin(a)
+        write_mtl(a)
+        textures(a)
+        load(a, material_files=False)
+        write_bin(off)
+        load(a)
+        write_bin(on)
+        lines = export("IMAGES")[1]
+        want = text(tree(a)[os.path.join("txt16", "wood.mtl")])
+        if strength == 0.00004:  # 0 in the .mtl, so no line uses the map, and the import says that
+            want.remove("shader map specular obj/txt16/wood_s")
+        check(tree(on)["m.bin"] == tree(off)["m.bin"] and lines == want,
+              f"glow {strength:.6f}: the .bin does not depend on the option, the .mtl keeps its line {[x for x in lines if 'illum' in x]}")
+
+
+def test_missing():
+    path = full()
+    loaded(path)
+    blend = os.path.join(path, "scene.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=blend)
+    os.rename(os.path.join(path, "txt16"), os.path.join(path, "moved"))
+    bpy.ops.wm.open_mainfile(filepath=blend)
+    for maps in BOTH:
+        t, lines, files = export(maps)
+        check(not files and "cannot be read" in t.error and ("wood_s.png" in t.error or "wood_n.png" in t.error) and "BAKE" not in t.error,
+              f"{maps}, the folder of the maps is gone: refused, not baked. {t.error}")
+    os.rename(os.path.join(path, "moved"), os.path.join(path, "txt16"))
+    bpy.ops.wm.open_mainfile(filepath=blend)
+    check(not export("BAKE")[0].error, "the folder is back: exported")
+    empty()
+    own = material("wood", "wood.png")
+    link(own, "Roughness", picture("gone.png", planes(3, 16), 16))
+    strip([own])
+    img = bpy.data.images["gone.png"]
+    img.filepath = os.path.join(TMP, "nowhere", "gone.png")
+    img.reload()
+    t = export("BAKE")[0]
+    check("gone.png cannot be read" in t.error, f"a picture of the user is gone, BAKE: refused too. {t.error}")
+    img.user_clear()
+    own.node_tree.nodes[-1].image = None
+    check("has no picture" in export("BAKE")[0].error, "an Image Texture node without a picture, BAKE: refused")
+
+
+def test_changed_nodes():
+    glow = "shader map specular obj/txt16/wood_s\nshader illumination 2 1"
+    path = full()
+    source = tree(os.path.join(path, "txt16"))
+    _, m, bsdf = loaded(path)
+    uv = m.node_tree.nodes.new("ShaderNodeUVMap")
+    uv.uv_map = "UVMap"
+    m.node_tree.links.new(uv.outputs[0], bsdf.inputs["Base Color"].links[0].from_node.inputs["Vector"])
+    for maps in BOTH:
+        t, lines, files = export(maps)
+        check("\n".join(lines) == PLAIN and all(
+            pixels(files[k]) == pixels(source[k]) for k in ("wood_n.png", "wood_s.png")), f"{maps}, a UV Map node on the texture: maps and lines as they were. {t.notes}")
+
+    # the .bin does not glow, the .mtl does; then somebody works on the glow
+    for where in ("behind", "in front"):
+        path = full(glow)
+        _, m, bsdf = loaded(path)
+        before = folder()
+        write_bin(before)
+        mix = nodes_of(m, "Mix")[0]
+        between(m, bsdf.inputs["Emission Color"] if where == "behind" else mix.inputs[6], "Gamma", Gamma=1.5)
+        after = folder()
+        write_bin(after)
+        t, lines, files = export("BAKE")
+        check("shader illumination 2 1" in lines and tree(before)["m.bin"] == tree(after)["m.bin"], f"a Gamma node {where} the Mix node, BAKE: the glow stays, the .bin too. {lines}")
+        t, lines, files = export("IMAGES")
+        check(any("Emission Color left out" in n for n in t.notes), f"a Gamma node {where} the Mix node, IMAGES: a note. {t.notes}")
+    _, m, bsdf = loaded(full(glow))
+    bsdf.inputs["Emission Strength"].default_value = 0.0
+    check(any("Emission Strength is 0" in n for n in export("BAKE")[0].notes), "Emission Strength 0: a note")
+
+    def tint(m, mix):
+        m.node_tree.links.remove(mix.inputs[6].links[0])
+        mix.inputs[6].default_value = (1, 0, 0, 1)
+
+    def add(m, mix):
+        mix.blend_type, mix.inputs[0].default_value = 'ADD', 0.0
+
+    def half(m, mix):
+        mix.inputs[0].default_value = 0.5
+
+    def power(m, mix):
+        mix.inputs[7].links[0].from_node.inputs[1].default_value = 1.0
+
+    def other(m, mix):
+        n = m.node_tree.nodes.new("ShaderNodeTexImage")
+        n.image = picture("another.png", planes(3, 16, 50), 16, "sRGB")
+        m.node_tree.links.new(n.outputs[0], mix.inputs[6])
+    for change in (tint, add, half, power, other):
+        path = full(glow)
+        _, m, bsdf = loaded(path)
+        change(m, nodes_of(m, "Mix")[0])
+        t, _, files = export("BAKE")
+        note = export("IMAGES")[0].notes
+        check(rows(files["wood_s.png"])[3] != planes(4, 16)[3] and any("Emission Color left out" in n for n in note), f"glow, {change.__name__}: baked as it is now, IMAGES says so")
+
+    def srgb(m):
+        bpy.data.images["wood_s.png"].colorspace_settings.name = "sRGB"
+
+    def mapping(m):
+        for n in nodes_of(m, "TexImage"):
+            if n.image.name == "wood_s.png":
+                new = m.node_tree.nodes.new("ShaderNodeMapping")
+                m.node_tree.links.new(m.node_tree.nodes.new("ShaderNodeTexCoord").outputs["UV"], new.inputs[0])
+                m.node_tree.links.new(new.outputs[0], n.inputs["Vector"])
+
+    def mute(m):
+        nodes_of(m, "SeparateColor")[0].mute = True
+
+    def clamp(m):
+        nodes_of(m, "Math")[0].use_clamp = True
+
+    def box(m):
+        next(n for n in nodes_of(m, "TexImage") if n.image.name == "wood_s.png").projection = 'BOX'
+
+    def space(m):
+        nodes_of(m, "NormalMap")[0].space = 'OBJECT'
+
+    def linked(m):
+        m.node_tree.links.new(m.node_tree.nodes.new("ShaderNodeValue").outputs[0], nodes_of(m, "NormalMap")[0].inputs["Strength"])
+    for change, name in ((srgb, "Roughness"), (mapping, "Roughness"), (mute, "Metallic"), (clamp, "Specular IOR Level"), (box, "Roughness"), (space, "Normal"), (linked, "Normal")):
+        path = full(PLAIN.replace("shader specular 1 1 1", "shader specular 0.5 0.5 1"))
+        _, m, bsdf = loaded(path)
+        change(m)
+        t = export("IMAGES")[0]
+        check(any(n.startswith(name + " left out") for n in t.notes), f"{change.__name__}: no longer taken for the imported map. {[n for n in t.notes if 'left out' in n]}")
+
+
+def test_mixed():
+    spec = planes(4, 16)
+    _, m, bsdf = loaded(full())
+    m.node_tree.links.new(nodes_of(m, "SeparateColor")[0].outputs[1], bsdf.inputs["Metallic"])
+    for maps in BOTH:
+        got = rows(export(maps)[2]["wood_s.png"])
+        check(got == [spec[0], bytes(min(252, v) for v in spec[1]), spec[1], spec[3]], f"{maps}, Metallic from the green channel: that channel is written")
+    flat = [bytes([v]) * 256 for v in (50, 100, 150, 200)]
+    _, m, bsdf = loaded(model(PLAIN, maps={"wood_n.png": normals(16), "wood_s.png": flat}))
+    link(m, "Roughness", picture("large.png", [bytes([40]) * 1024] * 3, 32))
+    png = export("IMAGES")[2]["wood_s.png"]
+    check(pixels(png)[:2] == (32, 32) and [set(p) for p in rows(png)] == [{50}, {215}, {150}, {200}], f"a larger picture on one input: the other channels are scaled {pixels(png)[:2]}")
+
+
+def test_two_materials():
+    a, b = full(), full(seed=3)
+    _, first, _ = loaded(a)
+    _, second, _ = loaded(b, clean=False)
+    assert first != second
+    p = write_mtl(folder(), maps="IMAGES")
+    errors = [t.error for t in p.textures]
+    check(not errors[0] and "needs: " in errors[1] and "wood_s.png" in errors[1], f"two models, one texture name, other maps: the second is refused. {errors[1]}")
+
+
+def test_own_folder():
+    """After an import the files in the folder may be the only copy."""
+    for reopen in (False, True):
+        for maps in BOTH:
+            empty()
+            a = folder()
+            m = material("wood", "wood.png")
+            link(m, "Normal", picture("n.png", normals(16), 16))
+            link(m, "Roughness", picture("r.png", [planes(1, 16)[0]] * 3, 16))
+            strip([m])
+            write_bin(a)
+            write_mtl(a)
+            textures(a)
+            before = tree(a)
+            _, m, bsdf = loaded(a)
+            for name in ("Normal", "Roughness"):
+                link(m, name, picture("new.png", normals(16)[::-1], 16))
+            for n in nodes_of(m, "TexImage"):
+                if n.get(mf.IMPORTED):
+                    m.node_tree.nodes.remove(n)
+            if reopen:
+                bpy.ops.wm.save_as_mainfile(filepath=os.path.join(TMP, "own.blend"))
+                bpy.ops.wm.open_mainfile(filepath=os.path.join(TMP, "own.blend"))
+            t = export(maps, a)[0]
+            check(tree(a) == before and "an imported map" in t.error, f"{maps}, other pictures on an imported material{', saved and opened' * reopen}: its folder stays. {t.error}")
+            check(export(maps)[2].keys() == {"wood.mtl", "wood_n.png", "wood_s.png"}, "and another folder gets the new maps")
+            for img in [i for i in bpy.data.images if i.get(mf.IMPORTED)]:
+                bpy.data.images.remove(img)
+            hint, t = t.error, export(maps, a)[0]
+            check("delete that image" in hint and not t.error and tree(a) != before, f"the way out that the message names, delete the image: written. {t.error}")
+
+
+def test_lost_lines():
+    empty()
+    a = folder()
+    m = material("wood", "wood.png")
+    link(m, "Roughness", picture("r.png", [planes(1, 16)[0]] * 3, 16))
+    strip([m])
+    write_bin(a)
+    write_mtl(a, per_material={"wood": {"uv_clamp": True}})
+    textures(a)
+    before = tree(a)
+    loaded(a)
+    p = write_mtl(a, maps="FLAGS")
+    check(tree(a) == before and p.textures[0].files[-1].state == "FOREIGN" and "shader map specular" in p.lines[0], f"No maps over our full .mtl: kept, and asked. {p.lines}")
+    os.rename(os.path.join(a, "txt16", "wood_s.png"), os.path.join(a, "wood_s.png"))
+    report, _, _ = loaded(a)
+    p = write_mtl(a)
+    now = tree(a)[os.path.join("txt16", "wood.mtl")]
+    check("no such file" in report and now == before[os.path.join("txt16", "wood.mtl")] and "leave out its shader map specular" in p.lines[0], f"the map was not there at the import: our .mtl keeps its lines. {p.lines}")
+    p = write_mtl(a, backup=["wood.mtl"])
+    check(os.path.join("txt16", "wood.mtl.bak1") in tree(a), "named in backup: replaced")
+    put(a, "wood.mtl", before[os.path.join("txt16", "wood.mtl")].split(b".ifdef")[0])
+    empty()
+    a = folder()
+    strip([material("wood", "wood.png", Roughness=0.3)])
+    write_bin(a)
+    write_mtl(a, per_material={"wood": {"uv_clamp": True}})
+    textures(a)
+    loaded(a)
+    p = write_mtl(a, maps="FLAGS")
+    check("leave out its shader lines" in p.lines[0], f"the same with numbers only. {p.lines}")
+
+
+def test_lines_not_invented():
+    norm = {"wood_n.png": normals(16), "wood_s.png": planes(4, 16)}
+    for name, mtl, change, after in (
+            ("a flag only", "uv_clamp\n", ("Roughness", 0.2), ["uv_clamp", ".ifdef HWTL", "shader specular 0.5 0 0", "shader gloss 0.8 0", ".endif", ""]),
+            ("an alpha flag only", "force_opaque\n", ("Metallic", 1.0), None),
+            ("metal without reflection", ".ifdef HWTL\nshader specular 0.8 0 0.6\nshader gloss 0.3 0\n.endif\n", ("Metallic", 0.7), None),
+            ("reflection only", ".ifdef HWTL\nshader environment 0.8 0 0 1\n.endif\n", ("Roughness", 0.5), None),
+            ("a normal map without strength", ".ifdef HWTL\n# green 255 = towards the top of the image\nshader map normal obj/txt16/wood_n\n.endif\n", ("Roughness", 0.5), None)):
+        path = model(mtl, maps=norm)
+        report, m, bsdf = loaded(path)
+        for maps in BOTH:
+            t, lines, _ = export(maps)
+            check("\n".join(lines) == mtl, f"{name}, {maps}: no line more than before. {lines}")
+        if "strength" in name:
+            check("no line shader normal" in report and nodes_of(m, "NormalMap")[0].inputs["Strength"].default_value == 0.0, "and the report says why it does not show")
+        bsdf.inputs[change[0]].default_value = change[1]
+        lines = export("IMAGES")[1]
+        check(len(lines) > len(mtl.split("\n")) or "\n".join(lines) != mtl, f"{name}, then {change}: written. {lines}")
+        assert after is None or lines == after, lines
+    _, m, bsdf = loaded(model(""))
+    t = export("IMAGES")[0]
+    check("not changed" in t.skipped, f"an empty .mtl: {t.skipped}")
+
+
+# --- the text of others, exactly ----------------------------------------------------------------
+
+def test_brackets():
+    rest = "\nno_mipmap\nforce_opaque\nshader specular 0.7 0 0"
+    for name, mtl, kept, unused in (
+            ("in a comment", "uv_clamp ; use { here" + rest, "uv_clamp; no_mipmap", 0), ("in a comment line", "# {" + rest, "no_mipmap", 0),
+            ("in a path", "shader map specular obj/txt16/wood_{s" + rest, "no_mipmap", 0), ("in another line", "nonsense {" + rest, "no_mipmap", 1),
+            ("block in one line", "render_pass { a { b } c }" + rest, "no_mipmap", 1), ("block, then a line", "render_pass {\nuv_clamp\n} tile_factor 2" + rest, "tile_factor 2; no_mipmap", 1),
+            ("bracket in the next line", "RENDER_PASS\n\n# {{\n{\nuv_clamp ; }\n}" + rest, "no_mipmap", 1), ("no bracket at all", "render_pass" + rest, "no_mipmap", 1),
+            ("bracket without space", "render_pass{ x }render_pass{ y } ani_rate 5" + rest, "ani_rate 5; no_mipmap", 2), ("a closed one too many", "render_pass { } }" + rest, "no_mipmap", 2)):
+        report, m, bsdf = loaded(model(mtl))
+        got = m.get(mf.KEPT), m.dark_mtl_alpha, round(bsdf.inputs["Specular IOR Level"].default_value, 4), len(m_unused_of(mtl))
+        check(got == (kept, "OPAQUE", 0.7, unused), f"brackets, {name}: {got}")
+    report, m, _ = loaded(model("uv_clamp\nrender_pass {" + rest))
+    check(m[mf.KEPT] == "uv_clamp" and "everything after render_pass (wood.mtl line 2" in report, f"never closed: the report says what is lost. {report}")
+
+
+def m_unused_of(mtl):
+    path = folder()
+    put(path, "wood.mtl", mtl)
+    return m_unused(path)
+
+
+def test_limits():
+    big = "uv_clamp\n" + "#" * mi.MAX_BYTES
+    for name, mtl, part in (("size", big, "is larger than 256 KB"), ("lines", "uv_clamp\n" * (mi.MAX_LINES + 1), "has more than 5000 lines")):
+        report, m, _ = loaded(model(mtl))
+        check(part in report and mf.KEPT not in m, f"limit, {name}: {report}")
+    report, m, _ = loaded(model("uv_clamp\n" + "#" * (mi.MAX_BYTES - 9)))
+    check(m.get(mf.KEPT) == "uv_clamp", "just below the size limit: read")
+    path = folder()
+    for i in range(8):
+        put(path, f"d{i}.inc", f"ani_rate {i}\ninclude d{i + 1}.inc")
+    put(path, "wood.mtl", "include d0.inc")
+    mtl = mi.Mtl(os.path.join(path, "txt16"), "wood.mtl")
+    mi.parse(mtl, "wood.mtl")
+    check(mtl.includes == mi.MAX_DEPTH and mtl.kept["ani_rate"] == f"ani_rate {mi.MAX_DEPTH - 1}", f"includes in includes: {mtl.includes} deep")
+    put(path, "e.inc", "uv_clamp")
+    put(path, "wood.mtl", "include e.inc\n" * 100)
+    mtl = mi.Mtl(os.path.join(path, "txt16"), "wood.mtl")
+    mi.parse(mtl, "wood.mtl")
+    check(mtl.includes == mi.MAX_INCLUDES and sum("too many" in x for x in mtl.unused) == 100 - mi.MAX_INCLUDES, f"many includes: {mtl.includes} read")
+
+
+def test_reports():
+    spec = {"wood_s.png": planes(4, 16)}
+    named = "shader map specular obj/txt16/wood_s\n"
+    for name, mtl, part in (
+            ("metal and reflection", "shader specular 1 0 0.3\nshader environment 0.8 0 0 1", "metal 0.3 and reflection 0.8 differ"),
+            ("incidence", "shader specular 1 0 0.8\nshader environment 0.8 0 0.5 1", "incidence 0.5 and blur 1 are not used"),
+            ("blur", "shader specular 1 0 0.8\nshader environment 0.8 0 0 0.25", "incidence 0 and blur 0.25 are not used"),
+            ("range", "shader gloss 1.5 0", "shader gloss 1.5 0 is outside the usual range"), ("negative", "shader specular -1 0 0", "outside the usual range"),
+            ("unused map", named + "shader specular 1 0 0", "no line uses it"), ("no map", "shader gloss 0.5 1", "only the numbers are used"),
+            ("repeated", "ani_rate 5\nani_rate 7", "ani_rate 5 (wood.mtl line 1, a later line counts)"),
+            ("repeated number", "shader gloss 0.5 0\nshader gloss 0.6 0", "shader gloss 0.5 0 (wood.mtl line 1, a later line counts)"),
+            ("two alpha flags", "force_opaque\nforce_alpha_key", "force_opaque (wood.mtl line 1, a later line counts)")):
+        report, m, bsdf = loaded(model(mtl, maps=spec))
+        check(part in report, f"report, {name}: {report.splitlines()[0]}")
+    report, m, bsdf = loaded(model("shader specular 1 0 0.8\nshader environment 0.8 0 0 1\nshader gloss 0.5 0"))
+    check(report.count("\n") == 0 and "not used" not in report and "differ" not in report, f"nothing to say: one line. {report}")
+    check(sum(x.startswith("Material file") for x in import_bin.do_import(os.path.relpath(os.path.join(full(), "m.bin")), {})[0]) == 1
+          if os.path.splitdrive(os.getcwd())[0] == os.path.splitdrive(TMP)[0] else True, "a relative path finds the .mtl too")
+
+
+def test_glow_colour():
+    """What glows in Blender: the texture times the map, both as pictures hold them."""
+    alpha = planes(4, 16)[3]
+    _, m, bsdf = loaded(full())
+    got = mf.baked_maps(m, {"Emission Color": mf.source(bsdf.inputs["Emission Color"])}, (16, 16), (1, 1))[0]["Emission Color"]
+    base = planes(3, 16)
+
+    def linear(v):
+        return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+    want = [255 * mf.to_srgb(max(linear(p[i] / 255) for p in base) * (alpha[i] / 255) ** 2.2) for i in range(256)]
+    worst = max(abs(a - b) for a, b in zip(got, want))
+    check(worst <= 1.5, f"glow = texture * map ^ 2.2: largest difference {worst:.2f} of 255")
+
+
+def test_images():
+    """Which image of Blender a map gets."""
+    path = full()
+    _, m, bsdf = loaded(path)
+    new = planes(4, 16, 9)
+    put(path, "wood_s.png", mf.png(16, 16, new))
+    count = len(bpy.data.images)
+    _, m2, _ = loaded(path, clean=False)
+    check(m2 == m and len(bpy.data.images) == count and rows(export("IMAGES")[2]["wood_s.png"]) == new, "the file was replaced, imported again: the new pixels")
+    put(path, "wood_s.png", b"\x89PNG\r\n\x1a\n" + struct.pack(">I4sIIBBBBB", 13, b"IHDR", 60000, 60000, 8, 6, 0, 0, 0))
+    check("larger than 4096" in loaded(path, clean=False)[0], "replaced by a huge one: not loaded")
+
+    path = full()
+    _, m, bsdf = loaded(path)
+    img = bpy.data.images["wood_s.png"]
+    img.pixels.foreach_set([0.25] * 1024)
+    _, m2, _ = loaded(path, clean=False)
+    check(m2 != m and img.is_dirty and abs(img.pixels[0] - 0.25) < 0.01, "painted, not saved: the user's pixels stay, the file gets an image of its own")
+
+    path = full()
+    blend = os.path.join(path, "scene.blend")
+    loaded(path)
+    bpy.ops.wm.save_as_mainfile(filepath=blend)
+    bpy.ops.wm.open_mainfile(filepath=blend)
+    names = {i.name for i in bpy.data.images}
+    loaded(path, clean=False)
+    check({i.name for i in bpy.data.images} == names, "imported again after saving and opening the .blend: no map twice")
+
+    for what, space, mode in (("colour space", "sRGB", 'CHANNEL_PACKED'), ("alpha mode", "Non-Color", 'STRAIGHT')):
+        path = full()
+        empty()
+        mine = bpy.data.images.load(os.path.join(path, "txt16", "wood_s.png"))
+        mine.colorspace_settings.name, mine.alpha_mode, mine.use_fake_user = space, mode, True
+        _, m, _ = loaded(path, clean=False)
+        used = next(n.image for n in nodes_of(m, "TexImage") if n.image.name.startswith("wood_s"))
+        check(used != mine and (mine.colorspace_settings.name, mine.alpha_mode) == (space, mode) and used.colorspace_settings.name == "Non-Color"
+              and used.alpha_mode == 'CHANNEL_PACKED', f"the user has the picture with another {what}: that one is left alone")
+
+    empty()  # a map that is also a texture of the model
+    path = folder()
+    strip([material("wood", "wood.png"), material("wood_s", "wood_s.png")])
+    write_bin(path)
+    textures(path)
+    put(path, "wood.mtl", PLAIN)
+    put(path, "wood_n.png", mf.png(16, 16, normals(16)))
+    objs = load(path)[1]
+    base = [export_bin._base_image(x, {"node_texture": True}) for x in objs[0].data.materials]
+    b = folder()
+    write_bin(b)
+    names = [r[0].rstrip(b"\0") for r in binreader.read_bin(tree(b)["m.bin"])["materials"]]
+    check([i.colorspace_settings.name for i in base] == ["sRGB"] * 2 and names == [b"wood.png", b"wood_s.png"], f"a map that is also a texture: the texture is a colour. {names}")
+
+
+def test_reuse_details():
+    path = model(PLAIN, maps={"wood_n.png": normals(16), "wood_s.png": planes(4, 16)}, Emission_Color=(1, 1, 1, 1), Emission_Strength=2.0)
+    _, m, bsdf = loaded(path)
+    check(loaded(path, clean=False)[1] == m and "ILLUM" not in m, "glow 2 in the .mtl, 1 in the .bin: reused")
+    nodes_of(m, "NormalMap")[0].inputs["Strength"].default_value = 0.9
+    check(loaded(path, clean=False)[1] != m, "only the strength of the normal map was changed: a new material")
+
+
+groups = {"cycle": (test_cycle, test_chest, test_glow_digits),
+          "changed": (test_missing, test_changed_nodes, test_mixed, test_two_materials, test_own_folder, test_lost_lines, test_lines_not_invented),
+          "text": (test_brackets, test_limits, test_reports, test_glow_colour, test_images, test_reuse_details),
           "files": (test_values, test_green, test_others, test_hostile, test_reuse, test_folders, test_formats, test_glow)}
 wanted = [g for g in groups if g in sys.argv] or list(groups)
 for group in wanted:

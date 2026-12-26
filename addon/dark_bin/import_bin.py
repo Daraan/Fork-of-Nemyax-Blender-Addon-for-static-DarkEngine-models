@@ -427,6 +427,7 @@ def make_objects(ir, file_path, options, lines):
 
 def do_import(file_path, options):
     """Returns (report lines, objects). Raises ImportFailed before anything is created."""
+    file_path = os.path.abspath(bpy.path.abspath(file_path))
     options, lines = {**OPTIONS, **options}, []
     ir = load_ir(file_path, options, lines)
     objs = make_objects(ir, file_path, options, lines)

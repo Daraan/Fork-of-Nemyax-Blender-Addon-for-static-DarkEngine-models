@@ -141,7 +141,9 @@ and those of others. The option *Material files (.mtl)* switches that off. No fi
   export writes them again.
 - An export copies imported maps unchanged, also with *Bake*. Into their own folder it writes only the `.mtl`.
 - If you change a picture or node of an imported material, export to **another folder**. In the folder of the maps the export
-  refuses to replace them.
+  refuses to replace them. If you do not need the old maps, delete their images in Blender first
+  (*Outliner > Blender File > Images*).
+- Keep the maps where they are. Blender only links them, as every picture that is not packed.
 - The nodes and pictures you once made the maps from do not come back. Keep your `.blend`.
 - "It does not say which way green points": the file is not from this add-on. If bumps look like dents, set *Convention* of the
   *Normal Map* node to *DirectX* (Blender 5).
@@ -217,6 +219,10 @@ it replaces it.
 | "no .mtl: Alpha in .mtl is Auto, and No maps (FLAGS) writes only that flag" | Nothing is wrong. Set *Alpha in .mtl*, or choose other *Maps* |
 | "No maps: set Alpha in .mtl on a material (Material > Dark BIN)" | The same for all materials: nothing was written |
 | "... source image ... is the file that the normal map would replace" | Move that picture out of `txt16`, or give it another name. It can belong to another material |
+| "..., an imported map, is the file that the normal map would replace" | Export to another folder. Or delete that image in Blender if you do not need the old map |
+| "its picture ... cannot be read" | The file was moved or deleted. Put it back, or choose it again in the *Image Texture* node |
+| "this export would leave out its shader map ..." | The `.mtl` in the folder has more than your material, for example because a map was missing at the import. *Keep* it, or find the map and import again |
+| "Emission Color left out: Emission Strength is 0" | Raise *Emission Strength* if it should glow |
 | "... is used as it is, but the file is missing or older than the image in Blender" | Save the image in Blender |
 | "... has alpha. The glow ignores it" | Fine if the glow should ignore it. Else use *Bake* |
 | "the material was changed since the list was made" | Export again |

@@ -55,6 +55,11 @@ material file". **Document.** The new parameters are these (**document**):
 | `shader map specular <texture>` | R: specular strength, G: gloss, B: reflection, A: glow |
 | `shader normal`, `height`, `specular`, `gloss`, `environment`, `illumination`, `diffuse` | strengths of the above |
 
+Syntax of the file (**document**, `material-format.txt`): comment lines start with `#` or `//`. The preprocessor commands are
+`.ifdef`, `.ifndef`, `.else` and `.endif`; no other one is described. A comment after `;` in the same line is not described,
+but the document's own examples have it: `texture * 3 "tex\blink00" ; will only load ...`. That it works for every line is
+**inferred**.
+
 One material cannot use both these and the older material layers (`render_pass`, `env_map`, `illum_map`).
 **Document.**
 

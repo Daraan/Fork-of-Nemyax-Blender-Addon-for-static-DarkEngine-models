@@ -641,7 +641,7 @@ def rate(f, c):
 ### Intermediate model
 ###
 
-IMPORTED = "dark_mtl"  # on nodes that material_import.py made from an .mtl
+IMPORTED = "dark_mtl"  # on materials, nodes and images that material_import.py made from an .mtl
 
 
 def _surface_shader(m):
@@ -720,10 +720,10 @@ def material_ir(m, options):
             # Rerouted via ShaderToRGB? (the WIP importer builds Emission -> ShaderToRGB)
             if inputNode.bl_idname == 'ShaderNodeShaderToRGB' and inputNode.inputs['Shader'].links:
                 inputNode = inputNode.inputs['Shader'].links[0].from_node
-            if inputNode.get(IMPORTED) and 'ILLUM' in m:  # a glow map, and another glow in the .bin
-                emission = float(m['ILLUM'])
-            elif 'Strength' in inputNode.inputs:
+            if 'Strength' in inputNode.inputs:
                 emission = inputNode.inputs['Strength'].default_value
+            elif m.get(IMPORTED) and 'ILLUM' in m and not options.get('mtl_glow'):  # not the glow of the .mtl
+                emission = float(m['ILLUM'])
             else:  # 4.x: a colour (e.g. a texture) is linked; the strength is its own socket
                 emission = shaders['Emission Strength'].default_value
         else:

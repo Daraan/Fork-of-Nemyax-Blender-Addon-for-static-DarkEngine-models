@@ -41,6 +41,7 @@ class Mtl:
     alpha: str = ""
     down: bool = None  # green of the normal map points down, None: the file does not say
     unused: list = field(default_factory=list)
+    seen: dict = field(default_factory=dict)  # parameter: where it stands
     includes: int = 0
 
 
@@ -118,9 +119,19 @@ def number(word):
     return value if abs(value) <= 1e9 else None
 
 
+def after_block(text, depth):
+    """(what follows a render_pass { ... } in this line, open brackets)"""
+    for i, c in enumerate(text):
+        depth += (c == "{") - (c == "}")
+        if c == "}" and depth <= 0:
+            return text[i + 1:].strip(), 0
+    return "", depth
+
+
 def parse(mtl, name, depth=0):
     """Reads one file into `mtl`. `include` reads a file of the same folder at that place."""
-    branches, block = [], 0  # open .ifdef: is its branch used? Open brackets of a render_pass
+    branches = []  # open .ifdef: is its branch used?
+    block, start = 0, 0  # open brackets of a render_pass, None: its first one is still to come; its line
     for at, line in enumerate(read_lines(os.path.join(mtl.folder, name)), 1):
         line = line.strip()
         if line.startswith(("#", "//")):
@@ -128,14 +139,20 @@ def parse(mtl, name, depth=0):
             if green and all(branches):
                 mtl.down = green[1] == "bottom"
             continue
-        words = line.split(";")[0].split()
+        text = line.split(";")[0].strip()
+        if block or (block is None and text.startswith("{")):
+            text, block = after_block(text, block or 0)
+        elif text:
+            block = 0
+        while (found := re.match(r"render_pass\s*($|(?=\{))", text, re.IGNORECASE)):
+            mtl.unused.append(f"render_pass ({name} line {at})")
+            start, text = at, text[found.end():]
+            text, block = after_block(text, 0) if text else ("", None)
+        words = text.split()
         if not words:
             continue
-        inside, block = block, max(0, block + line.count("{") - line.count("}"))
-        if inside or words[0][0] in "{}":
-            continue
 
-        def skip(why=""):
+        def skip(why="", words=words, at=at):
             mtl.unused.append(f"{shown(' '.join(words))} ({name} line {at}{why})")
         key, rest = words[0].lower(), words[1:]
         if key in (".ifdef", ".ifndef"):
@@ -161,19 +178,27 @@ def parse(mtl, name, depth=0):
                 skip(f", {e}")
         else:
             parameter(mtl, key, rest, words, skip)
+    if block:
+        mtl.unused.append(f"everything after render_pass ({name} line {start}, its bracket is never closed)")
 
 
 def parameter(mtl, key, rest, words, skip):
+    def last(name):  # of two lines for the same thing the last one counts
+        if name in mtl.seen:
+            mtl.seen[name](", a later line counts")
+        mtl.seen[name] = skip
     if key in ALPHA:
         if rest and number(rest[0]) == 0:
             skip()
         else:
+            last("alpha")
             mtl.alpha = ALPHA[key]
         return
     if key == "shader" and rest:
         key, rest = f"shader {rest[0].lower()}", rest[1:]
         what = key[7:]
         if what == "map" and len(rest) > 1 and rest[0].lower() in ("normal", "specular"):
+            last(f"map {rest[0].lower()}")
             mtl.maps[rest[0].lower()] = " ".join(rest[1:]).strip('"')
             return
         if what in NUMBERS:
@@ -181,9 +206,11 @@ def parameter(mtl, key, rest, words, skip):
             if None in values or len(values) > NUMBERS[what]:
                 skip()
             else:
+                last(key)
                 mtl.shader[what] = values + [0.0] * (NUMBERS[what] - len(values))  # 0: NewDark's default
             return
     if key in KEEP and len(rest) <= 4 and all(re.fullmatch(r"[\w.+\-]{1,20}", x, re.ASCII) for x in rest):
+        last(key)
         mtl.kept[key] = " ".join(words)
     else:
         skip()
@@ -230,25 +257,29 @@ def load_map(mtl, kind, lines):
     if file is None:
         report(lines, mtl, f"{kind} map {shown(path)}: no such file")
         return None
-    for img in bpy.data.images:
-        if (img.source == 'FILE' and img.colorspace_settings.name == "Non-Color" and img.alpha_mode == 'CHANNEL_PACKED'
-                and not img.is_dirty and not img.packed_file and img.size[0]
-                and os.path.normcase(bpy.path.abspath(img.filepath, library=img.library)) == os.path.normcase(file)):
-            return img
+    here = os.path.normcase(os.path.realpath(file))
+    img = next((i for i in bpy.data.images if i.source == 'FILE' and i.colorspace_settings.name == "Non-Color"
+                and i.alpha_mode == 'CHANNEL_PACKED' and not i.is_dirty and not i.packed_file and not i.library
+                and os.path.normcase(os.path.realpath(bpy.path.abspath(i.filepath))) == here), None)
     try:
         if max(side_lengths(file)) > mf.MAX_SIZE:
             report(lines, mtl, f"{kind} map {os.path.basename(file)} is larger than {mf.MAX_SIZE} pixels. Not loaded")
             return None
-        img = bpy.data.images.load(file)
+        if img:
+            img.reload()  # the file may be another one than at the last import
+        else:
+            img = bpy.data.images.load(file)
     except (OSError, struct.error, RuntimeError):
         img = None
     if img:
         img.colorspace_settings.name = "Non-Color"
         img.alpha_mode = 'CHANNEL_PACKED'  # alpha is a value of its own, it must not darken the others
         img[mf.IMPORTED] = True
+        img.use_fake_user = True  # shown_files() protects its file from our export, also if no node shows it any more
         if img.size[0]:
             return img
-        bpy.data.images.remove(img)
+        if img.users <= 1:  # only the fake one
+            bpy.data.images.remove(img)
     report(lines, mtl, f"Blender cannot read the {kind} map {os.path.basename(file)}")
     return None
 
@@ -258,6 +289,7 @@ def apply(mat, mtl, texture, bin_glow, lines):
     nodes, links = mat.node_tree.nodes, mat.node_tree.links
     bsdf = next(n for n in nodes if n.bl_idname == 'ShaderNodeBsdfPrincipled')
     say = lambda text: report(lines, mtl, text)  # noqa: E731
+    mat[mf.IMPORTED] = True
 
     def node(kind, x, y, **values):
         n = nodes.new("ShaderNode" + kind)
@@ -274,7 +306,7 @@ def apply(mat, mtl, texture, bin_glow, lines):
 
     if mtl.alpha:
         mat.dark_mtl_alpha = mtl.alpha
-    loaded = []
+    loaded, mapped, stems, strength = [], {}, {}, 1.0
     if mtl.shader or mtl.maps:  # without a `shader` line the .mtl says nothing about these inputs
         lit = {k: mtl.shader.get(k, [0.0] * n) for k, n in NUMBERS.items()}
         metal, env = lit["specular"][2], lit["environment"]
@@ -285,9 +317,10 @@ def apply(mat, mtl, texture, bin_glow, lines):
         if env[0] and tuple(env[2:]) != (0.0, 1.0):
             say(f"shader environment: incidence {env[2]:g} and blur {env[3]:g} are not used. An export writes 0 and 1")
         for k in ("specular", "gloss", "environment", "illumination"):
-            if not 0.0 <= lit[k][1] <= 1.0 or lit[k][0] < 0.0:
+            most = 1.0 if k == "gloss" else math.inf
+            if not 0.0 <= lit[k][1] <= 1.0 or not 0.0 <= lit[k][0] <= most:
                 say(f"shader {k} {lit[k][0]:g} {lit[k][1]:g} is outside the usual range. The nearest usual value is used")
-                lit[k][:2] = max(0.0, lit[k][0]), min(1.0, max(0.0, lit[k][1]))
+                lit[k][:2] = min(most, max(0.0, lit[k][0])), min(1.0, max(0.0, lit[k][1]))
         used = [k for _, k in mf.CHANNELS if lit[k][1] > 0.0 and (k != "illumination" or lit[k][0] > 0.0)]
         image = load_map(mtl, "specular", lines) if used and "specular" in mtl.maps else None
         if used and image is None:
@@ -305,12 +338,13 @@ def apply(mat, mtl, texture, bin_glow, lines):
             scale, factor = lit[k][:2]
             if k not in used:
                 if k == "gloss":
-                    scale = max(0.0, 1.0 - scale)
+                    scale = 1.0 - scale
                 if k != "illumination":
                     bsdf.inputs[name].default_value = scale
                 elif k in mtl.shader:
                     mtl.kept["shader illumination"] = "shader illumination " + " ".join(f"{x:g}" for x in lit[k])
                 continue
+            mapped[name] = scale if k != "illumination" else 1.0, factor
             out = split.outputs[i] if i < 3 else tex.outputs["Alpha"]
             slope, start = (factor, 1.0 - factor) if k == "illumination" else (scale * factor, scale * (1.0 - factor))
             if k == "gloss":
@@ -318,16 +352,17 @@ def apply(mat, mtl, texture, bin_glow, lines):
             if (slope, start) != (1.0, 0.0):
                 out = math_node('MULTIPLY_ADD', -650, -150 - 180 * i, out, slope, start)
             if k == "illumination":
-                # the colour comes from the texture. ^ 2.2: the map holds what a picture holds, not light
                 mix = node("Mix", -250, -700, data_type='RGBA', blend_type='MULTIPLY')
                 mix.inputs[0].default_value = 1.0
                 links.new(texture.outputs["Color"], mix.inputs[6])
-                links.new(math_node('POWER', -450, -750, out, 2.2), mix.inputs[7])
+                links.new(math_node('POWER', -450, -750, out, mf.GAMMA), mix.inputs[7])
                 out = mix.outputs[2]
                 for old in [n for n in nodes if n.bl_idname in ('ShaderNodeEmission', 'ShaderNodeShaderToRGB')]:
                     nodes.remove(old)  # the plain glow of make_material()
-                bsdf.inputs["Emission Strength"].default_value = scale
-                if abs(min(1.0, scale) - bin_glow) > 1e-4:
+                strong = bsdf.inputs["Emission Strength"]
+                # an .mtl has four digits, a .bin more. The .bin's number serves both if it gives the same line
+                strong.default_value = bin_glow if f"{bin_glow:.4f}" == f"{scale:.4f}" else scale
+                if min(1.0, strong.default_value) != bin_glow:
                     mat["ILLUM"] = bin_glow
                     say(f"the .bin itself glows by {bin_glow:g}. The material property ILLUM keeps that for an export")
             links.new(out, bsdf.inputs[name])
@@ -335,7 +370,10 @@ def apply(mat, mtl, texture, bin_glow, lines):
         if image:
             loaded.append(f"normal map {image.name}")
             nm = node("NormalMap", -200, -450)
-            nm.inputs["Strength"].default_value = lit["normal"][0]
+            nm.inputs["Strength"].default_value = strength = lit["normal"][0]
+            stems["normal"] = ""
+            if "normal" not in mtl.shader:
+                say("there is no line shader normal. NewDark's default is 0, so the normal map does not show")
             out = node("TexImage", -1150, -800, image=image).outputs["Color"]
             if mtl.down is None:
                 say("it does not say which way green points in the normal map. Taken as up. If bumps look like"
@@ -353,16 +391,23 @@ def apply(mat, mtl, texture, bin_glow, lines):
             links.new(nm.outputs[0], bsdf.inputs["Normal"])
         elif lit["normal"][0]:
             mtl.unused.append(f"shader normal {lit['normal'][0]:g} (there is no normal map)")
-        absent = [x for k, x in (("specular", "shader specular 0 0 0"), ("gloss", "shader gloss 0 0")) if k not in mtl.shader]
-        if absent:
-            mat[mf.ABSENT] = "; ".join(absent)
+    if mapped:
+        stems["specular"] = ""
+    ours = mf.shader_lines(stems, "", {k: bsdf.inputs[k].default_value for k, _ in mf.CHANNELS[:3] if k not in mapped}, mapped,
+                           strength, 1.0, {k: default for k, (default, _) in mf.OPTIONS.items()})
+    absent = [x for x in ours if x.startswith("shader ") and x.split()[1] not in ("map", *mtl.shader)]
+    if absent:
+        mat[mf.ABSENT] = "; ".join(absent if mtl.shader or mtl.maps else ["all", *absent])
     say(", ".join(loaded + [f"alpha setting {mtl.alpha}"] * bool(mtl.alpha)) or "read, no maps")
     if mtl.kept:
         mat[mf.KEPT] = "; ".join(mtl.kept.values())
         say(f"kept for an export, not shown in Blender: {mat[mf.KEPT]}")
     if mtl.unused:
         more = len(mtl.unused) - 8
-        say("not used, and an export does not write it: " + "; ".join(mtl.unused[:8]) + (f"; and {more} more" if more > 0 else ""))
+        say("not used, and an export does not write it: " + "; ".join(mtl.unused[:8])
+            + (f"; and {more} more, see the system console" if more > 0 else ""))
+        for x in mtl.unused[8:500]:
+            print(f"[dark_bin] Material file {mtl.name}: not used: {x}")
 
 
 def look(mat):
