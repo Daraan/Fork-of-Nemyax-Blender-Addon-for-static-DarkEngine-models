@@ -177,7 +177,8 @@ class Options:
     strategy: str = "auto"   # "auto" | "none" | "greedy" | "lookahead" | "restarts"
                              # | "baseline_old" | "baseline_qbsp"
     seed: int = 0
-    time_budget_ms: int = 5000   # cap for the search, 0 to 120000 (5.3)
+    time_budget_ms: int = 0  # wall-clock cap for the search, 0 = none, up to 120000 (5.3)
+    work_limit: int = 250_000_000   # counted cap for the search of lookahead and auto (5.3)
     threads: int = 0         # 0 = all cores
     epsilon: float = 0.0     # 0 = automatic (section 8)
     planar_tol: float = 0.01 # allowed warp of a face: off-plane distance / face diameter, 0 to 0.1 (8.1)
@@ -185,7 +186,7 @@ class Options:
     node_limit: int = 65535
     self_check: bool = True  # run the static certificate (6.1) on the result
     traversal: Traversal = Traversal()
-    params: Mapping[str, float] = field(default_factory=dict)   # restarts, top_k, temperature, lookahead_width, lookahead_depth, free_planes, sweep_planes, cut_rule, min_part (5.3); child_order (5.4)
+    params: Mapping[str, float] = field(default_factory=dict)   # restarts, top_k, temperature, lookahead_width, lookahead_depth, free_planes, sweep_planes, cut_rule, min_part, search_reach, progress (5.3); child_order (5.4)
 
 def build(mesh: Mesh, options: Options = Options()) -> Result: ...
 def version() -> str: ...
@@ -390,6 +391,7 @@ as a fatal error, or as a plain message if it is a warning.
 | `DEGENERATE` | Fewer than 3 corners, fewer than 3 distinct positions, two consecutive corners at one position, or near-zero area. | false | not by triangulation: dissolve or delete the face. Triangulating a non-convex face can itself produce zero-area triangles, so this code can appear on the second call. |
 | `NON_FINITE` | NaN or infinity in vertices, planes, spheres or anchors. `polys` lists the polygons that touch them. | false | none |
 | `PLANE_MISMATCH` | The `poly_planes` entry is wrong for a face that is itself flat enough: not unit length, facing against the winding, or the vertices fail the test of 8.1 against it while they pass against the face's own Newell plane. A wrapper bug. | false | none |
+| `PIECES_MISMATCH` | The pieces of these faces do not add up to the face: their area, seen along the face's normal, is not the face's (allowed: 1e-4 of it, and the f32 rounding of cut vertices). Pieces overlap or a part is missing. A bug in the core; checked on every build. | true | none, report it |
 | `TOO_MANY_CORNERS` | A polygon has more than 255 corners. On an input polygon: not built. On a fragment (a cut can add one corner): built. | either | none |
 | `MODE_UNSUPPORTED` | `mode = "partial"` with `own_lists = "untrusted"` (5.4). | false | none |
 | `PGON_BUDGET` | Polygon bytes over `pgon_limit`. `msg` says if the input was already over before any cut. | true | none |
@@ -404,12 +406,13 @@ as a fatal error, or as a plain message if it is a warning.
 | `STRATEGY_FALLBACK` | The requested strategy is not available and another was used: the stub uses `none`. The native core has every strategy and does not raise it. |
 | `DEPTH_MODE_MISMATCH` | `traversal.depth` was set by hand and disagrees with `mode` (section 2). |
 | `TIME_BUDGET_CLAMPED` | `time_budget_ms` was above 120000 and was clamped. |
-| `TIME_BUDGET_REACHED` | `lookahead`, asked for by name or run as the search of `auto`, ran out of `time_budget_ms`; the rest of the tree was built with greedy picks (5.3). With `auto` it is reported even if greedy's own result was kept. |
+| `WORK_LIMIT_REACHED` | `lookahead`, asked for by name or run as the search of `auto`, stopped at `work_limit`; the rest of the tree was built with greedy picks (5.3). The result is still the same on every machine; a higher limit may give a smaller file. With `auto` it is reported even if greedy's own result was kept. |
+| `TIME_LIMIT_REACHED` | As `WORK_LIMIT_REACHED`, but `time_budget_ms` stopped the search first, so the result may differ between machines and runs. Reported instead of `WORK_LIMIT_REACHED`. |
 | `OFF_PLANE` | These faces are warped by more than ε but within `planar_tol`; they were kept. The order near them is right only up to their warp (8.1). |
 | `T_JUNCTION` | Cuts left T-vertices on these polygons (section 8): `polys` are the polygons that have a cut vertex inside one of their edges. `counts.t_junctions` counts the (vertex, edge) cases. |
 | `SLIVER` | These polygons have fragments below 1 % of the face's area (section 8). `counts.slivers` counts the fragments. |
 | `ORDER_RELAXED` | Only with `cut_rule` 1, then always and once (also when a budget error follows), if the self-check ran. `pairs` (integer, 0 possible) = pairs of written faces that may be drawn in the wrong order (6.1); `polys` = the faces in them. |
-| `EPSILON_BAND` | The certificate found violations only inside the thick plane: warped faces were kept, and the order is right only up to their warp (8.1). If the second pass of 8.1 finds pairs of faces that may be drawn in the wrong order, `msg` gives their number and `polys` their faces, without the faces that `ORDER_RELAXED` or `SUBOBJECT_ORDER` already name; otherwise `polys` is empty. |
+| `EPSILON_BAND` | The certificate found violations only inside the band of 8.1: warped faces were kept, and the order is right only up to their warp. With `warp_band` 0 these are warped faces that reach across a plane by less than their own warp. If the second pass of 8.1 finds pairs of faces that may be drawn in the wrong order, `msg` gives their number and `polys` their faces, without the faces that `ORDER_RELAXED` or `SUBOBJECT_ORDER` already name; otherwise `polys` is empty. |
 | `SUBOBJECT_BASIS` | These subobjects have a `subobj_basis` that is not a rotation; it was used as given (3.2). |
 | `SUBOBJECT_MOTION` | The volume the joint of these moving subobjects sweeps runs into a face of the parent (`polys`) or into another child (5.4). Two entries are possible, told apart by `msg`: ordered for every pose in which the subobject stays on its rest side of the faces in `polys`; or ordered for the rest pose only. |
 | `SUBOBJECT_UNORDERED` | For these subobjects no order against the parent's faces or the other children is right from every side, not even at rest: typically the child runs through a face. They are drawn where the fewest faces are wrong, or after all polygons on a fork chain (5.4). The order of the parent's own faces is not affected. |
@@ -666,12 +669,12 @@ Each is a `Strategy`. The three D-family ones differ only in how step 5 picks th
 | Name | What it does | Why it is in the set |
 |---|---|---|
 | `greedy` (D+A) | Takes a cut-free separating plane if one exists. Otherwise the candidate whose cuts add the fewest file bytes (cost model of 5.2). Ties go to the plane that breaks more conflict edges, which means fewer splits later, then to the better balance. Deterministic. | The cheapest correct tree, in the order of the objective. Fast enough to be the default. |
-| `lookahead` (D+B) | Same score, but each plane of a shortlist is rated by its own cut bytes plus the cut bytes greedy then spends in both children, down to the leaves (a greedy rollout). The shortlist is greedy's own pick and the next cheapest planes, 8 in all (`params.lookahead_width`). Greedy's pick is rated first, so the tree never costs more cut bytes than greedy's. `params.lookahead_depth` limits the rollout to that many levels; limits of 0 and 1 were worse than greedy on the foliage model. It obeys `time_budget_ms`: the deadline is checked before each candidate is rated; after it, the node takes the best candidate rated so far (greedy's pick if none), so the rest of the tree is greedy. Deterministic unless the cap is reached; then the result depends on machine speed. Costs roughly the width times the tree depth times greedy's time. | Measures whether greedy's short sight costs bytes on real models. |
+| `lookahead` (D+B) | Same score, but each plane of a shortlist is rated by its own cut bytes plus the cut bytes greedy then spends in both children, down to the leaves (a greedy rollout). The shortlist is greedy's own pick and the next cheapest planes, 8 in all (`params.lookahead_width`). Greedy's pick is rated first, so the tree never costs more cut bytes than greedy's. `params.lookahead_depth` limits the rollout to that many levels; limits of 0 and 1 were worse than greedy on the foliage model. It stops at `work_limit` (counted work, below) and at `time_budget_ms` if that is set: both are checked before each candidate is rated; after either, the node takes the best candidate rated so far (greedy's pick if none), so the rest of the tree is greedy. The work limit keeps it deterministic; only a reached time limit makes the result depend on machine speed. Costs roughly the width times the tree depth times greedy's time. | Measures whether greedy's short sight costs bytes on real models. |
 | `restarts` (D+C) | Each build picks among greedy's choice and the next cheapest planes, k = 4 in all (`params.top_k`), with probability ∝ exp(−extra cut bytes / T), T = 40 bytes (`params.temperature`). Runs 64 seeded builds per subobject (`params.restarts`) in parallel and keeps the best. Restart 0 is plain greedy, so it is never worse. A subobject whose set needs no plane is not searched. | Turns time into bytes by chance. Measured gain over greedy: 2 to 3 %, against 14 to 20 % for `lookahead` (7.1), so `auto` does not use it. |
 | `baseline_old` | Port of the old exporter: `rate()` plane choice, cut every straddler, assign by centroid sign, flatten to **one static list** (`io_scene_dark_bin.py:1684-1765`). It keeps the old tolerance: a vertex within 0.05 units of the plane counts as on it. | What users have today. It fails the certificate on every test model that needs a tree, so with `self_check` on its result is `ok: false`. |
 | `baseline_qbsp` | Classic autopartition with no conflict stop and no before/after peeling: it keeps splitting while any polygon plane has polygons on both sides, with the score `5·facing − 5·splits − abs(front − back)` (qbsp3). It uses the driver's partition rules (on-plane polygons to the facing child, one-sided candidates dropped). When no candidate is left, no polygon has a vertex behind another's plane, so the rest is a list. It never emits an empty child either. | The textbook reference. Shows what the conflict stop saves. |
 | `none` | Input order, one list per subobject. | Stub parity, byte oracle against the old exporter. |
-| `auto` | `greedy`. If the result is over either budget (polygon bytes or node bytes) and the input itself fits the polygon budget, `lookahead` within `time_budget_ms`; the better of the two results is kept and `strategy_used` names it (`greedy` or `lookahead`). No `restarts` afterwards (below). | Shipping default (the user, 2026-12-24: lookahead instead of restarts). |
+| `auto` | `greedy`, then, unless the input alone is over the polygon budget or `work_limit` is 0, `lookahead` three times within one shared `work_limit`: rollouts one level deep, two levels deep, then to the leaves (below). The best of all results is kept and `strategy_used` names it (`greedy` or `lookahead`), so it is never worse than greedy. "Best": fits both budgets first, then bytes over budget, then corners over the limit, then correctness warnings (unresolved sets, uncuttable straddlers, stuck children), then polygon plus node bytes. No `restarts` afterwards (below). | Shipping default (the user, 2026-12-24: lookahead instead of restarts; 2026-12-26: the smallest file we can find, the same bytes on any PC). |
 
 Results are compared lexicographically: certificate violations, bytes over budget, polygon bytes
 (the new faces), new vertices, node bytes (the splits), maximum depth. That is the priority list
@@ -680,25 +683,46 @@ before emission, so it uses what is known there: sets left with a cycle, straddl
 not be cut, polygon bytes, new vertices, split nodes, depth, and last the restart index.
 
 Reproducibility: restart i uses a seed derived from (`seed`, i), so results do not depend on the
-thread count. The restart count is fixed by `params`; the time budget is only a cap. If the cap
+thread count. The restart count is fixed by `params`; a time limit, if set, is only a cap. If the cap
 cuts a run short, `restarts_done` in the report says so: it is the number of builds finished on
 the subobject that got the fewest, restart 0 included, and 0 if no search ran. No restart is
 started after the deadline, but one that has started is finished.
 
-**Why `auto` runs no restarts after lookahead.** Both searches share one deadline. If lookahead
-is cut short, no time is left. If it finishes and the model still does not fit, restarts would
+**Why `auto` searches three times.** A rollout to the leaves gains most (DTrees −27 % polygon and
+node bytes against greedy), but costs about 4.5e9 work units (7 minutes). Stopped part way it gains
+almost nothing on DTrees, because the first nodes, which decide most, are rated last when the
+search is cut off deep in the tree. One-level rollouts finish at about 2.4e8 units (DTrees −10 %,
+12 s), two-level ones at about 4.6e8 more (−14 %). So `auto` runs the cheap depths first and the
+full one with what is left of the limit; each finished depth is a valid result, and the best one
+is kept. The small models finish all three within 1e6 units.
+
+**Counted work.** `Stats::work` adds n² for every set of n faces a rollout rates (each node rates
+every plane against every face), so the same input does the same work on any machine; about 12e6
+units per second on the development PC. `work_limit` (default 250e6, `DEFAULT_WORK_LIMIT`) is the
+budget of the whole search of one build; 0 makes `auto` plain greedy. `report["search"]` gives
+`work`, `work_limit`, `work_limit_reached` and `time_limit_reached`. Hash sets and maps in the
+core are only inserted into and looked up, never iterated for output, so they do not change the
+order either. With `params.progress = 1` the core prints a line to stderr at every 10 % of the work
+limit used; a search that finishes early stops printing. The tree does not change.
+With `params.search_reach` r > 0, `auto` does not search when greedy's polygon or node bytes are
+over r times their budget; `report["search"]["out_of_reach"]` says so. The add-on sets 1.5: the
+best gain measured is −27 %, so such a tree does not fit after any search, and the export builds it
+again with relaxed order (DTrees in full mode is 2.6 times over the polygon budget). Off by default,
+so `auto` called directly always searches.
+
+**Why `auto` runs no restarts after lookahead.** Restarts pick by `exp()`, which may round
+differently between CPUs, and they gained little on DTrees. If lookahead finishes and the model still does not fit, restarts would
 have to beat lookahead's tree with randomised greedy builds, and those stay close to greedy:
 on the generated card cluster `gen:cards:60:1` greedy writes 2010 faces, restarts 1970, lookahead
 1603 (the only one that fits); on `foliage_cluster` 343, 337 and 296. A search that could help
 there is restarts over lookahead's own shortlist rating, which is not built. `restarts` stays
 available by name, and `restarts_done` is 0 for `auto`.
 
-Time budget: `time_budget_ms` caps `lookahead` (also as the search of `auto`) and `restarts`. Default
-5000. Accepted range 0 to 120000; an export of one to two minutes on a large model is acceptable to
-the user. Larger values are clamped with a warning. 0 means greedy only (it makes `lookahead` equal
-to greedy). The budget is spent only when the greedy result is over a limit (`auto`) or when
-`restarts` or `lookahead` is asked for by name; with `auto`, a model that fits exports in well under
-a second. The budget is not a hard stop on wall time: the deadline counts from the start of the
+Time limit: `time_budget_ms` is a wall-clock cap for `lookahead` (also as the search of `auto`)
+and `restarts`, for experiments only; the add-on does not set it. Default 0, no cap; then
+`restarts` runs every restart. Accepted range 0 to 120000; larger values are clamped with a
+warning. A reached time limit makes the result depend on machine speed and is reported as
+`TIME_LIMIT_REACHED`. The limit is not a hard stop on wall time: the deadline counts from the start of the
 call, and after it the tree is finished with greedy picks, so a call can run over by about the time
 of one greedy build (7.1).
 
@@ -1141,7 +1165,8 @@ Faces written (input → output); the old exporter's own files are the column `b
 Build time on DTrees: `greedy` 2 s, `restarts` 26 s (64 builds), `baseline_qbsp` 0.3 s,
 `lookahead` 6 minutes. On foliage_cluster: 0.01 s, 0.14 s, 0.04 s and 0.6 s.
 The DTrees `lookahead` figures (3964 faces, 6 minutes) were measured before `lookahead` had a time
-cap and can no longer be reproduced, because `time_budget_ms` is clamped to 120000.
+cap. They can be rerun with `lookahead`, no time limit and a `work_limit` of 5e9 (not rechecked
+since; `auto` at that limit writes 186114 polygon and node bytes, −27 %).
 
 - **Lower bound** = faces in + `internal.min_cuts`: two faces that really touch cannot be ordered
   until one of them is cut along the line their planes share, and one cut of a face serves only
@@ -1183,6 +1208,23 @@ minutes, `lookahead` on DTrees wrote 5104 faces (measured before that rule).
 On DTrees one greedy build takes 2 s, so 5 s rate only the first candidates of the top node and
 the tree stays greedy's. The wall time passes the budget by about one greedy build: after the
 deadline the rest of the tree is still built, with greedy picks.
+
+Since 2026-12-26 the search is bounded by `work_limit`, not time, and `auto` always searches
+(5.3). One build of DTrees in full mode, polygon plus node bytes (greedy 255182, 2 s):
+
+| `work_limit` | Time | Bytes | Against greedy |
+|---|---|---|---|
+| 7e7 | 5.3 s | 252330 | −1.1 % |
+| 1.2e8 | 7.0 s | 249656 | −2.2 % |
+| 2.5e8 | 14.2 s | 228719 | −10.4 % |
+| 7e8 | 48.8 s | 219375 | −14 % |
+| 5e9 | 422 s | 186114 | −27 %, finished at 4.49e9 |
+
+The same on the tree the export writes (relaxed order, `min_part` 0.05; greedy 90477 bytes, 2 s):
+2.5e8 −5.8 % in 27 s, 7e8 −7.4 % in 45 s, finished at 2.7e9 −23.6 % in 155 s. The bench models
+finish their whole search under 2e5 units; only shrub gains (1702 against 1850 polygon bytes).
+`lookahead_width` 16, 32 and 64 gained nothing on the bench models; restarts gained 50 to 150
+bytes on three small models, but are not used (5.3). Whole exports per Search effort: addon.md.
 
 ### 7.2 Simple models, 2026-12-24
 
@@ -1278,7 +1320,7 @@ values balance, and not rebuilding graph and ratings at every node.
 
 | Issue | Handling |
 |---|---|
-| Plane classification | Thick planes: a vertex is on the plane if its distance is at most ε (plus the warp of the two faces involved, 8.1). Automatic ε = max(1e-5 × bounding radius, a few f32 ulps at the model extent). f64 arithmetic on f32 inputs. A polygon straddles only with vertices beyond both +ε and −ε. |
+| Plane classification | Thick planes: a vertex is on the plane if its distance is at most ε (plus warp, 8.1). Automatic ε = max(1e-5 × bounding radius, a few f32 ulps at the model extent). f64 arithmetic on f32 inputs. A polygon straddles only with vertices beyond both +ε and −ε. |
 | Input precision | Blender stores coordinates as 32-bit floats, about 7 significant digits. The core reads exactly those values and computes in f64, so its own rounding is far below the input's. What is left is the input: ε covers f32 rounding, `planar_tol` covers faces that are warped in the model itself (8.1). |
 | Plane drift | Planes are fixed once per input polygon. Fragments inherit them. |
 | Cracks at cuts | Canonical edge direction and a shared vertex pool (3.4). |
@@ -1310,45 +1352,94 @@ default rests on this one model. 0 means strict (ε only); the accepted range is
 Convexity is tested on the polygon projected onto its plane. The core's test is the one that
 counts: the wrapper should not run a stricter test of its own before the call.
 
-**Classification: the vertices decide, inside a band that hides the warp.** A vertex of polygon B
-is on the plane of polygon A when its distance is at most
+**Classification: a warped face is placed as if it were flat.** A vertex of polygon B is on the
+plane of polygon A when its distance is at most
 
-> w(A, B) = ε + dev(A) + dev(B)
+> w(A, B) = ε + dev(B) + k · dev(A)
 
-The same w is used in occ() (5.1), in partitioning and in cutting; it replaces the plain ε
-everywhere. For flat faces it is ε. What it buys:
+k is `params.warp_band`, 0 to 1, default 1. There are two rules:
+
+- **k = 1, the default: w = ε + dev(A) + dev(B).** The warp of A widens A's plane for every
+  face near it. A face inside that band gets no cut and no order against A, also a flat one.
+  Few cuts. This is the rule the core always had.
+- **k = 0: w = ε + dev(B).** The warp of a face widens no plane for another face. A flat face
+  is judged exactly against every plane, also against the plane of a warped face. So two flat
+  faces are always ordered exactly, however warped the faces around them are. More cuts.
+
+Which rule is the default, and an export option for it, is open with the user. Until then the
+default is k = 1 and no file changes: 56 of 56 measured rows (60 builds, 2026-12-26, the
+export's defaults) give the bytes they gave before k existed. Only one of them, DTrees, keeps
+warped faces. Three rocks with more warp (`warp_cost.py`) were built too: two give the same
+bytes, and `rock_fan12` (`planar_tol` 0.1) changes by the cut fix below alone, 22440 to 22345
+bytes. A dev(A) of at most ε counts in full under both rules: it is
+rounding, not shape. So a model without warped faces builds the same with every k. The checker
+takes the same k (`Traversal.warp_band`) and the report echoes it. Measured 2026-12-26
+(`tools/nonplanar/warp_cost.py`): values between 0 and 1 give no better trade than the two ends.
+
+The same w is used in occ() (5.1), in partitioning and in cutting. Under both rules:
 
 - A polygon is always on its own plane, so the termination argument of 5.2 holds.
-- Vertices that a neighbour shares with a warped face A are on A's plane. Without that, every
-  neighbour would straddle A's plane and be cut into slivers.
 - A warped polygon classified with dev(B) of slack behaves like its flat projection, so a plane
-  crosses its outline at most twice and the convex cut stays valid.
+  crosses its outline at most twice and the convex cut stays valid. That is my reasoning, not a
+  proof: `internal.uncuttable` counts the cases where it fails, and is 0 on every model measured.
 - Cut vertices lie on real edges. A fragment is never further off the plane than its source, so
   it inherits the source's plane and dev, and nothing is tested again.
+- The two pieces of a cut share one chord. Where several vertices of the outline are in the
+  band between the two sides, only the one nearest the plane joins both pieces. Until
+  2026-12-26 all of them did. For a flat face they lie on one line, so nothing showed; the
+  pieces of a warped face overlapped (found with View.exe: 11 pairs on the sphere below, 2.6 %
+  of its surface, with k = 0; a few pairs in some builds with k = 1 too).
+  `PIECES_MISMATCH` (3.3) now checks every build.
 
-**The price.** The order is right only up to the band, and the band does not bound the depth of
-an error (corrected 2026-12-25; the text before said "two surfaces closer together than w").
+With k = 0 there is no rule for faces that touch. A neighbour that shares a corner of A lying
+off A's plane is cut by A's plane like any other face (if it is flat), or counts as on it (if
+that corner is within its own warp). Tried and dropped, measured on the sphere below:
 
-- A polygon that reaches less than w across the plane of a warped face A counts as lying on one
-  side of it. It is not cut and gets no order against the faces on the other side. That holds for
-  every polygon near A's plane, not only for A's neighbours, and also for two flat faces.
-- Such a pair can be drawn in the wrong order however far apart the two faces are. What can show
-  is the strip that reaches across the plane, at most w deep.
+- The band of k = 1 kept between faces that share a corner. Not simulated: of the 653 band
+  cases of the k = 1 build only 96 were between faces that do not touch, so little would change.
+- The band of k = 1 kept at the shared corners only, fading along the edges. 60 views: wrong
+  pairs 124 -> 106, cuts 107 -> 186. (k = 0 in the same 60 views: 44 pairs.)
+- No slack even for the polygon's own warp, except on its own plane: a saddle then cannot be
+  cut by a plane almost parallel to it. 544 cuts instead of 279 and the same picture (200 views:
+  0.016 % / 0.025 % of the pixels, against 0.017 % / 0.024 %; the 544-cut build was measured
+  before the overlap fix below).
+
+**The price.** A warped face B is ordered and cut as the flat polygon on its stored plane. Its
+real surface is up to dev(B) away from that.
+
+- A part of B that reaches less than dev(B) across a plane is not cut off, and B counts as lying
+  on one side.
+- So a pair with at least one warped face can be drawn in the wrong order. What can show is a
+  strip at most dev(B) deep, but the two faces can be far apart in depth.
+- With k = 1 the same holds for every face within dev(A) of the plane of a warped face A, so
+  two flat faces can be drawn in the wrong order too.
+- With k = 0 models with warped faces get more cuts, because their flat neighbours are cut.
 - Simulated with the painter model H0 (section 2), not seen in DromEd, on a noisy sphere whose
-  triangles were merged into warped fans (190 faces,
-  `core/tests/fixtures/warped_rock.json`, `planar_tol` 0.1, worst dev 0.036): 0.08 % of
-  the pixels of 60 views show a farther face, up to 0.4 radius behind the right one. The same
-  sphere with warps inside the default 0.01: 3 pixels. So there is no safe value of `planar_tol`
-  above 0, only smaller strips.
-- With the DTrees numbers w is at most 0.016 units.
+  triangles were merged into warped fans (190 faces, `core/tests/fixtures/warped_rock.json`,
+  `planar_tol` 0.1, worst dev 0.036), 200 views. Two numbers where the culling matters: faces
+  culled by the winding of their triangles / by their stored plane (H0).
+
+  | | k = 1 (default) | k = 0 |
+  |---|---|---|
+  | pixels that show a farther face | 0.080 % / 0.077 % | 0.017 % / 0.024 % |
+  | wrong pairs seen | 248 / 256 | 103 / 115 |
+  | of them two flat faces (winding) | 12 | 0 |
+  | cuts | 107 | 279 |
+  | polygon / node bytes | 10113 / 3616 | 16309 / 6610 |
+
+  The same sphere with warps inside the default 0.01: 31 / 58 pixels with k = 1, 2 / 2 with
+  k = 0. So there is no safe value of `planar_tol` above 0, only smaller errors.
+- With the DTrees numbers dev is at most 0.008 units.
 - Tolerated faces with dev > ε are listed in the `OFF_PLANE` warning, and `counts.max_off_plane`
   gives the largest dev.
 - An exact order needs flat faces: `planar_tol` 0, and triangulate what `NOT_PLANAR` then names.
 
 **The checker** measures dev itself, from the emitted vertices against each polygon's stored
-plane, and applies the same w. A split plane takes the dev of the polygons that store that plane.
-Violations inside w count as epsilon band, not as hard, so a tolerated face does not fail the
-self-check.
+plane, and applies the same w: a polygon may reach across a plane by ε plus its own dev plus k
+times the dev of the face that owns the plane. Its dev is the largest of all polygons that
+store the same plane, because the fragments of one face share the dev of the whole face.
+Violations between ε and w count as epsilon band, not as hard, so a tolerated face does not fail
+the self-check.
 
 **The second pass.** A band count above 0 is not left as a bare number:
 
@@ -1357,11 +1448,14 @@ self-check.
 - Its wrong pairs (6.1), minus those of the first pass, are the pairs the band lets through.
   `EPSILON_BAND` gives their number in `msg` and their faces in `polys` (faces that
   `ORDER_RELAXED` or `SUBOBJECT_ORDER` already name are left out).
-- The number is an upper count for flat faces: every pair an eye could see wrong, however thin
-  the strip. On the sphere above it names 3336 pairs and 188 of 190 faces; the simulation showed
-  124 pairs in 60 views.
-- It judges every face as flat on its stored plane. For a warped face that plane is only near the
-  surface, so pairs with a warped face can be missing or too many. Zero pairs is no proof.
+- With k = 0 every such pair has at least one warped face: two flat faces are judged the same
+  in both passes. With k = 1 a pair of two flat faces near a warped one can be among them.
+- The number is an upper count: every pair an eye could see wrong if each face were flat on its
+  stored plane, however thin the strip. On the sphere above it names 3336 pairs and 188 of 190
+  faces (k = 0: 2907 and 186); the simulation showed 248 to 256 pairs in 200 views (k = 0: 103
+  to 115).
+- For a warped face the stored plane is only near the surface, so pairs with a warped face can
+  be missing or too many. Zero pairs is no proof.
 - `self_check.epsilon_band`, `self_check.hard` and `ok` are as before. The file is written.
 - The ray check (6.3) does not see these pairs: it skips hits closer than
   1e-4 r + 2 × (largest dev in the subobject) to an outline or to each other.

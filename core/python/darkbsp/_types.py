@@ -15,6 +15,7 @@ DEFAULT_MODE = "full"
 MODES = ("full", "partial")
 STRATEGIES = ("auto", "none", "greedy", "lookahead", "restarts", "baseline_old", "baseline_qbsp")
 MAX_TIME_BUDGET_MS = 120000
+DEFAULT_WORK_LIMIT = 250_000_000  # lookahead work limit, as the core's DEFAULT_WORK_LIMIT
 MAX_PLANAR_TOL = 0.1
 _TRAVERSAL_VALUES = {
     "plane_d_sign": (1, -1),
@@ -64,7 +65,8 @@ class Options:
     mode: str = DEFAULT_MODE
     strategy: str = "auto"
     seed: int = 0
-    time_budget_ms: int = 5000
+    time_budget_ms: int = 0  # wall-clock cap on the search, 0 = off (then the result is reproducible)
+    work_limit: int = DEFAULT_WORK_LIMIT  # counted lookahead work; 0 = auto is plain greedy
     threads: int = 0
     epsilon: float = 0.0
     planar_tol: float = 0.01
@@ -136,7 +138,7 @@ def check_options(o):
         bad(f"planar_tol {o.planar_tol!r} (0 to {MAX_PLANAR_TOL})")
     if not (isinstance(o.epsilon, (int, float)) and math.isfinite(o.epsilon) and o.epsilon >= 0.0):
         bad(f"epsilon {o.epsilon!r}")
-    for name in ("seed", "time_budget_ms", "threads", "pgon_limit", "node_limit"):
+    for name in ("seed", "time_budget_ms", "work_limit", "threads", "pgon_limit", "node_limit"):
         v = getattr(o, name)
         if not isinstance(v, int) or isinstance(v, bool) or v < 0:
             bad(f"{name} {v!r}")

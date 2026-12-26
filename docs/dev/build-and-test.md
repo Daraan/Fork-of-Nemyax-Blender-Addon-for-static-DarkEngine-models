@@ -49,6 +49,7 @@ python tests/wrapper/test_encode.py          # result encoder
 python tests/wrapper/test_features.py        # material switches
 python tests/wrapper/test_build_zip.py       # wheel versions in the zip
 python tests/wrapper/test_unsplit.py         # undo BSP cuts, needs the native core
+python tests/wrapper/test_merge.py           # merge faces before the tree, needs the native core
 "$PY311" tests/wrapper/test_greedy.py        # core to .bin to checker
 "$PY311" core/tests/test_darkbsp.py          # Python API of the core
 python tools/order_check/test_roundtrip.py   # core to .bin to reader to checker

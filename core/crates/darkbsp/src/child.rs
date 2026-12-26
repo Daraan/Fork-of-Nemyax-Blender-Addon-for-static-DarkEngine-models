@@ -183,7 +183,7 @@ pub struct Blocked {
 ///
 /// `sets[s]`: the polygons of subobject s that take part in the ordering; `eps`: the thick
 /// plane's half-width per subobject; `dev`: the warp per polygon.
-pub fn blocked(m: &Mesh, vols: &mut [Volume], planes: &[[f32; 4]], sets: &[Vec<u32>], eps: &[f64], dev: &[f64]) -> Blocked {
+pub fn blocked(m: &Mesh, vols: &mut [Volume], planes: &[[f32; 4]], sets: &[Vec<u32>], eps: &[f64], dev: &[f64], plane_warp: f64) -> Blocked {
     let s_count = m.subobjects.len();
     let fixed = fixed_directions();
     let mut out = Blocked::default();
@@ -191,7 +191,9 @@ pub fn blocked(m: &Mesh, vols: &mut [Volume], planes: &[[f32; 4]], sets: &[Vec<u
     for c in 0..s_count {
         let (Some(mut cloud), Ok(parent)) = (vols[c].swept.clone(), usize::try_from(m.subobjects[c].parent)) else { continue };
         let dirs: Vec<V3> = fixed.iter().chain(&vols[c].dirs).copied().collect();
-        let band = |p: u32| (planes[p as usize].map(|x| x as f64), eps[parent] + dev[p as usize]);
+        // a face's warp widens its plane for a child by the share `plane_warp` (core.md 8.1);
+        // a warp below eps is rounding and counts in full
+        let band = |p: u32| (planes[p as usize].map(|x| x as f64), eps[parent] + if dev[p as usize] <= eps[parent] { dev[p as usize] } else { plane_warp * dev[p as usize] });
         let in_the_way = |cloud: &[V3]| -> Vec<u32> {
             let hit = |&&p: &&u32| {
                 let (pl, w) = band(p);

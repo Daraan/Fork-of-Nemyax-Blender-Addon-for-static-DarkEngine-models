@@ -62,13 +62,16 @@ pub struct Traversal {
     pub zbuffer_opaque: bool,
     /// thick-plane half-width; 0 = automatic per subobject
     pub epsilon: f64,
+    /// The share of a face's warp that widens its plane for other faces, 0 to 1 (core.md 8.1).
+    /// 1, the core's default: all of it. 0: none. It must be the value the file was built with.
+    pub warp_band: f64,
 }
 
 impl Traversal {
     /// Preset H0 with the painter depth model.
     pub fn h0() -> Traversal {
         Traversal { plane_d_sign: 1, eye_front_first_behind: true, list_reverse: false,
-                    zbuffer_opaque: false, epsilon: 0.0 }
+                    zbuffer_opaque: false, epsilon: 0.0, warp_band: 1.0 }
     }
 }
 
@@ -90,7 +93,8 @@ pub struct Verdict {
     pub wrong_total: usize,
     /// Every polygon of those pairs, ascending.
     pub wrong_polys: Vec<u32>,
-    /// Violations beyond eps that the warp of the faces involved explains (core.md 8.1).
+    /// Violations beyond eps that warp explains (core.md 8.1): the warp of the faces involved,
+    /// and with `warp_band` 0 only that of the violating polygon itself.
     pub band: usize,
     /// Broken structure: bad indices, a node reached twice, polygons in no list or in two.
     pub structure: Vec<String>,
@@ -131,7 +135,8 @@ struct Check<'a> {
     cur: usize,
     /// Off-plane distance per polygon: the largest among all polygons storing the same plane.
     dev: Vec<f64>,
-    plane_dev: HashMap<[u32; 4], f64>,
+    /// The same per (subobject, stored plane): the warp of a split plane.
+    plane_dev: HashMap<(usize, [u32; 4]), f64>,
     seen_node: Vec<bool>,
     seen_poly: Vec<u32>,
     /// Per polygon: in a pair of `Verdict::wrong`.
@@ -159,6 +164,22 @@ impl<'a> Check<'a> {
         }
     }
 
+    /// How far polygon `p` may reach across the plane `pl` and still count as not across
+    /// (core.md 8.1). `plane_dev`: the warp of the face that stores the plane.
+    /// - eps, plus any warp of the plane's face below eps: that is rounding, not shape.
+    /// - The warp of `p` itself: a warped face is placed as if it were flat on its plane. A
+    ///   fragment has the warp of the whole face, as in the builder.
+    /// - The share `warp_band` of the plane's warp. With 0 the warp of a face excuses no
+    ///   other face.
+    fn slack(&self, plane_dev: f64, p: u32) -> f64 {
+        self.eps + if plane_dev <= self.eps { plane_dev } else { self.t.warp_band * plane_dev } + self.dev[p as usize]
+    }
+
+    /// `slack` of polygon `p` against the plane of polygon `of`.
+    fn slack_of(&self, of: u32, p: u32) -> f64 {
+        self.slack(self.dev[of as usize], p)
+    }
+
     /// i is drawn before j: wrong if i can hide j. True if that is a hard violation.
     fn pair(&mut self, i: u32, j: u32) -> bool {
         if self.t.zbuffer_opaque && !self.m.poly_translucent[i as usize] {
@@ -170,11 +191,10 @@ impl<'a> Check<'a> {
             return false;
         }
         let front = self.w.pts[i as usize].iter().map(|x| dist(&pj, x)).fold(f64::MIN, f64::max);
-        let depth = behind.min(front);
-        if depth > self.eps + self.dev[i as usize] + self.dev[j as usize] {
+        if behind > self.slack_of(i, j) && front > self.slack_of(j, i) {
             self.hard(i, j);
             return true;
-        } else if depth > self.eps {
+        } else if behind.min(front) > self.eps {
             self.out.band += 1;
         }
         false
@@ -220,15 +240,13 @@ impl<'a> Check<'a> {
         if self.t.zbuffer_opaque && !self.m.poly_translucent[i as usize] {
             return false;
         }
-        let (i, j) = (i as usize, j as usize);
-        let w = self.eps + self.dev[i] + self.dev[j];
-        let (x, y) = (clip(&self.w.pts[i], &self.w.plane[j], 1.0, w), clip(&self.w.pts[j], &self.w.plane[i], -1.0, w));
+        let (x, y) = (clip(&self.w.pts[i as usize], &self.w.plane[j as usize], 1.0, self.slack_of(j, i)), clip(&self.w.pts[j as usize], &self.w.plane[i as usize], -1.0, self.slack_of(i, j)));
         if x.is_empty() || y.is_empty() {
             return false;
         }
         let high = x.iter().map(|p| side * dist(pl, p)).fold(f64::MIN, f64::max);
         let low = y.iter().map(|p| side * dist(pl, p)).fold(f64::MAX, f64::min);
-        high > self.eps + plane_dev + self.dev[i] || (low < -(self.eps + plane_dev + self.dev[j]) && low < high)
+        high > self.slack(plane_dev, i) || (low < -self.slack(plane_dev, j) && low < high)
     }
 
     /// The pairs across a split plane that can be drawn wrong. `back` is drawn first for an eye in
@@ -236,7 +254,7 @@ impl<'a> Check<'a> {
     /// the plane, no eye can see the wrong order.
     fn across(&mut self, back: &[u32], front: &[u32], pl: &[f64; 4], plane_dev: f64) {
         let over = |list: &[u32], side: f64| -> Vec<bool> {
-            list.iter().map(|&p| self.w.pts[p as usize].iter().any(|x| side * dist(pl, x) > self.eps + plane_dev + self.dev[p as usize])).collect()
+            list.iter().map(|&p| self.w.pts[p as usize].iter().any(|x| side * dist(pl, x) > self.slack(plane_dev, p))).collect()
         };
         let (back_over, front_over) = (over(back, 1.0), over(front, -1.0));
         for (&b, &b_over) in back.iter().zip(&back_over) {
@@ -257,7 +275,7 @@ impl<'a> Check<'a> {
     fn contained(&mut self, polys: &[u32], pl: &[f64; 4], plane_dev: f64, side: f64) {
         for &p in polys {
             let out = self.w.pts[p as usize].iter().map(|x| -side * dist(pl, x)).fold(f64::MIN, f64::max);
-            if out > self.eps + plane_dev + self.dev[p as usize] {
+            if out > self.slack(plane_dev, p) {
                 self.hard(p, NO_POLY);
             } else if out > self.eps {
                 self.out.band += 1;
@@ -359,7 +377,7 @@ impl<'a> Check<'a> {
                 let front = self.child(node, second).map(|c| self.check(c)).unwrap_or_default();
                 // the plane is as warped as the polygons that store it
                 let all: Vec<u32> = back.iter().chain(&front).chain(&before).chain(&after).copied().collect();
-                let plane_dev = self.plane_dev.get(&[f[0], f[1], f[2], d_geo].map(f32::to_bits)).copied().unwrap_or(0.0);
+                let plane_dev = self.plane_dev.get(&(self.cur, [f[0], f[1], f[2], d_geo].map(f32::to_bits))).copied().unwrap_or(0.0);
                 self.contained(&back, &pl, plane_dev, -1.0);
                 self.contained(&front, &pl, plane_dev, 1.0);
                 self.across(&back, &front, &pl, plane_dev);
@@ -502,13 +520,15 @@ fn run(m: &Model, t: &Traversal, warp: bool) -> Verdict {
             m.loop_vertex[a..b].iter().map(|&v| dist(&plane[p], &pos[v as usize]).abs()).fold(0.0, f64::max)
         })
         .collect();
-    let mut plane_dev: HashMap<[u32; 4], f64> = HashMap::new();
+    let w = World::new(m, t.plane_d_sign);
+    // planes are subobject-local: equal bits in two subobjects are two planes
+    let key = |p: usize| (w.poly_sub[p], m.poly_plane[p].map(f32::to_bits));
+    let mut plane_dev: HashMap<(usize, [u32; 4]), f64> = HashMap::new();
     for p in 0..q {
-        let e = plane_dev.entry(m.poly_plane[p].map(f32::to_bits)).or_insert(0.0);
+        let e = plane_dev.entry(key(p)).or_insert(0.0);
         *e = e.max(own[p]);
     }
-    let dev = (0..q).map(|p| plane_dev[&m.poly_plane[p].map(f32::to_bits)]).collect();
-    let w = World::new(m, t.plane_d_sign);
+    let dev = (0..q).map(|p| plane_dev[&key(p)]).collect();
     let check = Check { m, t, w, cur: usize::MAX, dev, plane_dev, seen_node: vec![false; n], seen_poly: vec![0; q], in_wrong: vec![false; q], eps: 0.0, out };
     // deep trees recurse deeply: run on a thread with a large stack
     std::thread::scope(|s| {

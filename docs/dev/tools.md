@@ -65,7 +65,7 @@ Plain Python, no Blender.
 ```bash
 python -I tools/order_check/bin_look.py nodes "$OUT/twin_doors.full.bin"
 python -I tools/order_check/bin_look.py pose  "$OUT/twin_doors.full.bin" $OC 0,0 0.4,0.4 1.0,0
-python -I tools/order_check/bin_look.py eyes  "$OUT/bottles_in_crate.relaxed0.bin" 5
+python -I tools/order_check/bin_look.py eyes  "$OUT/bottles_in_crate.relaxed0.bin" 100000
 python -I tools/order_check/bin_look.py paint "$OUT/potted_plant.full.bin" "$OUT/plant.png" 5,-7,5
 ```
 
@@ -73,7 +73,7 @@ python -I tools/order_check/bin_look.py paint "$OUT/potted_plant.full.bin" "$OUT
 |---|---|
 | `nodes` | One line per node: type, links, plane, polygon list, bounds |
 | `pose` | Runs the checker with turned joints (radians, one value per child). This found the open-door error |
-| `eyes` | Searches for the given seconds for eye positions that see a wrong pair. Every pair it reports is real, but it can miss some |
+| `eyes` | Tries the given number of random eye positions (default 1000000, the same on every PC) for one that sees a wrong pair. Every pair it reports is real, but it can miss some. Eyes on a split plane are left out |
 | `paint` | A picture under the draw rules, root blue, children red. Slow; `tools/docs_media/simulate.py` is the fast version |
 
 ## binreader.py: sizes and round trip
@@ -84,6 +84,20 @@ python addon/dark_bin/binreader.py --roundtrip tests/fixtures/subobjects.vgs.bin
 
 - Prints sizes and counts, for example polygon bytes and nodes.
 - Checks that reading and writing the file gives the same bytes.
+
+## overlap.py: faces that cover each other in one plane
+
+`python -I tools/order_check/overlap.py MODEL.bin` (or a folder)
+
+It lists pairs of polygons that share area in the same stored plane. Pieces of a cut face must never do that. Two
+faces of the model itself may, for example a decal in the plane of its wall.
+
+## nonplanar/merge_report.py: what would "Merge faces" save?
+
+`python -I tools/nonplanar/merge_report.py [--tree] [--flat-shading] [MODEL.bin | MODEL.json ...]`
+
+It prints faces and polygon bytes before and after merging, and with `--tree` the tree without merging and the one
+the export would write. It changes nothing. See [Merging faces](nonplanar.md#report-without-exporting).
 
 ## viewer/shots.py: pictures from the original viewer
 
@@ -113,7 +127,8 @@ prints a table: faces, cuts, bytes, depth, violations, time and a lower bound fo
 |---|---|
 | Model | A JSON file, a folder, or a generated model: `gen:soup:N:SEED`, `gen:cards:N:SEED`, `gen:ring:N` |
 | `--param NAME=VALUE` | Sets a [core parameter](bsp-core.md#parameters), for example `--param cut_rule=1` |
-| `--time MS` | Search budget |
+| `--work N` | Search work limit (`Options.work_limit`), default the core's 250 million |
+| `--time MS` | Wall-clock cap for the search, default 0 = none; a reached cap makes results depend on the PC |
 
 `census_table.py` prints the extra counters of a run with `census=1`.
 

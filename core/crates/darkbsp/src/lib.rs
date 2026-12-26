@@ -26,6 +26,9 @@ pub const FLAG_UNTEXTURED: u8 = 2;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_TIME_BUDGET_MS: u64 = 120_000;
 pub const MAX_PLANAR_TOL: f64 = 0.1;
+/// Default of `params.warp_band` (core.md 8.1). 1: the warp of a face widens its plane for
+/// other faces too. 0: it does not.
+pub const DEFAULT_WARP_BAND: f64 = 1.0;
 
 /// A whole model as flat arrays (core.md 3.2).
 pub struct Mesh<'a> {
@@ -194,7 +197,10 @@ impl Traversal {
     }
 }
 
-fn d_time() -> u64 { 5000 }
+/// Lookahead work limit (`Options::work_limit`), units of `Stats::work`: the small models finish
+/// their whole search under it; dtrees_3b_lod (5000 faces) searches about 12 s for -10 % bytes.
+pub const DEFAULT_WORK_LIMIT: u64 = 250_000_000;
+fn d_work() -> u64 { DEFAULT_WORK_LIMIT }
 fn d_tol() -> f64 { 0.01 }
 fn d_limit() -> u32 { 65535 }
 fn d_true() -> bool { true }
@@ -208,8 +214,14 @@ pub struct Options {
     pub strategy: StrategyName,
     #[serde(default)]
     pub seed: u64,
-    #[serde(default = "d_time")]
+    /// Wall-clock cap on the search, 0 = off. When it cuts the search off, the result may
+    /// differ between machines or runs (warning TIME_LIMIT_REACHED).
+    #[serde(default)]
     pub time_budget_ms: u64,
+    /// Lookahead work limit, counted, so the result is the same on any machine; 0 = no search
+    /// in `auto` (plain greedy). Warning WORK_LIMIT_REACHED when the search stops at it.
+    #[serde(default = "d_work")]
+    pub work_limit: u64,
     #[serde(default)]
     pub threads: u32,
     #[serde(default)]
@@ -234,7 +246,8 @@ impl Options {
             mode,
             strategy,
             seed: 0,
-            time_budget_ms: d_time(),
+            time_budget_ms: 0,
+            work_limit: d_work(),
             threads: 0,
             epsilon: 0.0,
             planar_tol: d_tol(),
@@ -244,6 +257,11 @@ impl Options {
             traversal: Traversal::default(),
             params: BTreeMap::new(),
         }
+    }
+
+    /// `params.warp_band`, 0 to 1 (core.md 8.1). Builder and checker must use the same value.
+    pub fn warp_band(&self) -> f64 {
+        self.params.get("warp_band").copied().unwrap_or(DEFAULT_WARP_BAND).clamp(0.0, 1.0)
     }
 }
 

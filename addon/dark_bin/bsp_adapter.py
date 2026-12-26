@@ -11,9 +11,10 @@ from array import array
 from struct import unpack
 
 try:
-    from . import writer
+    from . import bsp_encode, writer
     from .bsp_encode import poly_plane_d
 except ImportError:  # plain-Python tests
+    import bsp_encode
     import writer
     from bsp_encode import poly_plane_d
 
@@ -25,7 +26,16 @@ PRESETS = {
     "H0-before-only": {"own_lists": "before_only"},
     "H0-untrusted": {"own_lists": "untrusted"},
 }
-MAX_BUDGET_S = 120.0
+# Search effort: the core's lookahead work limit (Options.work_limit), counted, so the same
+# model gives the same file on any PC. "fast" is plain greedy. Whole exports of dtrees_3b_lod
+# (2026-12-26, relaxed order included): fast 6 s, normal 36 s (-6 % bytes), thorough 47 s (fits
+# one relaxed step earlier, +1 % bytes), maximum 3 min (one step earlier, -15 %). The small
+# models finish their whole search far under normal. Tuned on DTrees alone.
+EFFORTS = {"fast": 0, "normal": 250_000_000, "thorough": 700_000_000, "maximum": 5_000_000_000}
+DEFAULT_EFFORT = "normal"
+# no search if the quick tree is over a size limit by more than this factor: the best gain
+# measured is -27 %, so the export would relax the order anyway
+SEARCH_REACH = 1.5
 # Options.planar_tol (core.md 8.1): allowed warp, off-plane distance / face diameter. The core's
 # test decides; the wrapper runs no planarity test of its own.
 DEFAULT_PLANAR_TOL = 0.01
@@ -56,6 +66,9 @@ HINTS = {
     "DEGENERATE": "dissolve or delete these faces; triangulating does not help",
     "NON_FINITE": "NaN or infinite coordinates",
     "PLANE_MISMATCH": "bug in the exporter, please report it",
+    # the cut pieces of these faces would overlap or leave a hole in the file
+    "PIECES_MISMATCH": ("bug in the exporter, please report it; until it is fixed, triangulate"
+                        " or flatten these faces by hand"),
     "TOO_MANY_CORNERS": "split faces with more than 255 corners",
     "MODE_UNSUPPORTED": "partial mode needs a traversal other than H0-untrusted",
     "PGON_BUDGET": "too many polygon bytes: fewer or merged faces",
@@ -114,22 +127,27 @@ def mesh_buffers(ir, flag_translucent):
     return b
 
 
-def build(ir, mode=None, strategy="auto", time_budget_s=5.0, preset="H0",
+def build(ir, mode=None, strategy="auto", work_limit=None, preset="H0",
           planar_tol=DEFAULT_PLANAR_TOL, free_planes=DEFAULT_FREE_PLANES,
-          sweep_planes=DEFAULT_SWEEP_PLANES, relaxed=None):
+          sweep_planes=DEFAULT_SWEEP_PLANES, relaxed=None, progress=False):
     """Run darkbsp.build on the IR. Returns (result as a dict of lists, report dict).
-    `relaxed`: one of RELAXED_STEPS, or None for today's cut rule.
+    `relaxed`: one of RELAXED_STEPS, or None for today's cut rule. `work_limit`: the search's
+    counted work (Options.work_limit), None for the core's default. `progress`: the core prints
+    its search progress to the terminal (stderr); the tree does not change.
     Raises ImportError if darkbsp is missing."""
     bsp = load()
     if bsp is None:
         raise ImportError("darkbsp is not installed (extension built without the core)")
-    budget = min(max(float(time_budget_s), 0.0), MAX_BUDGET_S)
     params = {"free_planes": 1.0} if free_planes else {}
     if sweep_planes:  # key omitted at 0: default output unchanged
         params["sweep_planes"] = float(sweep_planes)
     params.update(relaxed or {})  # keys omitted on the first build: default output unchanged
+    if progress:
+        params["progress"] = 1.0
+    if strategy == "auto":  # no search where only relaxed order can help (core.md 5.3)
+        params["search_reach"] = SEARCH_REACH
     options = bsp.Options(mode=mode or bsp.DEFAULT_MODE, strategy=strategy,
-                          time_budget_ms=round(budget * 1000),
+                          work_limit=bsp.DEFAULT_WORK_LIMIT if work_limit is None else int(work_limit),
                           # Blender's float32 0.1 is a little over the core's limit
                           planar_tol=min(float(planar_tol), MAX_PLANAR_TOL),
                           traversal=bsp.Traversal(name=preset, **PRESETS[preset]),
@@ -150,6 +168,44 @@ def build(ir, mode=None, strategy="auto", time_budget_s=5.0, preset="H0",
         if "subobjects" in w:
             w["names"] = [ir["subobjects"][s]["name"] for s in w["subobjects"]]
     return out, report
+
+
+def fit(ir, *args, built=None, fold=None, say=None):
+    """build(), encode, and while the result is over a size limit, again with the next relaxed
+    step. built: (result, report) of a build already made with these arguments.
+    fold: merge_faces.Fold, applied to every tree before it is written. Sizes count after it,
+    so a tree the core calls too big is written if it fits once folded.
+    say: called with a line before each build made here; those builds print their progress.
+    Returns (result, report, .bin bytes or None, writer / encode error or None, steps tried)."""
+    most = 1 + len(RELAXED_STEPS)
+
+    def run(step, **kw):
+        if say:
+            say(step)
+        return build(ir, *args, progress=bool(say), **kw)
+    res, report = built or run(f"build 1 of up to {most}")
+    tried = []  # relaxed steps run because the tree was over a size limit
+    while True:
+        bin_bytes = err = None
+        if report.get("ok") or fold and report.get("built") and size_failed(report):
+            try:
+                bin_bytes = bsp_encode.encode(ir, res, fold)
+            except (writer.BinLimitError, bsp_encode.EncodeError) as e:
+                err = e
+            if bin_bytes and fold:
+                report.update(ok=True, errors=[], fold=fold.line)  # only size errors were there
+                report["counts"]["polys_written"] = fold.faces
+        # only the chunk budgets: other overflows (over 255 materials, vhots or subobjects) do
+        # not shrink with fewer cuts
+        too_big = size_failed(report) or isinstance(err, writer.BudgetError)
+        if (not too_big or len(tried) == len(RELAXED_STEPS)
+                or report.get("budgets", {}).get("over_before_cuts")  # no cut rule can help
+                # the core did not apply the last step (no echo; strategy none or a baseline)
+                or tried and float(report.get("cut_rule", 0.0)) != tried[-1]["cut_rule"]):
+            return res, report, bin_bytes, err, tried
+        tried.append(RELAXED_STEPS[len(tried)])
+        res, report = run(f"build {len(tried) + 1} of up to {most}: over the size limit, relaxed"
+                          f" order, min part {tried[-1]['min_part'] * 100:g} %", relaxed=tried[-1])
 
 
 def size_failed(report):
@@ -208,6 +264,9 @@ def report_lines(report, summary=None):
                  + f", tree depth: {c.get('depth_max', summary['tree_depth'] if summary else '?')}")
     if c.get("max_off_plane"):
         lines.append(f"largest face warp (off-plane distance): {c['max_off_plane']:.4g}")
+    for key in ("merge", "fold"):  # merge_faces
+        if report.get(key):
+            lines.append(report[key])
     if report and not report.get("built", True):
         lines.append("not built: fix the errors below")
     if "wall_ms" in report:
@@ -218,6 +277,13 @@ def report_lines(report, summary=None):
                      + f", traversal {report.get('traversal', {}).get('name', '?')}"
                      + (", free split planes" if report.get("free_planes") else "")
                      + (f", sweep planes {report['sweep_planes']}" if report.get("sweep_planes") else "") + ")")
+    search = report.get("search") or {}
+    if search.get("work_limit_reached"):
+        lines.append("search: stopped at the Search effort limit; a higher level may give a smaller file")
+    elif search.get("time_limit_reached"):
+        lines.append("search: stopped by the time limit; the file may differ between PCs or runs")
+    elif search.get("out_of_reach"):
+        lines.append("search: skipped, the quick tree is too far over the size limit for it to help")
     for kind in ("errors", "warnings"):
         for e in report.get(kind, []):
             polys = e.get("polys", [])

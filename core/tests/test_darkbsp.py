@@ -606,18 +606,64 @@ def drawn_wrong(r, faces, margin=1e-3):
 
 @unittest.skipUnless(darkbsp.BACKEND == "native", "needs the native module")
 class WarpedFaces(unittest.TestCase):
-    """Warped faces that `planar_tol` keeps make the order near them inexact (core.md 8.1)."""
+    """params.warp_band 0: the warp of a face that `planar_tol` keeps excuses no other face
+    (core.md 8.1). The default, 1, is the rule from before 2026-12-26."""
+    OWN = {"warp_band": 0.0}
 
-    def test_a_pair_drawn_wrong_because_of_warped_faces_is_reported_with_its_faces(self):
+    def test_a_face_inside_the_warp_of_another_faces_plane_is_still_ordered(self):
+        # A is warped by 0.01 (0.35 % of its diameter: kept at the default tolerance) and comes
+        # first in the input. B is flat, 0.005 behind A's plane, right under A: B must be drawn
+        # first. With warp_band 1 B counts as lying on A's plane and the input order stands.
+        a = [(-1, -1, 0.01), (1, -1, -0.01), (1, 1, 0.01), (-1, 1, -0.01)]
+        b = [(-1, -1, -0.005), (1, -1, -0.005), (1, 1, -0.005), (-1, 1, -0.005)]
+        r = darkbsp.build(quad_mesh([a, b]), darkbsp.Options(strategy="greedy", params=self.OWN))
+        self.assertTrue(r.report["ok"], r.report["errors"])
+        self.assertEqual(codes(r.report["warnings"]).get("OFF_PLANE"), [0])
+        self.assertEqual([r.poly_source[q] for q in draw_order(r, (0, 0, 5))], [1, 0])
+        self.assertEqual((r.report["counts"]["cuts"], r.report["self_check"]["hard"]), (0, 0))
+
+    def test_warp_band_1_is_the_default_and_the_rule_from_before(self):
+        # params.warp_band 1: the warp of A widens A's plane for B. B, 0.005 behind A's plane,
+        # lies on it then, and the input order stands. The report echoes the value and says
+        # what the order is worth.
+        a = [(-1, -1, 0.01), (1, -1, -0.01), (1, 1, 0.01), (-1, 1, -0.01)]
+        b = [(-1, -1, -0.005), (1, -1, -0.005), (1, 1, -0.005), (-1, 1, -0.005)]
+        for params in ({}, {"warp_band": 1.0}):
+            r = darkbsp.build(quad_mesh([a, b]), darkbsp.Options(strategy="greedy", params=params))
+            self.assertTrue(r.report["ok"], r.report["errors"])
+            self.assertEqual([r.poly_source[q] for q in draw_order(r, (0, 0, 5))], [0, 1])
+            self.assertEqual((r.report["warp_band"], r.report["self_check"]["hard"]), (1.0, 0))
+            band, = [w for w in r.report["warnings"] if w["code"] == "EPSILON_BAND"]
+            self.assertIn("right only up to their warp", band["msg"])
+        self.assertEqual(darkbsp.build(quad_mesh([a, b]), darkbsp.Options(strategy="greedy", params=self.OWN)).report["warp_band"], 0.0)
+
+    def test_two_warped_faces_of_one_shape_stacked_closer_than_their_warp_are_ordered(self):
+        # A decal on a wall, both warped the same way, 0.005 apart; the upper one comes first in
+        # the input. Each crosses the other's plane four times, so no cut is possible; with its
+        # own warp as slack each is on one side of the other, and the lower one is drawn first.
+        # With warp_band 1 each lies on the other's plane and the input order stands.
+        lower = [(-1, -1, 0.01), (1, -1, -0.01), (1, 1, 0.01), (-1, 1, -0.01)]
+        upper = [(x, y, z + 0.005) for x, y, z in lower]
+        r = darkbsp.build(quad_mesh([upper, lower]), darkbsp.Options(strategy="greedy", params=self.OWN))
+        self.assertTrue(r.report["ok"], r.report["errors"])
+        self.assertEqual([r.poly_source[q] for q in draw_order(r, (0, 0, 5))], [1, 0])
+        self.assertEqual((r.report["counts"]["cuts"], r.report["internal"]["uncuttable"], r.report["self_check"]["hard"]), (0, 0, 0))
+        self.assertIn("EPSILON_BAND", codes(r.report["warnings"]))
+
+    def test_flat_faces_are_never_drawn_wrong_because_of_warped_faces_around_them(self):
         with open(os.path.join(HERE, "fixtures", "warped_rock.json")) as f:
             m = json.load(f)
         faces = [[m["vertices"][i] for i in f] for f in m["faces"]]
-        r = darkbsp.build(quad_mesh(faces), darkbsp.Options(strategy="greedy", planar_tol=0.1))
-        wrong = drawn_wrong(r, faces)
-        # today's builder leaves such pairs; a builder that orders them right may drop this line
-        self.assertTrue(wrong, "the fixture no longer shows the effect")
-        named = {p for w in r.report["warnings"] if w["code"] == "EPSILON_BAND" for p in w["polys"]}
-        self.assertEqual({p for pair in wrong for p in pair} - named, set(), f"drawn wrong: {sorted(wrong)}")
+        r = darkbsp.build(quad_mesh(faces), darkbsp.Options(strategy="greedy", planar_tol=0.1, params=self.OWN))
+        self.assertTrue(r.report["ok"], r.report["errors"])
+        # exact judge, flat faces only. With warp_band 1: (125, 128), (159, 161), (186, 188)
+        self.assertEqual(drawn_wrong(r, faces), set())
+        # What is left is said: a warped face is ordered as if it were flat on its plane, and the
+        # report names the faces of the pairs that this can draw wrong.
+        band, = [w for w in r.report["warnings"] if w["code"] == "EPSILON_BAND"]
+        self.assertIn("as if it were flat on its plane", band["msg"])
+        self.assertTrue(band["polys"])
+        self.assertTrue(set(band["polys"]) & set(codes(r.report["warnings"])["OFF_PLANE"]))
 
 
 if __name__ == "__main__":

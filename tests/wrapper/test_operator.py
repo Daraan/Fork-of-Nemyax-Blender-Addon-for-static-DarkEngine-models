@@ -161,7 +161,7 @@ class Edited:
 def ladder(name, plan, encode_errors=(), setup=True, **props):
     """Export `name` with plan[i](report) applied to the report of build call i and
     encode_errors[i] (an exception or None) raised by encode call i. Returns result, path, params."""
-    real_build, real_encode, calls, encodes = darkbsp.build, export_bin.bsp_encode.encode, [], []
+    real_build, real_encode, calls, encodes = darkbsp.build, export_bin.bsp_adapter.bsp_encode.encode, [], []
 
     def build(mesh, options):
         t0 = time.perf_counter()
@@ -170,25 +170,27 @@ def ladder(name, plan, encode_errors=(), setup=True, **props):
         rep = dict(res.report)
         if len(calls) < len(plan) and plan[len(calls)]:
             plan[len(calls)](rep)
-        calls.append(dict(options.params))
-        ladder.kept.append((options.strategy, str(options.mode), options.time_budget_ms,
+        ladder.progress.append(options.params.get("progress"))  # terminal progress, every build
+        ladder.reach.append((options.params.get("search_reach"), rep.get("search", {}).get("out_of_reach")))
+        calls.append({k: v for k, v in options.params.items() if k not in ("progress", "search_reach")})
+        ladder.kept.append((options.strategy, str(options.mode), options.work_limit,
                             options.planar_tol, options.traversal.name,
-                            sorted((k, v) for k, v in options.params.items() if k not in STEP3)))
+                            sorted((k, v) for k, v in options.params.items() if k not in STEP3 and k not in ("progress", "search_reach"))))
         return Edited(res, rep)
 
-    def encode(ir, res):
+    def encode(ir, res, fold=None):
         err = encode_errors[len(encodes)] if len(encodes) < len(encode_errors) else None
         encodes.append(1)
         if err:
             raise err
-        return real_encode(ir, res)
+        return real_encode(ir, res, fold)
 
-    ladder.kept, ladder.seconds = [], []
-    darkbsp.build, export_bin.bsp_encode.encode = build, encode
+    ladder.kept, ladder.seconds, ladder.progress, ladder.reach = [], [], [], []
+    darkbsp.build, export_bin.bsp_adapter.bsp_encode.encode = build, encode
     try:
         result, path = export(name, setup, **props)
     finally:
-        darkbsp.build, export_bin.bsp_encode.encode = real_build, real_encode
+        darkbsp.build, export_bin.bsp_adapter.bsp_encode.encode = real_build, real_encode
     return result, path, calls
 
 
@@ -249,12 +251,19 @@ result, path, calls = ladder("cube_opaque", [lambda rep: rep.update(ok=False, er
     {"code": "NODE_BUDGET", "polys": [], "msg": "70000/65535 bytes"}]), relaxed(2)])
 check(result == {"FINISHED"} and calls == [{}, STEP2], f"NODE_BUDGET: retried {calls}")
 result, path, calls = ladder("subobjects", [over, over, relaxed(4)], bsp_strategy="greedy", bsp_mode="partial",
-                             bsp_free_planes=True, bsp_sweep_planes=1, bsp_time_budget=2.0)
+                             bsp_free_planes=True, bsp_sweep_planes=1, bsp_effort="custom", bsp_work_millions=3)
 kept = ladder.kept
 check(result == {"FINISHED"} and len(kept) == 3 and kept[0] == kept[1] == kept[2] and kept[0][0] == "greedy"
-      and "partial" in kept[0][1].lower() and kept[0][2] == 2000
+      and "partial" in kept[0][1].lower() and kept[0][2] == 3_000_000
       and kept[0][5] == [("free_planes", 1.0), ("sweep_planes", 1.0)],
       f"other options kept on every step: {kept}")
+check(ladder.progress == [1.0] * 3, f"every build prints its progress: {ladder.progress}")
+# Search effort: Fast is greedy, the others auto with their work limit; Normal by default
+for effort, want in [(None, ("auto", 250_000_000)), ("fast", ("greedy", 0)),
+                     ("thorough", ("auto", 700_000_000)), ("maximum", ("auto", 5_000_000_000))]:
+    ladder("cube_opaque", [], bsp_strategy="auto", **({"bsp_effort": effort} if effort else {}))
+    check([k[0] for k in ladder.kept] == [want[0]] and (want[1] == 0 or ladder.kept[0][2] == want[1]),
+          f"Search effort {effort or 'default'}: {want}, got {ladder.kept}")
 result, path, calls = ladder("cube_opaque", [over, relaxed()])
 check(result == {"FINISHED"} and "an unknown number of face pairs" in report()["relaxed"],
       f"no ORDER_RELAXED warning: pairs unknown: {report()['relaxed']}")
@@ -271,7 +280,7 @@ check("CANCELLED" in result and not os.path.exists(path) and calls == [{}, STEP2
       and any("node bytes. Relaxed order tried too" in r for r in result)
       and any(ln.startswith("error: WRITER") for ln in report()["lines"]),
       f"encoder over a limit on every step: cancelled {result}")
-result, path, calls = ladder("cube_opaque", [], [export_bin.bsp_encode.EncodeError("bad node")])
+result, path, calls = ladder("cube_opaque", [], [export_bin.bsp_adapter.bsp_encode.EncodeError("bad node")])
 check("CANCELLED" in result and calls == [{}], f"encoder inconsistency: not retried {calls}")
 for codes in (["DEGENERATE"], ["PGON_BUDGET", "TOO_MANY_CORNERS"]):  # a size error among others too
     def fail(rep, codes=codes):
@@ -299,6 +308,8 @@ m = re.search(r"Order relaxed to fit the size limit: (\d+) face pairs may be dra
 print(f"[op] dtrees ladder seconds per step {[round(t, 2) for t in ladder.seconds]}, export total {total:.2f}")
 check(result == {"FINISHED"} and calls == [{}, STEP2, STEP3] and m and os.path.exists(path),
       f"dtrees_3b_lod fits at min part 5 %: {result} {calls} {report()['relaxed']}")
+# full mode is 2.6 times over the polygon budget: that build is not searched, the relaxed ones are
+check(ladder.reach == [(1.5, True), (1.5, False), (1.5, False)], f"dtrees search skipped where out of reach: {ladder.reach}")
 ORDER_CHECK = os.path.join(REPO, "tools", "order_check", "target", "release",
                            "order_check.exe" if os.name == "nt" else "order_check")
 if m and os.path.exists(ORDER_CHECK):
@@ -697,6 +708,82 @@ load_model.clear_scene()
 plane_mesh("NoMats", [], [0, 0])
 result, path = refused("no_mats")
 check(result == {"FINISHED"} and os.path.exists(path), f"scene without materials: written {result}")
+
+# 4d. "Merge faces" (merge_faces.py): off by default; flat merges what looks the same
+def tri_cube():
+    (obj,) = load_model.build_scene(os.path.join(cases.MODELS_DIR, "cube_opaque.json"))
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    bm.to_mesh(obj.data)
+    bm.free()
+
+
+def written(path):
+    with open(path, "rb") as f:
+        return [p["num"] for p in export_bin.binreader.read_bin(f.read())["polygons"]]
+
+
+by_name["tri_cube"] = (tri_cube, {"vertex_normals": False})
+prop = bpy.ops.export_scene.dark_bin.get_rna_type().properties["bsp_merge"]
+check(prop.default == "OFF" and [i.identifier for i in prop.enum_items] == ["OFF", "FLAT", "FOLDED"],
+      "Merge faces: Off by default")
+result, path = export("tri_cube", shading="FLAT")
+check(result == {"FINISHED"} and written(path) == [3] * 12 and not any("merge" in ln for ln in report()["lines"]),
+      "triangulated cube, merge off: 12 triangles, no merge line")
+result, path = export("tri_cube", shading="FLAT", bsp_merge="FLAT")
+check(result == {"FINISHED"} and written(path) == [4] * 6, f"triangulated cube, merge flat: {written(path)}")
+check("merge (flat): 12 faces with 36 corners into 6 with 24" in report()["lines"], f"merge line: {report()['lines']}")
+result, path = export("tri_cube", shading="SMOOTH", bsp_merge="FLAT")
+check(result == {"FINISHED"} and written(path) == [4] * 6,
+      f"triangulated cube, smooth shading: the light normals change linearly over a side, it merges ({written(path)})")
+# after a repair: the 4 triangles of the concave hexagon merge into convex faces; ids stay input ids
+result, path = export("concave", vertex_normals=False, shading="FLAT", bsp_merge="FLAT")
+s = report()
+check(result == {"FINISHED"} and len(written(path)) < 4 and any(c == "REPAIRED" and len(p) == 4 for c, p in s["items"])
+      and all(i < len(s["face_ids"]) for _, p in s["items"] for i in p),
+      f"concave hexagon, repair then merge: {written(path)}, {s['items']}")
+result, path = export("dtrees_3b_lod", bsp_strategy="greedy", bsp_merge="FLAT")
+s = report()
+check(result == {"FINISHED"} and any(ln.startswith("merge (flat): ") for ln in s["lines"])
+      and all(i < len(s["face_ids"]) for _, p in s["items"] for i in p),
+      f"dtrees_3b_lod, merge flat: {[ln for ln in s['lines'] if ln.startswith('merge')]}")
+
+
+
+# 4e. "Merge faces", Folded: a smooth cylinder folds, a flat-shaded one does not; the file imports
+def cylinder():
+    load_model.clear_scene()
+    bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=1.0, depth=2.0)
+    obj = bpy.context.object
+    obj.data.materials.append(bpy.data.materials.new("stone"))
+    for p in obj.data.polygons:
+        p.use_smooth = True
+
+
+by_name["cylinder"] = (cylinder, {"vertex_normals": False})
+result, path = export("cylinder", shading="SMOOTH", bsp_strategy="greedy")
+plain = written(path)
+result, path = export("cylinder", shading="SMOOTH", bsp_strategy="greedy", bsp_merge="FOLDED")
+folded = written(path)
+lines = report()["lines"]
+check(result == {"FINISHED"} and len(plain) == 18 and len(folded) < 14 and max(folded) <= 27,
+      f"cylinder, folded: {len(plain)} faces become {len(folded)} ({sorted(folded)})")
+check(any(ln.startswith("fold (12 degrees): 18 faces into") for ln in lines)
+      and any(ln.startswith(f"faces: {len(folded)} ") for ln in lines), f"cylinder, folded: report {lines}")
+result, path = export("cylinder", shading="SMOOTH", bsp_strategy="greedy", bsp_merge="FOLDED", bsp_fold_angle=5.0)
+check(result == {"FINISHED"} and written(path) == plain and "fold (5 degrees): nothing to fold" in report()["lines"],
+      "cylinder, fold angle 5: nothing folds (the sides are 22.5 degrees apart)")
+result, path = export("cylinder", shading="FLAT", bsp_strategy="greedy", bsp_merge="FOLDED")
+check(result == {"FINISHED"} and written(path) == plain, "cylinder, flat shading: nothing folds")
+result, path = export("cylinder", shading="SMOOTH", bsp_strategy="greedy", bsp_merge="FOLDED")
+load_model.clear_scene()
+try:
+    back = bpy.ops.import_scene.dark_bin(filepath=path)
+except RuntimeError as e:
+    back = {"RAISED", str(e).splitlines()[0]}
+faces = sorted(len(p.vertices) for o in bpy.data.objects if o.type == 'MESH' for p in o.data.polygons)
+check(back == {"FINISHED"} and len(faces) == len(folded), f"the folded file imports: {back}, faces {faces}")
 
 # 5. darkbsp missing: clean refusal
 saved = sys.modules.get("darkbsp")
