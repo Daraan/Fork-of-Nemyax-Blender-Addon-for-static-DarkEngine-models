@@ -41,7 +41,7 @@ plan = material_files.plan(args.out, materials, objs, **options)
 for done, total, name in material_files.make(plan):
     print(f"[{done + 1}/{total}] {name}", flush=True)
 for t in plan.textures:
-    print(f"{t.material}: " + (t.error or ", ".join(f"{f.name} {f.state}" + (f" ({f.why})" if f.why else "")
+    print(f"{t.material}: " + (t.error or t.notes[0] if not t.files else ", ".join(f"{f.name} {f.state}" + (f" ({f.why})" if f.why else "")
                                                     for f in t.files)))
     for note in t.notes:
         print("  note:", note)
