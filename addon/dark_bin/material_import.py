@@ -19,7 +19,7 @@ from . import material_files as mf
 
 MAX_BYTES, MAX_LINES, MAX_INCLUDES, MAX_DEPTH = 256 * 1024, 5000, 32, 4
 NUMBERS = {"normal": 1, "specular": 3, "gloss": 2, "environment": 4, "illumination": 2}  # `shader` lines we show
-ALPHA = {"force_opaque": "OPAQUE", "force_alpha_key": "ALPHA_KEY", "force_full_alpha": "FULL_ALPHA"}
+ALPHA = {"force_" + a.lower(): a for a in mf.OPTIONS["alpha"][1] if a != "AUTO"}
 KEEP = {"uv_clamp", "no_mipmap", "ani_rate", "ani_mode", "tile_factor", "ani_frames", "force_ani_settings",
         "terrain_scale", "edge_padding", "force_local_pal", "legacy_chroma_key", "chroma_key_to_alpha",
         "shader height", "shader diffuse", "shader use_location_envtex"}
@@ -95,6 +95,8 @@ def side_lengths(path):
         head = f.read(26)
     for magic, kind, at in ((b"\x89PNG\r\n\x1a\n", ">II", 16), (b"DDS ", "<II", 12), (b"BM", "<ii", 18)):
         if head.startswith(magic):
+            if magic == b"BM" and head[14:18] == b"\x0c\0\0\0":
+                kind = "<HH"  # the old OS/2 header has short numbers
             break
     else:
         # a TGA has no magic. Colour map, image type and depth must fit, so nothing else passes for one
@@ -260,7 +262,7 @@ def load_map(mtl, kind, lines):
     here = os.path.normcase(os.path.realpath(file))
     img = next((i for i in bpy.data.images if i.source == 'FILE' and i.colorspace_settings.name == "Non-Color"
                 and i.alpha_mode == 'CHANNEL_PACKED' and not i.is_dirty and not i.packed_file and not i.library
-                and os.path.normcase(os.path.realpath(bpy.path.abspath(i.filepath))) == here), None)
+                and mf.file_of(i) == here), None)
     try:
         if max(side_lengths(file)) > mf.MAX_SIZE:
             report(lines, mtl, f"{kind} map {os.path.basename(file)} is larger than {mf.MAX_SIZE} pixels. Not loaded")

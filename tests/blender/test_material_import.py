@@ -551,6 +551,14 @@ def test_reuse():
     check(loaded(path, clean=False)[1] == m, "no .mtl: reused as before")
     put(path, "wood.mtl", "shader gloss 0.5")
     check(loaded(path, clean=False)[1] != m and loaded(path, clean=False, material_files=False)[1] == m, "an .mtl is there now: a new material")
+    path = full()
+    _, m, _ = loaded(path)
+    _, plain, bsdf = loaded(path, clean=False, material_files=False)
+    check(plain != m and not bsdf.inputs["Roughness"].is_linked, "option off after an import with maps: a material without maps")
+    check(loaded(path, clean=False, material_files=False)[1] == plain and loaded(path, clean=False)[1] == m, "and each is reused for its own option")
+    for x in ("wood.mtl", "wood_n.png", "wood_s.png"):
+        os.remove(os.path.join(path, "txt16", x))
+    check(loaded(path, clean=False)[1] == plain, "no .mtl any more: the one without maps")
 
 
 def test_folders():
@@ -582,6 +590,14 @@ def test_formats():
         _, files = again(path)
         same = "wood_s.png" in files and pixels(files["wood_s.png"]) == pixels(mf.png(16, 16, spec))
         check(same and f"wood_s{ext}" in report, f"{ext} map: read, and written as a PNG with the same pixels. {report}")
+
+
+def test_os2_bmp():
+    path = model("shader map specular obj/txt16/wood_s\nshader specular 1 1")
+    for w, h, part in ((16, 16, "specular map wood_s.bmp (specular)"), (8192, 16, "larger than 4096")):
+        put(path, "wood_s.bmp", b"BM" + struct.pack("<IHHI", 26 + w * h * 3, 0, 0, 26) + struct.pack("<IHHHH", 12, w, h, 1, 24) + bytes(w * h * 3))
+        report = loaded(path)[0]
+        check(part in report, f"BMP with an OS/2 header, {w} wide: {report}")
 
 
 def test_glow():
@@ -709,6 +725,32 @@ def test_missing():
     own.node_tree.nodes[-1].image = None
     check("has no picture" in export("BAKE")[0].error, "an Image Texture node without a picture, BAKE: refused")
 
+    # a picture that changes nothing may be missing
+    def new(tree, kind):
+        return tree.nodes.new("ShaderNode" + kind)
+    for where in ("behind a muted link", "loose in a node group", "in a node group", "in a glow of strength 0"):
+        empty()
+        own = material("wood", "wood.png", Emission_Strength=0.0)
+        tree_, bsdf = own.node_tree, own.node_tree.nodes["Principled BSDF"]
+        if where == "behind a muted link":
+            math = new(tree_, "Math")
+            tree_.links.new(new(tree_, "TexNoise").outputs[0], math.inputs[0])
+            tree_.links.new(new(tree_, "TexImage").outputs[0], math.inputs[1]).is_muted = True
+            tree_.links.new(math.outputs[0], bsdf.inputs["Roughness"])
+        elif where == "in a glow of strength 0":
+            tree_.links.new(new(tree_, "TexImage").outputs[0], bsdf.inputs["Emission Color"])
+        else:
+            inner = bpy.data.node_groups.new("inner", "ShaderNodeTree")
+            inner.interface.new_socket("Out", in_out='OUTPUT', socket_type='NodeSocketFloat')
+            inner.links.new(new(inner, "TexNoise" if "loose" in where else "TexImage").outputs[0], inner.nodes.new("NodeGroupOutput").inputs[0])
+            new(inner, "TexImage")
+            group = new(tree_, "Group")
+            group.node_tree = inner
+            tree_.links.new(group.outputs[0], bsdf.inputs["Roughness"])
+        strip([own])
+        t = export("BAKE")[0]
+        check(("has no picture" in t.error) == (where == "in a node group") and bool(t.files) != bool(t.error), f"no picture {where}, BAKE: {t.error or 'exported'}")
+
 
 def test_changed_nodes():
     glow = "shader map specular obj/txt16/wood_s\nshader illumination 2 1"
@@ -823,7 +865,9 @@ def test_mixed():
     flat = [bytes([v]) * 256 for v in (50, 100, 150, 200)]
     _, m, bsdf = loaded(model(PLAIN, maps={"wood_n.png": normals(16), "wood_s.png": flat}))
     link(m, "Roughness", picture("large.png", [bytes([40]) * 1024] * 3, 32))
-    png = export("IMAGES")[2]["wood_s.png"]
+    t, _, files = export("IMAGES")
+    png = files["wood_s.png"]
+    check(sum("wood_s.png was scaled" in n for n in t.notes) == 1, f"three channels of one map scaled: one note. {t.notes}")
     check(pixels(png)[:2] == (32, 32) and [set(p) for p in rows(png)] == [{50}, {215}, {150}, {200}], f"a larger picture on one input: the other channels are scaled {pixels(png)[:2]}")
 
 
@@ -920,6 +964,11 @@ def test_lines_not_invented():
         lines = export("IMAGES")[1]
         check(len(lines) > len(mtl.split("\n")) or "\n".join(lines) != mtl, f"{name}, then {change}: written. {lines}")
         assert after is None or lines == after, lines
+    loaded(model("uv_clamp\n"))
+    lines = export("IMAGES", specular_scale=2.0)[1]
+    check(lines == ["uv_clamp", ""], f"a flag only, specular_scale 2: no line more than before. {lines}")
+    loaded(model("shader gloss 0.5 0\nshader specular 0.4 0 0\n"))
+    check("shader specular 0.8 0 0" in export("IMAGES", specular_scale=2.0)[1], "specular_scale 2 on a line that was there")
     _, m, bsdf = loaded(model(""))
     t = export("IMAGES")[0]
     check("not changed" in t.skipped, f"an empty .mtl: {t.skipped}")
@@ -1067,7 +1116,7 @@ def test_reuse_details():
 groups = {"cycle": (test_cycle, test_chest, test_glow_digits),
           "changed": (test_missing, test_changed_nodes, test_mixed, test_two_materials, test_own_folder, test_lost_lines, test_lines_not_invented),
           "text": (test_brackets, test_limits, test_reports, test_glow_colour, test_images, test_reuse_details),
-          "files": (test_values, test_green, test_others, test_hostile, test_reuse, test_folders, test_formats, test_glow)}
+          "files": (test_values, test_green, test_others, test_hostile, test_reuse, test_folders, test_formats, test_os2_bmp, test_glow)}
 wanted = [g for g in groups if g in sys.argv] or list(groups)
 for group in wanted:
     for test in groups[group]:

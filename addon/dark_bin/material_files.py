@@ -390,24 +390,25 @@ def packed_normal(out, base):
     return Packed(node, scale=nm.inputs["Strength"].default_value, down=down) if node and out.name == "Color" else None
 
 
-def upstream(outs):
-    """All nodes behind these output sockets, whole node groups included."""
+def upstream(outs, used=False):
+    """All nodes behind these output sockets, whole node groups included. used: without those that change nothing,
+    behind a muted link or beside the output of a group."""
     todo, seen = [o.node for o in outs], []
     while todo:
         node = todo.pop()
         if node in seen:
             continue
         seen.append(node)
-        todo += [link.from_node for s in node.inputs for link in s.links]
+        todo += [link.from_node for s in node.inputs for link in s.links if not (used and link.is_muted)]
         if getattr(node, "node_tree", None):
-            todo += list(node.node_tree.nodes)
+            todo += [n for n in node.node_tree.nodes if not used or n.bl_idname == "NodeGroupOutput"]
     return seen
 
 
 def check_readable(outs, bake):
     """Raises Unusable if a picture behind these sockets is gone: a bake would take Blender's pink for it, a copy
     would leave out an imported map."""
-    for n in upstream(outs):
+    for n in upstream(outs, used=True):
         if n.bl_idname == "ShaderNodeTexImage" and not n.mute and (bake or n.get(IMPORTED)):
             if n.image is None:
                 raise Unusable(f"the node {n.name} has no picture. Choose one, or remove the node")
@@ -450,11 +451,16 @@ def place(directory, name):
     return os.path.join(os.path.normcase(os.path.realpath(directory)), os.path.splitext(name)[0].lower())
 
 
+def file_of(image):
+    """The real path of an image's file, to compare."""
+    return os.path.normcase(os.path.realpath(bpy.path.abspath(image.filepath, library=image.library)))
+
+
 def place_of(image):
     """place() of the file that an image shows, None: it has no file, or not one that the game reads."""
     if not image or image.source == "GENERATED" or image.packed_file or not image.filepath:
         return None
-    folder, name = os.path.split(os.path.realpath(bpy.path.abspath(image.filepath, library=image.library)))
+    folder, name = os.path.split(file_of(image))
     return place(folder, name) if name.lower().endswith(IMAGE_EXTS) else None
 
 
@@ -518,10 +524,7 @@ def copied_maps(inputs, normal, size, notes):
     for name, node in inputs.items():
         image = node.image
         px = planes(image)
-        old, rgb = tuple(image.size), px[:3]
-        if old != size:
-            notes.append(f"{image.name} was scaled from {old[0]} x {old[1]} to {size[0]} x {size[1]}")
-            rgb = scaled(rgb, old, size)
+        rgb = resized(px[:3], image, size, notes)
         if name == "Emission Color" and len(px) == 4 and min(px[3]) < 255:
             notes.append(f"{image.name} has alpha. The glow ignores it. Blender shows less glow there; BAKE does too")
         got[name] = (rgb if name == "Normal" else bytes(map(max, *rgb)) if name == "Emission Color"
@@ -533,12 +536,12 @@ def copied_maps(inputs, normal, size, notes):
 
 
 def resized(px, image, size, notes):
-    """Planes of an image in this size."""
+    """The 3 or 4 planes of an image in this size."""
     old = tuple(image.size)
     if old == size:
         return px
     notes.append(f"{image.name} was scaled from {old[0]} x {old[1]} to {size[0]} x {size[1]}")
-    return [scaled([c] * 3, old, size)[0] for c in px]
+    return scaled(px[:3], old, size) + [scaled([a] * 3, old, size)[0] for a in px[3:]]
 
 
 def whole_size(p, o):
@@ -783,7 +786,7 @@ class Recipe:
 
 def as_it_is(kind, image, stem, notes):
     """A finished map in the output folder: the game reads the file, not what Blender holds. Raises Unusable."""
-    if image.is_dirty or not os.path.isfile(bpy.path.abspath(image.filepath, library=image.library)):
+    if image.is_dirty or not os.path.isfile(file_of(image)):
         raise Unusable(f"its {kind} map {image.name} is used as it is, but the file is missing or"
                        " older than the image in Blender. Save the image")
     check_size(image.size, "Resize the picture")
@@ -815,11 +818,11 @@ def recipe(m, base, directory, o, shown, notes):
         out = source(bsdf.inputs["Base Color"])
         tex = out.node if out and out.node.bl_idname == "ShaderNodeTexImage" and out.node.image else None
         r.packed = {k: p for k, p in ((k, packed(k, s, tex)) for k, s in linked.items()) if p}
-        check_readable([*linked.values(), *([r.normal] if r.normal else [])], o["maps"] == "BAKE")
         glow = export_bin.material_ir(m, {**o, "mtl_glow": True})["emission"]
         if glow <= 0.0 and linked.pop("Emission Color", None):
             r.packed.pop("Emission Color", None)
             notes.append("Emission Color left out: Emission Strength is 0")
+        check_readable([*linked.values(), *([r.normal] if r.normal else [])], o["maps"] == "BAKE")
         mapped = {k: (p.scale, p.factor) for k, p in r.packed.items()}
         if r.packed.keys() == linked.keys() and len({p.node.image for p in r.packed.values()}) == 1 and all(
                 p.channel == [k for k, _ in CHANNELS].index(k) for k, p in r.packed.items()):
@@ -829,7 +832,7 @@ def recipe(m, base, directory, o, shown, notes):
         done = packed_normal(r.normal, tex)
         if done:
             r.whole["normal"] = done
-        strength, own, stems = done.scale if done else 1.0, False, {}
+        strength, stems = done.scale if done else 1.0, {}
         for kind, p in list(r.whole.items()):
             stem = stem_in(directory, p.node.image)
             if stem and (kind == "specular" or p.down == (o["green"] == "DOWN")):
@@ -844,7 +847,8 @@ def recipe(m, base, directory, o, shown, notes):
             image = r.inputs["Normal"].image if "Normal" in r.inputs else None
             if image and place_of(image) == place(directory, base + "_n") and points_down(r.normal) == (o["green"] == "DOWN"):
                 as_it_is("normal", image, base + "_n", notes)  # the user's own finished map
-                own = bool(r.inputs.pop("Normal"))
+                stems["normal"] = base + "_n"
+                del r.inputs["Normal"]
         else:
             r.inputs = dict(linked, **({"Normal": r.normal} if r.normal and not done else {}))
             if r.inputs and not hasattr(bpy.types.Scene, "cycles"):
@@ -863,7 +867,7 @@ def recipe(m, base, directory, o, shown, notes):
         r.kinds = [k for k, need in (("normal", "Normal" in r.inputs or "normal" in r.whole),
                                      ("specular", mapped and "specular" not in stems)) if need]
         r.maps = [f"{base}_{k[0]}.png" for k in r.kinds]
-        stems.update({k: f"{base}_{k[0]}" for k in (*r.kinds, *(["normal"] if own else []))})
+        stems.update({k: f"{base}_{k[0]}" for k in r.kinds})
         check_sources(m, r, directory, shown)
         if "normal" in stems:
             notes.append(f"green points {o['green'].lower()}. Which way the game needs is not tested")
@@ -873,9 +877,10 @@ def recipe(m, base, directory, o, shown, notes):
         if "Emission Color" in mapped and ir["emission"] > 0.0:
             notes.append(f"the .bin makes the whole material glow by {min(ir['emission'], 1.0):g} as well. For a glow"
                          " only where the map has it, export the .bin without \"Use Emission\" (not tested)")
-        shader = shader_lines(stems, resource_folder(directory), values, mapped, strength, glow, o)
+        shader, unscaled = (shader_lines(stems, resource_folder(directory), values, mapped, strength, glow, x)
+                            for x in (o, {**o, "specular_scale": 1.0}))
         absent = str(m.get(ABSENT, "")).split("; ")
-        written = [x for x in shader if x not in absent]
+        written = [x for x, y in zip(shader, unscaled) if y not in absent]  # the option does not change the material
         shader = written if absent[0] != "all" or not written else shader
         shader += kept_lines(m, shader, bool(done))[1]
     if not flags and not shader:
@@ -895,8 +900,9 @@ def map_files(m, base, r, objs, o, notes):
         got, n = copied_maps(r.inputs, r.normal, r.size, notes)
     else:
         got, n = baked_maps(m, r.inputs, r.size, uv_size(m, objs)) if r.inputs else ({}, None)
+    whole = {i: resized(planes(i), i, r.size, notes) for i in {p.node.image for p in r.packed.values()}}
     for k, p in r.packed.items():
-        plane = resized([planes(p.node.image)[p.channel]], p.node.image, r.size, notes)[0]
+        plane = whole[p.node.image][p.channel]
         got[k] = bytes(255 - v for v in plane) if k == "Roughness" else plane
     files = {f"{base}_{k[0]}.png": png(*whole_size(p, o), whole_map(k, p, o, notes), label(m.name), base)
              for k, p in r.whole.items()}
@@ -919,8 +925,7 @@ def image_key(image):
     """The same for two images that show the same file, as an appended wood.png.001 does."""
     if image.source != "FILE" or image.packed_file or image.is_dirty or not image.filepath:
         return "image", *key(image)
-    return ("file", os.path.normcase(os.path.realpath(bpy.path.abspath(image.filepath, library=image.library))),
-            image.colorspace_settings.name, image.alpha_mode)
+    return "file", file_of(image), image.colorspace_settings.name, image.alpha_mode
 
 
 def plain(value):

@@ -172,6 +172,8 @@ texture. Its maps must lie in these two folders as well. The import writes no fi
 - Of a line that is there twice the last one counts; the report names the others. It names 8 unused lines, the system
   console up to 500.
 - **Import again:** a map that is already loaded is read again from its file, unless you painted on it and did not save.
+  A material with maps is only used again for a `.bin` that has the same `.mtl`. Without one, or with the option off, you get
+  a material without maps.
 - **Files of others:** paths are only compared with the names in `txt16` and `txt`, so nothing outside can be opened, not even
   through a link. Limits: 256 KB and 5000 lines for a `.mtl`, 32 includes, 4096 pixels for a map (read from its header before
   Blender loads it). What is broken gives a line in the report.
@@ -191,7 +193,8 @@ An export into the folder where the maps lie leaves them alone and writes only t
 file may be the only copy: the import marks the image and gives it a *Fake User*. To replace the file, delete the image in Blender.
 
 **A map that cannot be read:** if the file behind an *Image Texture* node is gone, the material is refused and the file is
-named. *Bake* checks every node behind an input, *Copy images* the imported ones. Otherwise Cycles would bake its magenta.
+named. *Bake* checks every node that counts for an input, *Copy images* the imported ones. Otherwise Cycles would bake its
+magenta. Nodes behind a muted link, or a glow with *Emission Strength* 0, do not count.
 
 **Lines that would get lost:** if the export of an imported material would drop the `shader map` lines or all `shader` lines
 of our `.mtl` in the folder, that `.mtl` counts as `FOREIGN`: the window asks, and *Keep* is the default. This happens after

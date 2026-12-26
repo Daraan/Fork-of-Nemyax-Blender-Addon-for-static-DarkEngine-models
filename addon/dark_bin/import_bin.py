@@ -96,10 +96,9 @@ def find_texture(dir_path, img_name):
     One that Blender cannot read (GIF, PCX) only if there is nothing else."""
     base = os.path.splitext(img_name)[0].lower()
     found = []
-    for folder in glob.glob(os.path.join(glob.escape(dir_path), "*")):
-        if os.path.basename(folder).lower() in ("txt", "txt16") and os.path.isdir(folder):
-            found += [f for f in glob.glob(os.path.join(glob.escape(folder), "*.???"))
-                      if os.path.splitext(os.path.basename(f))[0].lower() == base and not f.lower().endswith(".mtl")]
+    for folder in reversed(material_import.folders(dir_path)):  # txt first
+        found += [f for f in glob.glob(os.path.join(glob.escape(folder), "*.???"))
+                  if os.path.splitext(os.path.basename(f))[0].lower() == base and not f.lower().endswith(".mtl")]
     return min(found, key=lambda f: os.path.splitext(f)[1].lower() not in bpy.path.extensions_image, default=None)
 
 
@@ -181,7 +180,8 @@ def make_material(want, file_path, options, lines):
     mtl = None
     if options['material_files'] and "color" not in want:
         mtl = material_import.load(os.path.dirname(file_path), want["name"], find_texture(os.path.dirname(file_path), want["name"]), lines)
-    for mat in fits if mtl is None else ():
+    # one that an .mtl was applied to shows maps that this file does not have
+    for mat in [m for m in fits if export_bin.IMPORTED not in m] if mtl is None else ():
         if "color" not in want:
             tex = _principled(mat).inputs["Base Color"].links[0].from_node
             if tex.image.source == 'GENERATED':  # the texture file may be there by now
