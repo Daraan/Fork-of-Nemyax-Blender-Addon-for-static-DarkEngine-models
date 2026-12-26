@@ -173,8 +173,10 @@ def _fits(mat, want):
 
 
 def make_material(want, file_path, options, lines):
+    # custom normals: the file's light normals are the mesh's; From Blender exports them again
+    shader = "BLENDER" if options['custom_normals'] else "FOLLOW"
     for mat in bpy.data.materials:
-        if _fits(mat, want):
+        if _fits(mat, want) and getattr(mat, "dark_shader", shader) == shader:
             if "color" not in want:
                 tex = _principled(mat).inputs["Base Color"].links[0].from_node
                 if tex.image.source == 'GENERATED':  # the texture file may be there by now
@@ -183,6 +185,7 @@ def make_material(want, file_path, options, lines):
                         tex.label = ""
             return mat
     mat = bpy.data.materials.new(want["name"])
+    mat.dark_shader = shader
     if mat.name != want["name"]:
         lines.append(f"Material {want['name']} exists with other values. New one: {mat.name}")
     if mat.node_tree is None:  # Blender < 5.0

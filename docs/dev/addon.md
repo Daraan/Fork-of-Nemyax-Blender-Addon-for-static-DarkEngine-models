@@ -24,6 +24,7 @@ General options:
 | Double-sided (DBL) | on | Material property `DBL`: adds a turned copy of each face before the sort |
 | Unlit faces (bright) | on | Material property `bright`: writes unlit polygons |
 | TRANSP / ILLUM properties | on | Reads alpha and illumination from these properties if a material has no Principled BSDF |
+| Shading | Smooth | Light normals: Smooth, Flat or From Blender ([shading](shading.md)) |
 | Positive zero in normals | on | Writes −0.0 as 0.0. Off gives the old exporter's bytes |
 | Sort | By vertex group | See the next table |
 | Origin | Bounding Box center | Where the model's origin goes |
@@ -72,6 +73,13 @@ If two different pictures get the same name, the export writes it for both and w
 - switch off *Use image instead of material name* and name the materials. A material without an image always uses its
   own name.
 
+## Shading
+
+The export option *Shading* decides the light normals in the file: *Smooth* (default, close to the old
+exporter), *Flat*, or *From Blender* (exactly what Blender shows, custom normals too). A material can
+override it in *Material Properties > Dark BIN*. The mesh is never changed.
+How this works and what is unproven: [shading.md](shading.md).
+
 ## What an export does
 
 `ExportDarkBin.execute` calls `export_bin.do_export`. For a BSP tree, `_export_tree` runs these steps:
@@ -96,6 +104,9 @@ number in its name is its joint: `@s03arm` is joint 3. The first number after `@
 - Several parts may share a number. They then move together, for example the parts of a crane.
 - A part without a number in its name gets joint 0, the lowest.
 - The root part keeps -1.
+
+An imported part has its joint number in the custom property `dark_joint`. The property wins over
+the name: `@s03arm` with `dark_joint = 7` is written as joint 7. Delete the property to use the name.
 
 ## Report and warnings
 
@@ -179,7 +190,7 @@ steps with the real core.
 |---|---|---|
 | Group in new collection | on | Puts the model into its own collection |
 | Undo BSP cuts | on | Joins the pieces of faces that a BSP tree has cut |
-| Custom normals | on | Takes the light normals of the file as custom normals. Off: flat shading |
+| Custom normals | on | Takes the light normals of the file as custom normals and sets the new materials to *From Blender*, so an export writes them again. Off: flat shading |
 | Merge flat faces | off | Also merges flat neighbours if material, texture and light run on. Results stay convex |
 | Double-sided faces to DBL | off | Keeps the front face and sets the material property `DBL`. Only if every face of the material has a back with the same UVs |
 | Use fancy replace0.gif | on | A test pattern for the `replace0` to `replace3` textures |
@@ -206,10 +217,9 @@ What an import does (`import_bin.do_import`):
 
 ### What to know
 
-- **The exporter does not write custom normals yet.** An imported model that is exported again gets Blender's vertex
-  normals.
-- The joint number is kept as the object property `dark_joint`. The exporter does not read it yet. It takes the number
-  from the name.
+- An imported model that is exported again keeps its light normals ([shading](shading.md#imported-models)).
+- The joint number is kept as the object property `dark_joint`. The exporter reads it first, before the name
+  ([joint numbers](#joint-numbers)).
 - A material of the scene is reused only if its values are the same as in the file. Otherwise a new one is made.
 - Textures are searched in `txt` and `txt16` beside the file, with any extension. Blender cannot read GIF and PCX
   files, so these give a placeholder if there is no other file.

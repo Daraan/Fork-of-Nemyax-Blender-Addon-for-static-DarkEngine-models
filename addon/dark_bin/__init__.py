@@ -117,6 +117,17 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         default=writer.FIX_ZERO_NORMALS,
         description="Write -0.0 face normal components as 0.0 (WIP branch fix). Off gives the"
                     " old exporter's bytes")
+    vertex_normals: BoolProperty(
+        name="Vertex normals (old exporter)",
+        default=False, options={'HIDDEN'},
+        description="Light normals from the vertex normals, ignoring Shading and the materials'"
+                    " setting. Gives the old exporter's bytes (tests)")
+    shading: EnumProperty(
+        name="Shading",
+        items=export_bin.SHADINGS,
+        default=export_bin.DEFAULT_SHADING,
+        description="Light normals written to the file. A material can override this (Material"
+                    " Properties > Dark BIN). The Blender mesh is not changed")
     node_texture: BoolProperty(
         name="Use image instead of material name",
         default=True,
@@ -201,7 +212,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         layout.prop(self, 'clear', icon='XRAY')
         layout.prop(self, 'bright', icon='LIGHT')
         layout.prop(self, 'node_texture', icon='FILE_IMAGE')
-        for prop in ('double_sided', 'bright_faces', 'custom_props', 'fix_zero_normals'):
+        for prop in ('shading', 'double_sided', 'bright_faces', 'custom_props', 'fix_zero_normals'):
             layout.prop(self, prop)
         for prop in ('sorting', 'use_origin', 'export_filter'):
             layout.prop(self, prop)
@@ -230,6 +241,8 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             'bright_faces': self.bright_faces,
             'custom_props': self.custom_props,
             'fix_zero_normals': self.fix_zero_normals,
+            'vertex_normals': self.vertex_normals,
+            'shading': self.shading,
             'bsp_mode': self.bsp_mode,
             'bsp_strategy': self.bsp_strategy,
             'bsp_time_budget': self.bsp_time_budget,
@@ -331,12 +344,31 @@ def menu_func_export_bin(self, context):
     self.layout.operator(ExportDarkBin.bl_idname, text="Dark Engine Static Model (.bin)")
 
 
-CLASSES = (ImportDarkBin, ExportDarkBin, SelectDarkBinPolys, DARKBIN_PT_report)
+class DARKBIN_PT_material(bpy.types.Panel):
+    """Material properties: the shader the .bin export uses for this material's faces."""
+    bl_label = "Dark BIN"
+    bl_space_type = 'PROPERTIES'
+    bl_region_type = 'WINDOW'
+    bl_context = "material"
+
+    @classmethod
+    def poll(cls, context):
+        return context.material is not None
+
+    def draw(self, context):
+        self.layout.prop(context.material, "dark_shader")
+
+
+CLASSES = (ImportDarkBin, ExportDarkBin, SelectDarkBinPolys, DARKBIN_PT_report, DARKBIN_PT_material)
 
 
 def register():
     for c in CLASSES:
         bpy.utils.register_class(c)
+    bpy.types.Material.dark_shader = EnumProperty(
+        name="Shading", items=export_bin.SHADERS, default=export_bin.DEFAULT_SHADER,
+        description="Light normals of this material's faces in the exported .bin, instead of the"
+                    " export option. The Blender mesh is not changed")
     bpy.types.TOPBAR_MT_file_import.append(menu_func_import_bin)
     bpy.types.TOPBAR_MT_file_export.append(menu_func_export_bin)
 
@@ -344,5 +376,6 @@ def register():
 def unregister():
     bpy.types.TOPBAR_MT_file_export.remove(menu_func_export_bin)
     bpy.types.TOPBAR_MT_file_import.remove(menu_func_import_bin)
+    del bpy.types.Material.dark_shader
     for c in reversed(CLASSES):
         bpy.utils.unregister_class(c)
