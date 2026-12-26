@@ -768,6 +768,14 @@ def extract_ir(options, face_ids=None, triangulate=()):
     if materials and no_material:  # never by the raw slot number: that is another material
         return None, ("Faces of " + ", ".join(no_material) + " have no material (empty material"
                       " slot, or no slot). Assign a material to them. Export cancelled.")
+    # categorize_objs skips objects without faces, so their children would lose their parent
+    # (KeyError in prep_subs, IndexError for the root). The importer makes such objects for
+    # subobjects without polygons, e.g. a pivot that only carries other parts.
+    empty = sorted({o.parent.name for o in objs if o.parent in objs and not o.parent.data.polygons})
+    if empty:
+        return None, (", ".join(empty) + " has no faces but carries other parts. A part without faces"
+                      " cannot be exported yet: give it a face, or parent its children to another part."
+                      " Export cancelled.")
     LAST_REPORT["textures"] = texture_clashes(materials, options)
     face_src = [] if face_ids is not None else None
     root_sub, bbox = prep_subs(
