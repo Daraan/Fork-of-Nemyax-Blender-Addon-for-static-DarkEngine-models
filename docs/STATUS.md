@@ -572,6 +572,8 @@ this).
 
 - Repo git identity set to Daraan (user). History rewrite (note:92000120) not yet approved; before any push.
 
+- .mtl import merged (565350d). Running: media and docs refresh (branch docs/media-refresh).
+
 ## Sessions
 | ID | State | Branch | Notes |
 |----|-------|--------|-------|
