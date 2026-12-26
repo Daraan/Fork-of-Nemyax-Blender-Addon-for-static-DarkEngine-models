@@ -17,6 +17,13 @@ from . import binreader, bsp_adapter, merge_faces, writer
 # Joints have to be named @_##Name the second character
 re_joint = re.compile(r"@\D*(?P<number>\d+)(?P<name>.*)", re.IGNORECASE)
 
+
+def name_key(obj):
+    """Sort key: @s04bb sorts by bb (after its joint number); a name like @door without a number as it is."""
+    joint = re_joint.match(obj.name) if obj.name.startswith("@") else None
+    return joint['name'] if joint else obj.name.casefold()
+
+
 MOTION_NAMES = {0: "none", 1: "rotate", 2: "slide"}
 JOINT_PROP = "dark_joint"  # set by the importer (import_bin.JOINT_PROP); wins over the name
 
@@ -378,9 +385,9 @@ def prep_subs(all_objs, materials, use_origin, sorting, face_src=None, triangula
     # Sort
     # Ordering by their @s__XX name in case of some extreme sub joints are wanted.
     # @s04bb can have child @s03cc. This fixes a index not found error in the gen3 as its not ordered by 03 < 04.
-    gen3_plus.sort(key=lambda kv: (kv.name.casefold() if kv.name[0] != "@" else re_joint.match(kv.name)['name']))
+    gen3_plus.sort(key=name_key)
     # Doing for gen2 as well as it would be consistent, root meshes get combined and are sorted by name already.
-    gen2.sort(key=lambda kv: (kv.name.casefold() if kv.name[0] != "@" else re_joint.match(kv.name)['name']))
+    gen2.sort(key=name_key)
 
     root_meshes = [get_mesh(o, materials, face_src, triangulate, shading) for o in root]
     gen2_meshes = [get_mesh(o, materials, face_src, triangulate, shading) for o in gen2]
@@ -492,7 +499,7 @@ def get_objs_toexport(export_filter):
     # Sort alphabetically. Depending on the filter the order is not constant by default!
     # raw_objs = sorted(raw_objs, key=lambda kv: (kv.name.casefold() if kv.name[0] != "@" else kv.name[1:].casefold())) 
     #raw_objs = sorted(raw_objs, key=lambda kv: (kv.name.casefold() if kv.name[0] != "@" else re.search(r"\d+(.*)", kv.name, flags=re.IGNORECASE)[1]))
-    raw_objs = sorted(raw_objs, key=lambda kv: (kv.name.casefold() if kv.name[0] != "@" else re_joint.match(kv.name)['name']))
+    raw_objs = sorted(raw_objs, key=name_key)
     return [o for o in raw_objs if o.type == 'MESH']
 
 

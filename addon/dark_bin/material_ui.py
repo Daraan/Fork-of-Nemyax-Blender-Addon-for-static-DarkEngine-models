@@ -1,11 +1,13 @@
 """EXPERIMENTAL: File > Export > Dark Engine material files (.mtl). Writes .mtl files and maps, no .bin.
 
 Steps: file browser (folder and options) > plan() > popup for files that are not ours > make() one
-material per timer event (progress in the status bar, Esc cancels) > write() > report. Called from a
-script, it runs at once and keeps every file that is not ours. See docs/dev/material-files.md.
+material per timer event (progress in the status bar, Esc cancels, other input waits) > write() > report.
+Called from a script, it runs at once and keeps every file that is not ours. See docs/dev/addon.md.
 """
 
+import itertools
 import textwrap
+import traceback
 
 import bpy
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, StringProperty
@@ -13,7 +15,12 @@ from bpy.props import BoolProperty, CollectionProperty, EnumProperty, StringProp
 from . import export_bin
 from . import material_files as mf
 
-PENDING = {}  # the plan between the operators: plan, backup. Cancel = clear it, never write()
+# job: {"plan", "backup"}, handed from the export to its popup and run. Each removes only its own job,
+# so two exports (two windows) never mix. Cancel = drop the job, never write()
+PENDING = {}
+JOBS = itertools.count(1)
+REPORT = []  # lines of the last .mtl export, for the report panel; the .bin report stays as it is
+MANY = 8  # more files than this: one choice for all, so OK stays in view
 
 ALPHAS = (("AUTO", "Auto", "No alpha flag in the .mtl"),
           ("OPAQUE", "Opaque", "Writes force_opaque"),
@@ -22,7 +29,7 @@ ALPHAS = (("AUTO", "Auto", "No alpha flag in the .mtl"),
 
 
 def options_of(op):
-    return {"maps": op.maps, "green": op.green, "node_texture": op.node_texture}
+    return {"maps": op.maps, "green": op.green, "node_texture": op.node_texture, "size": int(op.size)}
 
 
 def per_material(materials):
@@ -44,7 +51,7 @@ def finish(op, p, backup):
     notes = [f"warning: {t.material}: {n[len('warning: '):]}" if n.startswith("warning: ") else f"note: {t.material}: {n}"
              for t in p.textures for n in t.notes]
     lines = ["Material files (experimental) in " + p.directory] + lines + notes
-    export_bin.LAST_REPORT.update(lines=lines, items=[], relaxed=None, textures=[])
+    REPORT[:] = lines
     for line in lines:
         print("[dark_bin]", line)
     problems = [ln for ln in lines if ln.startswith(("error: ", "warning: "))]
@@ -53,14 +60,15 @@ def finish(op, p, backup):
     return {'FINISHED'}
 
 
+CHOICES = (("KEEP", "Keep", "Leave the file as it is"),
+           ("BACKUP", "Overwrite with backup", "Rename the old file to .bak1 and write the new one"))
+
+
 class DARKBIN_MtlFile(bpy.types.PropertyGroup):
     name: StringProperty()
     why: StringProperty()
     old: StringProperty()
-    choice: EnumProperty(name="", items=(("KEEP", "Keep", "Leave the file as it is"),
-                                         ("BACKUP", "Overwrite with backup",
-                                          "Rename the old file to .bak1 and write the new one")),
-                         default="KEEP")
+    choice: EnumProperty(name="", items=CHOICES, default="KEEP")
 
 
 class ExportDarkMtl(bpy.types.Operator):
@@ -95,6 +103,12 @@ class ExportDarkMtl(bpy.types.Operator):
                ("collection", "Active Collection", "Objects in the active collection"),
                ("all", "All", "All objects in the file")),
         default="visible")
+    size: EnumProperty(
+        name="Map size",
+        items=(("0", "Like the images", "Copy images: the largest linked image. Bake: the Base Color image, else 512"),
+               *((str(n), f"{n} x {n}", "") for n in (64, 128, 256, 512, 1024, 2048, 4096))),
+        default="0",
+        description="Size of the normal and specular maps")
 
     def invoke(self, context, event):
         self.ask = True
@@ -103,18 +117,24 @@ class ExportDarkMtl(bpy.types.Operator):
 
     def draw(self, context):
         self.layout.label(text="Experimental", icon='EXPERIMENTAL')
-        for prop in ('maps', 'green', 'export_filter'):  # label above: the side panel is narrow
+        for prop in ('maps', 'size', 'green', 'export_filter'):  # label above: the side panel is narrow
             self.layout.label(text=self.properties.bl_rna.properties[prop].name + ":")
             self.layout.prop(self, prop, text="")
         self.layout.prop(self, 'node_texture')
         self.layout.label(text="Alpha per material: Material > Dark BIN")
 
     def execute(self, context):
-        PENDING.clear()
+        if self.directory.startswith("//") and not bpy.data.filepath:
+            self.report({'ERROR'}, "Save the .blend first: the folder // is relative to it")
+            return {'CANCELLED'}
         objs = export_bin.get_objs_toexport(self.export_filter)
         materials, _ = export_bin.gather_materials(objs)
-        p = mf.plan(self.directory, materials, objs, per_material=per_material(materials),
-                    **options_of(self))
+        try:
+            p = mf.plan(self.directory, materials, objs, per_material=per_material(materials),
+                        **options_of(self))
+        except OSError as e:  # a folder that cannot be read
+            self.report({'ERROR'}, f"Material files: {e.strerror or e}: {e.filename or self.directory}")
+            return {'CANCELLED'}
         if p.error:
             self.report({'ERROR'}, p.error)
             return {'CANCELLED'}
@@ -125,12 +145,13 @@ class ExportDarkMtl(bpy.types.Operator):
             for _ in mf.make(p):
                 pass
             return finish(self, p, ())
-        PENDING.update(plan=p, backup=set())
+        job = str(next(JOBS))
+        PENDING[job] = {"plan": p, "backup": set()}
         # the popup and the modal run take over; this operator is done
         if foreign(p) or warnings(p):
-            bpy.ops.dark_bin.mtl_confirm('INVOKE_DEFAULT')
+            bpy.ops.dark_bin.mtl_confirm('INVOKE_DEFAULT', job=job)
         else:
-            bpy.ops.dark_bin.mtl_run('INVOKE_DEFAULT')
+            bpy.ops.dark_bin.mtl_run('INVOKE_DEFAULT', job=job)
         return {'FINISHED'}
 
 
@@ -140,25 +161,44 @@ class DARKBIN_OT_mtl_confirm(bpy.types.Operator):
     bl_label = "Write material files?"
     bl_options = {'INTERNAL'}
 
+    job: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+    folder: StringProperty()
     files: CollectionProperty(type=DARKBIN_MtlFile)
     warnings: StringProperty()  # one per line
+    choice: EnumProperty(name="", items=CHOICES, default="KEEP")  # for all files, when there are many
 
     def invoke(self, context, event):
+        job = PENDING.get(self.job)
+        if job is None:
+            return {'CANCELLED'}
+        p = job["plan"]
+        self.folder = p.directory
         self.files.clear()
-        for f in foreign(PENDING["plan"]):
+        for f in foreign(p):
             item = self.files.add()
             item.name, item.why, item.old = f.name, f.why, ", ".join(f.old)
-        self.warnings = "\n".join(warnings(PENDING["plan"]))
+        self.warnings = "\n".join(warnings(p))
         return context.window_manager.invoke_props_dialog(self, width=520)
 
     def draw(self, context):
         col = self.layout.column()
+        for i, part in enumerate(textwrap.wrap("Folder: " + self.folder, 90)):
+            col.label(text=part, icon='FILE_FOLDER' if not i else 'BLANK1')
         for line in filter(None, self.warnings.split("\n")):
             for i, part in enumerate(textwrap.wrap(line, 90)):
                 col.label(text=part, icon='ERROR' if not i else 'BLANK1')
-        if self.files:
+        if len(self.files) > MANY:
+            names = ", ".join(i.name for i in self.files)
+            col.label(text=f"{len(self.files)} files were not written by us, or were changed:")
+            for part in textwrap.wrap(names, 75, max_lines=3, placeholder=" ..."):
+                col.label(text=part, icon='BLANK1')
+            row = col.row()
+            row.label(text="All of them:")
+            row.prop_enum(self, "choice", "KEEP")
+            row.prop_enum(self, "choice", "BACKUP")
+        elif self.files:
             col.label(text="These files were not written by us, or were changed:")
-        for item in self.files:
+        for item in self.files if len(self.files) <= MANY else ():
             row = col.row()
             row.label(text=item.name)
             row.prop_enum(item, "choice", "KEEP")
@@ -166,18 +206,22 @@ class DARKBIN_OT_mtl_confirm(bpy.types.Operator):
             why = item.why + (f" (replaces {item.old})" if item.old and item.old != item.name else "")
             for part in textwrap.wrap(why, 80):
                 col.label(text=part, icon='BLANK1')
-        col.label(text="OK writes the other files. Cancel writes nothing.")
+        col.label(text="OK writes the new files and those set to Overwrite. Cancel writes nothing.")
 
     def execute(self, context):
-        if "plan" not in PENDING:
+        job = PENDING.get(self.job)
+        if job is None:  # dropped meanwhile, e.g. by loading a file
+            self.report({'WARNING'}, "Material files: this export was dropped, nothing written")
             return {'CANCELLED'}
-        PENDING["backup"] = {i.name for i in self.files if i.choice == "BACKUP"}
-        bpy.ops.dark_bin.mtl_run('INVOKE_DEFAULT')
+        many = len(self.files) > MANY
+        job["backup"] = {i.name for i in self.files if (self.choice if many else i.choice) == "BACKUP"}
+        bpy.ops.dark_bin.mtl_run('INVOKE_DEFAULT', job=self.job)
         return {'FINISHED'}
 
     def cancel(self, context):
-        PENDING.clear()
-        self.report({'INFO'}, "Material files: cancelled, nothing written")
+        PENDING.pop(self.job, None)
+        # a report made here never reaches the Info editor (both versions): the console only
+        print("[dark_bin] Material files: cancelled, nothing written")
 
 
 class DARKBIN_OT_mtl_run(bpy.types.Operator):
@@ -186,11 +230,13 @@ class DARKBIN_OT_mtl_run(bpy.types.Operator):
     bl_label = "Write material files"
     bl_options = {'INTERNAL'}
 
+    job: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
     def invoke(self, context, event):
-        if "plan" not in PENDING:
+        job = PENDING.get(self.job)
+        if job is None:
             return {'CANCELLED'}
-        # its own copy: a second export started between two steps replaces PENDING
-        self.plan, self.backup = PENDING["plan"], PENDING.get("backup", set())
+        self.plan, self.backup = job["plan"], job["backup"]
         self.steps = mf.make(self.plan)
         wm = context.window_manager
         self.timer = wm.event_timer_add(0.05, window=context.window)
@@ -204,22 +250,34 @@ class DARKBIN_OT_mtl_run(bpy.types.Operator):
             self.report({'INFO'}, "Material files: cancelled, nothing written")
             return {'CANCELLED'}
         if event.type != 'TIMER':
-            return {'PASS_THROUGH'}
+            return {'RUNNING_MODAL'}  # input waits: every Esc is ours, nothing else starts meanwhile
         try:
             done, total, name = next(self.steps)  # makes the previous material: Blender waits here
         except StopIteration:
             self.end(context)
             return finish(self, self.plan, self.backup)
+        except Exception as e:  # a bug: say so in one line, leave nothing running
+            traceback.print_exc()
+            self.end(context)
+            self.report({'ERROR'}, f"Material files: stopped by an error, nothing written ({type(e).__name__}: {e})."
+                                   " Details in the console")
+            return {'CANCELLED'}
         context.window_manager.progress_update(done)
         context.workspace.status_text_set(f"Material files: {name} ({done + 1}/{total}). Esc cancels")
         return {'RUNNING_MODAL'}
 
+    def cancel(self, context):  # Blender ends the run, e.g. a file is loaded
+        self.end(context)
+
     def end(self, context):
-        if PENDING.get("plan") is self.plan:
-            PENDING.clear()
+        PENDING.pop(self.job, None)
+        if self.timer is None:  # ended already
+            return
         context.window_manager.event_timer_remove(self.timer)
+        self.timer = None
         context.window_manager.progress_end()
-        context.workspace.status_text_set(None)
+        if context.workspace:
+            context.workspace.status_text_set(None)
 
 
 def menu_func(self, context):
