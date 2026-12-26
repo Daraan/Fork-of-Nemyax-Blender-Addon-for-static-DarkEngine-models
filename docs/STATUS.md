@@ -567,6 +567,8 @@ this).
 - 2026-12-26, user: clearer option names approved (D); GPL is fine if the parent's license allows it (hosting
   session checks); doc tools may be installed. Still open: background export with Esc.
 
+- .mtl import done on addon/mtl-import (note:26975eda), in review; media and docs follow once D is merged.
+
 ## Sessions
 | ID | State | Branch | Notes |
 |----|-------|--------|-------|
