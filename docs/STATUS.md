@@ -564,6 +564,9 @@ this).
   screenshots of functionality and examples; update documentation and guidance. In parallel a Sonnet session
   sets up docs hosting (branch docs/hosting).
 
+- 2026-12-26, user: clearer option names approved (D); GPL is fine if the parent's license allows it (hosting
+  session checks); doc tools may be installed. Still open: background export with Esc.
+
 ## Sessions
 | ID | State | Branch | Notes |
 |----|-------|--------|-------|
