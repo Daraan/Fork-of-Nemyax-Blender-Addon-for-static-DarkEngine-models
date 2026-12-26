@@ -76,7 +76,8 @@ With the option on, the shading is kept when you export the model again. More in
 2. Leave **Sort** at **BSP tree (darkbsp)**, the default. It draws the faces in the right order from every side.
 3. Check *Export only*. *Visible* writes everything you can see.
 4. *Export BIN*.
-5. Read the report: press N in the 3D view, tab *Dark BIN*.
+5. The status bar says what was written, for example "Exported crate.bin: 6 faces, 0 cuts, 1 % of the size limit".
+   The details are in the report: press N in the 3D view, tab *Dark BIN*.
 
 ![Export options with the BSP tree](media/export_dialog.png)
 
@@ -85,14 +86,16 @@ The options that matter most:
 | Option | What to choose |
 |---|---|
 | Sort | *BSP tree (darkbsp)*, the default |
-| Search effort | *Normal*. Higher levels search longer for fewer cuts; the same setting gives the same file on every PC |
+| Search effort | *Normal*. Higher levels search longer for fewer cuts; the same .blend gives the same file |
 | Warped faces | *Smaller file*. *More accurate* orders the faces next to slightly warped faces exactly, for a bigger file (about 11 % on a rock). A model without warped faces gives the same file with both |
 | Shading | *Smooth*: everything smooth, sharp edges stay. *Flat*: every face flat. *From Blender*: as you see it in Blender |
 | Use image instead of material name | On: the texture name is the image's name (`wood.gif`). Off: the material's name, if you name textures by hand |
 | Double-sided (DBL) | On: materials with the custom property `DBL` are seen from both sides |
 | Origin | *Bounding Box center* puts the origin in the middle of the model |
 
-*Expert options* opens the rest. Leave them unless one of the cases below applies.
+*Expert options* opens the rest. Leave them unless one of the cases below applies. If one differs from its default,
+the closed line says so, for example *Expert options (1 changed)*, and lists it. *Reset to defaults* in the box sets
+them all back.
 
 ### Which setting for what
 
@@ -126,11 +129,13 @@ All options are in the [add-on reference](../dev/addon.md#export-dialog).
 
 ![Report after an export](media/report.png)
 
-- The first lines compare the size with the limits of the format.
-- A *Select ...* button selects the faces of a warning.
-- `T_JUNCTION` and `SLIVER` are common after cuts and usually harmless.
-- `EPSILON_BAND`: next to slightly warped faces the order is right only up to their warp. To reduce it, choose
-  *Warped faces* > *More accurate*, or lower *Planarity tolerance* (0 = exact).
+- The first line is the result: faces, cuts and how much of the size limit the file uses.
+- Each problem follows in plain words. The *Select ...* button below it selects its faces.
+- The technical lines come last.
+- "Corners made by cuts lie inside an edge of another face" (`T_JUNCTION`) and "pieces left by cuts are very thin"
+  (`SLIVER`) are common after cuts and usually harmless.
+- "Faces maybe in the wrong order" next to slightly warped faces (`EPSILON_BAND`): the order is right only up to their
+  warp. To reduce it, choose *Warped faces* > *More accurate*, or lower *Planarity tolerance* (0 = exact).
 - [What the other messages mean](../dev/addon.md#report-and-warnings)
 
 Keep the file name at 15 characters or less, without the extension. DromEd does not load longer names.
@@ -228,9 +233,9 @@ Each folder has the Blender file, the exported `.bin` and its textures.
 |---|---|
 | A test grid instead of the texture | The texture is not in `txt16` or `txt`, or it is a GIF or PCX. Add a PNG and import again |
 | "Faces of ... have no material" | Give those objects a material |
-| `NOT_PLANAR` or `NOT_CONVEX` | Turn on *Repair bad faces* |
-| `PGON_BUDGET` or `NODE_BUDGET` | The model is too big. Use fewer faces, or split the model |
-| Wrong faces drawn in front | Export with *BSP tree (darkbsp)* and mode *Core default* |
+| "... faces are not flat" or "... not convex" | Turn on *Repair bad faces* (Expert options) |
+| "Model too big" | Use fewer faces, or split the model |
+| Wrong faces drawn in front | Export with *BSP tree (darkbsp)* and *Mode* *Full* (Expert options; the default). *Partial* lets solid faces show through each other |
 | Wrong texture name in the game | See [Texture names](#texture-names) |
 | Coloured faces have no colour after an export | The exporter writes all faces as textured. Give them a small texture |
 | "This is an AI mesh" | Characters and creatures cannot be imported, only object models |

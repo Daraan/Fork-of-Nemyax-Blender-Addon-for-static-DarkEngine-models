@@ -28,7 +28,8 @@ Try it with the [chest](examples/chest/). Copy its folder first, so that you can
 3. Go to the folder with the textures: `txt16` beside the model. The browser lists only folders, so it says *No items*
    there.
 4. Set **Maps** to **Bake**.
-5. *Write material files*. The status bar shows the progress. Esc cancels, and nothing is written.
+5. *Write material files*. The status bar shows the progress, for example "Baking oak (1/3). Esc cancels after this
+   material". Esc cancels, and nothing is written. At the end the status bar says what was written.
 6. Read the report: press N in the 3D view, tab *Dark BIN*. The `.mtl` export has its own box there.
 
 ![The export options, ready to write](media/mtl_dialog.png)
@@ -119,14 +120,14 @@ The export never replaces a file that you changed.
 |---|---|
 | None | It is written |
 | Ours, and nobody changed it | It is replaced. The report says so if it came from another material |
-| Changed by hand, not from us, or copied from another texture | The window *Write material files?* asks: **Keep** or **Overwrite with backup** |
+| Changed by hand, not made by this add-on, or copied from another texture | The window *Write material files?* asks: **Keep** or **Overwrite with backup** |
 
 ![The question before a changed file is replaced](media/mtl_question.png)
 
-- *Keep* is the default.
+- *Keep* is the default. With a single file the button names it: *Keep (oak.mtl is not updated)*.
 - *Overwrite with backup* renames the old file to `oak.mtl.bak1` (then `.bak2` and so on) and writes the new one.
 - The first line of the window is the folder. *OK* writes the new files and those set to *Overwrite with backup*.
-  *Cancel* or Esc writes nothing at all.
+  *Cancel* or Esc writes nothing at all; the status bar says so.
 - With more than 8 such files there is one choice for all of them.
 - The window also comes up if two materials [share a texture](#names) but need different files.
 - An `oak_n.dds` counts as the same map as our `oak_n.png`, because the game would take the `.dds`.
@@ -197,9 +198,9 @@ it replaces it.
 
 | The report or window says | What helps |
 |---|---|
-| "... left out: not linked straight to an image; needs BAKE" | Set *Maps* to *Bake* |
+| "... left out: not linked straight to an image. Set Maps to Bake to include it" | Set *Maps* to *Bake* |
 | "... should have Color Space Non-Color" | Set it in the *Image Texture* node |
-| "no .mtl: Alpha in .mtl is Auto, and No maps (FLAGS) writes only that flag" | Nothing is wrong. Set *Alpha in .mtl*, or choose other *Maps* |
+| "no .mtl: Alpha in .mtl is Auto, and Maps: No maps writes only that setting" | Nothing is wrong. Set *Alpha in .mtl*, or choose other *Maps* |
 | "No maps: set Alpha in .mtl on a material (Material > Dark BIN)" | The same for all materials: nothing was written |
 | "... source image ... is the file that the normal map would replace" | Move that picture out of `txt16`, or give it another name. It can belong to another material |
 | "... is used as it is, but the file is missing or older than the image in Blender" | Save the image in Blender |
@@ -210,7 +211,7 @@ it replaces it.
 | "no texture ... in this folder" | Copy the texture there, or check the folder and the [names](#names) |
 | "the normal map is flat everywhere" | Raise *Distance* of the *Bump* node |
 | "texture ... gets the .mtl of material ..." | Two materials, one texture. Give one of them another texture name |
-| "BAKE needs Cycles" | Switch on *Cycles Render Engine* in *Preferences > Add-ons* |
+| "Maps: Bake needs Cycles" | Switch on *Cycles Render Engine* in *Preferences > Add-ons* |
 | "no Principled BSDF" | Use that shader for the material |
 
 | In the game | Check |

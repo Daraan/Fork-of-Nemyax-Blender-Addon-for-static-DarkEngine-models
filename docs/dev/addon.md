@@ -19,7 +19,10 @@ Blender 5.3.1 window. The mouse pointer and the caption are painted in.
 *Blender 5.3.1.*
 
 The dialog shows the few options most exports need. *Expert options* opens the rest; each
-tooltip says in short what it does; the tables below give gain, cost and measurements.
+tooltip says in short what it does; the tables below give gain, cost and measurements. Menus have
+their label above them. Expert options stay active while the box is closed, so the closed line
+counts the changed ones (*Expert options (1 changed)*) and lists them (`expert_changed()`); *Reset to
+defaults* in the box sets them back. Objects in Edit Mode are exported with their unsaved edits.
 
 Normal options:
 
@@ -96,7 +99,9 @@ At the high tolerance a lower *Planarity tolerance* buys more for the bytes than
 
 Progress: the export prints each build and the search's progress, every 10 % of the work limit,
 to the terminal (*Window > Toggle System Console* on Windows). Blender does not respond during a
-build, and Esc does not stop it; only closing Blender does.
+build, and Esc does not stop it; only closing Blender does. Before the build the cursor waits and the
+status bar says "Building the BSP tree. Blender does not respond meanwhile (large models: a minute or
+more)". The report ends with the total time of all builds.
 
 Expert options (*Expert options* ticked):
 
@@ -203,8 +208,11 @@ the name: `@s03arm` with `dark_joint = 7` is written as joint 7. Delete the prop
 
 ## Report and warnings
 
-The panel shows the last export. Long lines wrap to the panel's width; the system console shows them
-unwrapped. The last *.mtl* export has a box of its own below, so the .bin lines and their *Select* buttons stay.
+The status bar shows one sentence per export or import, for example "Exported rock.bin: 309 faces, 102 cuts,
+15 % of the size limit, 3 warnings. Details: sidebar (N) > Dark BIN". The panel *Dark BIN report* starts with the
+same sentence, then each problem in plain words with its *Select* button below, then the technical lines (also in
+the system console). The last import and the last *.mtl* export have a box each below, so the .bin lines and their
+*Select* buttons stay. Long lines wrap to the panel's width.
 
 ![Report panel for the twin doors with a warning's face selected](media/ui_report_doors.png)
 
@@ -221,10 +229,11 @@ Errors cancel the export. This is a warped and a non-convex face with *Repair ba
 
 | Error | What to do |
 |---|---|
-| `NOT_PLANAR`, `NOT_CONVEX` | Turn on *Repair bad faces*, triangulate yourself, or raise *Planarity tolerance* (warped faces only) |
-| `DEGENERATE` | The face has no area. Dissolve or delete it |
+| `NOT_PLANAR`, `NOT_CONVEX`: "N faces are not flat / not convex" | Turn on *Repair bad faces*, triangulate yourself, or raise *Planarity tolerance* (warped faces only) |
+| `DEGENERATE`: "N faces have no area" | Dissolve or delete them |
 | "Faces of ... have no material" | Assign a material to the faces of the named objects |
-| `PGON_BUDGET`, `NODE_BUDGET` | Too big even after the fallback. Use fewer or merged faces, or split the model |
+| `PGON_BUDGET`, `NODE_BUDGET`: "Model too big: ... need N % of the space a .bin has" | Too big even after the fallback. Use fewer or merged faces, or split the model |
+| "Nothing written: no mesh object is selected" (and the like per *Export only*) | Select the model, or set *Export only* to *Visible* |
 
 | Warning | Meaning |
 |---|---|
@@ -237,12 +246,14 @@ Errors cancel the export. This is a warped and a non-convex face with *Repair ba
 | `ORDER_RELAXED` | The fallback was used. Some face pairs can be drawn in the wrong order |
 | `EPSILON_BAND` | Next to slightly warped faces the order is right only up to their warp. To reduce it: *Warped faces* > *More accurate*, or a lower *Planarity tolerance* (0 = exact) |
 | File name over 15 characters | DromEd does not load the file. It is written anyway |
+| "Texture name too long: ... was cut to ..." | The .bin holds 16 characters of the texture name, extension included. Rename the image or material |
+| "... has no UV map" | The texture will not show correctly. Unwrap the object |
+| "No material on any face" | The game has no texture to show |
 
 All codes are in [core.md 3.3](../design/core.md).
 
 Known problems of the panel:
 
-- Blender shortens long lines in the middle at the default sidebar width. Read them in the console.
 - The three old sorts always report `cuts: 0`, even if the old *BSP* sort cut faces.
 
 ## Material files (experimental)
@@ -253,14 +264,20 @@ The dialog is `material_ui.py`; the module `material_files.py` does the work (pl
 - The export makes a plan and hands it on under a job number (`PENDING[job]`) to its popup and its run. Each of
   them takes only its own job, so exports in two windows never mix answers.
 - The popup comes only for files that are not ours, or for warnings. Over 8 such files it shows one choice for all.
-- The run makes one material per timer step. Input waits meanwhile: Esc cancels, nothing else starts. An error in
+- The run makes one material per timer step; the status text names it ("Baking oak (1/3). Esc cancels after this
+  material"). Input waits meanwhile: Esc cancels, nothing else starts. An error in
   a step ends the run with one line in the report; the traceback goes to the console. Nothing is written then.
 - Loading a file ends a run or a popup; nothing is written.
+- Cancel in the popup: a report from `cancel()` never reaches the window, so a timer sets the status text for 5 s
+  and the panel line.
+- Presets keep the options, not the folder and not `ask` (`SKIP_PRESET`).
 - Called from a script there is no popup and no run: files that are not ours are kept.
 - `//` needs a saved .blend; a folder that cannot be read gives one error line.
 
 Tests: `tests/blender/test_material_ui.py` (headless) and `tests/blender/gui_material_ui.py` (a real window,
-clicks measured per Blender version at UI scale 0.62).
+clicks measured per Blender version at UI scale 0.62). `tests/blender/gui_export_dialog.py` checks the .bin export
+dialog, *Reset to defaults*, the status text during the build and the report panel in a real window. Blender 4.5
+needs `--gpu-backend vulkan` there, or its screenshots come out grey.
 
 ## Models that are too big
 
@@ -272,9 +289,11 @@ The add-on tries up to three rules and takes the first result that fits:
 | 2 | relaxed | is cut only if it really crosses a face that lies on the plane |
 | 3 | relaxed, min part 5 % | as step 2. It also stays whole if the smaller piece is under 5 % of its area |
 
-If step 3 is still too big, the export is cancelled. The add-on stops earlier in two cases:
+If step 3 is still too big, the export is cancelled ("Model too big: ... A relaxed drawing order did not fit
+either."). A relaxed export says "The model only just fits. To save space, 7.9 % of its face pairs (109993) may be
+drawn in the wrong order". The add-on stops earlier in two cases:
 
-- The faces are over the limit before any cut. No rule can help, and the message says so.
+- The faces are over the limit before any cut. No rule can help; the message says "its N faces alone need ...".
 - The strategy is `none` or `baseline_*`. These do not know the relaxed rule.
 
 ![Report of a tree that only fits with the relaxed order](media/ui_relaxed.png)
