@@ -12,7 +12,7 @@ from bpy_extras.io_utils import ExportHelper, ImportHelper, path_reference_mode
 
 from . import bsp_adapter, export_bin, import_bin, material_ui, merge_faces, writer
 
-DETAILS = " Details: sidebar (N) > Dark BIN"  # after the status bar sentence
+DETAILS = export_bin.DETAILS
 
 
 def labelled(layout, data, prop):

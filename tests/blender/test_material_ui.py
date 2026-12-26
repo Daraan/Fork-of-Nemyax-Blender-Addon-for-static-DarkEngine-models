@@ -50,7 +50,8 @@ def export(**kw):
 r = export()
 lines = list(material_ui.REPORT)
 check(r == {'FINISHED'} and os.path.isfile(path) and f"{name}: written" in lines, f"NEW written: {r} {lines}")
-check(lines[0].startswith("Material files (experimental)"), "report says experimental")
+check(lines[0] == f"Wrote 1 .mtl file and 0 maps to {os.path.basename(d)}." and lines[1].startswith("Material files (experimental)"),
+      f"report: the sentence first, then says experimental {lines[:2]}")
 
 with open(path, "w") as f:
     f.write("my own\n")
@@ -211,6 +212,22 @@ r = material_ui.ExportDarkMtl.execute(fake, bpy.context)
 check(r == {'CANCELLED'} and os.listdir(x) == []
       and fake.got == [({'WARNING'}, "No maps: set Alpha in .mtl on a material (Material > Dark BIN)")],
       f"No maps, every alpha Auto: says where to set it: {fake.got}")
+for flt, words in (("selected", "the selected objects. Check Materials of"), ("all", "any object. Add a material")):
+    bare = Fake(directory=folder(), export_filter=flt)
+    saved = [(o, list(o.data.materials)) for o in bpy.data.objects if o.type == 'MESH']
+    for o, _ in saved:
+        o.data.materials.clear()
+    r = material_ui.ExportDarkMtl.execute(bare, bpy.context)
+    for o, ms in saved:
+        for mat in ms:
+            o.data.materials.append(mat)
+    check(r == {'CANCELLED'} and bare.got == [({'WARNING'}, f"No materials found on {words}" + bare.got[0][1].split(words)[1])]
+          and bare.got[0][1].endswith("."), f"no material, Materials of {flt}: says where to look {bare.got}")
+props = bpy.ops.export_scene.dark_mtl.get_rna_type().properties
+check(material_ui.ExportDarkMtl.bl_options == {'PRESET'}
+      and all(props[k].is_skip_preset for k in ("directory", "filter_folder", "ask"))
+      and not any(props[k].is_skip_preset for k in ("maps", "size", "green", "node_texture", "export_filter")),
+      "presets: the options, not the folder and not the popup switch")
 up, _ = made(green="UP")
 down, _ = made(green="DOWN")
 check(read_bytes(up, "crate_base_n.png") != read_bytes(down, "crate_base_n.png")
@@ -263,8 +280,9 @@ for _ in mf.make(p):
     pass
 op = Op()
 material_ui.finish(op, p, ())
-check(op.got and op.got[0][0] == {'INFO'} and "crate_base.mtl: written" in op.got[0][1],
-      f"report: INFO with the written files: {op.got}")
+check(op.got and op.got[0][0] == {'INFO'} and op.got[0][1].startswith(f"Wrote 1 .mtl file and ")
+      and op.got[0][1].endswith(" maps to " + os.path.basename(x) + "." + export_bin.DETAILS)
+      and "crate_base.mtl: written" in material_ui.REPORT, f"report: INFO, one sentence; the files in the panel: {op.got}")
 with open(os.path.join(x, "crate_base.mtl"), "w") as f:
     f.write("my own\n")
 p = mf.plan(x, [cm], [crate])
@@ -272,13 +290,23 @@ for _ in mf.make(p):
     pass
 op = Op()
 material_ui.finish(op, p, ())
-check(op.got and op.got[0][0] == {'WARNING'} and "crate_base.mtl: not written" in op.got[0][1],
-      f"report: WARNING names the file not written: {op.got}")
+check(op.got and op.got[0][0] == {'WARNING'} and ", 1 warning." in op.got[0][1]
+      and any(ln.startswith("warning: crate_base.mtl: not written") for ln in material_ui.REPORT),
+      f"report: WARNING, the file not written in the panel: {op.got}")
+t = p.textures[0]
+note = "green points up. Which way the game needs is not tested"
+t.notes = [n for n in t.notes if n != note] + [note]
+p.textures.append(mf.Texture(**{**t.__dict__, "material": "Twin", "notes": list(t.notes)}))
+op = Op()
+material_ui.finish(op, p, ())
+green = [ln for ln in material_ui.REPORT if "green points up" in ln]
+check(green == [f"note: {t.material}, Twin: green points up. Which way the game needs is not tested"],
+      f"the same note of two materials: once, naming both {green}")
 
 export_bin.LAST_REPORT.update(lines=["bin report"], items=[("x", [1])])
 made()
 check(export_bin.LAST_REPORT["lines"] == ["bin report"] and export_bin.LAST_REPORT["items"] == [("x", [1])]
-      and material_ui.REPORT and material_ui.REPORT[0].startswith("Material files"),
+      and material_ui.REPORT and material_ui.REPORT[1].startswith("Material files"),
       "the .mtl report is kept apart: the .bin report and its Select buttons stay")
 
 long = "warning: A: material B has the same texture and needs another .mtl. This one follows A " * 2

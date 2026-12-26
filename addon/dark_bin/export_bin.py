@@ -863,6 +863,7 @@ def name_warning(file_path):
 LAST_REPORT = {"lines": [], "items": [], "face_ids": [], "relaxed": None, "textures": [], "result": None,
                "messages": [], "stats": None}
 LIMIT = 65535  # polygon bytes and node bytes of a .bin, each
+DETAILS = " Details: sidebar (N) > Dark BIN"  # after the status bar sentence
 
 
 def _set_report(report, data=None, face_ids=()):
