@@ -54,8 +54,10 @@ def load(path):
 def solid(model):
     """IR of a solids.py model."""
     one = [[float(i == j) for j in range(4)] for i in range(4)]
+    count = 1 + max(p["mat"] for p in model["polygons"])  # a record for every material used (caps: 1)
     return testmodel.to_ir({
-        "materials": [{"name": "m", "transparent": False, "alpha": 1.0}],
+        "materials": [{"name": "m" if i == 0 else f"m{i}", "transparent": False, "alpha": 1.0}
+                      for i in range(count)],
         "subobjects": [dict(model, parent=None, matrix=one, motion={"type": "none", "min": 0.0, "max": 0.0},
                             vhots=[])]})
 
