@@ -125,7 +125,7 @@ The export never replaces a file that you changed.
 |---|---|
 | None | It is written |
 | Ours, and nobody changed it | It is replaced. The report says so if it came from another material |
-| Changed by hand, not made by this add-on, copied from another texture, or an [imported map](#import-them-again) | The window *Write material files?* asks: **Keep** or **Overwrite with backup** |
+| Changed by hand, not made by this add-on, copied from another texture, used by a material in Blender, or an [imported map](#import-them-again) | The window *Write material files?* asks: **Keep** or **Overwrite with backup** |
 
 ![The question before a changed file is replaced](media/mtl_question.png)
 
@@ -135,6 +135,8 @@ The export never replaces a file that you changed.
 - *Overwrite with backup* renames the old file to `oak.mtl.bak1` (then `.bak2` and so on) and writes the new one.
 - The first line of the window is the folder. *OK* writes the new files and those set to *Overwrite with backup*.
   *Cancel* or Esc writes nothing at all; the status bar says so.
+- A map that a material in Blender uses, or an imported one: *Keep* also keeps the `.mtl`, because both belong together. After
+  *Overwrite with backup* the material in Blender shows the new map. If the pixels are the same, nothing changes either way.
 - With more than 8 such files there is one choice for all of them.
 - The window also comes up if two materials [share a texture](#names) but need different files.
 - An `oak_n.dds` counts as the same map as our `oak_n.png`, because the game would take the `.dds`.
@@ -148,12 +150,10 @@ and those of others. The option *Material files (.mtl)* switches that off. No fi
 - Lines that Blender cannot show, such as `uv_clamp` or a height, stay in the material property `dark_mtl_lines`. The next
   export writes them again.
 - An export copies imported maps unchanged, also with *Bake*. Into their own folder it writes only the `.mtl`.
-- If you change a picture or node of an imported material, export to **another folder**. In the folder of the maps the export
-  refuses to replace a map that a material still shows. If no material shows it any more, the window
-  [*Write material files?*](#files-already-there) asks. A map with the same pixels is never touched.
-- You imported your own export only to look at it? Delete the objects, then save and open the `.blend`. Until then Blender keeps
-  their materials, and the export refuses to replace their maps. To end the questions about these maps, delete their images
-  (*Outliner > Blender File > Images*).
+- If you change a picture or node of an imported material, better export to **another folder**. In the folder of the maps the
+  window [*Write material files?*](#files-already-there) asks before it replaces one.
+- You imported your own export only to look at it? You can export the original again. The window asks about the maps, because
+  Blender still has their images. To end these questions, delete the images (*Outliner > Blender File > Images*).
 - The `.bin` has its own glow. If it differs from the map's, the material property `ILLUM` keeps it: change `ILLUM` for the
   `.bin` and *Emission Strength* for the `.mtl`. If you link your own nodes to *Emission Color*, *Emission Strength* counts for both.
 - Keep the maps where they are. Blender only links them, as every picture that is not packed.
@@ -233,8 +233,9 @@ it replaces it.
 | "... should have Color Space Non-Color" | Set it in the *Image Texture* node |
 | "no .mtl: Alpha in .mtl is Auto, and Maps: No maps writes only that setting" | Nothing is wrong. Set *Alpha in .mtl*, or choose other *Maps* |
 | "No maps: set Alpha in .mtl on a material (Material > Dark BIN)" | The same for all materials: nothing was written |
-| "... source image ... is the file that the normal map would replace" | Move that picture out of `txt16`, or give it another name. It can belong to another material |
-| "imported map, maybe the only copy" | *Keep* it, or *Overwrite with backup* if you want the new map. If the pixels are the same, nothing is replaced either way |
+| "used by material ..., which would then show the new map" | *Keep* it if it is your own picture. Better save it under another name or outside of `txt16`, and link that file. *Overwrite with backup* if it is an old map |
+| "... nothing written, because ... was kept" | You kept a map that is in use, so its `.mtl` stays too |
+| "imported map, maybe the only copy" | *Keep* it, or *Overwrite with backup* if you want the new map |
 | "its picture ... cannot be read" | The file was moved or deleted. Put it back, or choose it again in the *Image Texture* node |
 | "this export would leave out its shader map ..." | The `.mtl` in the folder has more than your material, for example because a map was missing at the import. *Keep* it, or find the map and import again |
 | "Emission Color left out: Emission Strength is 0" | Raise *Emission Strength* if it should glow |

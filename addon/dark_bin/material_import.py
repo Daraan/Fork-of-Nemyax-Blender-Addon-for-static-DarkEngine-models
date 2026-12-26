@@ -279,7 +279,7 @@ def load_map(mtl, kind, lines):
         img.colorspace_settings.name = "Non-Color"
         img.alpha_mode = 'CHANNEL_PACKED'  # alpha is a value of its own, it must not darken the others
         img[mf.IMPORTED] = True
-        img.use_fake_user = True  # shown_files() protects its file from our export, also if no node shows it any more
+        img.use_fake_user = True  # used_files() protects its file from our export, also if no node shows it any more
         if img.size[0]:
             return img
         if img.users <= 1:  # only the fake one

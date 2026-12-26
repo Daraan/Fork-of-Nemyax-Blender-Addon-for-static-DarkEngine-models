@@ -8,7 +8,7 @@ Use a throwaway BLENDER_USER_RESOURCES. Saves OUTDIR/gui_NN.png and prints PASS/
 Runs: bake into an empty folder (progress), a file that is not ours (popup, Keep), Esc in the popup, Overwrite
 with backup (clicks), Esc during the bake, another extension, a warning, two windows with a popup each, input
 during a run, an error during a run, many files (one choice for all), the report panel, a file loaded during a run,
-imported maps (each with its reason).
+our own export, imported to look at it (each file with its reason).
 """
 
 import os
@@ -378,8 +378,7 @@ def steps():
         mine = set(bpy.data.objects)
         bpy.ops.import_scene.dark_bin(filepath=path)
     for o in set(bpy.data.objects) - mine:
-        bpy.data.objects.remove(o)
-    bpy.data.orphans_purge(do_recursive=True)
+        bpy.data.objects.remove(o)  # Blender keeps its material, which still shows the map
     with open(os.path.join(x, "oak.mtl"), "ab") as h:
         h.write(b"uv_clamp\n")
     before = read(x, "oak_s.png")
@@ -388,7 +387,7 @@ def steps():
     shot("imported_maps")
     job = next(iter(material_ui.PENDING.values()), None)
     why = {f.name: f.why for f in material_ui.foreign(job["plan"])} if job else {}
-    check(set(why) == {"oak_s.png", "oak.mtl"} and "imported map" in why["oak_s.png"], f"imported map and a changed .mtl: asked {why}")
+    check(set(why) == {"oak_s.png", "oak.mtl"} and "used by material oak.png" in why["oak_s.png"], f"a map in use and a changed .mtl: asked {why}")
     event("MOUSEMOVE", "NOTHING", (640, 400))
     yield from wait(3)
     key("RET")
