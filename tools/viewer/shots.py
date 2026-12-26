@@ -102,12 +102,18 @@ def windows_api():
 
 
 class Viewer:
-    """One View.exe process with one model."""
+    """One View.exe process. folder holds View.exe; more: further models, reached with the key h.
 
-    def __init__(self, api, folder, model):
+    With cwd it starts as a user would: in that folder, and without the variables that tell it where to
+    look for textures."""
+
+    def __init__(self, api, folder, model, cwd=None, more=()):
         self.user, self.gdi, self.kernel = api
-        env = dict(os.environ, IDATA=folder, RAW=folder)
-        self.process = subprocess.Popen([os.path.join(folder, "View.exe"), model], cwd=folder, env=env,
+        if cwd is None:
+            cwd, env = folder, dict(os.environ, IDATA=folder, RAW=folder)
+        else:
+            env = {k: v for k, v in os.environ.items() if k.upper() not in ("IDATA", "RAW")}
+        self.process = subprocess.Popen([os.path.join(folder, "View.exe"), model, *more], cwd=cwd, env=env,
                                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.window = None
         self.settings = {}  # address: bytes, everything put() wrote
