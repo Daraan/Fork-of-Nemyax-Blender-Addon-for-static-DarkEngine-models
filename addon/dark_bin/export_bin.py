@@ -864,7 +864,8 @@ def _export_tree(file_path, options):
     ir_options = dict(options, sorting='none')  # the tree replaces every legacy sort
     args = (None if options['bsp_mode'] == 'default' else options['bsp_mode'],
             options['bsp_strategy'], options.get('bsp_work_limit'), options['bsp_traversal'],
-            options['bsp_planar_tol'], options['bsp_free_planes'], options['bsp_sweep_planes'])
+            options['bsp_planar_tol'], options['bsp_free_planes'], options['bsp_sweep_planes'],
+            bsp_adapter.WARP_BANDS[options.get('bsp_warp', 'SMALL')])
     face_ids = []
     ir, msg = extract_ir(ir_options, face_ids)
     if ir is None:

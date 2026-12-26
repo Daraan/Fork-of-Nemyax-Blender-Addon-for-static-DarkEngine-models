@@ -77,8 +77,9 @@ The options that matter most:
 | Shading | *Smooth*: everything smooth, sharp edges stay. *Flat*: every face flat. *From Blender*: as you see it in Blender |
 | Sort | *BSP tree (darkbsp)* |
 | Origin | *Bounding Box center* puts the origin in the middle of the model |
-| Mode, Strategy, Traversal | Leave them |
-| Search budget | More seconds can give fewer cuts on models that are too big |
+| Search effort | *Normal*. Higher levels search longer for fewer cuts; the same setting gives the same file on every PC |
+| Warped faces | *Smaller file*. *More accurate* orders the faces next to slightly warped faces exactly, for a bigger file (about 11 % on a rock). A model without warped faces gives the same file with both |
+| Mode, Traversal | Leave them (Expert options) |
 | Repair bad faces | Leave it on. Your mesh is not changed |
 
 All options are in the [add-on reference](../dev/addon.md#export-dialog).
@@ -88,6 +89,8 @@ All options are in the [add-on reference](../dev/addon.md#export-dialog).
 - The first lines compare the size with the limits of the format.
 - A *Select ...* button selects the faces of a warning.
 - `T_JUNCTION` and `SLIVER` are common after cuts and usually harmless.
+- `EPSILON_BAND`: next to slightly warped faces the order is right only up to their warp. To reduce it, choose
+  *Warped faces* > *More accurate*, or lower *Planarity tolerance* (0 = exact).
 - [What the other messages mean](../dev/addon.md#report-and-warnings)
 
 Keep the file name at 15 characters or less, without the extension. DromEd does not load longer names.

@@ -171,6 +171,7 @@ def ladder(name, plan, encode_errors=(), setup=True, **props):
         if len(calls) < len(plan) and plan[len(calls)]:
             plan[len(calls)](rep)
         ladder.progress.append(options.params.get("progress"))  # terminal progress, every build
+        ladder.warp.append(rep.get("warp_band"))  # the rule for warped faces the core used
         ladder.reach.append((options.params.get("search_reach"), rep.get("search", {}).get("out_of_reach")))
         calls.append({k: v for k, v in options.params.items() if k not in ("progress", "search_reach")})
         ladder.kept.append((options.strategy, str(options.mode), options.work_limit,
@@ -185,7 +186,7 @@ def ladder(name, plan, encode_errors=(), setup=True, **props):
             raise err
         return real_encode(ir, res, fold)
 
-    ladder.kept, ladder.seconds, ladder.progress, ladder.reach = [], [], [], []
+    ladder.kept, ladder.seconds, ladder.progress, ladder.reach, ladder.warp = [], [], [], [], []
     darkbsp.build, export_bin.bsp_adapter.bsp_encode.encode = build, encode
     try:
         result, path = export(name, setup, **props)
@@ -310,6 +311,9 @@ check(result == {"FINISHED"} and calls == [{}, STEP2, STEP3] and m and os.path.e
       f"dtrees_3b_lod fits at min part 5 %: {result} {calls} {report()['relaxed']}")
 # full mode is 2.6 times over the polygon budget: that build is not searched, the relaxed ones are
 check(ladder.reach == [(1.5, True), (1.5, False), (1.5, False)], f"dtrees search skipped where out of reach: {ladder.reach}")
+band = [ln for ln in report()["lines"] if "EPSILON_BAND" in ln]
+check(band and "Warped faces > More accurate" in band[0] and "Planarity tolerance" in band[0],
+      f"dtrees EPSILON_BAND names both levers: {band}")
 ORDER_CHECK = os.path.join(REPO, "tools", "order_check", "target", "release",
                            "order_check.exe" if os.name == "nt" else "order_check")
 if m and os.path.exists(ORDER_CHECK):
@@ -748,6 +752,37 @@ s = report()
 check(result == {"FINISHED"} and any(ln.startswith("merge (flat): ") for ln in s["lines"])
       and all(i < len(s["face_ids"]) for _, p in s["items"] for i in p),
       f"dtrees_3b_lod, merge flat: {[ln for ln in s['lines'] if ln.startswith('merge')]}")
+
+# 4d2. "Warped faces" (params.warp_band, core.md 8.1): Smaller file sends nothing, so the core keeps
+# its rule 1 and the default output does not change; More accurate sends 0 to every strict build
+# (also the merged one, with any Search effort), and the relaxed steps fall back to rule 1
+prop = bpy.ops.export_scene.dark_bin.get_rna_type().properties["bsp_warp"]
+check(prop.default == "SMALL" and [i.identifier for i in prop.enum_items] == ["SMALL", "ACCURATE"],
+      "Warped faces: Smaller file by default")
+result, path, calls = ladder("tri_cube", [], shading="FLAT", bsp_strategy="greedy")
+with open(path, "rb") as f:
+    small = f.read()
+check(result == {"FINISHED"} and calls == [{}] and ladder.warp == [1.0],
+      f"Warped faces, Smaller file: no key, the core's rule 1: {calls} {ladder.warp}")
+result, path, calls = ladder("tri_cube", [], shading="FLAT", bsp_strategy="greedy", bsp_warp="ACCURATE")
+with open(path, "rb") as f:
+    same = f.read() == small
+check(result == {"FINISHED"} and calls == [{"warp_band": 0.0}] and ladder.warp == [0.0] and same,
+      f"Warped faces, More accurate: 0 reaches the core; no warped face, same file: {calls} {ladder.warp} {same}")
+for effort in ("fast", "normal"):
+    result, path, calls = ladder("tri_cube", [], shading="FLAT", bsp_strategy="auto", bsp_effort=effort,
+                                 bsp_merge="FLAT", bsp_warp="ACCURATE")
+    check(result == {"FINISHED"} and written(path) == [4] * 6 and len(calls) == 2
+          and all(c.get("warp_band") == 0.0 for c in calls) and ladder.warp == [0.0, 0.0],
+          f"Warped faces, More accurate with Merge faces Flat, Search effort {effort}: {calls} {ladder.warp}")
+result, path, calls = ladder("cube_opaque", [over, relaxed(7)], bsp_strategy="greedy", bsp_warp="ACCURATE")
+fallback = [ln for ln in report()["lines"] if ln.startswith("warped faces:")]
+check(result == {"FINISHED"} and calls == [{"warp_band": 0.0}, STEP2] and ladder.warp == [0.0, 1.0]
+      and fallback and "Smaller file rule" in fallback[0],
+      f"Warped faces, More accurate, over the size limit: relaxed step with rule 1, said so: {calls} {ladder.warp} {fallback}")
+result, path, calls = ladder("cube_opaque", [over, relaxed(7)], bsp_strategy="greedy")
+check(not any(ln.startswith("warped faces:") for ln in report()["lines"]),
+      "Warped faces, Smaller file, relaxed: no fallback line")
 
 
 
