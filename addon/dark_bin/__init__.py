@@ -88,35 +88,43 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
     filter_glob: StringProperty(
         default="*.bin",
         options={'HIDDEN'})
+    show_expert: BoolProperty(
+        name="Expert options",
+        default=False,
+        description="Show the settings most models do not need. Each one says what it gains and"
+                    " what it costs")
     clear: BoolProperty(
         name="Use Alpha",
         default=True,
-        description="Use the Alpha value from Material->Surface")
+        description="Writes each material's transparency (Alpha in Material > Surface). Off: every"
+                    " face opaque in the game, whatever the material says")
     bright: BoolProperty(
         name="Use Emission",
         default=True,
-        description="Use the Emission value from Material->Surface."
-                    " Preferred is Strength from Emission node, else highest R,G or B")
+        description="Writes each material's glow (Strength of an Emission node, else the highest of"
+                    " R, G, B of Emission). Off: nothing glows in the game")
     double_sided: BoolProperty(
         name="Double-sided (DBL)",
         default=True,
-        description="Materials with the custom property DBL: export each face twice, the copy"
-                    " with reversed winding and the opposite normal")
+        description="Materials with the custom property DBL get a back face: visible from both"
+                    " sides. Cost: twice the faces of those materials. Off: such faces are seen from"
+                    " the front only")
     bright_faces: BoolProperty(
         name="Unlit faces (bright)",
         default=True,
-        description="Materials with the custom property bright: faces are not lit by vertex"
-                    " normals (polygon type without the lighting bits)")
+        description="Materials with the custom property bright ignore the game's lights (always"
+                    " full brightness). Off: they are lit like the rest")
     custom_props: BoolProperty(
         name="TRANSP / ILLUM properties",
         default=True,
-        description="Materials without a Principled BSDF: take alpha and illumination from the"
-                    " custom properties TRANSP and ILLUM (NewDark Toolkit)")
+        description="For materials without a Principled BSDF, take transparency and glow from the"
+                    " custom properties TRANSP and ILLUM (as the NewDark Toolkit does). Off: such"
+                    " materials are opaque and do not glow")
     fix_zero_normals: BoolProperty(
         name="Positive zero in normals",
         default=writer.FIX_ZERO_NORMALS,
-        description="Write -0.0 face normal components as 0.0 (WIP branch fix). Off gives the"
-                    " old exporter's bytes")
+        description="Writes -0.0 in face normals as 0.0. No visible change is known; off gives"
+                    " exactly the old exporter's bytes, for comparing files")
     vertex_normals: BoolProperty(
         name="Vertex normals (old exporter)",
         default=False, options={'HIDDEN'},
@@ -126,13 +134,13 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         name="Shading",
         items=export_bin.SHADINGS,
         default=export_bin.DEFAULT_SHADING,
-        description="Light normals written to the file. A material can override this (Material"
-                    " Properties > Dark BIN). The Blender mesh is not changed")
+        description="How light falls on the faces in the game. A material can override this"
+                    " (Material Properties > Dark BIN). The Blender mesh is not changed")
     node_texture: BoolProperty(
         name="Use image instead of material name",
         default=True,
-        description="Use the Base Color image instead of the material name"
-                    " for the models textures.")
+        description="The texture name in the file is the Base Color image's name (wood.gif)."
+                    " Off: the material's name, for textures you name by hand")
     sorting: EnumProperty(
         name="Sort",
         items=(
@@ -146,46 +154,65 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         default="vgs")
     bsp_mode: EnumProperty(
         name="Mode",
-        items=(("default", "Core default", "darkbsp.DEFAULT_MODE: full, every polygon ordered"),
-               ("full", "Full", "Order every polygon"),
+        items=(("default", "Core default", "Full: every face drawn in the right order"),
+               ("full", "Full", "Every face drawn in the right order"),
                ("partial", "Partial (weaker)",
-                "Order translucent polygons only. Weaker: NewDark does not depth-test faces inside"
-                " an object (DromEd test 2026-12-24), so opaque faces can show through each other."
-                " Smaller files")),
+                "Gain: smaller file. Cost: only see-through faces are ordered, and NewDark does not"
+                " depth-test faces inside an object (DromEd test 2026-12-24), so solid faces can"
+                " show through each other")),
         default="default")
-    bsp_strategy: EnumProperty(
+    bsp_effort: EnumProperty(
+        name="Search effort",
+        items=(("fast", "Fast", "The quick tree only, no search. The largest test model (5000"
+                                " faces, DTrees): about 6 s"),
+               ("normal", "Normal", "Searches for a tree with fewer cuts. Small models: under a"
+                                    " second. DTrees: about 35 s, file 6 % smaller"),
+               ("thorough", "Thorough", "Searches longer. DTrees: about 50 s; it fits with less"
+                                        " relaxed order there, which costs some bytes"),
+               ("maximum", "Maximum", "The full search. DTrees: about 3 min, file 15 % smaller,"
+                                      " less relaxed order. Blender does not respond until done"),
+               ("custom", "Custom", "Set the work limit yourself")),
+        default=bsp_adapter.DEFAULT_EFFORT,
+        description="More effort: fewer cuts, longer export. The same model and setting give the"
+                    " same file on every PC. Times are whole exports, also of a model that is"
+                    " built again with relaxed order to fit the size limit")
+    bsp_work_millions: IntProperty(
+        name="Work limit (millions)",
+        default=bsp_adapter.EFFORTS[bsp_adapter.DEFAULT_EFFORT] // 1_000_000, min=0, max=100_000,
+        description="The search's work limit. Normal is 250, Thorough 700, Maximum 5000; 0 = no"
+                    " search. DTrees takes about 1 s per 10 million")
+    bsp_strategy: EnumProperty(  # tests and comparisons; the dialog shows Search effort
         name="Strategy",
         items=[(s, s, "") for s in bsp_adapter.STRATEGIES],
-        default="auto")
-    bsp_time_budget: FloatProperty(
-        name="Search budget (s)",
-        default=5.0, min=0.0, max=bsp_adapter.MAX_BUDGET_S,
-        description="Time cap for the search when the greedy tree does not fit (auto, restarts)")
+        default="auto", options={'HIDDEN'})
     bsp_traversal: EnumProperty(
         name="Traversal",
-        items=[(p, p, "Engine traversal model preset") for p in bsp_adapter.PRESETS],
+        items=[(p, p, "How the engine is assumed to walk the tree. H0 is what NewDark does as far"
+                      " as tested; the others are for an engine that does not") for p in bsp_adapter.PRESETS],
         default="H0")
     bsp_repair: BoolProperty(
         name="Repair bad faces",
         default=True,
-        description="Triangulate non-planar / non-convex faces on a temporary copy (never the"
-                    " scene's mesh) and build again")
+        description="Warped or non-convex faces are split into triangles on a copy (your mesh is"
+                    " not changed), and the tree is built again. Gain: the export works. Cost: more"
+                    " faces and a second build. Off: such faces cancel the export")
     bsp_planar_tol: FloatProperty(
         name="Planarity tolerance",
         default=bsp_adapter.DEFAULT_PLANAR_TOL, min=0.0, max=bsp_adapter.MAX_PLANAR_TOL,
         precision=3, step=0.1,
-        description="Allowed warp of a face: off-plane distance / face diameter (0 = strict)."
-                    " Warped faces within it are kept as they are")
+        description="How warped a face may be and still be kept whole (off-plane distance / face"
+                    " size; 0 = strict). Higher: fewer triangles from Repair. Cost: a warped face"
+                    " can be drawn in the wrong order")
     bsp_free_planes: BoolProperty(
         name="Free split planes",
         default=bsp_adapter.DEFAULT_FREE_PLANES,
-        description="Also split on planes between faces that are no face's plane, where that"
-                    " avoids a cut")
+        description="Also splits on planes between faces, where that avoids cutting a face. Gain:"
+                    " fewer cuts on some models. Cost: a slower build")
     bsp_sweep_planes: IntProperty(
         name="Sweep planes",
         default=bsp_adapter.DEFAULT_SWEEP_PLANES, min=0, max=bsp_adapter.MAX_SWEEP_PLANES,
-        description="Extra cut-free split planes: 0 off; 1 = 13 fixed directions;"
-                    " 2 = also face directions, slower")
+        description="Tries more of those planes: 1 = 13 fixed directions, 2 = also along the faces."
+                    " Gain: fewer cuts on some models. Cost: slower, 2 the slowest. 0 = off")
     use_origin: EnumProperty(
         name="Origin",
         items=(
@@ -209,21 +236,29 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         if export_bin.name_warning(self.filepath):
             layout.label(text=f"File name over {export_bin.MAX_NAME_LEN} characters: DromEd"
                               " will not load it", icon='ERROR')
-        layout.prop(self, 'clear', icon='XRAY')
-        layout.prop(self, 'bright', icon='LIGHT')
-        layout.prop(self, 'node_texture', icon='FILE_IMAGE')
-        for prop in ('shading', 'double_sided', 'bright_faces', 'custom_props', 'fix_zero_normals'):
-            layout.prop(self, prop)
-        for prop in ('sorting', 'use_origin', 'export_filter'):
-            layout.prop(self, prop)
+        layout.prop(self, 'sorting')
         if self.sorting == 'tree':
-            box = layout.box()
             bsp = bsp_adapter.load()
-            box.label(text=f"darkbsp backend: {bsp.BACKEND}" if bsp else "darkbsp missing",
-                      icon='NONE' if bsp and bsp.BACKEND == "native" else 'ERROR')
-            for prop in ('bsp_mode', 'bsp_strategy', 'bsp_time_budget', 'bsp_traversal', 'bsp_repair',
-                         'bsp_planar_tol', 'bsp_free_planes', 'bsp_sweep_planes'):
+            if not bsp or bsp.BACKEND != "native":
+                layout.label(text=f"darkbsp backend: {bsp.BACKEND}" if bsp else "darkbsp missing", icon='ERROR')
+            layout.prop(self, 'bsp_effort')
+            if self.bsp_effort == 'custom':
+                layout.prop(self, 'bsp_work_millions')
+        for prop in ('shading', 'use_origin', 'export_filter'):
+            layout.prop(self, prop)
+        layout.prop(self, 'show_expert', icon='PREFERENCES')
+        if self.show_expert:
+            box = layout.box()
+            box.prop(self, 'clear', icon='XRAY')
+            box.prop(self, 'bright', icon='LIGHT')
+            box.prop(self, 'node_texture', icon='FILE_IMAGE')
+            for prop in ('double_sided', 'bright_faces', 'custom_props', 'fix_zero_normals'):
                 box.prop(self, prop)
+            if self.sorting == 'tree':
+                box.label(text="BSP tree")
+                for prop in ('bsp_mode', 'bsp_repair', 'bsp_planar_tol', 'bsp_free_planes',
+                             'bsp_sweep_planes', 'bsp_traversal'):
+                    box.prop(self, prop)
         layout.separator()
         layout.label(text="-- Objects to be exported --")
         for o in export_bin.get_objs_toexport(self.export_filter):
@@ -244,8 +279,10 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             'vertex_normals': self.vertex_normals,
             'shading': self.shading,
             'bsp_mode': self.bsp_mode,
-            'bsp_strategy': self.bsp_strategy,
-            'bsp_time_budget': self.bsp_time_budget,
+            # Fast is plain greedy; a strategy set from a script (tests) wins
+            'bsp_strategy': 'greedy' if self.bsp_effort == 'fast' and self.bsp_strategy == 'auto' else self.bsp_strategy,
+            'bsp_work_limit': (self.bsp_work_millions * 1_000_000 if self.bsp_effort == 'custom'
+                               else bsp_adapter.EFFORTS[self.bsp_effort]),
             'bsp_traversal': self.bsp_traversal,
             'bsp_repair': self.bsp_repair,
             'bsp_planar_tol': self.bsp_planar_tol,

@@ -170,10 +170,12 @@ def ladder(name, plan, encode_errors=(), setup=True, **props):
         rep = dict(res.report)
         if len(calls) < len(plan) and plan[len(calls)]:
             plan[len(calls)](rep)
-        calls.append(dict(options.params))
-        ladder.kept.append((options.strategy, str(options.mode), options.time_budget_ms,
+        ladder.progress.append(options.params.get("progress"))  # terminal progress, every build
+        ladder.reach.append((options.params.get("search_reach"), rep.get("search", {}).get("out_of_reach")))
+        calls.append({k: v for k, v in options.params.items() if k not in ("progress", "search_reach")})
+        ladder.kept.append((options.strategy, str(options.mode), options.work_limit,
                             options.planar_tol, options.traversal.name,
-                            sorted((k, v) for k, v in options.params.items() if k not in STEP3)))
+                            sorted((k, v) for k, v in options.params.items() if k not in STEP3 and k not in ("progress", "search_reach"))))
         return Edited(res, rep)
 
     def encode(ir, res):
@@ -183,7 +185,7 @@ def ladder(name, plan, encode_errors=(), setup=True, **props):
             raise err
         return real_encode(ir, res)
 
-    ladder.kept, ladder.seconds = [], []
+    ladder.kept, ladder.seconds, ladder.progress, ladder.reach = [], [], [], []
     darkbsp.build, export_bin.bsp_encode.encode = build, encode
     try:
         result, path = export(name, setup, **props)
@@ -249,12 +251,19 @@ result, path, calls = ladder("cube_opaque", [lambda rep: rep.update(ok=False, er
     {"code": "NODE_BUDGET", "polys": [], "msg": "70000/65535 bytes"}]), relaxed(2)])
 check(result == {"FINISHED"} and calls == [{}, STEP2], f"NODE_BUDGET: retried {calls}")
 result, path, calls = ladder("subobjects", [over, over, relaxed(4)], bsp_strategy="greedy", bsp_mode="partial",
-                             bsp_free_planes=True, bsp_sweep_planes=1, bsp_time_budget=2.0)
+                             bsp_free_planes=True, bsp_sweep_planes=1, bsp_effort="custom", bsp_work_millions=3)
 kept = ladder.kept
 check(result == {"FINISHED"} and len(kept) == 3 and kept[0] == kept[1] == kept[2] and kept[0][0] == "greedy"
-      and "partial" in kept[0][1].lower() and kept[0][2] == 2000
+      and "partial" in kept[0][1].lower() and kept[0][2] == 3_000_000
       and kept[0][5] == [("free_planes", 1.0), ("sweep_planes", 1.0)],
       f"other options kept on every step: {kept}")
+check(ladder.progress == [1.0] * 3, f"every build prints its progress: {ladder.progress}")
+# Search effort: Fast is greedy, the others auto with their work limit; Normal by default
+for effort, want in [(None, ("auto", 250_000_000)), ("fast", ("greedy", 0)),
+                     ("thorough", ("auto", 700_000_000)), ("maximum", ("auto", 5_000_000_000))]:
+    ladder("cube_opaque", [], bsp_strategy="auto", **({"bsp_effort": effort} if effort else {}))
+    check([k[0] for k in ladder.kept] == [want[0]] and (want[1] == 0 or ladder.kept[0][2] == want[1]),
+          f"Search effort {effort or 'default'}: {want}, got {ladder.kept}")
 result, path, calls = ladder("cube_opaque", [over, relaxed()])
 check(result == {"FINISHED"} and "an unknown number of face pairs" in report()["relaxed"],
       f"no ORDER_RELAXED warning: pairs unknown: {report()['relaxed']}")
@@ -299,6 +308,8 @@ m = re.search(r"Order relaxed to fit the size limit: (\d+) face pairs may be dra
 print(f"[op] dtrees ladder seconds per step {[round(t, 2) for t in ladder.seconds]}, export total {total:.2f}")
 check(result == {"FINISHED"} and calls == [{}, STEP2, STEP3] and m and os.path.exists(path),
       f"dtrees_3b_lod fits at min part 5 %: {result} {calls} {report()['relaxed']}")
+# full mode is 2.6 times over the polygon budget: that build is not searched, the relaxed ones are
+check(ladder.reach == [(1.5, True), (1.5, False), (1.5, False)], f"dtrees search skipped where out of reach: {ladder.reach}")
 ORDER_CHECK = os.path.join(REPO, "tools", "order_check", "target", "release",
                            "order_check.exe" if os.name == "nt" else "order_check")
 if m and os.path.exists(ORDER_CHECK):

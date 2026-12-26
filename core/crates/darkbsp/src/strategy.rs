@@ -45,8 +45,14 @@ pub struct Stats {
     /// the partners that meet it on that line. Counted over touching pairs of which no two
     /// share such a (face, line) cut.
     pub min_cuts: usize,
-    /// `lookahead` reached its deadline and picked the remaining planes as greedy does.
+    /// `lookahead` reached its deadline (`time_budget_ms`) and picked the remaining planes as
+    /// greedy does. The only path whose output depends on the machine.
     pub time_up: bool,
+    /// Work units the lookahead rollouts used: the square of the size of every set a rollout
+    /// rated (a node rates each face's plane against every face).
+    pub work: u64,
+    /// `lookahead` reached `work_limit` and picked the remaining planes as greedy does.
+    pub work_up: bool,
     /// Child subobjects left on a cycle that no plane could separate (core.md 5.4).
     pub children_stuck: Vec<u32>,
     /// Measure-only counters (`params.census`).
@@ -63,6 +69,8 @@ impl Stats {
         self.mutual_touching += o.mutual_touching;
         self.min_cuts += o.min_cuts;
         self.time_up |= o.time_up;
+        self.work += o.work;
+        self.work_up |= o.work_up;
         self.children_stuck.extend(&o.children_stuck);
         self.census.add(&o.census);
     }
@@ -911,12 +919,20 @@ fn shortlist(node: &Node, env: &mut Env<'_>, k: usize) -> Vec<usize> {
 /// D+B: each plane of the shortlist is rated by its own cut bytes plus the cut bytes greedy
 /// then needs in both children, `depth` levels down (default: to the leaves, a full greedy
 /// rollout). Greedy's own pick is rated first, so the tree never costs more cut bytes than
-/// greedy's. Deterministic unless the deadline is reached.
+/// greedy's. Bounded by counted work, so the same input gives the same tree on any machine,
+/// unless the optional deadline is reached first.
 pub struct Lookahead {
     pub width: usize,
     pub depth: usize,
-    /// No candidate is rated after this; a rollout that has started is finished.
-    pub deadline: Instant,
+    /// No candidate is rated once the rollouts have used this much work (`Stats::work`); a
+    /// rollout that has started is finished.
+    pub work_limit: u64,
+    /// The same by wall time (`time_budget_ms`), off if None.
+    pub deadline: Option<Instant>,
+    /// Print the share of the whole search's work limit used to stderr, every 10 %
+    /// (`params.progress`): (work of earlier searches, that limit).
+    pub progress: Option<(u64, u64)>,
+    pub next_report: std::sync::atomic::AtomicU64,
 }
 
 /// What a set costs that no plane splits any further although it holds a cycle: nothing may
@@ -933,6 +949,7 @@ fn stuck_cost(node: &Node, env: &Env<'_>) -> u64 {
 /// Cut bytes greedy spends on `set` within `depth` further levels. Cuts stay in `env.geo`;
 /// the caller rolls them back.
 fn greedy_cost(set: &[PolyId], env: &mut Env<'_>, depth: usize) -> u64 {
+    env.stats.work += (set.len() * set.len()) as u64;  // a node rates every plane against every face
     let node = Node::new(set, env, true);
     if node.candidates.is_empty() {
         if node.sccs == 0 {
@@ -971,8 +988,12 @@ impl Strategy for Lookahead {
             let (mut best, mut best_cost) = (list[0], u64::MAX);
             let mut rated = Vec::new();
             for &i in &list {
-                if Instant::now() >= self.deadline {
+                if self.deadline.is_some_and(|d| Instant::now() >= d) {
                     env.stats.time_up = true;
+                    break;
+                }
+                if env.stats.work >= self.work_limit {
+                    env.stats.work_up = true;
                     break;
                 }
                 let cand = &node.candidates[i];
@@ -980,6 +1001,14 @@ impl Strategy for Lookahead {
                 let (_, neg, pos) = node.partition(cand, env);
                 let cost = cand.cut_bytes + greedy_cost(&neg, env, self.depth) + greedy_cost(&pos, env, self.depth);
                 env.geo.rollback(mark);
+                if let Some((before, total)) = self.progress {
+                    let done = before + env.stats.work;
+                    if done >= self.next_report.load(Ordering::Relaxed) {
+                        let share = (done.min(total) * 10 / total.max(1)) * 10;
+                        eprintln!("[darkbsp] search: {share} % of the work limit used");
+                        self.next_report.store((share + 10) * total / 100, Ordering::Relaxed);
+                    }
+                }
                 if cost < best_cost {
                     (best, best_cost) = (i, cost);
                 }
@@ -1043,8 +1072,8 @@ pub struct Restarts {
     pub temperature: f64,
     pub seed: u64,
     pub threads: usize,
-    /// No restart is started after this.
-    pub deadline: Instant,
+    /// No restart is started after this; None: all `count` restarts (deterministic).
+    pub deadline: Option<Instant>,
 }
 
 /// One finished build. `key` orders builds as core.md 5.3 compares results: unresolved,
@@ -1099,7 +1128,7 @@ impl Strategy for Restarts {
                 let next = AtomicUsize::new(1);
                 let worker = || {
                     let (mut best, mut n): (Option<Run>, usize) = (None, 0);
-                    while Instant::now() < self.deadline {
+                    while self.deadline.is_none_or(|d| Instant::now() < d) {
                         let i = next.fetch_add(1, Ordering::Relaxed);
                         if i >= self.count {
                             break;

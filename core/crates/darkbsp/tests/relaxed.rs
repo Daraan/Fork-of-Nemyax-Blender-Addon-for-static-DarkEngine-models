@@ -140,7 +140,7 @@ fn the_report_names_the_rule_that_was_used_also_when_the_build_fails() {
     let m = model("foliage_cluster");
     let rule = |o: &Options| run(&m, o).report["cut_rule"].as_f64();
     let mut o = relaxed(StrategyName::Auto, 0.05);
-    o.time_budget_ms = 0;
+    o.work_limit = 0;
     assert_eq!(rule(&o), Some(1.0));
     o.pgon_limit = 2000;
     let out = run(&m, &o);
