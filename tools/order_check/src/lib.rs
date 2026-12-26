@@ -63,6 +63,7 @@ pub struct Traversal {
     /// thick-plane half-width; 0 = automatic per subobject
     pub epsilon: f64,
     /// The share of a face's warp that widens its plane for other faces, 0 to 1 (core.md 8.1).
+    /// 1, the core's default: all of it. 0: none. It must be the value the file was built with.
     pub warp_band: f64,
 }
 
@@ -70,7 +71,7 @@ impl Traversal {
     /// Preset H0 with the painter depth model.
     pub fn h0() -> Traversal {
         Traversal { plane_d_sign: 1, eye_front_first_behind: true, list_reverse: false,
-                    zbuffer_opaque: false, epsilon: 0.0, warp_band: 0.0 }
+                    zbuffer_opaque: false, epsilon: 0.0, warp_band: 1.0 }
     }
 }
 
@@ -92,8 +93,8 @@ pub struct Verdict {
     pub wrong_total: usize,
     /// Every polygon of those pairs, ascending.
     pub wrong_polys: Vec<u32>,
-    /// Violations beyond eps that the warp of the violating polygon itself explains (core.md
-    /// 8.1). The warp of another face explains none.
+    /// Violations beyond eps that warp explains (core.md 8.1): the warp of the faces involved,
+    /// and with `warp_band` 0 only that of the violating polygon itself.
     pub band: usize,
     /// Broken structure: bad indices, a node reached twice, polygons in no list or in two.
     pub structure: Vec<String>,
@@ -168,7 +169,8 @@ impl<'a> Check<'a> {
     /// - eps, plus any warp of the plane's face below eps: that is rounding, not shape.
     /// - The warp of `p` itself: a warped face is placed as if it were flat on its plane. A
     ///   fragment has the warp of the whole face, as in the builder.
-    /// - Nothing else: the warp of a face does not excuse any other face.
+    /// - The share `warp_band` of the plane's warp. With 0 the warp of a face excuses no
+    ///   other face.
     fn slack(&self, plane_dev: f64, p: u32) -> f64 {
         self.eps + if plane_dev <= self.eps { plane_dev } else { self.t.warp_band * plane_dev } + self.dev[p as usize]
     }

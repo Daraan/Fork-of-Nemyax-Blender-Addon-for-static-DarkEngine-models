@@ -176,8 +176,8 @@ fn fork_node_carries_no_order_and_missing_polygons_are_structure_errors() {
 
 #[test]
 fn the_warp_of_a_face_excuses_no_other_face() {
-    // Changed 2026-12-26 (core.md 8.1). Before, a face within the warp of another face's plane
-    // counted as band: B at z = -0.005 under A, warped by +-0.01, passed with band 1.
+    // warp_band 0 (core.md 8.1). With 1, the default, a face within the warp of another face's
+    // plane counts as band.
     //
     // A is warped by +-0.01 around its stored plane z = 0 and drawn first. B is flat at
     // z = -0.01. A has corners 0.02 in front of B's plane and B is 0.01 behind A's plane: A
@@ -193,11 +193,14 @@ fn the_warp_of_a_face_excuses_no_other_face() {
             (v[0], v[2]) = (x + shift, -0.01);
         }
         f.poly_plane[1] = [0.0, 0.0, 1.0, 0.01];
-        let v = certify(&f.model(), &Traversal::h0());
+        let own_warp_only = Traversal { warp_band: 0.0, ..Traversal::h0() };
+        let v = certify(&f.model(), &own_warp_only);
         assert_eq!((v.hard.as_slice(), v.band), (&[(0, 1)][..], 0), "shift {shift}: {v:?}");
+        let v = certify(&f.model(), &Traversal::h0());
+        assert_eq!((v.hard.len(), v.band), (0, 1), "default, shift {shift}: {v:?}");
         // the right order is clean: no band entry is left over
         f.node_list = vec![1, 0];
-        let v = certify(&f.model(), &Traversal::h0());
+        let v = certify(&f.model(), &own_warp_only);
         assert_eq!((v.hard.len(), v.band), (0, 0), "shift {shift}: {v:?}");
     }
 }

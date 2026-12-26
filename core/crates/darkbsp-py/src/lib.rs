@@ -58,12 +58,14 @@ fn self_check(mesh: &Mesh, o: &Options, out: &mut Output) {
         list_reverse: t.list_order == ListOrder::Reverse,
         zbuffer_opaque: t.zbuffer_opaque(o.mode),
         epsilon: o.epsilon,
-        warp_band: o.params.get("warp_band").copied().unwrap_or(0.0).clamp(0.0, 1.0),
+        warp_band: o.warp_band(),
     };
     let v = certify(&model, &traversal);
-    // The band is an allowance, not a proof (core.md 8.1). Only a warped face has one, as wide
-    // as its own warp: it is ordered as if it were flat on its plane. The second pass, with no
-    // allowance, names the pairs this can draw wrong.
+    // The band is an allowance, not a proof (core.md 8.1). With warp_band 1 a face that reaches
+    // less than the band across a warped face's plane got no order against the faces beyond
+    // it. With 0 only a warped face has a band, as wide as its own warp: it is ordered as if it
+    // were flat on its plane. The second pass, with no allowance, names the pairs that can be
+    // drawn wrong.
     let (mut band_pairs, mut band_polys) = (0, Vec::new());
     if v.band > 0 {
         let flat = certify_flat(&model, &traversal);
@@ -111,10 +113,13 @@ fn self_check(mesh: &Mesh, o: &Options, out: &mut Output) {
         r["warnings"].as_array_mut().unwrap().push(json!({ "code": "SUBOBJECT_ORDER", "polys": between, "msg": msg }));
     }
     if v.band > 0 {
-        let msg = if band_pairs > 0 {
-            format!("{band_pairs} pair(s) of faces may be drawn in the wrong order, seen from some side: one face of each pair is warped, and a warped face is ordered as if it were flat on its plane")
-        } else {
-            format!("{} warped face(s) or fragment(s) are ordered as if they were flat on their plane", v.band)
+        // each wording is true for its rule only
+        let own_warp_only = o.warp_band() == 0.0;
+        let msg = match (band_pairs > 0, own_warp_only) {
+            (true, false) => format!("{band_pairs} pair(s) of faces may be drawn in the wrong order, seen from some side: warped faces were kept, and the order is right only up to their warp"),
+            (false, false) => format!("{} pair(s) are ordered only up to the warp of their faces", v.band),
+            (true, true) => format!("{band_pairs} pair(s) of faces may be drawn in the wrong order, seen from some side: one face of each pair is warped, and a warped face is ordered as if it were flat on its plane"),
+            (false, true) => format!("{} warped face(s) or fragment(s) are ordered as if they were flat on their plane", v.band),
         };
         r["warnings"].as_array_mut().unwrap().push(json!({ "code": "EPSILON_BAND", "polys": band_polys, "msg": msg }));
     }

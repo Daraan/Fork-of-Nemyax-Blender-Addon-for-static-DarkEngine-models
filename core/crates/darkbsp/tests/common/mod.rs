@@ -68,7 +68,7 @@ fn checked<R>(m: &OwnedMesh, out: &Output, o: &Options, f: impl FnOnce(&Model, &
             list_reverse: t.list_order == darkbsp::ListOrder::Reverse,
             zbuffer_opaque: t.zbuffer_opaque(o.mode),
             epsilon: o.epsilon,
-            warp_band: o.params.get("warp_band").copied().unwrap_or(0.0).clamp(0.0, 1.0),
+            warp_band: o.warp_band(),
         },
     )
 }

@@ -144,7 +144,7 @@ Our painter simulation, 60 views per model. Not an engine.
 | Icosphere | 320 to 158 | 9920 to 5870 | 0 | 0.48 % |
 | Torus | 207 to 184 | 7305 to 6730 | 0 | 0.008 % |
 | Bumpy rock | 575 to 512 | 18731 to 17156 | 0 | 0.04 % |
-| DTrees | 1605 to 1570 | 57591 to 56716 | same as unfolded | same as unfolded |
+| DTrees | 1601 to 1564 | 57485 to 56560 | same as unfolded | same as unfolded |
 | Boxes, the 19 test and bench models | no fold | same | | |
 
 - With per-triangle culling the picture is the same as without folding.

@@ -277,7 +277,8 @@ out as before). It is the rule View.exe shows; whether NewDark uses it is open.
   own parts, so it is a poor split plane. Its parts' planes are the natural candidates, and those
   are the planes of the unmerged model. The choice gets neither easier nor harder.
 - **Classification.** A warped face B is placed as if it were flat, inside a band of its own
-  warp, `w = eps + dev(B)` (`core.md` 8.1; until 2026-12-26 it was `eps + dev(A) + dev(B)`). With
+  warp, `w = eps + dev(B)` with `params.warp_band` 0 (`core.md` 8.1; the default is
+  `eps + dev(A) + dev(B)`). With
   folds of 12 to 25° that warp becomes several percent of the object. The order of a pair with
   such a face is not guaranteed inside the band.
 - **Cutting.** A plane can cross a folded outline more than twice. Cutting the outline as if it

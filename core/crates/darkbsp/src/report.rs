@@ -210,7 +210,7 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     // `none` and the baselines keep their own rules
     let conflict_driven = matches!(o.strategy, StrategyName::Auto | StrategyName::Greedy | StrategyName::Lookahead | StrategyName::Restarts);
     let relaxed = (conflict_driven && param(o, "cut_rule", 0.0) >= 1.0).then(|| param(o, "min_part", 0.0).clamp(0.0, 0.5));
-    let plane_warp = param(o, "warp_band", 0.0).clamp(0.0, 1.0);
+    let plane_warp = o.warp_band();
     let mode = serde_json::to_value(o.mode).unwrap();
     let base = |ok: bool, built: bool, budgets: Value, counts: Value, per_sub: Value, timing: Value, internal: Value, warnings: Vec<Value>, errors: Vec<Value>| {
         json!({

@@ -65,7 +65,7 @@ type PoolKey = (u32, [u32; 3], [u32; 3], [u64; 4]);
 #[derive(Clone)]
 pub struct Geo {
     /// `params.warp_band`, 0 to 1: the share of a face's warp that widens its plane for other
-    /// faces (core.md 8.1). 0: none. 1: the rule before 2026-12-26.
+    /// faces (core.md 8.1). 1, the default: all of it. 0: none.
     pub plane_warp: f64,
     /// Positions of all vertices, input then new, as the f32 values that get written.
     pub pos: Vec<V3>,
@@ -103,7 +103,7 @@ impl Geo {
     pub fn new(pos: Vec<V3>, planes: Vec<[f64; 4]>, dev: Vec<f64>, polys: Vec<Poly>) -> Geo {
         let n_in_loops = polys.iter().map(|p| p.verts.len()).sum();
         Geo {
-            plane_warp: 0.0,
+            plane_warp: crate::DEFAULT_WARP_BAND,
             n_in_verts: pos.len(),
             n_in_loops,
             pos,
@@ -158,8 +158,9 @@ impl Geo {
     ///   corner within its warp of a plane counts as on that plane. This keeps the face on its
     ///   own plane, and lets a saddle next to a plane almost parallel to it cross that plane at
     ///   most twice, as its flat projection does.
-    /// - Nothing else. The warp of a face does not widen its plane for any other face, not
-    ///   even for a neighbour that shares a corner lying off the plane.
+    /// - The share `plane_warp` of the plane's warp (`params.warp_band`). With 0 the warp of
+    ///   a face does not widen its plane for any other face, not even for a neighbour that
+    ///   shares a corner lying off the plane.
     pub fn width(&self, plane_dev: f64, poly: &Poly, eps: f64) -> f64 {
         eps + self.plane_slack(plane_dev, eps) + self.dev[poly.src as usize]
     }
@@ -589,7 +590,9 @@ mod tests {
             g.pos[v][2] = -0.002;
         }
         g.planes[0] = [0.0, 0.0, 1.0, 0.002];
-        // before 2026-12-26 this was 0: anything within a face's warp lay on its plane
+        // warp_band 1, the default: anything within a face's warp lies on its plane
+        assert_eq!(g.classify(1, &g.polys[0].clone(), 1e-6), 0);
+        g.plane_warp = 0.0;
         assert_eq!(g.classify(1, &g.polys[0].clone(), 1e-6), BACK);
         // The saddle is 0.006 over the flat one's plane at two corners and 0.002 under it at the
         // other two: four crossings, no clean cut at eps. Its own warp is its slack, and the
