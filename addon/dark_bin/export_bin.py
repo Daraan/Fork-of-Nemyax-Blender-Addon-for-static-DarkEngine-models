@@ -691,6 +691,21 @@ def texture_clashes(materials, options):
             for name, imgs in pictures.items() if len(imgs) > 1]
 
 
+def upstream(outs, used=False):
+    """All nodes behind these output sockets, whole node groups included. used: without those that change nothing,
+    behind a muted link or beside the output of a group."""
+    todo, seen = [o.node for o in outs], []
+    while todo:
+        node = todo.pop()
+        if node in seen:
+            continue
+        seen.append(node)
+        todo += [link.from_node for s in node.inputs for link in s.links if not (used and link.is_muted)]
+        if getattr(node, "node_tree", None):
+            todo += [n for n in node.node_tree.nodes if not used or n.bl_idname == "NodeGroupOutput"]
+    return seen
+
+
 def material_ir(m, options):
     """Name, alpha, emission and flags of a material. Principled values as main read them;
     without a Principled-like shader (no 'Emission Color' input) the NewDark Toolkit custom
@@ -722,7 +737,9 @@ def material_ir(m, options):
                 inputNode = inputNode.inputs['Shader'].links[0].from_node
             if 'Strength' in inputNode.inputs:
                 emission = inputNode.inputs['Strength'].default_value
-            elif m.get(IMPORTED) and 'ILLUM' in m and not options.get('mtl_glow'):  # not the glow of the .mtl
+            elif 'ILLUM' in m and not options.get('mtl_glow') and any(  # an .mtl made this glow, the .bin has its own
+                    n.bl_idname == 'ShaderNodeMix' and n.get(IMPORTED)
+                    for n in upstream([emission_in.links[0].from_socket], used=True)):
                 emission = float(m['ILLUM'])
             else:  # 4.x: a colour (e.g. a texture) is linked; the strength is its own socket
                 emission = shaders['Emission Strength'].default_value

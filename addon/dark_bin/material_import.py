@@ -43,6 +43,7 @@ class Mtl:
     unused: list = field(default_factory=list)
     seen: dict = field(default_factory=dict)  # parameter: where it stands
     includes: int = 0
+    room: int = MAX_BYTES  # left for this file and all that it includes
 
 
 # --- files --------------------------------------------------------------------------------------
@@ -72,14 +73,15 @@ def find(where, stem, exts):
     return None
 
 
-def read_lines(path):
+def read_lines(mtl, name):
     try:
-        with open(path, "rb") as f:
-            data = f.read(MAX_BYTES + 1)
+        with open(os.path.join(mtl.folder, name), "rb") as f:
+            data = f.read(mtl.room + 1)
     except OSError as e:
         raise Unreadable(f"cannot be read: {mf.os_error(e)}") from e
-    if len(data) > MAX_BYTES:
-        raise Unreadable(f"is larger than {MAX_BYTES // 1024} KB, so it is no material file")
+    if len(data) > mtl.room:
+        raise Unreadable(f"is larger than {MAX_BYTES // 1024} KB, alone or with the files before it")
+    mtl.room -= len(data)
     if b"\0" in data:
         raise Unreadable("is not a text file")
     lines = re.split(r"\r\n|\r|\n", data.removeprefix(b"\xef\xbb\xbf").decode("latin-1"))
@@ -134,7 +136,7 @@ def parse(mtl, name, depth=0):
     """Reads one file into `mtl`. `include` reads a file of the same folder at that place."""
     branches = []  # open .ifdef: is its branch used?
     block, start = 0, 0  # open brackets of a render_pass, None: its first one is still to come; its line
-    for at, line in enumerate(read_lines(os.path.join(mtl.folder, name)), 1):
+    for at, line in enumerate(read_lines(mtl, name), 1):
         line = line.strip()
         if line.startswith(("#", "//")):
             green = GREEN.match(line)
@@ -144,12 +146,12 @@ def parse(mtl, name, depth=0):
         text = line.split(";")[0].strip()
         if block or (block is None and text.startswith("{")):
             text, block = after_block(text, block or 0)
-        elif text:
+        elif text and not text.startswith("."):  # an .ifdef may stand between render_pass and its bracket
             block = 0
-        while (found := re.match(r"render_pass\s*($|(?=\{))", text, re.IGNORECASE)):
+        while re.match(r"render_pass\b", text, re.IGNORECASE):
             mtl.unused.append(f"render_pass ({name} line {at})")
-            start, text = at, text[found.end():]
-            text, block = after_block(text, 0) if text else ("", None)
+            start, bracket = at, text.split("//")[0].find("{")
+            text, block = after_block(text[bracket:], 0) if bracket >= 0 else ("", None)
         words = text.split()
         if not words:
             continue
@@ -181,7 +183,7 @@ def parse(mtl, name, depth=0):
         else:
             parameter(mtl, key, rest, words, skip)
     if block:
-        mtl.unused.append(f"everything after render_pass ({name} line {start}, its bracket is never closed)")
+        mtl.unused.insert(0, f"everything after render_pass ({name} line {start}, its bracket is never closed)")
 
 
 def parameter(mtl, key, rest, words, skip):

@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 import bpy
 
 from . import export_bin, writer
+from .export_bin import upstream
 
 IMAGE_EXTS = (".dds", ".png", ".tga", ".bmp", ".pcx", ".gif", ".cel")  # what the game looks for
 MAX_SIZE = 4096
@@ -146,11 +147,12 @@ def left_out(old, new):
     return ", ".join(lost) or ("shader lines" if ".ifdef hwtl" in old and ".ifdef hwtl" not in new else "")
 
 
-def state(directory, name, base, material, data=None, came_in=False):
+def state(directory, name, base, material, data=None, came_in=False, imported=()):
     """(state, why it is FOREIGN or who had an OURS file written, existing files that write() has to
     replace or rename for this one). base: the texture, material: label() of the material that wants the
     file now. Without data IDENTICAL counts as OURS. came_in: the material was imported from an .mtl, which may
-    be the only place where the lines are that it lost."""
+    be the only place where the lines are that it lost. imported: imported_files(). Without data one of these is
+    FOREIGN, because only its pixels tell whether it would change."""
     stem, ext = os.path.splitext(name.lower())
     # the game takes the first extension it finds: a wood_n.dds would hide our wood_n.png
     same = {stem + e for e in (IMAGE_EXTS if ext != ".mtl" else (ext,))}
@@ -169,6 +171,9 @@ def state(directory, name, base, material, data=None, came_in=False):
     who, texture = ours
     if texture and texture.lower() != base.lower():  # somebody copied and renamed it
         return FOREIGN, f"written for texture {texture}", old
+    if ext != ".mtl" and place(directory, name) in imported and (
+            data is None or there[pixels_at(there):] != data[pixels_at(data):]):
+        return FOREIGN, "an imported map, this may be the only copy. It is only replaced if its pixels change", old
     lost = left_out(there, data) if came_in and data and ext == ".mtl" else ""
     if lost:
         return FOREIGN, f"this export would leave out its {lost}", old
@@ -383,26 +388,11 @@ def packed_normal(out, base):
     if turned:
         slope, start, green = multiply_add(source(turned.inputs[1]))
         split = imported(green, "SeparateColor")
-        if not split or (slope, start) != (-1.0, 1.0):
+        if not split or (slope, start) != (-1.0, 1.0) or any(source(turned.inputs[c]) != split.outputs[c] for c in (0, 2)):
             return None
         down, out = not down, source(split.inputs[0])
     node = map_node(out, base)
     return Packed(node, scale=nm.inputs["Strength"].default_value, down=down) if node and out.name == "Color" else None
-
-
-def upstream(outs, used=False):
-    """All nodes behind these output sockets, whole node groups included. used: without those that change nothing,
-    behind a muted link or beside the output of a group."""
-    todo, seen = [o.node for o in outs], []
-    while todo:
-        node = todo.pop()
-        if node in seen:
-            continue
-        seen.append(node)
-        todo += [link.from_node for s in node.inputs for link in s.links if not (used and link.is_muted)]
-        if getattr(node, "node_tree", None):
-            todo += [n for n in node.node_tree.nodes if not used or n.bl_idname == "NodeGroupOutput"]
-    return seen
 
 
 def check_readable(outs, bake):
@@ -472,26 +462,25 @@ def shown_files():
         for image in {n.image for n in upstream([s for o in outputs for s in map(source, o.inputs) if s])
                       if getattr(n, "image", None)} if m.users else ():
             found.setdefault(place_of(image), []).append((m.name, image.name))
-    for image in bpy.data.images:  # also if no material shows it any more: the file may be the only copy
-        if image.get(IMPORTED):
-            found.setdefault(place_of(image), []).append(("", image.name))
     found.pop(None, None)
     return found
+
+
+def imported_files():
+    """place() of all imported maps, also of those that no material shows any more."""
+    return {place_of(image) for image in bpy.data.images if image.get(IMPORTED)}
 
 
 def check_sources(m, r, directory, shown):
     """Raises Unusable if a map of this Recipe would replace a picture that a material of the .blend shows,
     also one that this export leaves out: the next run would read our map as the source."""
     for name, what in zip(r.maps, r.kinds):
-        users = sorted(shown.get(place(directory, name), []), key=lambda x: (x[0] != m.name, not x[0], x))
+        users = sorted(shown.get(place(directory, name), []), key=lambda x: (x[0] != m.name, x))
         if users:
             who, image = users[0]
-            image = (f"its source image {image}" if who == m.name else f"{image}, the source image of material {who},"
-                     if who else f"{image}, an imported map,")
+            image = f"its source image {image}" if who == m.name else f"{image}, the source image of material {who},"
             raise Unusable(f"{image} is the file that the {what} map would replace."
-                           + (" Save it under another name or in another folder, and link that file" if who else
-                              " Export to another folder. If you do not need the old map, delete that image"
-                              " in Blender (Outliner > Blender File > Images)"))
+                           " Save it under another name or in another folder, and link that file")
 
 
 def linked_images(linked, normal, base, notes):
@@ -822,7 +811,7 @@ def recipe(m, base, directory, o, shown, notes):
         if glow <= 0.0 and linked.pop("Emission Color", None):
             r.packed.pop("Emission Color", None)
             notes.append("Emission Color left out: Emission Strength is 0")
-        check_readable([*linked.values(), *([r.normal] if r.normal else [])], o["maps"] == "BAKE")
+        check_readable([*linked.values(), *([r.normal] if r.normal else [])], False)
         mapped = {k: (p.scale, p.factor) for k, p in r.packed.items()}
         if r.packed.keys() == linked.keys() and len({p.node.image for p in r.packed.values()}) == 1 and all(
                 p.channel == [k for k, _ in CHANNELS].index(k) for k, p in r.packed.items()):
@@ -851,6 +840,7 @@ def recipe(m, base, directory, o, shown, notes):
                 del r.inputs["Normal"]
         else:
             r.inputs = dict(linked, **({"Normal": r.normal} if r.normal and not done else {}))
+            check_readable(r.inputs.values(), True)
             if r.inputs and not hasattr(bpy.types.Scene, "cycles"):
                 raise Unusable("BAKE needs Cycles. Switch on the add-on Cycles Render Engine in the Preferences")
             notes += bake_notes(upstream(r.inputs.values()), tex)
@@ -1015,7 +1005,7 @@ def plan(directory, materials, objs=(), per_material=None, **options):
     bases = base_names(raw[m] for m in materials)  # as one .bin with these materials has them
     names = {m: bases.get(n) or base_names([n])[n] for m, n in raw.items()}
     there = {os.path.splitext(f.lower())[0] for f in os.listdir(p.directory) if f.lower().endswith(IMAGE_EXTS)}
-    done, shown = {}, shown_files()  # base name: (Texture, needs())
+    done, shown, imported = {}, shown_files(), imported_files()  # done: {base name: (Texture, needs())}
     for m in materials:
         base, o = names[m], {**common, **per_material.get(m.name, {})}
         t = Texture(m.name, base, key=key(m), texture=raw[m], came_in=bool(m.get(IMPORTED)))
@@ -1042,7 +1032,7 @@ def plan(directory, materials, objs=(), per_material=None, **options):
                 t.notes = [f"the same files as for material {first.material}"]
                 continue
             text = r.text.encode("ascii")
-            t.files = [File(n, *state(p.directory, n, base, label(m.name), data, t.came_in), data)
+            t.files = [File(n, *state(p.directory, n, base, label(m.name), data, t.came_in, imported), data)
                        for n, data in (*((n, None) for n in r.maps), (base + ".mtl", text))]
             done[base.lower()] = t, mine  # not before state(): an unreadable file is an error for each material
             for x in names:
@@ -1085,7 +1075,7 @@ def make(p):
     """Fills in the maps of a Plan: a generator that yields (number done, number of materials, name of
     the next material) before each one. To cancel, stop asking: nothing was written, and Blender's data
     is as before. A material that changed or fails gets Texture.error."""
-    todo, shown = [t for t in p.textures if t.files], shown_files()
+    todo, shown, imported = [t for t in p.textures if t.files], shown_files(), imported_files()
     for i, t in enumerate(todo):
         yield i, len(todo), t.material
         m, o, notes = bpy.data.materials.get(t.key), p.options[t.key], []
@@ -1098,7 +1088,7 @@ def make(p):
             objs = [x for x in map(bpy.data.objects.get, p.objs) if x]
             data = map_files(m, t.base, r, objs, o, notes)
             data[t.base + ".mtl"] = r.text.encode("ascii")
-            t.files = [File(n, *state(p.directory, n, t.base, label(m.name), d, t.came_in), d) for n, d in data.items()]
+            t.files = [File(n, *state(p.directory, n, t.base, label(m.name), d, t.came_in, imported), d) for n, d in data.items()]
             t.notes += notes
         except Unusable as e:
             t.files, t.error = [], str(e)
@@ -1151,7 +1141,7 @@ def write(p, backup=()):
     problems start with "error: " or "warning: "."""
     if p.error:
         return [f"error: {p.error}"]
-    lines, backup = [], {n.lower() for n in backup}
+    lines, backup, imported = [], {n.lower() for n in backup}, imported_files()
     for t in p.textures:
         if t.error:
             lines.append(f"error: {t.material}: {t.error}")
@@ -1166,7 +1156,7 @@ def write(p, backup=()):
         for f in t.files:
             stem, is_mtl = os.path.splitext(f.name)[0], f.name.endswith(".mtl")
             try:
-                now, why, old = state(p.directory, f.name, t.base, label(t.material), f.data, t.came_in)
+                now, why, old = state(p.directory, f.name, t.base, label(t.material), f.data, t.came_in, imported)
                 if now == IDENTICAL:
                     lines.append(f"{f.name}: already up to date")
                 elif now == FOREIGN and f.name.lower() not in backup:
@@ -1183,7 +1173,7 @@ def write(p, backup=()):
                     lines.append(f"{f.name}: written" + (f" ({why})" if now == OURS and why else ""))
                     wrote.append(stem)
                     if is_mtl:
-                        lines += [f"warning: {f.name} now uses {', '.join(o)}, which we did not make. Its"
+                        lines += [f"warning: {f.name} now uses {', '.join(o)}, which this export did not make. Its"
                                   f" channels or its green may not be what the .mtl expects" for _, o in kept]
             except OSError as e:
                 lines.append(f"error: {f.name}: not written: {os_error(e)}")

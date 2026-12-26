@@ -119,7 +119,7 @@ The export never replaces a file that you changed.
 |---|---|
 | None | It is written |
 | Ours, and nobody changed it | It is replaced. The report says so if it came from another material |
-| Changed by hand, not from us, or copied from another texture | The window *Write material files?* asks: **Keep** or **Overwrite with backup** |
+| Changed by hand, not from us, copied from another texture, or an [imported map](#import-them-again) | The window *Write material files?* asks: **Keep** or **Overwrite with backup** |
 
 ![The question before a changed file is replaced](media/mtl_question.png)
 
@@ -141,8 +141,13 @@ and those of others. The option *Material files (.mtl)* switches that off. No fi
   export writes them again.
 - An export copies imported maps unchanged, also with *Bake*. Into their own folder it writes only the `.mtl`.
 - If you change a picture or node of an imported material, export to **another folder**. In the folder of the maps the export
-  refuses to replace them. If you do not need the old maps, delete their images in Blender first
+  refuses to replace a map that a material still shows. If no material shows it any more, the window
+  [*Write material files?*](#files-already-there) asks. A map with the same pixels is never touched.
+- You imported your own export only to look at it? Delete the objects, then save and open the `.blend`. Until then Blender keeps
+  their materials, and the export refuses to replace their maps. To end the questions about these maps, delete their images
   (*Outliner > Blender File > Images*).
+- The `.bin` has its own glow. If it differs from the map's, the material property `ILLUM` keeps it: change `ILLUM` for the
+  `.bin` and *Emission Strength* for the `.mtl`. If you link your own nodes to *Emission Color*, *Emission Strength* counts for both.
 - Keep the maps where they are. Blender only links them, as every picture that is not packed.
 - The nodes and pictures you once made the maps from do not come back. Keep your `.blend`.
 - "It does not say which way green points": the file is not from this add-on. If bumps look like dents, set *Convention* of the
@@ -219,7 +224,7 @@ it replaces it.
 | "no .mtl: Alpha in .mtl is Auto, and No maps (FLAGS) writes only that flag" | Nothing is wrong. Set *Alpha in .mtl*, or choose other *Maps* |
 | "No maps: set Alpha in .mtl on a material (Material > Dark BIN)" | The same for all materials: nothing was written |
 | "... source image ... is the file that the normal map would replace" | Move that picture out of `txt16`, or give it another name. It can belong to another material |
-| "..., an imported map, is the file that the normal map would replace" | Export to another folder. Or delete that image in Blender if you do not need the old map |
+| "an imported map, this may be the only copy" | *Keep* it, or *Overwrite with backup* if you want the new map. If the pixels are the same, nothing is replaced either way |
 | "its picture ... cannot be read" | The file was moved or deleted. Put it back, or choose it again in the *Image Texture* node |
 | "this export would leave out its shader map ..." | The `.mtl` in the folder has more than your material, for example because a map was missing at the import. *Keep* it, or find the map and import again |
 | "Emission Color left out: Emission Strength is 0" | Raise *Emission Strength* if it should glow |

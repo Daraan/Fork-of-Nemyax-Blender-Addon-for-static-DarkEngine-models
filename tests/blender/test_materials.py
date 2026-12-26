@@ -336,7 +336,7 @@ check("does not use the new map wood_s" in mf.write(made(d, [m.m]))[-1], "kept .
 d = folder()
 put(d, "wood_s.png")
 lines = mf.write(made(d, [m.m]))
-check("now uses wood_s.png, which we did not make" in lines[-1] and get(d, "wood_s.png") == b"mine",
+check("now uses wood_s.png, which this export did not make" in lines[-1] and get(d, "wood_s.png") == b"mine",
       f"new .mtl with somebody else's map: warning. {lines[-1]}")
 
 # --- a file belongs to the texture, not to a material
