@@ -81,7 +81,7 @@ Face numbers in warnings are still those of the faces before merging. *Select fa
 | Rocks (triangles, no two in one plane) | 320 | 320 | same | same |
 | Cube, triangulated | 12 | 6 | 941 | 779 |
 | twin_doors, triangulated | 148 | 74 | 8449 | 6223 |
-| bottles_in_crate, triangulated | 140 | 62 | 7922 | 5525 |
+| bottles_in_crate, triangulated | 140 | 62 | 7777 | 5525 |
 | Cylinder with 16 sides, triangulated | 60 | 18 | 3789 | 2631 |
 | DTrees, triangulated | 1416 | 1052 | not written: 80434 polygon bytes | 172708 (63545 polygon bytes, relaxed order) |
 
