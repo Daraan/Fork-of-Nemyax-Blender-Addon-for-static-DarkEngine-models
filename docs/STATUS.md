@@ -570,7 +570,9 @@ this).
 - .mtl import done on addon/mtl-import (note:26975eda); review (note:8c124c92) found 5 must-fix, being fixed;
   media and docs follow once D is merged.
 
-- Repo git identity set to Daraan (user). History rewrite (note:92000120) not yet approved; before any push.
+- Repo git identity set to Daraan (user). History rewritten 2026-12-26 (note:92000120): unpublished commit hashes changed; older hashes quoted here or in notes are stale.
+
+- .mtl import merged (565350d). Running: media and docs refresh (branch docs/media-refresh).
 
 ## Sessions
 | ID | State | Branch | Notes |

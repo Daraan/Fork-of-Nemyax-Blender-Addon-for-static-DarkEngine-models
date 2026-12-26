@@ -266,10 +266,8 @@ def test_cycle():
                   and now.keys() == before.keys() and all(text(now[k]) == text(before[k]) for k in now if k.endswith(".mtl")),
                   f"{what}, exported with {again} into its own folder: maps untouched, .mtl lines as before")
         turned = write_mtl(a, maps="IMAGES", green="UP" if green == "DOWN" else "DOWN")
-        errors = [t.error for t in turned.textures if t.error]
-        check(errors and all("is the file that the normal map would replace" in e for e in errors)
-              and all(tree(a)[k] == v for k, v in before.items() if k.endswith(".png")),
-              f"{what}, with the other green into its own folder: refused, not overwritten. {errors[:1]}")
+        kept = [x for x in turned.lines if "_n.png was kept" in x and "nothing written" in x]
+        check(kept and not any(t.error for t in turned.textures) and tree(a) == now, f"{what}, with the other green into its own folder: kept, with its .mtl. {kept[:1]}")
 
 
 def test_chest():
@@ -952,7 +950,7 @@ def test_own_folder():
             check(asked[:2] == [("wood_n.png", "FOREIGN"), ("wood_s.png", "FOREIGN")], f"{maps}, other pictures on an imported material{', saved and opened' * reopen}: the window asks. {asked}")
             p = write_mtl(a, maps=maps)
             now = tree(a)
-            check(all(now[x] == before[x] for x in MAPS) and sum("not written, kept" in x and "imported map" in x for x in p.lines) == 2, f"no answer: its maps stay. {p.lines}")
+            check(now == before and sum("not written, kept" in x and "imported map" in x for x in p.lines) == 2, f"no answer: its maps stay. {p.lines}")
             check(export(maps)[2].keys() == {"wood.mtl", "wood_n.png", "wood_s.png"}, "and another folder gets the new maps")
             write_mtl(a, maps=maps, backup=["wood_n.png", "wood_s.png"])
             now = tree(a)
@@ -981,17 +979,10 @@ def test_check_import():
                 bpy.data.objects.remove(x)
             if purge:
                 bpy.data.orphans_purge(do_recursive=True)
-            p = write_mtl(a, maps=maps)
-            if not purge:  # Blender keeps the material of the deleted object until the file is saved and opened
-                check(tree(a) == before and "source image of material wood.png" in p.textures[0].error, f"{maps}, the original again, not purged: refused, a material still shows the map")
-                bpy.ops.wm.save_as_mainfile(filepath=os.path.join(TMP, "own.blend"))
-                bpy.ops.wm.open_mainfile(filepath=os.path.join(TMP, "own.blend"))
-                p = write_mtl(a, maps=maps)
-                check(tree(a) == before and all("up to date" in x for x in p.lines), f"{maps}, saved and opened, as the guide says: nothing to do. {p.lines}")
-                continue
             objs = export_bin.get_objs_toexport("visible")
             p = mf.plan(os.path.join(a, "txt16"), export_bin.gather_materials(objs)[0], objs, maps=maps)
-            check([f.state for f in p.textures[0].files] == ["FOREIGN", "FOREIGN", "IDENTICAL"], f"{maps}, the original again: the window asks before the pixels are known. {[f.state for f in p.textures[0].files]}")
+            check([f.state for f in p.textures[0].files] == ["FOREIGN", "FOREIGN", "IDENTICAL"] and all(("used by material wood.png" in f.why) != purge for f in p.textures[0].files[:2]),
+                  f"{maps}, the original again, {'purged' if purge else 'Blender still has the material of the deleted object'}: the window asks before the pixels are known. {[f.state for f in p.textures[0].files]}")
             for backup in ((), ["wood_n.png", "wood_s.png"]):
                 p = write_mtl(a, maps=maps, backup=backup)
                 check(tree(a) == before and not p.textures[0].error and all("up to date" in x for x in p.lines), f"whatever the answer: nothing to do. {p.lines}")
@@ -1002,7 +993,7 @@ def test_check_import():
             link(m, "Roughness", picture("r2.png", [planes(1, 16, 7)[0]] * 3, 16))
             p = write_mtl(a, maps=maps)
             now = tree(a)
-            check(now[MAPS[1]] == before[MAPS[1]] and any("wood_s.png: not written, kept" in x for x in p.lines), f"changed, no answer: kept. {p.lines}")
+            check(now == before and any("wood_s.png: not written, kept" in x for x in p.lines), f"changed, no answer: kept. {p.lines}")
             write_mtl(a, maps=maps, backup=["wood_n.png", "wood_s.png"])
             now = tree(a)
             check(now[MAPS[1] + ".bak1"] == before[MAPS[1]] and now[MAPS[1]] != before[MAPS[1]] and now[MAPS[0]] == before[MAPS[0]] and MAPS[0] + ".bak1" not in now,

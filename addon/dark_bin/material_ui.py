@@ -234,6 +234,11 @@ class DARKBIN_OT_mtl_confirm(bpy.types.Operator):
             col.label(text=f"{len(self.files)} files are {there}")
             for part in textwrap.wrap(names, 75, max_lines=3, placeholder=" ..."):
                 col.label(text=part, icon='BLANK1')
+            for start, text in ((mf.IN_USE, "used by materials in Blender, which would then show the new maps"),
+                                (mf.ONLY_COPY, "imported, maybe the only copy")):
+                n = sum(i.why.startswith(start) for i in self.files)
+                if n:
+                    col.label(text=f"{n} of them: {text}", icon='ERROR')
             row = col.row()
             row.label(text="All of them:")
             row.prop_enum(self, "choice", "KEEP")
@@ -243,13 +248,14 @@ class DARKBIN_OT_mtl_confirm(bpy.types.Operator):
         for item in self.files if len(self.files) <= MANY else ():
             row = col.row()
             row.label(text=item.name)
-            row.prop_enum(item, "choice", "KEEP", text=f"Keep ({item.name} is not updated)" if len(self.files) == 1
-                          else "Keep")
+            row.prop_enum(item, "choice", "KEEP")
             row.prop_enum(item, "choice", "BACKUP")  # expand=True loses the labels in a popup
             why = ("" if usual else item.why) + (
                 f" (replaces {item.old})" if item.old and item.old != item.name else "")
-            for part in textwrap.wrap(why, 80):
-                col.label(text=part, icon='BLANK1')
+            # with one file, what Keep means: on its own line, as in the button a long name is cut off
+            for line in (why, f"Keep: {item.name} is not updated." if len(self.files) == 1 else ""):
+                for part in textwrap.wrap(line, 80):
+                    col.label(text=part, icon='BLANK1')
         col.label(text="OK writes the new files and those set to Overwrite. Cancel writes nothing.")
 
     def execute(self, context):
