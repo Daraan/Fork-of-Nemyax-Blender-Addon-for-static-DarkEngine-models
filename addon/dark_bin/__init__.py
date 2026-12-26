@@ -12,6 +12,8 @@ from bpy_extras.io_utils import ExportHelper, ImportHelper, path_reference_mode
 
 from . import bsp_adapter, export_bin, import_bin, material_ui, merge_faces, writer
 
+DETAILS = " Details: sidebar (N) > Dark BIN"  # after the status bar sentence
+
 
 class ImportDarkBin(bpy.types.Operator, ImportHelper):
     '''Load a Dark Engine Static Model File'''
@@ -67,14 +69,17 @@ class ImportDarkBin(bpy.types.Operator, ImportHelper):
 
     def execute(self, context):
         try:
-            lines, _ = import_bin.do_import(
+            lines, objs = import_bin.do_import(
                 self.filepath, {k: getattr(self, k) for k in import_bin.OPTIONS})
         except import_bin.ImportFailed as e:
+            import_bin.LAST.update(result=("ERROR", str(e)), lines=[])
             self.report({'ERROR'}, str(e))
             return {'CANCELLED'}
         for line in lines:
             print("[dark_bin]", line)
-        self.report({'INFO'}, "\n".join(lines))
+        level, sentence = import_bin.result(self.filepath, lines, objs)
+        import_bin.LAST.update(result=(level, sentence), lines=lines)
+        self.report({level}, sentence + DETAILS)
         return {'FINISHED'}
 
 
@@ -307,22 +312,28 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             'bsp_warp': self.bsp_warp,
             'bsp_merge': self.bsp_merge,
             'bsp_fold_angle': self.bsp_fold_angle}
-        msg, result = export_bin.do_export(self.filepath, options)
-        lines = export_bin.LAST_REPORT["lines"]
-        long_name = export_bin.name_warning(self.filepath)
-        if long_name and result == {'FINISHED'}:  # written anyway; every sort mode
-            lines.append("warning: " + long_name)
-            self.report({'WARNING'}, long_name)
-        if export_bin.LAST_REPORT["relaxed"]:  # tree over the size limits, relaxed cut rule used
-            self.report({'WARNING'}, export_bin.LAST_REPORT["relaxed"])
-        for line in export_bin.LAST_REPORT["textures"]:
-            self.report({'WARNING'}, line)
-        for line in lines:
+        for o in bpy.data.objects:  # Edit Mode keeps its changes apart from the mesh the export reads
+            if o.mode == 'EDIT':
+                o.update_from_editmode()
+        win = None if bpy.app.background else context.window
+        if win and self.sorting == 'tree':  # Blender blocks during the build: say so first
+            win.cursor_modal_set('WAIT')
+            context.workspace.status_text_set("Building the BSP tree. Blender does not respond meanwhile"
+                                              " (large models: a minute or more)")
+            bpy.ops.wm.redraw_timer(type='DRAW_WIN_SWAP', iterations=1)
+        try:
+            msg, result = export_bin.do_export(self.filepath, options)
+        finally:
+            if win and self.sorting == 'tree':
+                win.cursor_modal_restore()
+                context.workspace.status_text_set(None)
+        for line in export_bin.LAST_REPORT["lines"]:
             print("[dark_bin]", line)
-        self.report({'INFO'}, "\n".join(lines))
+        print("[dark_bin]", msg)
         if result == {'CANCELLED'}:
             self.report({'ERROR'}, msg)
-        print(msg)
+        else:
+            self.report({export_bin.LAST_REPORT["result"][0]}, msg + DETAILS)
         return result
 
 
@@ -374,27 +385,48 @@ class SelectDarkBinPolys(bpy.types.Operator):
         return {'FINISHED'}
 
 
+ICONS = {"INFO": 'CHECKMARK', "WARNING": 'ERROR', "ERROR": 'CANCEL'}
+
+
 class DARKBIN_PT_report(bpy.types.Panel):
-    bl_label = "Dark BIN export report"
+    bl_label = "Dark BIN report"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
     bl_category = "Dark BIN"
 
     def draw(self, context):
-        rep = export_bin.LAST_REPORT
+        rep, imp = export_bin.LAST_REPORT, import_bin.LAST
         width, scale = context.region.width, context.preferences.system.ui_scale
-        if not rep["lines"] and not material_ui.REPORT:
-            self.layout.label(text="No export yet in this session.")
-        for line in wrapped(rep["lines"], width, scale):
-            self.layout.label(text=line)
-        for code, polys in rep["items"]:
-            op = self.layout.operator(SelectDarkBinPolys.bl_idname,
-                                      text=f"Select {code} ({len(polys)})", icon='RESTRICT_SELECT_OFF')
-            op.ids = ",".join(map(str, polys))
+
+        def text(layout, line, icon='NONE'):
+            col = layout.column(align=True)
+            col.scale_y = 0.8  # tighter than Blender's rows
+            for i, part in enumerate(wrapped([line], width, scale)):
+                col.label(text=part, icon=icon if i == 0 else ('BLANK1' if icon != 'NONE' else 'NONE'))
+
+        if not rep["result"] and not rep["lines"] and not imp["result"] and not material_ui.REPORT:
+            self.layout.label(text="No export or import yet in this session.")
+        if rep["result"] or rep["lines"]:
+            box = self.layout.box()
+            if rep["result"]:
+                text(box, rep["result"][1], ICONS[rep["result"][0]])
+            for m in rep["messages"]:
+                text(box, m["text"], ICONS[m["level"]])
+                if m["polys"]:
+                    op = box.operator(SelectDarkBinPolys.bl_idname, text=m["button"], icon='RESTRICT_SELECT_OFF')
+                    op.ids = ",".join(map(str, m["polys"]))
+            for line in rep["lines"]:  # the technical record; the problems are above in plain words
+                if not line.startswith(("warning: ", "error: ")):
+                    text(box, line)
+        if imp["result"]:
+            box = self.layout.box()
+            text(box, imp["result"][1], ICONS[imp["result"][0]])
+            for line in imp["lines"]:
+                text(box, line)
         if material_ui.REPORT:
             box = self.layout.box()
-            for line in wrapped(material_ui.REPORT, width, scale):
-                box.label(text=line)
+            for line in material_ui.REPORT:
+                text(box, line)
 
 
 def wrapped(lines, width, scale):

@@ -6,6 +6,8 @@ or from the pure-Python stub wheel of a stub-only build (tools/build_zip.py). It
 call time, so the add-on registers and the legacy sorts work without it.
 """
 
+import math
+import re
 import time
 from array import array
 from struct import unpack
@@ -246,6 +248,112 @@ def relaxed_line(report):
                 f" the wrong order ({relaxed_rule(step)})")
     return (f"Order relaxed to fit the size limit: {pairs} face pairs may be drawn in the wrong"
             f" order ({relaxed_rule(step)})")
+
+
+# plain words for the panel: code -> (text with {n} = the first number of the core's message, the faces
+# a Select button selects). Other codes show the core's message.
+PLAIN = {
+    "NOT_PLANAR": ("{n} faces are not flat", "faces that are not flat"),
+    "NOT_CONVEX": ("{n} faces are not convex", "faces that are not convex"),
+    "DEGENERATE": ("{n} faces have no area. Dissolve or delete them", "faces without area"),
+    "NON_FINITE": ("{n} faces have invalid coordinates (NaN or infinite)", "faces with invalid coordinates"),
+    "TOO_MANY_CORNERS": ("{n} faces have more than 255 corners. Split them", "faces with too many corners"),
+    "OFF_PLANE": ("{n} slightly warped faces were kept whole", "warped faces"),
+    "SLIVER": ("{n} pieces left by cuts are very thin (under 1 % of their face)", "thin pieces"),
+    "T_JUNCTION": ("{n} corners made by cuts lie inside an edge of another face", "T-junctions"),
+    "REPAIRED": ("{n} warped or non-convex faces were split into triangles on a copy (your mesh is not"
+                 " changed)", "repaired faces"),
+    "EPSILON_BAND": (None, "faces maybe in the wrong order"),
+    "ORDER_RELAXED": (None, "faces maybe in the wrong order"),
+}
+
+ONE = [("faces are", "face is"), ("faces have", "face has"), ("faces were", "face was"), ("pieces", "piece"),
+       ("cuts are", "cuts is"), ("corners", "corner"), ("cuts lie", "cuts lies"), ("them", "it"),
+       ("their face", "its face")]
+
+
+def counted(text, n):
+    """text with {n} filled in, in the singular for one."""
+    text = text.format(n=n)
+    if int(n) == 1:
+        for many, one in ONE:
+            text = text.replace(many, one)
+    return text
+
+
+def relaxed_plain(report):
+    """The relaxed order in plain words, with the share of face pairs; None if not relaxed."""
+    step = report.get("relaxed")
+    if not step:
+        return None
+    w = next((w for w in report.get("warnings", []) if w.get("code") == "ORDER_RELAXED"), None)
+    faces = report.get("counts", {}).get("polys_out") or 0
+    if w is None or float(report.get("cut_rule", 0.0)) != step["cut_rule"] or faces < 2:
+        return ("The model only just fits. To save space, some face pairs may be drawn in the wrong order"
+                " (how many is unknown). Fewer faces give a clean result")
+    if not w.get("pairs"):
+        return ("The model only just fits. To save space, a relaxed order was used; the self-check found no"
+                " face pair in the wrong order")
+    share = 100 * w["pairs"] / (faces * (faces - 1) / 2)
+    return (f"The model only just fits. To save space, {share:.2g} % of its face pairs ({w['pairs']}) may be"
+            " drawn in the wrong order. Fewer faces give a clean result")
+
+
+def messages(report):
+    """The core's errors and warnings in plain words: [{level, text, polys, button}], errors first."""
+    out = []
+    for kind, level in (("errors", "ERROR"), ("warnings", "WARNING")):
+        for e in report.get(kind, []):
+            code, msg, polys = e.get("code"), e.get("msg", ""), list(e.get("polys", []))
+            text, noun = PLAIN.get(code, (None, None))
+            n = re.search(r"\d+", msg)
+            if code == "ORDER_RELAXED":
+                text = relaxed_plain(report) or msg
+            elif text:
+                text = counted(text, n[0] if n else len(polys))
+            else:
+                text = (msg[:1].upper() + msg[1:]) if msg else code
+                hint = HINTS.get(code)
+                if code == "EPSILON_BAND":
+                    hint = ("to reduce: a lower Planarity tolerance (Expert options)" if report.get("warp_band") == 0.0
+                            else "to reduce: Warped faces > More accurate")
+                text += f". {hint[:1].upper() + hint[1:]}" if hint else ""
+            out.append({"level": level, "text": text, "polys": polys,
+                        "button": f"Select {noun or code} ({len(polys)})"})
+    return out
+
+
+def failure(first, report, repair):
+    """The status bar line for a tree that could not be written; first: the first core error."""
+    code, msg = first.get("code"), first.get("msg", "")
+    b, faces = report.get("budgets", {}), report.get("counts", {}).get("polys_in")
+    n = re.search(r"\d+", msg)
+    n = int(n[0]) if n else len(first.get("polys", ()))
+    if code in ("PGON_BUDGET", "NODE_BUDGET"):
+        ratio = re.search(r"(\d+)\s*/\s*(\d+)", msg)
+        used = b.get("pgon_bytes" if code == "PGON_BUDGET" else "node_bytes")
+        share = (int(ratio[1]) / int(ratio[2]) if ratio and int(ratio[2]) else
+                 used / 65535 if used else None)
+        # ceil: 100.1 % must not read as 100 %; a mocked or odd report under 1 says no number
+        space = (f"{math.ceil(share * 100)} % of the space a .bin has" if share and share > 1
+                 else "more space than a .bin has")
+        what = ("its tree needs" if code == "NODE_BUDGET" else
+                (f"its {faces} faces alone need" if faces else "its faces alone need")
+                if b.get("over_before_cuts") else "after the cuts its faces need")
+        return (f"Model too big: {what} {space}. Nothing written. Reduce the faces (Decimate, lower"
+                " Subdivision level) or split the model.")
+    if code in ("NOT_PLANAR", "NOT_CONVEX"):
+        bad = "not flat" if code == "NOT_PLANAR" else "not convex"
+        cure = ("They could not be repaired: triangulate them by hand." if repair
+                else "Turn on Expert options > Repair bad faces, or triangulate them.")
+        if n == 1:
+            cure = cure.replace("They", "It")
+        return counted(f"{{n}} faces are {bad}. Nothing written. {cure} The panel can select them.", n)
+    if code == "DEGENERATE":
+        return counted("{n} faces have no area. Nothing written. Dissolve or delete them (Mesh > Clean Up)."
+                       " The panel can select them.", n)
+    hint = HINTS.get(code)
+    return f"Nothing written: {code} {msg}" + (f" ({hint})." if hint else ".")
 
 
 def repairable_polys(report):

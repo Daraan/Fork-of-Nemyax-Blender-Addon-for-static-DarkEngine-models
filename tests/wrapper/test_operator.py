@@ -231,7 +231,8 @@ check(result == {"FINISHED"} and calls == [{}, STEP2, STEP3]
 result, path, calls = ladder("cube_opaque", [over, over_echo, over_echo])
 note = "Relaxed order tried too (cut rule: crossing only, min part 0 % and 5 %)."
 check("CANCELLED" in result and not os.path.exists(path) and calls == [{}, STEP2, STEP3]
-      and any(note in r for r in result) and note in report()["lines"] and report()["relaxed"] is None
+      and any("relaxed drawing order did not fit either" in r for r in result) and note in report()["lines"]
+      and report()["relaxed"] is None
       and any("PGON_BUDGET" in ln for ln in report()["lines"]),
       f"still over after step 3: cancelled, relaxed rule named: {result} {report()['lines'][-2:]}")
 result, path, calls = ladder("cube_opaque", [over, over])  # strategy none: the real core echoes 0
@@ -242,7 +243,7 @@ def over_input(rep):
     over(rep)
     rep["budgets"] = dict(rep["budgets"], over_before_cuts=True)
 result, path, calls = ladder("cube_opaque", [over_input])
-check("CANCELLED" in result and calls == [{}] and any("no cut rule can help" in r for r in result)
+check("CANCELLED" in result and calls == [{}] and any("faces alone need" in r for r in result)
       and any("no cut rule can help" in ln for ln in report()["lines"]),
       f"over before any cut: not retried, said so: {calls} {report()['lines'][-1:]}")
 result, path, calls = ladder("cube_opaque", [over, relaxed(0)])
@@ -278,7 +279,7 @@ check("CANCELLED" in result and calls == [{}], f"encoder field overflow (not a b
 result, path, calls = ladder("cube_opaque", [None, relaxed(), relaxed()],
                              [export_bin.writer.BudgetError("over budget: node bytes")] * 3)
 check("CANCELLED" in result and not os.path.exists(path) and calls == [{}, STEP2, STEP3]
-      and any("node bytes. Relaxed order tried too" in r for r in result)
+      and any("node bytes). Nothing written" in r and "did not fit either" in r for r in result)
       and any(ln.startswith("error: WRITER") for ln in report()["lines"]),
       f"encoder over a limit on every step: cancelled {result}")
 result, path, calls = ladder("cube_opaque", [], [export_bin.bsp_adapter.bsp_encode.EncodeError("bad node")])
@@ -401,6 +402,11 @@ result, path = export("bent_cube", setup=False, bsp_repair=False)
 s = report()
 ids = [p for c, p in s["items"] if c == "NOT_PLANAR"]
 check("CANCELLED" in result and ids and sorted(ids[0]) == bent, f"bent cube, no repair: refused, NOT_PLANAR {ids}")
+msgs = [m for m in s["messages"] if m["polys"] == ids[0]]
+check(any(f"{len(bent)} faces are not flat. Nothing written. Turn on Expert options > Repair bad faces" in r
+          for r in result) and s["result"][0] == "ERROR"
+      and msgs and msgs[0]["button"] == f"Select faces that are not flat ({len(bent)})",
+      f"bent cube, no repair: plain message and its button {result} {msgs}")
 bpy.ops.dark_bin.select_polys(ids=",".join(map(str, ids[0])))
 bm = bmesh.from_edit_mesh(obj.data)
 selected = sorted(f.index for f in bm.faces if f.select)
@@ -823,6 +829,33 @@ except RuntimeError as e:
     back = {"RAISED", str(e).splitlines()[0]}
 faces = sorted(len(p.vertices) for o in bpy.data.objects if o.type == 'MESH' for p in o.data.polygons)
 check(back == {"FINISHED"} and len(faces) == len(folded), f"the folded file imports: {back}, faces {faces}")
+
+# 4c. the window texts: one result sentence; Nothing written per filter; warnings that do not stop the export
+result, path = export("cube_opaque")
+check(report()["result"] == ("INFO", "Exported cube_opaque.bin: 6 faces, 0 cuts, 1 % of the size limit."),
+      f"result sentence: {report()['result']}")
+load_model.clear_scene()
+for flt, words in (("selected", "no mesh object is selected"), ("visible", "no mesh object is visible"),
+                   ("collection", "the active collection has no mesh object"), ("all", "the file has no mesh")):
+    result, path = export("cube_opaque", setup=False, export_filter=flt)
+    check("CANCELLED" in result and any(f"Nothing written: {words}" in r for r in result)
+          and not os.path.exists(path), f"nothing to export, filter {flt}: {result}")
+bpy.ops.mesh.primitive_plane_add()
+plane = bpy.context.object
+plane.data.uv_layers.remove(plane.data.uv_layers[0])
+plane.data.materials.append(bpy.data.materials.new("a_very_long_texture"))
+result, path = export("cube_opaque", setup=False, export_filter="all", node_texture=False)
+texts = [m["text"] for m in report()["messages"]]
+check(result == {"FINISHED"} and report()["result"][0] == "WARNING" and report()["result"][1].endswith(", 2 warnings.")
+      and f"{plane.name} has no UV map: its texture will not show correctly. Unwrap it (Edit Mode > U)" in texts
+      and any(t.startswith("Texture name too long: a_very_long_texture was cut to a_very_long_text.") for t in texts),
+      f"no UV map, long texture name: warned, written {result} {report()['result']} {texts}")
+plane.data.uv_layers.new()
+plane.data.materials.clear()
+result, path = export("cube_opaque", setup=False, export_filter="all")
+texts = [m["text"] for m in report()["messages"]]
+check(result == {"FINISHED"} and any(t.startswith("No material on any face") for t in texts),
+      f"no material at all: warned, written {result} {texts}")
 
 # 5. darkbsp missing: clean refusal
 saved = sys.modules.get("darkbsp")
