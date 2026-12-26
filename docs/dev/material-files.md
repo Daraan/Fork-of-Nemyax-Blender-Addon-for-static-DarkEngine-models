@@ -146,9 +146,11 @@ write()  looks at the folder again, then writes. The .mtl comes last
 | File | Job |
 |---|---|
 | `addon/dark_bin/material_files.py` | All the logic. No operator, no `bpy.ops` but the bake, no dialog text |
+| `addon/dark_bin/material_ui.py` | The export dialog, the question before a file is replaced, progress, report |
 | `tools/materials/write_mtl.py` | Command line for it |
 | `tools/materials/test_package.py` | Models and questions for DromEd |
 | `tests/blender/test_materials.py` | Its tests |
+| `tests/blender/test_material_ui.py`, `gui_material_ui.py` | Tests of the dialog, without and with a window |
 | `tools/docs_media/make_examples.py`, `mtl_pictures.py` | The chest of the user guide and its pictures |
 
 ### Rules that must not break
@@ -207,8 +209,8 @@ changes a map but not the text, add it there.
   `tests/test_regression.py`.
 - Check that a new test can fail: break the code on purpose once. For pixels, use values that differ in every channel
   and are not symmetric, or a swapped channel or a turned image goes unnoticed.
-- The suite runs without a window. Popup, progress and undo need a real one: see the skill
-  `.claude/skills/blender-ui-video`.
+- The suite runs without a window. `gui_material_ui.py` clicks through popup, backup and Esc in a real one. For new
+  click positions see the skill `.claude/skills/blender-ui-video`.
 - To see the result, render the chest again ([pictures](docs-media.md)). `mtl_pictures.py` reads the written `.mtl`
   files, so a wrong channel or green direction shows as wrong light.
 
