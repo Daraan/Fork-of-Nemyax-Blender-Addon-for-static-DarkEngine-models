@@ -9,8 +9,8 @@ Folder "expected": pictures from OUR OWN simulation, one strip per possible rule
 Compare OUTLINES with those pictures, not brightness: the simulation shades every triangle by its
 own slope, the game will not.
 
-Please note which program you test with. A web source says NewDark 1.29 has a second renderer
-(Thief2_hwtl.exe). We could not check that. If you have both, a look at np_cull and np_crown in
+Please note which program you test with. NewDark 1.29 has a second renderer
+(Thief2_hwtl.exe). If you have both, a look at np_cull and np_crown in
 both is enough.
 
 "Front" below = the side from which the small flag triangle is on the LEFT.

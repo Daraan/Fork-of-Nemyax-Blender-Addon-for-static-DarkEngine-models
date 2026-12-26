@@ -90,8 +90,8 @@ Leaked engine source was not opened. Readers and exporters are not the engine.
 - The largest corner count the engine draws (the field allows 255).
 - What happens to a concave or folded polygon that the screen edge or the near plane cuts.
 - Whether texture coordinates are interpolated per fan triangle.
-- Lead, not checked: a release page says NewDark 1.29 has a second, "hardware T&L" renderer
-  (`Thief2_hwtl.exe`). If true, every answer above may differ between the two programs.
+- NewDark 1.29 has a second, "hardware T&L" renderer (`Thief2_hwtl.exe`, see
+  [newdark-hwtl.md](newdark-hwtl.md)). Every answer above may differ between the two programs.
 - TTLG threads could not be read (the site refuses automated fetches).
 - View.exe gave answers to the first five points (section 9). They are View.exe only. All five
   stay unknown for NewDark.
@@ -512,7 +512,7 @@ Not recommended:
 ## 11. Open questions for the user
 
 1. Please run round 1 of the probes in DromEd, in the shorter order of section 9, and say which
-   program you used (and whether you use the 1.29 `hwtl` renderer, if it exists).
+   program you used (and whether you use the 1.29 `hwtl` renderer).
 2. Can you make three small `.bin` files with BSP.exe, same model, FLAT / GOURAUD / PHONG? Or
    name stock models that use each? That settles how the shader is stored.
 3. "Which shaders are used must be written into the .bin": per material, as a setting in Blender

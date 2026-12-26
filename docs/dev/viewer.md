@@ -19,6 +19,18 @@ Textures that load (tested): `.pcx` and uncompressed `.tga` (in Blender the file
 compressed *Targa*, `.png` and `.bmp` give the noise pattern without a question. The program also lists `.gif`,
 `.tif`, `.lbm` and `.cel`. They are searched in the folder of the `.bin`. Solid colours always work.
 
+## If it closes while showing a model
+
+A textured face may name a texture slot that has no material record. View.exe does not check this and crashes
+when it draws such a face: the file can open and close only after you turn it. Solid and wireframe mode still
+work. `shots.py` warns about such a file.
+
+`tools/viewer/crash.py` finds the faulting function of any other crash:
+
+```bash
+python -I tools/viewer/crash.py --viewer PATH/View.exe MODEL.bin
+```
+
 ## Keys
 
 | Key | Does |
@@ -124,6 +136,10 @@ python tools/viewer/normals_demo.py --blender PATH/blender.exe --viewer PATH/Vie
 - Choose an `--out` folder without private names: the `.blend` stores its path.
 - It stops if a file does not have the normals its name says, if View.exe cannot read a texture, or if
   Gouraud and Phong stop giving identical bytes.
+
+`tools/viewer/showcase.py` takes the same arguments. It builds effects for few faces: round shading on a
+six-sided column, a leaf crown lit as one ball, stone relief from bent normals, an emblem with normals taken
+from a detailed model, and glowing panes (material property `bright`).
 
 ## Counting wrong pixels
 

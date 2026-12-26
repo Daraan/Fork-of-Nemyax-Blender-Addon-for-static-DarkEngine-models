@@ -62,6 +62,7 @@ Everything after `extract_ir` runs without Blender, so most tests are plain Pyth
 | `core/python/darkbsp/` | Python API, and a pure-Python stub that does not sort |
 | `tools/order_check/` | Separate order checker and `.bin` inspection scripts |
 | `tools/build_zip.py` | Builds and validates the extension zip |
+| `tools/materials/` | Experimental: write `.mtl` files from a `.blend`, build the DromEd test package |
 | `tools/viewer/` | Pictures of `.bin` files in the original viewer, View.exe |
 | `tools/docs_media/` | Scripts for the pictures and examples of both guides |
 | `bench/` | Benchmark; simple models in `bench/models/` |
@@ -78,6 +79,7 @@ Files in `addon/dark_bin/`:
 | `bsp_encode.py` | Core result to node bytes |
 | `merge_faces.py` | Merges flat faces before the tree and folds faces after it (export option *Merge faces*) |
 | `writer.py` | IR to `.bin` bytes |
+| `material_files.py` | Experimental: NewDark `.mtl` files and maps; no button yet ([page](material-files.md)) |
 | `binreader.py` | `.bin` bytes to a dict |
 | `import_bin.py` | The importer: IR to scene |
 | `bin_to_ir.py` | `binreader` dict to IR |

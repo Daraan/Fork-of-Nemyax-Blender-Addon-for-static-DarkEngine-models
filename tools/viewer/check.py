@@ -284,6 +284,8 @@ def main():
     ap.add_argument("--count", type=int, default=60, help="number of views (default 60; a minute per model for 200)")
     ap.add_argument("--distance", type=float, default=2.0, help="from the centre, in model radii")
     args = ap.parse_args()
+    if args.count < 1:
+        ap.error("--count must be at least 1")
     self_check()
     with open(args.viewer, "rb") as f:
         if hashlib.sha256(f.read()).hexdigest() != shots.SHA256:

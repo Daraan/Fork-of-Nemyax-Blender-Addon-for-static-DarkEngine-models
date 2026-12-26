@@ -105,6 +105,20 @@ How the light is computed (2026-12-26):
 - **[seen]** Flat, smooth, sharp-edged and custom normals from Blender all look different
   (`tools/viewer/normals_demo.py`).
 
+Textures and slots (2026-12-26):
+
+- **[code, seen]** A textured face holds a slot number (`data`, u16). View.exe fills its texture table only from
+  material records, by each record's slot byte. It reads the table without a check: drawing a face with a slot
+  that no record has crashes it (`_r3_use_g2`, read of address 0, called from `_md_render_pgon`). The extra
+  material byte after the face's UVs does not matter.
+- **[code, seen]** It stops reading texture records at the first record that is not a texture (type byte not 0).
+  A texture record behind it is not loaded. Our writer writes type 0 only.
+- **[files]** `writer.build_bin` passes a material number that is not in the material list through, without an
+  error. `tools/nonplanar/solids.py` gives cylinder and barrel caps material 1, and `merge_report.solid` lists one
+  material, so those two solids crash. The add-on export did not produce such a face in any file tried, also not
+  for a mesh without a material.
+- Not known: what NewDark does with such a face.
+
 ## 6. Transparency
 
 - The software display draws glass opaque **[seen]**.
@@ -148,7 +162,8 @@ It cannot decide for NewDark:
 - the corner limit (`np_ngon*`)
 - translucency, texture alpha and clipping
 - which way a positive joint value turns a door in the game
-- anything about NewDark's hardware renderer, including a depth test
+- anything about NewDark's hardware renderer, including a depth test (what its documents
+  say: [newdark-hwtl.md](newdark-hwtl.md))
 
 Its answers to the first two groups are a good first guess, because NewDark comes from the same code base.
 The DromEd probes stay necessary.

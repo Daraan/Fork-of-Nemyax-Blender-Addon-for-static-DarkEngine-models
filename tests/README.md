@@ -30,6 +30,8 @@ python addon/dark_bin/binreader.py --roundtrip tests/fixtures/subobjects.vgs.bin
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/blender/test_import.py
 # light normals: Shading option, material override, transforms, sorts, import -> export
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/blender/test_light.py
+# material files (.mtl) and maps: text, names, what is kept, packed bytes, bake
+& $B45 -b --factory-startup --python-exit-code 1 --python tests/blender/test_materials.py
 # operators of the built and installed extension (needs the extension steps below first)
 & $B45 -b --python-exit-code 1 --python tests/blender/test_extension.py
 ```
@@ -96,6 +98,7 @@ $env:BLENDER_USER_RESOURCES = "$env:TEMP\dark_bin_install\4.5.18"
 | `blender/capture_fixtures.py` | fixtures from `fixtures/main_fixed/` |
 | `blender/capture_features.py` | `features*` fixtures from this repo's exporter (main lacks the features) |
 | `blender/test_light.py` | light normals: Shading / material override, transforms, sorts, import round trip, sizes |
+| `blender/test_materials.py` | `.mtl` files and maps: copy and bake, file states, the scene left alone |
 | `blender/test_extension.py` | operator smoke test of the installed extension |
 | `fixtures/` | `.bin` fixtures, `expected.txt`, IR dumps, the minimally fixed main exporter |
 | `test_regression.py` | byte regression (Blender or plain Python) |
