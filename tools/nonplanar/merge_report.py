@@ -37,7 +37,7 @@ import solids  # noqa: E402
 import testmodel  # noqa: E402
 import writer  # noqa: E402
 
-ARGS = (None, "auto", 5.0)  # the export's defaults: mode, strategy, search budget
+ARGS = (None, "auto", None)  # the export's defaults: mode, strategy, work limit
 
 
 def load(path):

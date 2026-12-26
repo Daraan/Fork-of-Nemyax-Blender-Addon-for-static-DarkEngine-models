@@ -10,7 +10,7 @@ import os
 
 from . import _stub
 from ._types import (DEFAULT_MODE, FLAG_TRANSLUCENT, FLAG_UNTEXTURED, MAX_PLANAR_TOL,
-                     MAX_TIME_BUDGET_MS, MODES, STRATEGIES, Mesh, Options, Result, Traversal,
+                     MAX_TIME_BUDGET_MS, DEFAULT_WORK_LIMIT, MODES, STRATEGIES, Mesh, Options, Result, Traversal,
                      check_options, make_result, mesh_views, options_json, result_from_bytes)
 
 try:
@@ -23,7 +23,7 @@ except ImportError:
     BACKEND = "stub"
 
 __all__ = ["BACKEND", "DEFAULT_MODE", "FLAG_TRANSLUCENT", "FLAG_UNTEXTURED", "MAX_PLANAR_TOL",
-           "MAX_TIME_BUDGET_MS", "MODES", "STRATEGIES", "Mesh", "Options", "Result", "Traversal",
+           "MAX_TIME_BUDGET_MS", "DEFAULT_WORK_LIMIT", "MODES", "STRATEGIES", "Mesh", "Options", "Result", "Traversal",
            "build", "make_result", "version"]
 
 _ORDER = ("vertices", "poly_loop_start", "loop_vertex", "poly_flags", "poly_subobject",

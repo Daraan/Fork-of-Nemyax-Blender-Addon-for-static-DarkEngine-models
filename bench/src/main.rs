@@ -51,7 +51,8 @@ fn main() {
     let mut modes = vec!["full".to_string(), "partial".to_string()];
     let mut out_dir = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/out"));
     let mut models: Vec<PathBuf> = Vec::new();
-    let (mut params, mut seed, mut time_ms) = (std::collections::BTreeMap::new(), 0u64, 5000u64);
+    let (mut params, mut seed, mut time_ms) = (std::collections::BTreeMap::new(), 0u64, 0u64);
+    let mut work = darkbsp::DEFAULT_WORK_LIMIT;
     let mut args = std::env::args().skip(1);
     let list = |s: Option<String>| s.expect("value").split(',').map(String::from).collect::<Vec<_>>();
     while let Some(a) = args.next() {
@@ -61,6 +62,7 @@ fn main() {
             "--out" => out_dir = args.next().expect("value").into(),
             "--seed" => seed = args.next().expect("value").parse().expect("seed"),
             "--time" => time_ms = args.next().expect("value").parse().expect("milliseconds"),
+            "--work" => work = args.next().expect("value").parse().expect("work units"),
             "--param" => {
                 let kv = args.next().expect("value");
                 let (k, v) = kv.split_once('=').expect("--param name=value");
@@ -80,7 +82,7 @@ fn main() {
         }
     }
     if models.is_empty() {
-        eprintln!("usage: bench [--strategies a,b] [--modes full,partial] [--seed N] [--time MS] [--param name=value]... [--out DIR] MODEL.json|DIR|gen:soup:N:SEED|gen:cards:N:SEED|gen:ring:N ...");
+        eprintln!("usage: bench [--strategies a,b] [--modes full,partial] [--seed N] [--work N] [--time MS] [--param name=value]... [--out DIR] MODEL.json|DIR|gen:soup:N:SEED|gen:cards:N:SEED|gen:ring:N ...");
         std::process::exit(2);
     }
     let mut jsonl = String::new();
@@ -108,7 +110,7 @@ fn main() {
                 let mode_v: Mode = serde_json::from_value(json!(mode)).unwrap_or_else(|_| panic!("unknown mode {mode}"));
                 let strat_v: StrategyName = serde_json::from_value(json!(strategy)).unwrap_or_else(|_| panic!("unknown strategy {strategy}"));
                 let mut o = Options::new(mode_v, strat_v);
-                (o.seed, o.time_budget_ms, o.params) = (seed, time_ms, params.clone());
+                (o.seed, o.time_budget_ms, o.work_limit, o.params) = (seed, time_ms, work, params.clone());
                 let t = std::time::Instant::now();
                 let out = build(&mesh.as_mesh(), &o).expect("well-formed model");
                 let ms = t.elapsed().as_secs_f64() * 1000.0;
@@ -128,7 +130,7 @@ fn main() {
                 let row: Value = json!({ "model": name, "mode": mode, "strategy": strategy, "traversal": r["traversal"],
                     "counts": c, "budgets": b, "internal": r["internal"], "errors": codes,
                     "warnings": r["warnings"].as_array().unwrap().iter().filter_map(|w| w["code"].as_str()).collect::<Vec<_>>(),
-                    "strategy_used": r["strategy_used"], "restarts_done": r["restarts_done"], "seed": seed, "time_budget_ms": time_ms, "params": params,
+                    "strategy_used": r["strategy_used"], "restarts_done": r["restarts_done"], "seed": seed, "time_budget_ms": time_ms, "work_limit": work, "params": params,
                     "check": checked, "ms": ms });
                 writeln!(jsonl, "{row}").unwrap();
             }

@@ -342,8 +342,26 @@ def test_growth():
                   f" ({same}){flat}")
 
 
+def test_faceless_parent():
+    """A part without faces that carries others (the importer makes one for a pivot without
+    polygons): refused with a message, not a traceback."""
+    obj = cube()
+    pivot = bpy.data.objects.new("pivot", bpy.data.meshes.new("pivot"))
+    bpy.context.scene.collection.objects.link(pivot)
+    obj.parent = pivot
+    path = os.path.join(TMP, "pivot.bin")
+    try:
+        bpy.ops.export_scene.dark_bin(filepath=path, **OPTIONS)
+        msg = ""
+    except RuntimeError as e:
+        msg = str(e)
+    check("pivot has no faces but carries other parts" in msg and not os.path.exists(path),
+          f"faceless parent: export refused with a message ({msg.strip()[-80:]})")
+
+
 print("[light] blender", bpy.app.version_string, "darkbsp", darkbsp.BACKEND)
-for test in (test_cube, test_transforms, test_modifiers, test_repair, test_sorts, test_round_trip, test_growth):
+for test in (test_faceless_parent, test_cube, test_transforms, test_modifiers, test_repair, test_sorts,
+             test_round_trip, test_growth):
     test()
 print(f"test_light: {len(failures)} failed")
 for f in failures:

@@ -27,7 +27,7 @@ fn param(o: &Options, name: &str, default: f64) -> f64 {
 
 /// The search of `restarts` (core.md 5.3). Tuned by `params`: `restarts`, `top_k`,
 /// `temperature`.
-fn restarts(o: &Options, deadline: Instant) -> Restarts {
+fn restarts(o: &Options, deadline: Option<Instant>) -> Restarts {
     Restarts {
         count: param(o, "restarts", 64.0).max(1.0) as usize,
         top_k: param(o, "top_k", 4.0).max(1.0) as usize,
@@ -40,12 +40,13 @@ fn restarts(o: &Options, deadline: Instant) -> Restarts {
 
 /// `lookahead`, and the search of `auto` (core.md 5.3). Tuned by `params`: `lookahead_width`,
 /// `lookahead_depth`.
-fn lookahead(o: &Options, deadline: Instant) -> Lookahead {
-    Lookahead { width: param(o, "lookahead_width", 8.0).max(1.0) as usize, depth: param(o, "lookahead_depth", 1e9).max(0.0) as usize, deadline }
+fn lookahead(o: &Options, deadline: Option<Instant>) -> Lookahead {
+    Lookahead { width: param(o, "lookahead_width", 8.0).max(1.0) as usize, depth: param(o, "lookahead_depth", 1e9).max(0.0) as usize, work_limit: o.work_limit, deadline,
+                progress: None, next_report: 0.into() }
 }
 
-/// `auto` starts as greedy; `run` adds the search if the result is over a budget.
-fn pick(o: &Options, deadline: Instant) -> Box<dyn Strategy> {
+/// `auto` starts as greedy; `run` adds the search and keeps the better result.
+fn pick(o: &Options, deadline: Option<Instant>) -> Box<dyn Strategy> {
     match o.strategy {
         StrategyName::None => Box::new(NoSort),
         StrategyName::Greedy | StrategyName::Auto => Box::new(Greedy),
@@ -168,7 +169,8 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     let corners = |p: usize| (m.poly_loop_start[p + 1] - m.poly_loop_start[p]) as u64;
     let rec_size = |p: usize| 13 + if m.poly_flags[p] & FLAG_UNTEXTURED != 0 { 4 } else { 6 } * corners(p);
 
-    let deadline = t0 + Duration::from_millis(o.time_budget_ms.min(MAX_TIME_BUDGET_MS));
+    // the only wall-clock input; off by default, so the output depends on the input alone
+    let deadline = (o.time_budget_ms > 0).then(|| t0 + Duration::from_millis(o.time_budget_ms.min(MAX_TIME_BUDGET_MS)));
     let strategy = pick(o, deadline);
     let (mut warnings, mut errors): (Vec<Value>, Vec<Value>) = (Vec::new(), Vec::new());
     let want = if o.mode == Mode::Partial { Depth::ZbufferOpaque } else { Depth::Painter };
@@ -308,14 +310,45 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
         at_rest.sort();
         built = attempt(&*strategy, &at_rest);
     }
-    let (mut used, restarts_done, mut time_up) = (strategy.name(), built.stats.restarts_done, built.stats.time_up);
-    // auto: search only if greedy is over a budget that the input itself fits. The search is
-    // lookahead alone: restarts gained 2-3 % where lookahead gained 14-20 % (core.md 7.1)
-    if o.strategy == StrategyName::Auto && over(&built) > 0 && !over_before_cuts && o.time_budget_ms > 0 {
-        let searched = attempt(&lookahead(o, deadline), &at_rest);
-        time_up = searched.stats.time_up;
-        if (over(&searched), searched.e.pgon_bytes) < (over(&built), built.e.pgon_bytes) {
-            (built, used) = (searched, "lookahead");
+    let (mut used, restarts_done) = (strategy.name(), built.stats.restarts_done);
+    let (mut time_up, mut work_up, mut work) = (built.stats.time_up, built.stats.work_up, built.stats.work);
+    // auto: greedy, then lookahead with rollouts 1, 2 and all levels deep, sharing work_limit,
+    // and the best tree is kept: fits first (budgets, 65535 polygons and vertices), then fewer
+    // faces left unordered, then fewer bytes; the earlier one on a tie, so never worse than
+    // greedy. Shallow rollouts first: on DTrees they give -10 % and -14 % in 12 and 22 s, the
+    // full rollout -27 % in 5 min; deeper partial levels gained nothing (core.md 7.1). Not if
+    // the faces alone are over a budget: no tree fits then. Restarts are not part of it: they
+    // gained 2-3 % where lookahead gained 14-20 %.
+    let key = |b: &Built| {
+        let too_many = b.e.out.poly_source.len() > 65535 || v_count + b.e.out.new_vertices.len() > 65535;
+        (over(b) > 0 || too_many, over(b), b.e.too_many_corners.len(),
+         b.stats.unresolved + b.geo.uncuttable + b.stats.children_stuck.len(), b.e.pgon_bytes + b.e.node_bytes)
+    };
+    // params.search_reach r > 0: no search if greedy is over a budget by more than r times it;
+    // the add-on sets 1.5, past the best gain measured (-27 %), so a build that relaxed order
+    // replaces anyway does not search (DTrees in full mode: 2.6 times the polygon budget)
+    let reach = param(o, "search_reach", 0.0);
+    let out_of_reach = reach > 0.0
+        && (built.e.pgon_bytes as f64 > reach * o.pgon_limit as f64 || built.e.node_bytes as f64 > reach * o.node_limit as f64);
+    if o.strategy == StrategyName::Auto && !over_before_cuts && o.work_limit > 0 && !out_of_reach {
+        let progress = param(o, "progress", 0.0) >= 1.0;
+        // progress: a line per 10 % of the work limit; a search that finishes early stays quiet
+        for depth in [0, 1, usize::MAX] {
+            let mut search = lookahead(o, deadline);
+            (search.depth, search.work_limit) = (depth, o.work_limit.saturating_sub(work));
+            if progress {
+                search.progress = Some((work, o.work_limit));
+                search.next_report = ((work * 10 / o.work_limit + 1) * o.work_limit / 10).into();
+            }
+            let searched = attempt(&search, &at_rest);
+            work += searched.stats.work;
+            (time_up, work_up) = (searched.stats.time_up, searched.stats.work_up);
+            if key(&searched) < key(&built) {
+                (built, used) = (searched, "lookahead");
+            }
+            if time_up || work_up {
+                break;
+            }
         }
     }
     let Built { geo, stats, sub_cuts, e, t_build, t_emit } = built;
@@ -340,7 +373,9 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
         errors.push(entry("NODE_BUDGET", &[], format!("{}/{} bytes", e.node_bytes, o.node_limit)));
     }
     if time_up {
-        warnings.push(entry("TIME_BUDGET_REACHED", &[], "lookahead ran out of time_budget_ms; the rest of the tree was built with greedy picks".into()));
+        warnings.push(entry("TIME_LIMIT_REACHED", &[], "time_budget_ms cut the search off; the rest of the tree was built with greedy picks, and the result may differ between machines or runs".into()));
+    } else if work_up {
+        warnings.push(entry("WORK_LIMIT_REACHED", &[], format!("the search stopped at work_limit {}; the rest of the tree was built with greedy picks. A higher limit may give a smaller file", o.work_limit)));
     }
     if !at_rest.is_empty() {
         let (subs, polys): (Vec<u32>, Vec<Vec<u32>>) = at_rest.iter().cloned().unzip();
@@ -415,5 +450,7 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     }
     out.report["strategy_used"] = json!(used);
     out.report["restarts_done"] = json!(restarts_done);
+    out.report["search"] = json!({ "work": work, "work_limit": o.work_limit, "work_limit_reached": work_up && !time_up, "time_limit_reached": time_up,
+        "out_of_reach": out_of_reach && o.strategy == StrategyName::Auto });
     Ok(out)
 }
