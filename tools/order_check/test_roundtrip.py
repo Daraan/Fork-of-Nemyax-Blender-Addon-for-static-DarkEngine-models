@@ -148,7 +148,8 @@ class Look(unittest.TestCase):
             self.assertEqual(rep["cut_rule"], 1.0 if relaxed else 0.0)
             model = bin2json.convert(bsp_encode.encode(model_ir, res))
             self.assertIn(f"wrong pairs {pairs} ", check(model, "--rays")[1])
-            self.assertEqual(len(bin_look.wrong_pairs(model, 10.0)), pairs)
+            # 700000 eyes: without the rule for eyes on a split plane the strict tree shows 1 pair
+            self.assertEqual(len(bin_look.wrong_pairs(model, 700000)), pairs)
 
 
 if __name__ == "__main__":

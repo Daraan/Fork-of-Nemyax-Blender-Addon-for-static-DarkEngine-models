@@ -175,30 +175,42 @@ fn fork_node_carries_no_order_and_missing_polygons_are_structure_errors() {
 }
 
 #[test]
-fn warp_inside_the_band_is_counted_as_band_not_hard() {
-    // A is warped by +-0.01 around its stored plane z = 0; B lies at z = 0.005 and is listed
-    // first. B's corners are "behind" A's high corners only inside A's warp band.
-    let mut f = Fixture::one_list(&[0, 1]);
-    f.vertices[0][2] = 0.01;
-    f.vertices[2][2] = 0.01;
-    f.vertices[1][2] = -0.01;
-    f.vertices[3][2] = -0.01;
-    for v in &mut f.vertices[4..8] {
-        v[2] = -0.005;
+fn the_warp_of_a_face_excuses_no_other_face() {
+    // warp_band 0 (core.md 8.1). With 1, the default, a face within the warp of another face's
+    // plane counts as band.
+    //
+    // A is warped by +-0.01 around its stored plane z = 0 and drawn first. B is flat at
+    // z = -0.01. A has corners 0.02 in front of B's plane and B is 0.01 behind A's plane: A
+    // can hide B and is drawn before it. That is a violation, whether B starts at A's corner
+    // (1, -1, -0.01) or half a unit away from it.
+    for shift in [0.0, 0.5] {
+        let mut f = Fixture::one_list(&[0, 1]);
+        f.vertices[0][2] = 0.01;
+        f.vertices[2][2] = 0.01;
+        f.vertices[1][2] = -0.01;
+        f.vertices[3][2] = -0.01;
+        for (v, x) in f.vertices[4..8].iter_mut().zip([1.0, 3.0, 3.0, 1.0]) {
+            (v[0], v[2]) = (x + shift, -0.01);
+        }
+        f.poly_plane[1] = [0.0, 0.0, 1.0, 0.01];
+        let own_warp_only = Traversal { warp_band: 0.0, ..Traversal::h0() };
+        let v = certify(&f.model(), &own_warp_only);
+        assert_eq!((v.hard.as_slice(), v.band), (&[(0, 1)][..], 0), "shift {shift}: {v:?}");
+        let v = certify(&f.model(), &Traversal::h0());
+        assert_eq!((v.hard.len(), v.band), (0, 1), "default, shift {shift}: {v:?}");
+        // the right order is clean: no band entry is left over
+        f.node_list = vec![1, 0];
+        let v = certify(&f.model(), &own_warp_only);
+        assert_eq!((v.hard.len(), v.band), (0, 0), "shift {shift}: {v:?}");
     }
-    f.poly_plane[1] = [0.0, 0.0, 1.0, 0.005];
-    // A drawn first, then B. A can hide B only through its warp: B has vertices 0.005 behind
-    // A's plane (inside w = eps + 0.01) and A has vertices 0.015 in front of B's plane.
-    let v = certify(&f.model(), &Traversal::h0());
-    assert_eq!(v.hard.len(), 0, "{v:?}");
-    assert_eq!(v.band, 1, "{v:?}");
 }
 
 #[test]
 fn a_flat_fragment_inherits_the_warp_of_the_polygons_that_share_its_plane() {
     // A was cut in two: A1 (polygon 0) happens to be flat, A2 (polygon 2) carries the warp.
     // Both store A's plane. The builder treats every fragment with the source's band, so the
-    // checker must too: B, 0.005 behind A1, is inside the band, not a hard violation.
+    // checker must too. A1 lies 0.005 in front of B, all of it within A's warp of B's plane:
+    // a warped face within its own warp of a stranger's plane is band, not a hard violation.
     let mut f = Fixture::one_list(&[0, 1, 2]);
     for v in &mut f.vertices[4..8] {
         v[2] = -0.005;
@@ -216,6 +228,34 @@ fn a_flat_fragment_inherits_the_warp_of_the_polygons_that_share_its_plane() {
     // allowance for warp the pair is named.
     let flat = certify_flat(&f.model(), &Traversal::h0());
     assert_eq!((flat.wrong.as_slice(), flat.band), (&[(0, 1)][..], 0), "{flat:?}");
+}
+
+#[test]
+fn a_fragment_of_a_warped_face_keeps_the_slack_the_builder_gave_the_whole_face() {
+    // S is a saddle, warped by 0.03 around its stored plane. Its corners lie at z = -0.02, 0.06,
+    // -0.02, 0.02: its outline crosses the plane z = 0 four times, so no cut along that plane
+    // exists. The builder puts all of S in front of it, with S's own warp as slack (core.md
+    // 8.1). Another plane has cut S into S1 and S2. Each half crosses z = 0 only twice, and
+    // each reaches 0.02 behind it. The checker sees the halves only: it must grant them S's
+    // warp, or it would refuse what the builder decided for the whole face.
+    let mut f = Fixture::base();
+    f.vertices = vec![[-1.0, -1.0, -0.02], [0.0, -1.0, 0.02], [0.0, 1.0, 0.0], [-1.0, 1.0, 0.02], [1.0, -1.0, 0.06], [1.0, 1.0, -0.02]];
+    f.vertices.extend(quad(-1.0));
+    f.loop_vertex = vec![0, 1, 2, 3, 1, 4, 5, 2, 6, 7, 8, 9];
+    f.poly_loop_start = vec![0, 4, 8, 12];
+    let s = [-0.009999, 0.009999, 0.9999, -0.009999];
+    f.poly_plane = vec![s, s, [0.0, 0.0, 1.0, 1.0]];
+    f.poly_translucent = vec![true; 3];
+    f.node(4, 0, -1, [0.0; 4], &[], 0);
+    f.node(1, 2, 3, [0.0, 0.0, 1.0, 0.0], &[], 0);
+    f.node(0, -1, -1, [0.0; 4], &[2], 1);
+    f.node(0, -1, -1, [0.0; 4], &[0, 1], 2);
+    let v = certify(&f.model(), &Traversal::h0());
+    assert_eq!((v.hard.len(), v.structure.len()), (0, 0), "{v:?}");
+    assert!(v.band >= 2, "{v:?}");
+    // with no allowance both halves are on the wrong side of the plane, and that is said
+    let flat = certify_flat(&f.model(), &Traversal::h0());
+    assert!(flat.hard.contains(&(0, NO_POLY)) && flat.hard.contains(&(1, NO_POLY)), "{flat:?}");
 }
 
 // ---- the raster check: rays from many eye points, draw order against real depth order ----

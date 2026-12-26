@@ -12,7 +12,7 @@ import bmesh
 import bpy
 import mathutils as mu
 
-from . import binreader, bsp_adapter, bsp_encode, writer
+from . import binreader, bsp_adapter, merge_faces, writer
 
 # Joints have to be named @_##Name the second character
 re_joint = re.compile(r"@\D*(?P<number>\d+)(?P<name>.*)", re.IGNORECASE)
@@ -869,12 +869,13 @@ def _export_tree(file_path, options):
     ir, msg = extract_ir(ir_options, face_ids)
     if ir is None:
         return (msg, {'CANCELLED'})
-    most = 1 + len(bsp_adapter.RELAXED_STEPS)  # builds without a repair
-
-    def build(step, **kw):  # one tree build, announced in the terminal (Blender's system console)
+    def say(step):  # one tree build, announced in the terminal (Blender's system console)
         print(f"[dark_bin] BSP tree: {step}", flush=True)
-        return bsp_adapter.build(ir, *args, progress=True, **kw)
-    res, report = build(f"build 1 of up to {most}")
+
+    def build(step):
+        say(step)
+        return bsp_adapter.build(ir, *args, progress=True)
+    res, report = build(f"build 1 of up to {1 + len(bsp_adapter.RELAXED_STEPS)}")
     bad = bsp_adapter.repairable_polys(report)
     repaired = None
     if bad and options['bsp_repair']:
@@ -885,28 +886,15 @@ def _export_tree(file_path, options):
         repaired = {
             "code": "REPAIRED", "polys": [i for i, f in enumerate(face_ids) if f in tri],
             "msg": f"triangulated {len(tri)} non-planar / non-convex face(s) on a temporary copy"}
+    level = options.get('bsp_merge', merge_faces.LEVELS[0])
+    fold = (merge_faces.Fold(options.get('bsp_fold_angle', merge_faces.FOLD_ANGLE))
+            if level == "FOLDED" else None)
+    cand = bsp_adapter.fit(ir, *args, built=(res, report), fold=fold, say=say)
+    if level != merge_faces.LEVELS[0]:
+        (ir, cand, _), _ = merge_faces.better(ir, cand, args, fold, say)
+    res, report, bin_bytes, err, tried = cand
+    if repaired and repaired not in report.get("warnings", ()):
         report.setdefault("warnings", []).append(repaired)
-    tried = []  # relaxed steps run because the tree was over a size limit
-    while True:
-        bin_bytes = err = None
-        if report.get("ok"):
-            try:
-                bin_bytes = bsp_encode.encode(ir, res)
-            except (writer.BinLimitError, bsp_encode.EncodeError) as e:
-                err = e
-        # only the chunk budgets: other overflows (over 255 materials, vhots or subobjects) do
-        # not shrink with fewer cuts
-        too_big = bsp_adapter.size_failed(report) or isinstance(err, writer.BudgetError)
-        if (not too_big or len(tried) == len(bsp_adapter.RELAXED_STEPS)
-                or report.get("budgets", {}).get("over_before_cuts")  # no cut rule can help
-                # the core did not apply the last step (no echo; strategy none or a baseline)
-                or tried and float(report.get("cut_rule", 0.0)) != tried[-1]["cut_rule"]):
-            break
-        tried.append(bsp_adapter.RELAXED_STEPS[len(tried)])
-        res, report = build(f"build {len(tried) + 1} of up to {most}: over the size limit, relaxed"
-                            f" order, min part {tried[-1]['min_part'] * 100:g} %", relaxed=tried[-1])
-        if repaired:
-            report.setdefault("warnings", []).append(repaired)
     note = ""
     if tried:
         rule = ("cut rule: crossing only, min part "

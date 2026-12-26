@@ -76,6 +76,7 @@ Files in `addon/dark_bin/`:
 | `export_bin.py` | Scene to IR |
 | `bsp_adapter.py` | Calls the core; no other module does |
 | `bsp_encode.py` | Core result to node bytes |
+| `merge_faces.py` | Merges flat faces before the tree and folds faces after it (export option *Merge faces*) |
 | `writer.py` | IR to `.bin` bytes |
 | `binreader.py` | `.bin` bytes to a dict |
 | `import_bin.py` | The importer: IR to scene |
@@ -91,7 +92,8 @@ Files in `addon/dark_bin/`:
 - [Results side by side](results.md): pictures, numbers, missing DromEd screenshots
 - [Helper tools](tools.md): checker, `.bin` inspection, benchmark
 - [Checking a model with View.exe](viewer.md): the original 1998 `.bin` viewer as a quick look before DromEd
-- [Non-flat faces and n-gons](nonplanar.md): what they would save, what is still open
+- [Merging faces, n-gons and non-flat faces](nonplanar.md): the export option *Merge faces*, what it saves, what is
+  still open
 - [Build, test, package](build-and-test.md): all commands
 - [How the pictures and clips were made](docs-media.md): scripts and their limits
 

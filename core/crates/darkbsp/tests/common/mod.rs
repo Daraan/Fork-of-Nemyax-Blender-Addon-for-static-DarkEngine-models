@@ -14,8 +14,12 @@ pub fn opts(mode: Mode, strategy: StrategyName) -> Options {
     Options::new(mode, strategy)
 }
 
+/// Builds, and in every test: the pieces of each face add up to the face.
 pub fn run(m: &OwnedMesh, o: &Options) -> Output {
-    build(&m.as_mesh(), o).expect("well-formed input")
+    let out = build(&m.as_mesh(), o).expect("well-formed input");
+    let errors = out.report["errors"].as_array().unwrap();
+    assert!(errors.iter().all(|e| e["code"] != "PIECES_MISMATCH"), "{errors:?}");
+    out
 }
 
 pub fn count(out: &Output, key: &str) -> u64 {
@@ -64,6 +68,7 @@ fn checked<R>(m: &OwnedMesh, out: &Output, o: &Options, f: impl FnOnce(&Model, &
             list_reverse: t.list_order == darkbsp::ListOrder::Reverse,
             zbuffer_opaque: t.zbuffer_opaque(o.mode),
             epsilon: o.epsilon,
+            warp_band: o.warp_band(),
         },
     )
 }

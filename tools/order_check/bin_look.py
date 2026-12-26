@@ -3,7 +3,7 @@
     python -I tools/order_check/bin_look.py nodes MODEL.bin
     python -I tools/order_check/bin_look.py pose  MODEL.bin CHECKER 0.4,0.4 [1.0,0 ...]
     python -I tools/order_check/bin_look.py paint MODEL.bin OUT.png EYE [ANGLES] [SIZE]
-    python -I tools/order_check/bin_look.py eyes  MODEL.bin [SECONDS]
+    python -I tools/order_check/bin_look.py eyes  MODEL.bin [EYES]
 
 nodes  One line per node: type, links, plane, before count, polygon list, bounds of the list.
 pose   Runs order_check (CHECKER = path of the binary) with the child subobjects turned about
@@ -14,10 +14,10 @@ paint  Paints the model as a painter engine would under traversal H0 (core.md 4)
        looking at the origin, z up. Root faces blue, child faces red, each shaded by its
        normal. Pure Python: about a minute for 80 faces at the default 160 pixels.
        A simulation of the assumed draw rules, not what the game shows.
-eyes   Looks for proof of order_check's "wrong pairs" by trying random eye positions until the
-       time is up (default 30 s): one line per pair of faces with an eye that sees the first,
-       nearer one drawn before the second. Shares no formula with the tool. It can miss a pair
-       and never invents one, so it finds at most the tool's number.
+eyes   Looks for proof of order_check's "wrong pairs" by trying EYES random eye positions
+       (default 1000000, the same ones on every PC): one line per pair of faces with an eye
+       that sees the first, nearer one drawn before the second. Shares no formula with the
+       tool. It can miss a pair and never invents one, so it finds at most the tool's number.
 
 Stdlib only. Built on bin2json.py.
 """
@@ -28,7 +28,6 @@ import random
 import struct
 import subprocess
 import sys
-import time
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -122,8 +121,9 @@ def nodes(m):
     return lines
 
 
-def draw_order(m, eye):
-    """Polygons in the order traversal H0 draws them for an eye in the root's space."""
+def draw_order(m, eye, gaps=None):
+    """Polygons in the order traversal H0 draws them for an eye in the root's space.
+    gaps: a list that gets the eye's distance to each split plane."""
     seq, polys, node_list = [], m["polygons"], m["nodes"]
 
     def lst(ids, e):
@@ -139,7 +139,10 @@ def draw_order(m, eye):
         kids = [n["a"]]
         if n["type"] == 1:
             pl = n["plane"]
-            kids = [n["a"], n["b"]] if pl == [0.0] * 4 or dot(pl, e) + pl[3] >= 0 else [n["b"], n["a"]]
+            side = dot(pl, e) + pl[3]
+            if gaps is not None and pl != [0.0] * 4:
+                gaps.append(abs(side))
+            kids = [n["a"], n["b"]] if pl == [0.0] * 4 or side >= 0 else [n["b"], n["a"]]
         lst(ids[:b], e)
         for k in kids:
             draw(k, e)
@@ -186,9 +189,14 @@ def paint(m, eye, size):
     return rows
 
 
-def wrong_pairs(m, seconds):
-    """{(first drawn, later drawn): eye} for pairs in which the first hides the second."""
-    owner, rnd, end = poly_subobject(m), random.Random(1), time.time() + seconds
+def wrong_pairs(m, eyes, width=None):
+    """{(first drawn, later drawn): eye} for pairs in which the first hides the second, among
+    `eyes` random eye positions. width: an eye closer than this to a split plane is left out,
+    because rounding decides its side of the plane and both faces show as lines from there.
+    Default: 1e-5 of the model's size, about the core's plane width."""
+    owner, rnd = poly_subobject(m), random.Random(1)
+    if width is None:
+        width = 1e-5 * max(max(abs(x) for x in v) for v in m["vertices"])
     world = [[to_root(m, owner[i], m["vertices"][v]) for v in p["verts"]] for i, p in enumerate(m["polygons"])]
     normal = [face_normal(pts) for pts in world]
 
@@ -201,19 +209,19 @@ def wrong_pairs(m, seconds):
 
     faces = range(len(world))
     left = [(i, j) for i in faces for j in faces if i != j and reach(i, j) > 1e-4 and reach(j, i) > 1e-4]
-    found = {}
-    while left and time.time() < end:
-        for i, j in left:
+    found, tried = {}, 0
+    while left and tried < eyes:
+        for i, j in left[:eyes - tried]:
+            tried += 1
             x, y = point(i), point(j)
             if abs(dot(normal[i], sub(y, world[i][0]))) < 1e-4 or abs(dot(normal[j], sub(x, world[j][0]))) < 1e-4:
                 continue
             s = 10 ** rnd.uniform(-3, 2)
             eye = [x[k] + s * (x[k] - y[k]) for k in range(3)]  # y, x and the eye on one line
-            rank = {p: r for r, p in enumerate(draw_order(m, eye))}  # front faces only
-            if i in rank and j in rank and rank[i] < rank[j]:
+            gaps = []
+            rank = {p: r for r, p in enumerate(draw_order(m, eye, gaps))}  # front faces only
+            if i in rank and j in rank and rank[i] < rank[j] and min(gaps, default=width) >= width:
                 found[i, j] = eye
-            if time.time() > end:
-                break
         left = [(i, j) for i, j in left if (i, j) not in found and (j, i) not in found]
     return {k: e for k, e in found.items() if k[0] < k[1] or (k[1], k[0]) not in found}
 
@@ -255,7 +263,7 @@ def main(argv):
         for pose in argv[4:]:
             print(pose, "|", check_pose(m, argv[3], floats(pose)))
     elif argv[1] == "eyes":
-        pairs = wrong_pairs(m, float(argv[3]) if len(argv) > 3 else 30.0)
+        pairs = wrong_pairs(m, int(argv[3]) if len(argv) > 3 else 1000000)
         for (i, j), eye in sorted(pairs.items()):
             print(f"face {i} is drawn before {j} and hides it, seen from", ",".join("%.4g" % x for x in eye))
         print(len(pairs), "pairs")

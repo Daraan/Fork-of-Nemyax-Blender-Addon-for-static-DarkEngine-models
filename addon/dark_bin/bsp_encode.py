@@ -193,14 +193,27 @@ def _node_encoder(ir, res, free):
     return encode
 
 
-def encode(ir, res):
+# node bytes without the polygon addresses (2 bytes each): raw, split, call, subobject
+NODE_HEAD = {0: 19, 1: 31, 2: 23, 4: 3}
+
+
+def encode(ir, res, fold=None):
     """The .bin bytes for an IR and the darkbsp Result built from it. Raises
-    writer.BinLimitError (over a limit) or EncodeError (inconsistent Result)."""
+    writer.BinLimitError (over a limit) or EncodeError (inconsistent Result).
+    fold(applied IR, res) -> (IR, res): a change to the polygons after the tree, with the node
+    lists and all offsets of the Result made to fit (merge_faces.Fold)."""
     try:
         free = _free_planes(res)
         out = apply_result(ir, res)
         for s, n in free.values():
             out["subobjects"][s].setdefault("plane_normals", []).append(n)
+        if fold:
+            polys, _ = _input_tables(ir)
+            for t, pp in zip(res["node_type"], res["node_plane_poly"]):
+                if t == 1 and pp >= 0:  # a split plane keeps its normal when its faces lose theirs
+                    s, p = polys[pp]
+                    out["subobjects"][s].setdefault("plane_normals", []).append(p["normal"])
+            out, res = fold(out, res)
         return writer.build_bin(out, _node_encoder(ir, res, free))
     except (IndexError, KeyError) as e:  # an id in the Result points outside the IR or its tables
         raise EncodeError(f"Result does not fit the IR: {e!r}") from e

@@ -26,6 +26,8 @@ Normal options:
 |---|---|---|
 | Sort | By vertex group | See the next table |
 | Search effort | Normal | Only for *BSP tree (darkbsp)*: how long the core searches for a smaller tree (below) |
+| Merge faces | Off | Only for *BSP tree (darkbsp)*. *Flat* merges faces in one plane where material, UV map and light fit, and removes corners on straight edges. The smaller of the trees with and without merging is written. *Folded* also merges faces that meet at a small angle; not checked in the game ([details](nonplanar.md)) |
+| Fold angle | 12° | Only with *Folded*: how far a face may turn away from the folded polygon it becomes part of |
 | Shading | Smooth | Light normals: Smooth, Flat or From Blender ([shading](shading.md)) |
 | Origin | Bounding Box center | Where the model's origin goes |
 | Export only | Visible | Which objects are exported |
