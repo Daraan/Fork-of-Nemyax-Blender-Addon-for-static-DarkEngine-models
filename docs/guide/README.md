@@ -100,7 +100,7 @@ Each setting trades something. What it changes, measured on the test models (Sea
 
 | You want | Setting | Gain | Cost |
 |---|---|---|---|
-| A smaller file from a big model | *Search effort* Thorough or Maximum | DTrees (5000 faces): up to 15 % smaller | DTrees: 47 s or 3 min instead of 36 s. Blender does not respond meanwhile |
+| A smaller file from a big model | *Search effort* Thorough or Maximum | DTrees (849 faces, the largest test model): Maximum 15 % smaller. Thorough there 1 % bigger: it fits the size limit with a less relaxed order ([why](../dev/addon.md#export-dialog)) | DTrees: 47 s or 3 min instead of 36 s. Blender does not respond meanwhile |
 | A fast export while you work | *Search effort* Fast | DTrees: 6 s | Up to 6 % bigger on big models; small models are the same |
 | No wrong order next to slightly warped faces | *Warped faces* More accurate, or *Planarity tolerance* lower (0 = exact) | A rock: 156 instead of 1251 doubtful face pairs | About 11 % bigger file there; tolerance 0 splits every warped face into triangles |
 | Fewer cuts where crossing parts have a gap | *Free split planes* on | bottles in a crate: 10 % smaller, no cut at all | Build up to 2 times slower; on dense models a little bigger (DTrees +0.5 %) |

@@ -18,7 +18,7 @@ Blender 5.3.1 window. The mouse pointer and the caption are painted in.
 *Blender 5.3.1.*
 
 The dialog shows the few options most exports need. *Expert options* opens the rest; each
-tooltip says what the option gains and what it costs.
+tooltip says in short what it does; the tables below give gain, cost and measurements.
 
 Normal options:
 
@@ -29,7 +29,7 @@ Normal options:
 | Warped faces | Smaller file | Only for *BSP tree (darkbsp)*: size against correctness for faces that are not quite flat (below) |
 | Shading | Smooth | Light normals: Smooth, Flat or From Blender ([shading](shading.md)) |
 | Use image instead of material name | on | Writes the Base Color image's name as the texture name. Off, or without an image: the material name. See "Texture names" below |
-| Double-sided (DBL) | on | Material property `DBL`: adds a turned copy of each face before the sort |
+| Double-sided (DBL) | on | Material property `DBL`: adds a turned copy of each face before the sort, so those materials cost twice the faces |
 | Origin | Bounding Box center | Where the model's origin goes |
 | Export only | Visible | Which objects are exported |
 
@@ -101,7 +101,7 @@ Expert options (*Expert options* ticked):
 
 | Option | Default | What it does |
 |---|---|---|
-| Use Alpha, Use Emission | on | Switches in the file header: the game uses the materials' transparency and glow. Off: all opaque, nothing glows |
+| Use Alpha, Use Emission | on | Switches in the file header: the game uses the materials' transparency and glow. Off: all opaque, nothing glows. The values: the Principled BSDF's Alpha; Emission strength from an Emission node, else the highest of R, G, B of Emission |
 | TRANSP / ILLUM properties | on | Where those values come from for a material without a Principled BSDF: its custom properties `TRANSP` and `ILLUM`. With a Principled BSDF they come from Alpha and Emission |
 | Unlit faces (bright) | on | Material property `bright`: writes unlit polygons |
 | Positive zero in normals | on | Writes −0.0 as 0.0. Off gives the old exporter's bytes |
@@ -113,11 +113,11 @@ Expert options of *BSP tree (darkbsp)*:
 
 | Option | Default | What it does |
 |---|---|---|
-| Merge faces | Off | *Flat* merges faces in one plane where material, UV map and light fit, and removes corners on straight edges. The smaller of the trees with and without merging is written. *Folded* also merges faces that meet at a small angle; not checked in the game ([details](nonplanar.md)) |
+| Merge faces | Off | *Flat* merges faces in one plane where material, UV map and light fit, and removes corners on straight edges. The smaller of the trees with and without merging is written, so the build takes about twice as long. *Folded* also merges faces that meet at a small angle; not checked in the game; the 1998 viewer leaves thin gaps at the outline of such polygons ([details](nonplanar.md)) |
 | Fold angle | 12° | Only with *Folded*: how far a face may turn away from the folded polygon it becomes part of |
-| Mode | Full | *Full* orders every face. *Partial* orders only translucent faces |
-| Repair bad faces | on | Triangulates warped or non-convex faces on a copy, then builds again. Your mesh stays unchanged |
-| Planarity tolerance | 0.010 | Allowed warp: distance off the plane / face diameter. 0 is strict |
+| Mode | Full | *Full* orders every face. *Partial* orders only translucent faces: smaller file, but NewDark does not depth-test faces inside an object (DromEd test 2026-12-24), so solid faces can show through each other |
+| Repair bad faces | on | Triangulates warped or non-convex faces on a copy, then builds again. Your mesh stays unchanged. Cost: more faces and a second build. Off: such faces cancel the export |
+| Planarity tolerance | 0.010 | Allowed warp: distance off the plane / face diameter. 0 is strict. Higher: fewer triangles from Repair, but a warped face can be drawn in the wrong order (see Warped faces above) |
 | Free split planes | off | Also tries planes that pass between two faces, where that avoids a cut (below) |
 | Sweep planes | 0 | Another, independent source of such planes: 1 = 13 fixed directions, 2 = also the face directions. 0 = off (below) |
 
@@ -136,7 +136,8 @@ and export time:
 
 Free planes help where crossing parts have a gap between them, and cost up to about 2 times the
 build time; on DTrees the new plane normals cost more bytes than the 18 saved faces. Sweep planes
-made most files bigger: each direction used adds a normal entry. Both stay off by default.
+made most files bigger: each direction used adds a normal entry; level 2 costs up to about 3 times
+the build time. Both stay off by default.
 | Traversal | H0 | Engine model for the tree. The other two are for an engine that does not draw a split node's own lists as H0 assumes |
 
 There is no time limit and no strategy choice in the dialog: a time limit would make the file
