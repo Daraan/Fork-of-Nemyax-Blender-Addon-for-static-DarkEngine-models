@@ -65,7 +65,7 @@ Plain Python, no Blender.
 ```bash
 python -I tools/order_check/bin_look.py nodes "$OUT/twin_doors.full.bin"
 python -I tools/order_check/bin_look.py pose  "$OUT/twin_doors.full.bin" $OC 0,0 0.4,0.4 1.0,0
-python -I tools/order_check/bin_look.py eyes  "$OUT/bottles_in_crate.relaxed0.bin" 5
+python -I tools/order_check/bin_look.py eyes  "$OUT/bottles_in_crate.relaxed0.bin" 100000
 python -I tools/order_check/bin_look.py paint "$OUT/potted_plant.full.bin" "$OUT/plant.png" 5,-7,5
 ```
 
@@ -73,7 +73,7 @@ python -I tools/order_check/bin_look.py paint "$OUT/potted_plant.full.bin" "$OUT
 |---|---|
 | `nodes` | One line per node: type, links, plane, polygon list, bounds |
 | `pose` | Runs the checker with turned joints (radians, one value per child). This found the open-door error |
-| `eyes` | Searches for the given seconds for eye positions that see a wrong pair. Every pair it reports is real, but it can miss some |
+| `eyes` | Tries the given number of random eye positions (default 1000000, the same on every PC) for one that sees a wrong pair. Every pair it reports is real, but it can miss some. Eyes on a split plane are left out |
 | `paint` | A picture under the draw rules, root blue, children red. Slow; `tools/docs_media/simulate.py` is the fast version |
 
 ## binreader.py: sizes and round trip
