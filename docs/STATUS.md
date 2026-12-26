@@ -570,4 +570,4 @@ this).
 | F  | done, session:4aa942af-033e-4804-b991-96248415b661 | research/nonplanar (merged) | Merge faces Off/Flat/Folded; new warped-face rule in core, off (user to decide) |
 | G  | done, session:88c8f80e-b7cc-4e77-94c4-576506726cd6 | plan/bin-import (merged) | importer + 9 review fixes; user guide docs/guide with examples and video |
 | H  | idle, session:70fd15ae-18df-4a55-9fcc-753321b3d5d1 | research/viewer (merged) | takes all View.exe work on .bin files (user, 2026-12-26); tools/viewer/check.py merged |
-| M  | running, session:962e3c03-35d4-4a31-b9d4-d073d8265394 (Opus, started 2026-12-26) | addon/materials | subtask: experimental NewDark .mtl export and map baking; no export-dialog wiring until D is merged |
+| M  | running, session:962e3c03-35d4-4a31-b9d4-d073d8265394 (Opus, started 2026-12-26) | addon/materials | subtask: experimental NewDark .mtl export and map baking; no export-dialog wiring by M; then D adds a .mtl-only export (user, 2026-12-26), never overwriting .mtl silently |
