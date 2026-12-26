@@ -1320,7 +1320,7 @@ values balance, and not rebuilding graph and ratings at every node.
 
 | Issue | Handling |
 |---|---|
-| Plane classification | Thick planes: a vertex is on the plane if its distance is at most ε (plus the polygon's own warp, 8.1). Automatic ε = max(1e-5 × bounding radius, a few f32 ulps at the model extent). f64 arithmetic on f32 inputs. A polygon straddles only with vertices beyond both +ε and −ε. |
+| Plane classification | Thick planes: a vertex is on the plane if its distance is at most ε (plus warp, 8.1). Automatic ε = max(1e-5 × bounding radius, a few f32 ulps at the model extent). f64 arithmetic on f32 inputs. A polygon straddles only with vertices beyond both +ε and −ε. |
 | Input precision | Blender stores coordinates as 32-bit floats, about 7 significant digits. The core reads exactly those values and computes in f64, so its own rounding is far below the input's. What is left is the input: ε covers f32 rounding, `planar_tol` covers faces that are warped in the model itself (8.1). |
 | Plane drift | Planes are fixed once per input polygon. Fragments inherit them. |
 | Cracks at cuts | Canonical edge direction and a shared vertex pool (3.4). |
@@ -1367,8 +1367,11 @@ k is `params.warp_band`, 0 to 1, default 1. There are two rules:
   faces are always ordered exactly, however warped the faces around them are. More cuts.
 
 Which rule is the default, and an export option for it, is open with the user. Until then the
-default is k = 1 and no file changes: 56 of 56 measured rows (60 builds, 2026-12-26) give the
-bytes they gave before k existed. A dev(A) of at most ε counts in full under both rules: it is
+default is k = 1 and no file changes: 56 of 56 measured rows (60 builds, 2026-12-26, the
+export's defaults) give the bytes they gave before k existed. Only one of them, DTrees, keeps
+warped faces. Three rocks with more warp (`warp_cost.py`) were built too: two give the same
+bytes, and `rock_fan12` (`planar_tol` 0.1) changes by the cut fix below alone, 22440 to 22345
+bytes. A dev(A) of at most ε counts in full under both rules: it is
 rounding, not shape. So a model without warped faces builds the same with every k. The checker
 takes the same k (`Traversal.warp_band`) and the report echoes it. Measured 2026-12-26
 (`tools/nonplanar/warp_cost.py`): values between 0 and 1 give no better trade than the two ends.
