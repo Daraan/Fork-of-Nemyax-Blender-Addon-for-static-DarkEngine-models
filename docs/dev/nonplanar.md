@@ -3,11 +3,11 @@
 State 2026-12-26. Numbers are from our own tools, not the game.
 
 - **Built:** merging flat faces at export (level *Flat*).
-- **Not built:** merging into folded faces. See [below](#not-built-folded-faces).
+- **Built, not checked in the game:** merging into folded faces (level *Folded*). See [below](#level-folded).
 
 ## Export option "Merge faces"
 
-In the export dialog, with the sort *BSP tree (darkbsp)*. Values: *Off* (default), *Flat*.
+In the export dialog, with the sort *BSP tree (darkbsp)*. Values: *Off* (default), *Flat*, *Folded*.
 
 *Flat* merges faces of one object part into one face if all of this holds:
 
@@ -108,12 +108,67 @@ python -I tools/nonplanar/merge_report.py --flat-shading      # all repo models,
 
 It prints faces and polygon bytes before and after, for the export's rule and for two other light rules.
 
-## Not built: folded faces
+## Level Folded
+
+**Not checked in the game.** It does everything *Flat* does. Then, after the tree is built, it merges faces that meet
+at a small angle into one folded polygon.
+
+A folded polygon is a fan: all its parts touch one corner, and that corner is stored first. Drawn as triangles from
+the first stored corner, it is exactly its parts.
+
+Faces fold into one polygon if all of this holds:
+
+- They stand in the same list of one tree node, before or after its children.
+- Each is flat. All touch one corner and follow each other around it.
+- Same material. Equal UV and equal light normal at the corners they share. So flat-shaded faces never fold.
+- No two of them can hide each other.
+- The outline is convex and has at most 27 corners.
+- No part turns more than the *Fold angle* (default 12°) away from the folded polygon's normal.
+- The polygon takes the first part's place in the list. A part may pass another face on its way there only if
+  neither can hide the other.
+
+The tree and its planes do not change. Sizes count after folding: a tree that is too big for the limits is written
+if it fits once folded.
+
+Report line: `fold (12 degrees): 18 faces into 10`.
+
+### What we know and what we do not
+
+Our painter simulation, 60 views per model. Not an engine.
+
+| Model | Faces | Polygon bytes | Wrong pixels if each triangle is culled by itself | Wrong pixels if the whole polygon is culled by its stored plane |
+|---|---|---|---|---|
+| Cylinder, 16 sides | 18 to 10 | 810 to 610 | 0 | 1.1 % |
+| Barrel | 74 to 47 | 2834 to 2159 | 0 | 0.07 % |
+| Sphere (quads) | 128 to 99 | 4544 to 3819 | 0 | 0.14 % |
+| Icosphere | 320 to 158 | 9920 to 5870 | 0 | 0.48 % |
+| Torus | 221 to 194 | 7847 to 7172 | 0 | 0.003 % |
+| Bumpy rock | 612 to 545 | 20094 to 18419 | 0 | 0.02 % |
+| DTrees | 1592 to 1573 | 57116 to 56641 | same as unfolded | same as unfolded |
+| Boxes, the 19 test and bench models | no fold | same | | |
+
+- With per-triangle culling the picture is the same as without folding.
+- With whole-polygon culling there are holes near the outline of round shapes. View.exe does both tests and showed
+  such gaps.
+- NewDark: not known. DromEd checks needed first: `np_cull` and `np_crown` from the DromEd note, and a textured
+  folded face (is the texture mapped per triangle?).
+- The order checker gives the same verdict for a folded file, taken as triangles, as for the plain file (8 solids
+  and 19 models).
+- A smaller *Fold angle* gives fewer and smaller holes and saves less.
+
+### Import
+
+- A folded file imports. Each folded polygon becomes one n-gon that is not flat.
+- Blender triangulates such an n-gon in its own way, not from the first corner. It can look slightly different.
+- *Undo BSP cuts* cannot join a piece that became part of a folded polygon.
+- Exporting the imported model again: *Repair bad faces* triangulates the n-gons that are warped too much.
+
+## Background: what folding could save without a tree
 
 Short version of [the study](../research/nonplanar.md) and [the View.exe probes](../research/nonplanar-view.md).
 
-Polygon bytes saved by merging faces into folded polygons. A fold angle is how far a part may turn from the merged
-face.
+Polygon bytes saved by merging faces into folded polygons, before any tree. With the tree the saving is smaller:
+only faces in one list of a node can fold (rock: 8 % instead of 33 %).
 
 | Model type | Folds up to 12° | Up to 25°, concave outlines allowed |
 |---|---|---|

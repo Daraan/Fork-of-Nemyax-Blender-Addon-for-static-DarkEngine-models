@@ -8,6 +8,11 @@ Then every model of bench/models and tests/models (without big_*), as it is, tri
 each quad cut into 4 (flat and smooth light normals): the merged model has the same area per material, the tree built from it
 passes the core's self-check, no polygon is over the corner limit, the choice between the tree with
 and without merging is never the worse one, and "Undo BSP cuts" brings the merged faces back.
+
+Level "folded" (merge_faces.Fold): a roof of two faces at several angles; the place in a node's
+list; solids and the repo models, where the folded file taken as triangles must be the plain file
+and tools/order_check (if built) must give both the same verdict; a sphere that fits the polygon
+limit only folded.
 """
 
 import copy
@@ -15,15 +20,22 @@ import glob
 import json
 import math
 import os
+import re
+import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
-sys.path[:0] = [os.path.join(REPO, "addon", "dark_bin"), os.path.join(REPO, "core", "python")]
+sys.path[:0] = [os.path.join(REPO, "addon", "dark_bin"), os.path.join(REPO, "core", "python"),
+                os.path.join(REPO, "tools", "order_check")]
+sys.path.append(os.path.join(REPO, "tools", "nonplanar"))  # last: it has a merge.py of its own
+import bin2json  # noqa: E402
 import binreader  # noqa: E402
 import bsp_adapter  # noqa: E402
 import darkbsp  # noqa: E402
 import merge_faces  # noqa: E402
+import solids  # noqa: E402
 import testmodel  # noqa: E402
 import unsplit  # noqa: E402
 import writer  # noqa: E402
@@ -341,7 +353,7 @@ def test_models():
             check(a.keys() == b.keys() and all(abs(a[k] - b[k]) <= 1e-6 * abs(a[k]) for k in a),
                   f"{where}: area per material kept")
             plain = bsp_adapter.fit(ir, *args)
-            (m_ir, cand, used), line = merge_faces.better(ir, plain, args, "FLAT")
+            (m_ir, cand, used), line = merge_faces.better(ir, plain, args)
             check(merge_faces.key(cand) <= merge_faces.key(plain), f"{where}: the choice is never worse")
             check(bool(used) == (cand is not plain) and line.startswith("merge"), f"{where}: {line}")
             total["faces"] += sum(map(len, src))
@@ -384,21 +396,243 @@ def test_cube():
     whole = bsp_adapter.fit(shaded(copy.deepcopy(ir)), None, "greedy", 0.0)
     tri, ir = shaded(triangulated(copy.deepcopy(ir))), shaded(ir)
     args = (None, "greedy", 0.0)
-    (_, cand, used), line = merge_faces.better(tri, bsp_adapter.fit(tri, *args), args, "FLAT")
+    (_, cand, used), line = merge_faces.better(tri, bsp_adapter.fit(tri, *args), args)
     check(used and len(cand[2]) < len(bsp_adapter.fit(tri, *args)[2]), f"triangulated cube: {line}")
     a, b = binreader.summary(binreader.read_bin(cand[2])), binreader.summary(binreader.read_bin(whole[2]))
     check((a["polygons"], a["polygon_bytes"]) == (b["polygons"], b["polygon_bytes"]) == (6, 222),
           f"triangulated cube with merging has the cube's 6 quads ({a['polygons']}, {a['polygon_bytes']})")
     check(line == "merge (flat): 12 faces with 36 corners into 6 with 24", line)
-    (_, cand, used), line = merge_faces.better(ir, whole, args, "FLAT")
+    (_, cand, used), line = merge_faces.better(ir, whole, args)
     check(cand is whole and not used and "nothing" in line, f"cube: {line}")
+
+
+# --- level "folded" ----------------------------------------------------------------------------
+
+ARGS = (None, "greedy", 0.0)
+ORDER_CHECK = os.path.join(REPO, "tools", "order_check", "target", "release",
+                           "order_check" + (".exe" if os.name == "nt" else ""))
+
+
+def roof(angle, **kw):
+    """Two quads that meet at a ridge along y; each is turned `angle` degrees from flat."""
+    h = math.tan(math.radians(angle))
+    verts = [(-1, 0, 0), (0, 0, h), (0, 1, h), (-1, 1, 0), (1, 0, 0), (1, 1, 0)]
+    return model(verts, [[0, 1, 2, 3], [1, 4, 5, 2]], **kw)
+
+
+def read(data):
+    m = binreader.read_bin(data)
+    return m, [[tuple(m["vertices"][v]) for v in p["verts"]] for p in m["polygons"]]
+
+
+def off_plane(m, p):
+    n = m["normals"][p["norm"]]
+    return max(abs(sum(a * b for a, b in zip(n, m["vertices"][v])) + p["d"]) for v in p["verts"])
+
+
+def tri_area(a, b, c):
+    e, g = [b[k] - a[k] for k in range(3)], [c[k] - a[k] for k in range(3)]
+    x = (e[1] * g[2] - e[2] * g[1], e[2] * g[0] - e[0] * g[2], e[0] * g[1] - e[1] * g[0])
+    return math.sqrt(sum(c * c for c in x)) / 2
+
+
+def as_parts(where, plain, folded, eps):
+    """Every folded polygon of the file, drawn as triangles from its first stored corner, is
+    exactly faces of the file without folding: each triangle lies in one of them, and they fill
+    it. All other polygons are in both files. Returns the number of folded polygons."""
+    m0, p0 = read(plain)
+    m1, p1 = read(folded)
+    left = {}
+    for pts in p0:
+        left.setdefault(frozenset(pts), []).append(pts)
+    count = 0
+    filled = {}
+    for p, pts in zip(m1["polygons"], p1):
+        same = left.get(frozenset(pts))
+        if same:
+            same.pop()
+            continue
+        count += 1
+        for b, c in zip(pts[1:], pts[2:]):
+            home = [k for k in left if left[k] and {pts[0], b, c} <= k]
+            if len(home) != 1:
+                check(False, f"{where}: a triangle of a folded polygon lies in {len(home)} faces of the plain file")
+                return count
+            filled[home[0]] = filled.get(home[0], 0.0) + tri_area(pts[0], b, c)
+    for k, got in filled.items():
+        pts = left[k].pop()
+        want = sum(tri_area(pts[0], b, c) for b, c in zip(pts[1:], pts[2:]))
+        check(abs(got - want) <= 1e-6 * want + eps * eps, f"{where}: a part is filled {got} of {want}")
+    check(not any(left.values()), f"{where}: {sum(map(len, left.values()))} faces of the plain file are in no polygon")
+    return count
+
+
+def per_triangle(data, eps):
+    """order_check model of a file with every polygon that is off its plane replaced, in its
+    place in the lists, by its triangles from the first stored corner."""
+    m = binreader.read_bin(data)
+    j = bin2json.convert(data)
+    V, into = j["vertices"], {}
+    for k, p in enumerate(m["polygons"]):
+        if off_plane(m, p) <= eps:
+            continue
+        v, stored = p["verts"], m["normals"][p["norm"]]
+        into[k] = []
+        for b, c in zip(v[1:], v[2:]):
+            e, g = [V[b][i] - V[v[0]][i] for i in range(3)], [V[c][i] - V[v[0]][i] for i in range(3)]
+            n = [e[1] * g[2] - e[2] * g[1], e[2] * g[0] - e[0] * g[2], e[0] * g[1] - e[1] * g[0]]
+            size = math.sqrt(sum(x * x for x in n)) * (1 if sum(x * y for x, y in zip(n, stored)) > 0 else -1)
+            n = [x / size for x in n]
+            d = -sum(x * y for x, y in zip(n, V[v[0]])) * j["poly_d_sign"]
+            tri = {"verts": [v[0], b, c], "plane": [*n, d], "translucent": True}
+            if into[k]:
+                into[k].append(len(j["polygons"]))
+                j["polygons"].append(tri)
+            else:  # the first triangle takes the polygon's number: none may be left in no list
+                into[k].append(k)
+                j["polygons"][k] = tri
+    for n in j["nodes"]:
+        if "list" in n:
+            n["before"] = sum(len(into.get(k, [k])) for k in n["list"][:n["before"]])
+            n["list"] = [t for k in n["list"] for t in into.get(k, [k])]
+    return j
+
+
+def verdict(j):
+    """order_check's summary of a model: {hard, structure, across subobjects}."""
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "model.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(j, f)
+        p = subprocess.run([ORDER_CHECK, path], capture_output=True, text=True)
+    line = next((ln for ln in p.stdout.splitlines() if " : hard " in ln), "")
+    return dict(re.findall(r"(hard|structure|across subobjects) (\d+)", line)) or p.stdout[-200:]
+
+
+def test_fold_pair():
+    for name, ir, angle, want in (
+            ("10 degrees", roof(10), 12, 1), ("20 degrees", roof(20), 12, 2), ("20, limit 25", roof(20), 25, 1),
+            ("two materials", roof(10, mats=[0, 1], materials=2), 12, 2),
+            ("UV seam", roof(10, uv=[[[0, 0], [1, 0], [1, 1], [0, 1]]] * 2), 12, 2)):
+        ir = writer.double_sided(ir)[0]
+        plain = bsp_adapter.fit(ir, *ARGS)
+        fold = merge_faces.Fold(angle)
+        cand = bsp_adapter.fit(ir, *ARGS, fold=fold)
+        m, pts = read(cand[2])
+        check(len(pts) == want and cand[1]["ok"], f"roof, {name}: {len(pts)} polygons, expected {want}")
+        check(cand[1]["counts"].get("polys_written") == want and cand[1]["fold"].startswith("fold ("), cand[1].get("fold"))
+        if want == 2:
+            check(cand[2] == plain[2] and "nothing to fold" in cand[1]["fold"], f"roof, {name}: the file is the plain one")
+        else:
+            check(len(pts[0]) == 6 and pts[0][0][0] == 0.0, f"roof, {name}: 6 corners, a ridge corner stored first")
+            check(as_parts(f"roof, {name}", plain[2], cand[2], 1e-5) == 1 and "2 faces into 1" in cand[1]["fold"],
+                  cand[1]["fold"])
+    flat = roof(10)
+    for p in polys(flat):
+        p["ln"] = [list(p["normal"])] * 4
+    check(len(read(bsp_adapter.fit(flat, *ARGS, fold=merge_faces.Fold())[2])[1]) == 2,
+          "roof with flat shading: the light normals differ at the ridge, no fold")
+
+
+def test_fold_order_rule():
+    """Faces A and B of a roof and a card C under B, which B can hide. In the list A, C, B the
+    fold would draw B before C: refused. In A, B, C nothing passes C."""
+    ir = roof(10)
+    sub = ir["subobjects"][0]
+    sub["vertices"] += [[0.5, 0.2, -1.0], [0.5, 0.8, -1.0], [0.5, 0.8, -0.3], [0.5, 0.2, -0.3]]
+    sub["normals"] += [[1.0, 0.0, 0.0]] * 4
+    sub["polygons"].insert(1, {"v": [6, 7, 8, 9], "mat": 0, "uv": [[0, 0], [1, 0], [1, 1], [0, 1]],
+                               "normal": [1.0, 0.0, 0.0]})
+    for p in sub["polygons"]:
+        p["ln"] = [sub["normals"][v] for v in p["v"]]
+    for order, want in (([0, 1, 2], [0, 1, 2]), ([0, 2, 1], [0, 1]), ([1, 0, 2], [1, 0]), ([2, 1, 0], [2, 1, 0])):
+        res = {"node_type": [4, 0], "node_a": [0, 0], "node_list_start": [0, 0, 3], "node_list": order,
+               "node_before": [0, 0], "node_offset": [0, 3], "poly_offset": [0, 37, 74]}
+        out, new = merge_faces.Fold()(ir, res)
+        check(new["node_list"] == want, f"list {order}: {new['node_list']}, expected {want}")
+        if len(want) == 2:
+            check([len(p["v"]) for p in polys(out)] == [6, 4] and new["poly_offset"] == [0, 49]
+                  and new["node_offset"] == [0, 3] and new["node_list_start"] == [0, 0, 2],
+                  f"list {order}: polygons and offsets follow")
+    res = {"node_type": [4, 1, 0, 0], "node_a": [0, 2, 0, 0], "node_list_start": [0, 0, 3, 3, 3], "node_list": [0, 1, 2],
+           "node_before": [1, 1, 0, 0], "node_offset": [0, 3, 40, 59], "poly_offset": [0, 37, 74]}
+    ir2 = copy.deepcopy(ir)
+    del ir2["subobjects"][0]["polygons"][1]
+    ir2["subobjects"][0]["polygons"].insert(0, polys(ir)[1])  # card, roof, roof
+    out, new = merge_faces.Fold()(ir2, dict(res, node_list=[1, 0, 2]))
+    check(new["node_list"] == [1, 0, 2], "a face before and a face after the children of a node stay apart")
+    out, new = merge_faces.Fold()(ir2, dict(res, node_list=[0, 1, 2]))
+    check(new["node_list"] == [0, 1] and new["node_before"][1] == 1 and new["node_offset"] == [0, 3, 38, 57],
+          f"two faces after the children fold: {new['node_list']}, {new['node_offset']}")
+
+
+def solid(make):
+    one = [[float(i == j) for j in range(4)] for i in range(4)]
+    return testmodel.to_ir({
+        "materials": [{"name": "m", "transparent": False, "alpha": 1.0}],
+        "subobjects": [dict(make(), parent=None, matrix=one, motion={"type": "none", "min": 0.0, "max": 0.0},
+                            vhots=[])]})
+
+
+def test_fold_models():
+    """Solids and the repo models, smooth light normals. The folded file, taken as triangles, is
+    the plain file; the checker gives both the same verdict."""
+    items = [(m.func.__name__, solid(m)) for m in solids.ALL] + [(n, writer.double_sided(ir)[0]) for n, ir in models()]
+    total, saved = 0, {}
+    for name, ir in items:
+        for s in ir["subobjects"]:
+            for p in s["polygons"]:
+                p["normal"] = [f32(c) for c in p["normal"]]
+        plain = bsp_adapter.fit(ir, *ARGS)
+        cand = bsp_adapter.fit(ir, *ARGS, fold=merge_faces.Fold())
+        check(plain[2] and cand[2] and len(cand[4]) <= len(plain[4]), f"{name}: written")
+        m, pts = read(cand[2])
+        eps = 1e-5 * max(math.dist(a, b) for p in pts for a in p for b in pts[0])
+        count = as_parts(name, plain[2], cand[2], eps)
+        total += count
+        a, b = binreader.summary(binreader.read_bin(plain[2])), binreader.summary(m)
+        saved[name] = round(100 * (1 - b["polygon_bytes"] / a["polygon_bytes"]))
+        check(max(map(len, pts)) <= merge_faces.MAX_CORNERS or not count, f"{name}: corner limit")
+        check((count == 0) == (cand[2] == plain[2]) and len(cand[2]) <= len(plain[2])
+              and b["node_bytes"] <= a["node_bytes"], f"{name}: never larger, and the same file if nothing folds")
+        check(cand[1]["counts"]["polys_written"] == len(pts), f"{name}: faces counted from the file")
+        if count and os.path.exists(ORDER_CHECK):
+            v0, v1 = verdict(bin2json.convert(plain[2])), verdict(per_triangle(cand[2], eps))
+            check(v0 == v1 and isinstance(v1, dict), f"{name}: order_check, plain {v0}, folded as triangles {v1}")
+        if count:  # the importer's undo must cope with folded polygons
+            back, stats = unsplit.undo_cuts(m)
+            check(stats["after"] <= stats["before"], f"{name}: Undo BSP cuts on the folded file {stats}")
+    print(f"folded polygons {total}; polygon bytes saved in %: {saved}")
+    if not os.path.exists(ORDER_CHECK):
+        print("SKIP order_check not built (cargo build --release in tools/order_check)")
+    # the rock gains least: its tree has cuts, and only faces in one list can fold
+    check(all(saved[k] >= 15 for k in ("cylinder", "barrel", "uv_sphere")) and saved["rock"] >= 5, "round solids fold")
+    check(saved["cube_opaque"] == 0 and saved["beveled_box"] == 0, "boxes do not fold")
+
+
+def test_fold_rescue():
+    """A sphere too big for the polygon limit as it is. Folded, it fits, in the exact order."""
+    ir = solid(lambda: solids.uv_sphere(48, 40))
+    plain = bsp_adapter.fit(ir, *ARGS)
+    check(plain[2] is None and bsp_adapter.size_failed(plain[1]), f"big sphere: too big ({plain[1]['budgets']})")
+    cand = bsp_adapter.fit(ir, *ARGS, fold=merge_faces.Fold())
+    check(cand[2] is not None and cand[1]["ok"] and not cand[1]["errors"] and cand[4] == [],
+          f"big sphere, folded: written without a relaxed step ({cand[1].get('fold')})")
+    if cand[2]:
+        s = binreader.summary(binreader.read_bin(cand[2]))
+        check(s["polygon_bytes"] <= 65535 and merge_faces.key(cand) < merge_faces.key(plain),
+              f"big sphere, folded: {s['polygon_bytes']} polygon bytes")
+    args = (None, "greedy", 0.0)
+    (_, best, _), line = merge_faces.better(ir, cand, args, merge_faces.Fold())
+    check(best is cand and line == "merge (flat): nothing to merge", line)
 
 
 if darkbsp.BACKEND != "native":
     print("FAIL test_merge needs the native darkbsp: bash core/build_wheel.sh")
     sys.exit(1)
 for test in (test_pair, test_refused, test_light_rules, test_outlines, test_corner_limit, test_double_sided,
-             test_passes_through, test_report_ids, test_choice, test_models, test_cube):
+             test_passes_through, test_report_ids, test_choice, test_models, test_cube,
+             test_fold_pair, test_fold_order_rule, test_fold_models, test_fold_rescue):
     test()
 print(f"test_merge: {len(failures)} failed")
 sys.exit(bool(failures))

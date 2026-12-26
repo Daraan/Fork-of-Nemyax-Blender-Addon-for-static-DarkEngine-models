@@ -153,19 +153,24 @@ def build(ir, mode=None, strategy="auto", time_budget_s=5.0, preset="H0",
     return out, report
 
 
-def fit(ir, *args, built=None):
+def fit(ir, *args, built=None, fold=None):
     """build(), encode, and while the result is over a size limit, again with the next relaxed
     step. built: (result, report) of a build already made with these arguments.
+    fold: merge_faces.Fold, applied to every tree before it is written. Sizes count after it,
+    so a tree the core calls too big is written if it fits once folded.
     Returns (result, report, .bin bytes or None, writer / encode error or None, steps tried)."""
     res, report = built or build(ir, *args)
     tried = []  # relaxed steps run because the tree was over a size limit
     while True:
         bin_bytes = err = None
-        if report.get("ok"):
+        if report.get("ok") or fold and report.get("built") and size_failed(report):
             try:
-                bin_bytes = bsp_encode.encode(ir, res)
+                bin_bytes = bsp_encode.encode(ir, res, fold)
             except (writer.BinLimitError, bsp_encode.EncodeError) as e:
                 err = e
+            if bin_bytes and fold:
+                report.update(ok=True, errors=[], fold=fold.line)  # only size errors were there
+                report["counts"]["polys_written"] = fold.faces
         # only the chunk budgets: other overflows (over 255 materials, vhots or subobjects) do
         # not shrink with fewer cuts
         too_big = size_failed(report) or isinstance(err, writer.BudgetError)
@@ -234,8 +239,9 @@ def report_lines(report, summary=None):
                  + f", tree depth: {c.get('depth_max', summary['tree_depth'] if summary else '?')}")
     if c.get("max_off_plane"):
         lines.append(f"largest face warp (off-plane distance): {c['max_off_plane']:.4g}")
-    if report.get("merge"):  # merge_faces.better
-        lines.append(report["merge"])
+    for key in ("merge", "fold"):  # merge_faces
+        if report.get(key):
+            lines.append(report[key])
     if report and not report.get("built", True):
         lines.append("not built: fix the errors below")
     if "wall_ms" in report:

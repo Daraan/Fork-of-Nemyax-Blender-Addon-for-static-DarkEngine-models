@@ -23,6 +23,13 @@ Vertices are matched by position, as the writer does. Vertices that no face uses
 taken out of the vertex list; nothing else in it changes.
 
 better() builds the tree for the merged model too and keeps the better of the two.
+
+Level "folded" does the same and then, after the tree is built, merges faces of one node's list
+into folded polygons (Fold). A folded polygon is a fan: all its parts touch one corner, the
+apex, which is stored first. Drawn as triangles from the first stored corner it is exactly its
+parts. NOT CONFIRMED for NewDark: that it draws a polygon so, and that it culls each triangle
+and not the whole polygon by the stored plane. View.exe showed gaps there
+(docs/research/nonplanar-view.md).
 """
 
 import heapq
@@ -31,9 +38,11 @@ from struct import pack
 
 try:
     from . import bsp_adapter, writer
+    from .bsp_encode import NODE_HEAD
 except ImportError:  # plain-Python tests import the module directly
     import bsp_adapter
     import writer
+    from bsp_encode import NODE_HEAD
 
 # View.exe crashes above 32 corners after clipping; 27 written corners is the calculated safe
 # number (docs/dev/nonplanar.md). NewDark's limit is not known.
@@ -44,7 +53,8 @@ MAX_CORNERS = 27
 CUT_ROOM = 3
 UV_FIT = 1e-4   # largest distance of a corner's UV from the linear map
 LN_FIT = 2e-3   # the same for light normals: half a step of the packed value
-LEVELS = ("OFF", "FLAT")
+LEVELS = ("OFF", "FLAT", "FOLDED")
+FOLD_ANGLE = 12.0  # degrees a part may turn away from the normal of its folded polygon
 
 
 def _sub(a, b):
@@ -100,8 +110,9 @@ class _Sub:
         # of 4 float32 steps. Faces further apart are a fold, however small: merged they would
         # get the slack of a warped face in the tree's order.
         radius = 0.5 * math.dist(*([f(v[k] for v in used) for k in range(3)] for f in (min, max))) if used else 0.0
-        self.eps = max(1e-6 * radius, 4.8e-7 * max((abs(c) for v in used for c in v), default=0.0))
-        self.regions, self.fixed = {}, set()  # fixed: positions of faces that pass through
+        floor = 4.8e-7 * max((abs(c) for v in used for c in v), default=0.0)
+        self.eps, self.width = max(1e-6 * radius, floor), max(1e-5 * radius, floor)  # width: the core's
+        self.regions, self.fixed, self.on = {}, set(), {}  # fixed: positions of faces that pass through
         for i, p in enumerate(sub["polygons"]):
             loop = [pid[v] for v in p["v"]]
             n = p["normal"]
@@ -223,7 +234,7 @@ class _Sub:
                 users.setdefault(q, []).append(i)
         plain = {i: all(_linear([(self.pos[q], a[k]) for q, a in r["seen"].items()], r["n"], tol)
                         for k, tol in ((0, UV_FIT), (1, LN_FIT))) for i, r in regs.items()}
-        on, count = {}, 0  # on[region, a, b]: positions removed from its edge a -> b
+        on, count = self.on, 0  # on[{a, b}]: positions removed from the edge a - b, in any round
         for q, us in users.items():
             if q in self.fixed or not all(plain[i] for i in us):
                 continue
@@ -232,10 +243,10 @@ class _Sub:
                 loop = regs[i]["loop"]
                 k = loop.index(q)
                 a, b = loop[k - 1], loop[(k + 1) % len(loop)]
-                gone = on.get((i, a, q), []) + [q] + on.get((i, q, b), [])
+                gone = on.get(frozenset((a, q)), []) + [q] + on.get(frozenset((q, b)), [])
                 if len(loop) <= 3 or not all(self._on_edge(a, b, g) for g in gone):
                     break
-                new[i, a, b] = gone
+                new[frozenset((a, b))] = gone
             else:
                 on.update(new)
                 count += 1
@@ -287,6 +298,162 @@ def flat(ir, max_corners=MAX_CORNERS - CUT_ROOM, light="fit"):
     return (dict(ir, subobjects=subs) if merged else ir), sources
 
 
+def _newell(pts):
+    n = [0.0, 0.0, 0.0]
+    for (x1, y1, z1), (x2, y2, z2) in zip(pts, pts[1:] + pts[:1]):
+        n[0] += (y1 - y2) * (z1 + z2)
+        n[1] += (z1 - z2) * (x1 + x2)
+        n[2] += (x1 - x2) * (y1 + y2)
+    size = math.sqrt(_dot(n, n))
+    return [c / size for c in n] if size > 1e-300 else None
+
+
+def _hides(a, na, b, nb, eps):
+    """Flat face a can hide flat face b (docs/design/core.md 5.1): b reaches behind a's plane
+    and a reaches in front of b's."""
+    return (any(_dot(na, _sub(p, a[0])) < -eps for p in b)
+            and any(_dot(nb, _sub(p, b[0])) > eps for p in a))
+
+
+class Fold:
+    """Level "folded", for bsp_encode.encode(ir, res, fold): merge faces after the tree.
+
+    Faces become one folded polygon if
+    - they stand in the same list of one node, before or after its children. The polygon takes
+      the place of the first of them. A face that moves forward in the list may pass another
+      face only if neither can hide the other; a warped or folded face in between stops it;
+    - each is flat, all touch one corner (the apex) and follow each other around it;
+    - same material, and equal UV and light normal at the corners they share;
+    - no two of them can hide each other: their order inside the polygon is fixed;
+    - the outline is convex seen along the polygon's normal, with at most MAX_CORNERS corners,
+      and no part turns more than max_angle degrees away from that normal.
+    The apex goes last in "v": the writer stores the corners reversed, so it is stored first.
+    After a call: faces (polygons now), line (for the report)."""
+
+    def __init__(self, max_angle=FOLD_ANGLE):
+        self.max_angle, self.faces, self.line = float(max_angle), 0, ""
+
+    def __call__(self, out, res):
+        subs = out["subobjects"]
+        base = [0]
+        for s in subs:
+            base.append(base[-1] + len(s["polygons"]))
+        work = [_Sub(s, MAX_CORNERS, "corners") for s in subs]
+        start, lst, before = res["node_list_start"], res["node_list"], res["node_before"]
+        lists, merged, gone, s = [], {}, set(), 0
+        for i, t in enumerate(res["node_type"]):
+            if t == 4:
+                s = res["node_a"][i]
+            ids = lst[start[i]:start[i + 1]]
+            lists.append([self._segment(work[s], base[s], seg, merged, gone)
+                          for seg in (ids[:before[i]], ids[before[i]:])])
+        total = base[-1]
+        self.faces = total - len(gone)
+        self.line = (f"fold ({self.max_angle:g} degrees): {total} faces into {self.faces}" if gone
+                     else f"fold ({self.max_angle:g} degrees): nothing to fold")
+        if not gone:
+            return out, res
+        new, polys = {}, []
+        for k, sub in enumerate(subs):
+            polys.append([])
+            for j, p in enumerate(sub["polygons"]):
+                q = base[k] + j
+                if q not in gone:
+                    new[q] = len(new)
+                    polys[-1].append(merged.get(q, p))
+        offsets, pos = [], 0
+        for p in (p for ps in polys for p in ps):
+            offsets.append(pos)
+            pos += 13 + 6 * len(p["v"])
+        node_start, node_list, node_before, node_offset, pos = [0], [], [], [], 0
+        for t, (first, second) in zip(res["node_type"], lists):
+            node_list += [new[q] for q in first + second]
+            node_start.append(len(node_list))
+            node_before.append(len(first))
+            node_offset.append(pos)
+            pos += NODE_HEAD[t] + (2 * len(first + second) if t != 4 else 0)
+        return (dict(out, subobjects=[dict(sub, polygons=ps) for sub, ps in zip(subs, polys)]),
+                dict(res, node_list=node_list, node_list_start=node_start, node_before=node_before,
+                     node_offset=node_offset, poly_offset=offsets))
+
+    def _segment(self, w, base, seg, merged, gone):
+        """Fold inside one list of a node; returns the new list. Largest fans first: for each
+        size from big to small, every corner takes a run of that many faces around it."""
+        regs = w.regions
+        at = {q - base: k for k, q in enumerate(seg)}  # local polygon -> place in the list
+        owner, around = {}, {}
+        for j in at:
+            if j in regs:
+                loop = regs[j]["loop"]
+                for e in zip(loop, loop[1:] + loop[:1]):
+                    owner.setdefault(e, []).append(j)
+                for q in loop:
+                    around.setdefault(q, []).append(j)
+        used, place = set(), {}  # place: list index -> fan standing there
+
+        def run_from(a, j, size):
+            """size faces around a, from j on, each the neighbour across the last one's edge a -> next."""
+            run = [j]
+            while len(run) < size:
+                last = regs[run[-1]]
+                q = last["loop"][(last["loop"].index(a) + 1) % len(last["loop"])]
+                nxt = next((n for n in owner.get((q, a), ()) if n not in used and n not in run
+                            and regs[n]["mat"] == last["mat"] and regs[n]["key"][a] == last["key"][a]
+                            and regs[n]["key"][q] == last["key"][q]), None)
+                if nxt is None:
+                    return None
+                run.append(nxt)
+            return run
+
+        def fan(a, run):
+            loop = [a]
+            for k, j in enumerate(reversed(run)):
+                rl = regs[j]["loop"]
+                turned = rl[rl.index(a):] + rl[:rl.index(a)]
+                loop += turned[1:] if k == 0 else turned[2:]
+            if len(set(loop)) != len(loop) or len(loop) > MAX_CORNERS:
+                return None
+            n = _newell([w.pos[q] for q in loop])
+            if n is None or any(_dot(n, regs[j]["n"]) < math.cos(math.radians(self.max_angle)) for j in run):
+                return None
+            if not w._convex(n, loop):
+                return None
+            flats = [([w.pos[q] for q in regs[j]["loop"]], regs[j]["n"]) for j in run]
+            if any(_hides(*x, *y, w.width) or _hides(*y, *x, w.width) for k, x in enumerate(flats) for y in flats[:k]):
+                return None
+            lo, hi = min(at[j] for j in run), max(at[j] for j in run)
+            for k in range(lo + 1, hi):  # the faces the parts pass on their way to the first place
+                j = seg[k] - base
+                if j in run or j in used and k not in place:
+                    continue
+                if k in place or j not in regs:
+                    return None
+                c = ([w.pos[q] for q in regs[j]["loop"]], regs[j]["n"])
+                if any(_hides(*c, *x, w.width) or _hides(*x, *c, w.width) for x in flats):
+                    return None
+            return loop
+
+        for size in range(max(map(len, around.values()), default=0), 1, -1):
+            for a, ring in around.items():
+                for j in ring:
+                    run = None if j in used else run_from(a, j, size)
+                    loop = run and fan(a, run)
+                    if loop:
+                        used.update(run)
+                        corner = {}
+                        for r in run:
+                            corner.update(regs[r]["corner"])
+                        corners = [corner[q] for q in loop[1:] + loop[:1]]  # apex last
+                        first = min(run)
+                        merged[base + first] = {
+                            "v": [c[0] for c in corners], "mat": regs[first]["mat"],
+                            "uv": [c[1] for c in corners], "ln": [c[2] for c in corners],
+                            "normal": [writer._f32(c) + 0.0 for c in _newell([w.pos[q] for q in loop])]}
+                        gone.update(base + r for r in run if r != first)
+                        place[min(at[r] for r in run)] = base + first
+        return [place.get(k, q) for k, q in enumerate(seg) if k in place or q - base not in used]
+
+
 def to_input_ids(report, sources):
     """Turn the polygon ids of a report on the merged model back into ids of the model before."""
     for kind in ("errors", "warnings"):
@@ -309,23 +476,24 @@ def key(cand):
     smaller file."""
     _, report, data, _, tried = cand
     relaxed = next((w.get("pairs") for w in report.get("warnings", ()) if w.get("code") == "ORDER_RELAXED"), 0)
+    counts = report.get("counts", {})
     return (data is None, len(tried), relaxed if isinstance(relaxed, int) else 0,
             (report.get("self_check") or {}).get("epsilon_band", 0),  # None with strategy "none"
-            report.get("counts", {}).get("polys_out", 0), len(data or b""))
+            counts.get("polys_written", counts.get("polys_out", 0)), len(data or b""))
 
 
-def better(ir, plain, args, level, **kw):
+def better(ir, plain, args, fold=None, **kw):
     """Build the tree for the merged model too and keep the better result. plain:
-    bsp_adapter.fit(ir, *args). Returns ((ir, result of fit, sources or None), report line): the
-    merged IR with its sources if merging won, else the arguments. The line is also in the
-    chosen report ("merge"); polygon ids in a merged report are those of the model before."""
+    bsp_adapter.fit(ir, *args, fold=fold). Returns ((ir, result of fit, sources or None), report
+    line): the merged IR with its sources if merging won, else the arguments. The line is also in
+    the chosen report ("merge"); polygon ids in a merged report are those of the model before."""
     small, sources = flat(ir, **kw)
     corners = [sum(len(p["v"]) for s in m["subobjects"] for p in s["polygons"]) for m in (ir, small)]
     faces = f"{sum(map(len, sources))} faces with {corners[0]} corners into {len(sources)} with {corners[1]}"
     if small is ir:
         choice, line = (ir, plain, None), "nothing to merge"
     else:
-        cand = bsp_adapter.fit(small, *args)
+        cand = bsp_adapter.fit(small, *args, fold=fold)
         over = over_limit(cand[0], sources) if cand[2] else []
         to_input_ids(cand[1], sources)
         if over:
@@ -337,6 +505,6 @@ def better(ir, plain, args, level, **kw):
             why = ("the tree without merging is as good" if cand[2] else
                    "the build fails with the merged faces" + (" too" if plain[2] is None else ""))
             choice, line = (ir, plain, None), f"{faces}, not used: {why}"
-    line = f"merge ({level.lower()}): {line}"
+    line = f"merge (flat): {line}"
     choice[1][1]["merge"] = line
     return choice, line

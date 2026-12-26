@@ -51,8 +51,8 @@ Options of *BSP tree (darkbsp)*. The dialog shows them only for this sort:
 | Planarity tolerance | 0.010 | Allowed warp: distance off the plane / face diameter. 0 is strict |
 | Free split planes | off | Also tries planes that belong to no face, where that avoids a cut |
 | Sweep planes | 0 | More such planes: 1 = 13 fixed directions, 2 = also the face directions (slower) |
-| Merge faces | Off | *Flat* merges faces in one plane where material, UV map and light fit, and removes corners on straight edges. The smaller of the trees with and without merging is written ([details](nonplanar.md)) |
-| Merge faces | Off | *Flat* merges faces in one plane where material, UV map and light fit, and removes corners on straight edges. The smaller of the trees with and without merging is written ([details](nonplanar.md)) |
+| Merge faces | Off | *Flat* merges faces in one plane where material, UV map and light fit, and removes corners on straight edges. The smaller of the trees with and without merging is written. *Folded* also merges faces that meet at a small angle; not checked in the game ([details](nonplanar.md)) |
+| Fold angle | 12° | Only with *Folded*: how far a face may turn away from the folded polygon it becomes part of |
 
 Materials:
 

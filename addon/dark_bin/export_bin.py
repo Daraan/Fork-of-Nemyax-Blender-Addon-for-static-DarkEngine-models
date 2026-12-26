@@ -872,9 +872,12 @@ def _export_tree(file_path, options):
         repaired = {
             "code": "REPAIRED", "polys": [i for i, f in enumerate(face_ids) if f in tri],
             "msg": f"triangulated {len(tri)} non-planar / non-convex face(s) on a temporary copy"}
-    cand = bsp_adapter.fit(ir, *args, built=(res, report))
-    if options.get('bsp_merge', merge_faces.LEVELS[0]) != merge_faces.LEVELS[0]:
-        (ir, cand, _), _ = merge_faces.better(ir, cand, args, options['bsp_merge'])
+    level = options.get('bsp_merge', merge_faces.LEVELS[0])
+    fold = (merge_faces.Fold(options.get('bsp_fold_angle', merge_faces.FOLD_ANGLE))
+            if level == "FOLDED" else None)
+    cand = bsp_adapter.fit(ir, *args, built=(res, report), fold=fold)
+    if level != merge_faces.LEVELS[0]:
+        (ir, cand, _), _ = merge_faces.better(ir, cand, args, fold)
     res, report, bin_bytes, err, tried = cand
     if repaired and repaired not in report.get("warnings", ()):
         report.setdefault("warnings", []).append(repaired)

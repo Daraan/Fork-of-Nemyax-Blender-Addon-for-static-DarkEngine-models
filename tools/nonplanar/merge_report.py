@@ -13,9 +13,9 @@ It calls the add-on's own code (addon/dark_bin/merge_faces.py). Columns:
                  the whole face; equal light normals at the shared corners only
   idle           vertices no face uses after "Flat" (12 bytes each; the export drops them)
 
---tree also builds the tree as the export does (strategy auto, 5 s), without and with merging,
-and prints faces, polygon bytes, node bytes and file bytes of the tree without merging and of
-the one the export would write, and the seconds. It needs the native darkbsp in core/python
+--tree also builds the tree as the export does (strategy auto, 5 s) and prints faces, polygon
+bytes, node bytes and file bytes of what the export would write with "Merge faces" Off, Flat and
+Folded (12 degrees), and the seconds. It needs the native darkbsp in core/python
 (bash core/build_wheel.sh).
 --flat-shading gives every face its own normal as light normal, as the export option Shading:
 Flat does. Without it a model keeps its light normals; test models have one per vertex (smooth).
@@ -105,14 +105,20 @@ def row(name, ir, tree):
         t0 = time.perf_counter()
         plain = bsp_adapter.fit(ir, *ARGS)
         t1 = time.perf_counter()
-        (_, cand, _), line = merge_faces.better(ir, plain, ARGS, "FLAT")
+        (_, cand, _), line = merge_faces.better(ir, plain, ARGS)
         t2 = time.perf_counter()
-        for label, c in (("without", plain), ("written", cand)):
+        fold = merge_faces.Fold()
+        (_, folded, _), _ = merge_faces.better(ir, bsp_adapter.fit(ir, *ARGS, fold=fold), ARGS, fold)
+        t3 = time.perf_counter()
+        for label, c in (("without", plain), ("flat", cand), ("folded", folded)):
+            s = binreader.summary(binreader.read_bin(c[2])) if c[2] else {}
             b = c[1].get("budgets", {})
-            print(f"    tree {label}: faces {c[1].get('counts', {}).get('polys_out', '?'):>5}, polygon bytes"
-                  f" {b.get('pgon_bytes', '?'):>6}, node bytes {b.get('node_bytes', '?'):>6}, file"
+            print(f"    tree {label:<7}: faces {s.get('polygons', c[1].get('counts', {}).get('polys_out', '?')):>5},"
+                  f" polygon bytes {s.get('polygon_bytes', b.get('pgon_bytes', '?')):>6}, node bytes"
+                  f" {s.get('node_bytes', b.get('node_bytes', '?')):>6}, file"
                   f" {len(c[2]) if c[2] else 'not written':>7}, relaxed steps {len(c[4])}")
-        print(f"    {line}; build {t1 - t0:.2f} s, merging and second build {t2 - t1:.2f} s")
+        print(f"    {line}; {folded[1].get('fold', 'fold: no tree')}")
+        print(f"    seconds: build {t1 - t0:.2f}, flat with its second build {t2 - t1:.2f}, folded with both builds {t3 - t2:.2f}")
 
 
 def models():

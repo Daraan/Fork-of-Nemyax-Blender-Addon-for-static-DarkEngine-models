@@ -106,6 +106,8 @@ Blender fixtures in structure but not byte for byte (`tests/test_json_models.py`
 `merge_faces.flat(ir)` (`merge_faces.py`, export option *Merge faces*, only with the BSP tree) runs later, after the repair of
 bad faces: flat neighbours of one material become one polygon with `ln`, corners on straight edges go, and vertices
 no polygon uses any more are removed from `vertices` and `normals`. Rules: `docs/dev/nonplanar.md`.
+`merge_faces.Fold` (level *Folded*) changes the polygons after `bsp_encode.apply_result`: a folded polygon has a new
+`normal`, no `d`, and its apex last in `v`, because the writer stores the corners reversed.
 
 Polygon order is the draw order inside a subobject's node (main writes one raw, call or split
 node per subobject; see `docs/research/format.md` §2.7). The writer never reorders.
