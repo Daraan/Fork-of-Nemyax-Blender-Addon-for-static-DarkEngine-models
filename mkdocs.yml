@@ -1,0 +1,80 @@
+# Documentation site. Preview: see tools/docs_site/README.md
+site_name: Dark Engine Static Model
+site_description: Blender add-on that imports and exports Thief / DromEd object models (.bin)
+site_url: !ENV [SITE_URL, ""]
+repo_url: !ENV [REPO_URL, ""]
+edit_uri: ""
+docs_dir: docs
+strict: true
+
+theme:
+  name: material
+  font: false  # no requests to Google Fonts from the published site
+  features:
+    - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - content.code.copy
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle: {icon: material/weather-night, name: Dark mode}
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle: {icon: material/weather-sunny, name: Light mode}
+
+nav:
+  - Home: index.md
+  - User guide:
+      - guide/README.md
+      - Material files: guide/materials.md
+  - Developers:
+      - dev/README.md
+      - dev/addon.md
+      - dev/bsp-core.md
+      - dev/build-and-test.md
+      - dev/tools.md
+      - dev/results.md
+      - dev/shading.md
+      - dev/nonplanar.md
+      - dev/material-files.md
+      - dev/viewer.md
+      - dev/docs-media.md
+  - Design and research:
+      - Core design: design/core.md
+      - format_structs.md
+      - model_ir.md
+      - research/format.md
+      - research/algorithms.md
+      - research/nonplanar.md
+      - research/nonplanar-view.md
+      - research/viewer.md
+      - research/newdark-hwtl.md
+
+exclude_docs: |
+  /STATUS.md
+  /PLAN.md
+  /plans/
+
+markdown_extensions:
+  - tables
+  - sane_lists  # keeps the number of a list that goes on after a picture
+  - admonition
+  - toc:
+      permalink: true
+      # same anchors as GitHub, so the in-page links work in both places
+      slugify: !!python/object/apply:pymdownx.slugs.slugify {kwds: {case: lower}}
+  - pymdownx.superfences
+  - pymdownx.magiclink
+  - pymdownx.tilde
+
+hooks:
+  - tools/docs_site/hooks.py
+
+validation:
+  nav:
+    omitted_files: warn
+  links:
+    anchors: warn
+    absolute_links: warn
+    unrecognized_links: warn

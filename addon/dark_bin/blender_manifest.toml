@@ -9,7 +9,7 @@ type = "add-on"
 
 blender_version_min = "4.5.0"
 
-# Placeholder; the license decision is open (docs/STATUS.md).
+# Based on nemyax's Public Domain exporter; see NOTICE in the repository.
 license = ["SPDX:GPL-3.0-or-later"]
 
 [permissions]
