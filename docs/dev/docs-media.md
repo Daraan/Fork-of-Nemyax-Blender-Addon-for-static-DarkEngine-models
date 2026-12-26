@@ -61,7 +61,8 @@ These commands open a Blender window, for half a minute up to two. Before you st
 2. Use a fresh, empty profile and `TEMP` folder for every run, as `capture` below does. Blender saves its settings and a
    session recovery file on exit.
 3. Save the `.blend` in a neutral folder. The file browser shows that path.
-4. Delete `my_vase.bin` and `plant.bin` of an earlier run.
+4. Delete `my_vase.bin` and `plant.bin` of an earlier run, also between `usage` and `cuts` or `shading`: those two take
+   the first `.bin` in the folder.
 5. Run at most two at once. On a busy PC they need several minutes, or stop at the time limit.
 
 ```bash
@@ -96,7 +97,7 @@ Then save an empty scene as `$DEMO/empty/empty.blend`, as `my_vase.blend` beside
 | `mtl_alpha` | `chest.blend` | 800 | `mtl_alpha.png` = 00: 883 432 386 212 |
 | `mtl_import` | `my_scene.blend` | 800 | `mtl_import.png` = 05: 250 90 1000 610; `mtl_import_oak.png` = 06: 300 110 680 615; `mtl_import_rune.png` = 07: 290 125 700 585 |
 | `export` | `plant.blend` | 880 | developer guide: `ui_export.mp4`; `ui_export_dialog.png` = 05: 0 80 1280 770 |
-| `report` | `empty.blend` | 800 | `ui_report_doors.png` = 00: 240 95 1010 600 |
+| `report` | `empty.blend` | 800 | `ui_report_doors.png` = 00: 240 95 1010 620 |
 | `error` | `empty.blend` | 800 | `ui_error.png` = 00: 200 95 1050 525 |
 | `relaxed` | `empty.blend` | 880 | `ui_relaxed.png` = 00: 240 95 1010 755 |
 
