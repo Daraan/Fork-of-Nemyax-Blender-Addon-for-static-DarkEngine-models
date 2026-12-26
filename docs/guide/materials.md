@@ -17,7 +17,7 @@ of the dialog.*
 
 Contents: [Quick start](#quick-start) · [What to set in Blender](#what-to-set-in-blender) ·
 [The export options](#the-export-options) · [Holes and see-through textures](#holes-and-see-through-textures) ·
-[Files already there](#files-already-there) · [Names](#names) · [In the game](#in-the-game) ·
+[Files already there](#files-already-there) · [Import them again](#import-them-again) · [Names](#names) · [In the game](#in-the-game) ·
 [Change a file by hand](#change-a-file-by-hand) · [If something is wrong](#if-something-is-wrong)
 
 ## Quick start
@@ -125,7 +125,7 @@ The export never replaces a file that you changed.
 |---|---|
 | None | It is written |
 | Ours, and nobody changed it | It is replaced. The report says so if it came from another material |
-| Changed by hand, not made by this add-on, or copied from another texture | The window *Write material files?* asks: **Keep** or **Overwrite with backup** |
+| Changed by hand, not made by this add-on, copied from another texture, or an [imported map](#import-them-again) | The window *Write material files?* asks: **Keep** or **Overwrite with backup** |
 
 ![The question before a changed file is replaced](media/mtl_question.png)
 
@@ -138,6 +138,28 @@ The export never replaces a file that you changed.
 - With more than 8 such files there is one choice for all of them.
 - The window also comes up if two materials [share a texture](#names) but need different files.
 - An `oak_n.dds` counts as the same map as our `oak_n.png`, because the game would take the `.dds`.
+
+## Import them again
+
+*File > Import > Dark Engine Static Model (.bin)* also reads the `.mtl` files and maps in `txt16` and `txt` beside the model, ours
+and those of others. The option *Material files (.mtl)* switches that off. No file is changed.
+
+- You get the maps on the *Principled BSDF*, and *Alpha in .mtl*. The import report names every file and what was not used.
+- Lines that Blender cannot show, such as `uv_clamp` or a height, stay in the material property `dark_mtl_lines`. The next
+  export writes them again.
+- An export copies imported maps unchanged, also with *Bake*. Into their own folder it writes only the `.mtl`.
+- If you change a picture or node of an imported material, export to **another folder**. In the folder of the maps the export
+  refuses to replace a map that a material still shows. If no material shows it any more, the window
+  [*Write material files?*](#files-already-there) asks. A map with the same pixels is never touched.
+- You imported your own export only to look at it? Delete the objects, then save and open the `.blend`. Until then Blender keeps
+  their materials, and the export refuses to replace their maps. To end the questions about these maps, delete their images
+  (*Outliner > Blender File > Images*).
+- The `.bin` has its own glow. If it differs from the map's, the material property `ILLUM` keeps it: change `ILLUM` for the
+  `.bin` and *Emission Strength* for the `.mtl`. If you link your own nodes to *Emission Color*, *Emission Strength* counts for both.
+- Keep the maps where they are. Blender only links them, as every picture that is not packed.
+- The nodes and pictures you once made the maps from do not come back. Keep your `.blend`.
+- "It does not say which way green points": the file is not from this add-on. If bumps look like dents, set *Convention* of the
+  *Normal Map* node to *DirectX* (Blender 5).
 
 ## Names
 
@@ -206,10 +228,16 @@ it replaces it.
 | The report or window says | What helps |
 |---|---|
 | "... left out: not linked straight to an image. Set Maps to Bake to include it" | Set *Maps* to *Bake* |
+| After an import: "1 map not found (...)" | Copy that map into `txt16` or `txt` beside the `.bin` and import again |
+| After an import: "Not everything of ... was loaded" | The report has a line for each part, with the reason: a broken or too large file, or a map in another folder |
 | "... should have Color Space Non-Color" | Set it in the *Image Texture* node |
 | "no .mtl: Alpha in .mtl is Auto, and Maps: No maps writes only that setting" | Nothing is wrong. Set *Alpha in .mtl*, or choose other *Maps* |
 | "No maps: set Alpha in .mtl on a material (Material > Dark BIN)" | The same for all materials: nothing was written |
 | "... source image ... is the file that the normal map would replace" | Move that picture out of `txt16`, or give it another name. It can belong to another material |
+| "imported map, maybe the only copy" | *Keep* it, or *Overwrite with backup* if you want the new map. If the pixels are the same, nothing is replaced either way |
+| "its picture ... cannot be read" | The file was moved or deleted. Put it back, or choose it again in the *Image Texture* node |
+| "this export would leave out its shader map ..." | The `.mtl` in the folder has more than your material, for example because a map was missing at the import. *Keep* it, or find the map and import again |
+| "Emission Color left out: Emission Strength is 0" | Raise *Emission Strength* if it should glow |
 | "... is used as it is, but the file is missing or older than the image in Blender" | Save the image in Blender |
 | "... has alpha. The glow ignores it" | Fine if the glow should ignore it. Else use *Bake* |
 | "the material was changed since the list was made" | Export again |

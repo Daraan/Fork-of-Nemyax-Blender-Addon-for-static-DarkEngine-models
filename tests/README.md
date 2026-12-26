@@ -32,6 +32,8 @@ python addon/dark_bin/binreader.py --roundtrip tests/fixtures/subobjects.vgs.bin
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/blender/test_light.py
 # material files (.mtl) and maps: text, names, what is kept, packed bytes, bake
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/blender/test_materials.py
+# import of .mtl files, and export > import > export; `-- cycle` or `-- files` runs one half
+& $B45 -b --factory-startup --python-exit-code 1 --python tests/blender/test_material_import.py
 # operators of the built and installed extension (needs the extension steps below first)
 & $B45 -b --python-exit-code 1 --python tests/blender/test_extension.py
 ```

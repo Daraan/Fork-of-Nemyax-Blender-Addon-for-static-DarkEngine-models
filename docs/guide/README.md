@@ -49,6 +49,7 @@ extension, so `wood.png` is used for `wood.gif`. Blender cannot read GIF and PCX
 | Custom normals | on | You want the light of the file. Off gives flat shading |
 | Merge flat faces | off | The model still has many small faces in one plane after *Undo BSP cuts*: triangles, or cuts of the old exporter |
 | Double-sided faces to DBL | off | You want one face instead of a front and a back face. The material gets the property `DBL`, and the export adds the backs again |
+| Material files (.mtl) | on | Experimental: also loads bumps, highlights and glow, if there are `.mtl` files beside the textures ([more](materials.md#import-them-again)) |
 | Test pattern for replace0-3 | on | The model uses `replace0` to `replace3` as placeholder names. You see a coloured test grid. Turn it off to load your own `replace0` file |
 | For 3ds + BSP.exe (old way) | off | You export to `.3ds` and convert with `BSP.exe`. See [below](#oldschool-vhots) |
 
@@ -177,7 +178,8 @@ that set those properties by hand keep working. Unticking a box removes its prop
 If one texture is used with different settings, for example lit and unlit, the import gives you one material for each.
 All of them keep the texture's name on export.
 
-Normal and specular maps for NewDark 1.29 (`.mtl` files, experimental): see [Material files](materials.md).
+Normal and specular maps for NewDark 1.29 (`.mtl` files, experimental): see [Material files](materials.md). The import
+reads them too, if they lie beside the textures.
 
 ## Texture names
 

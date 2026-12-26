@@ -227,9 +227,11 @@ class DARKBIN_OT_mtl_confirm(bpy.types.Operator):
         for line in filter(None, self.warnings.split("\n")):
             for i, part in enumerate(textwrap.wrap(line, 90)):
                 col.label(text=part, icon='ERROR' if not i else 'BLANK1')
+        usual = all(i.why == mf.CHANGED_BY_HAND for i in self.files)  # one reason for all: once, in the heading
+        there = "already there" + (", changed by hand or not made by this add-on:" if usual else ":")
         if len(self.files) > MANY:
             names = ", ".join(i.name for i in self.files)
-            col.label(text=f"{len(self.files)} files are already there, changed by hand or not made by this add-on:")
+            col.label(text=f"{len(self.files)} files are {there}")
             for part in textwrap.wrap(names, 75, max_lines=3, placeholder=" ..."):
                 col.label(text=part, icon='BLANK1')
             row = col.row()
@@ -237,15 +239,14 @@ class DARKBIN_OT_mtl_confirm(bpy.types.Operator):
             row.prop_enum(self, "choice", "KEEP")
             row.prop_enum(self, "choice", "BACKUP")
         elif self.files:
-            col.label(text=("This file is" if len(self.files) == 1 else "These files are")
-                      + " already there, changed by hand or not made by this add-on:")
+            col.label(text=f"{'This file is' if len(self.files) == 1 else 'These files are'} {there}")
         for item in self.files if len(self.files) <= MANY else ():
             row = col.row()
             row.label(text=item.name)
             row.prop_enum(item, "choice", "KEEP", text=f"Keep ({item.name} is not updated)" if len(self.files) == 1
                           else "Keep")
             row.prop_enum(item, "choice", "BACKUP")  # expand=True loses the labels in a popup
-            why = ("" if item.why == mf.CHANGED_BY_HAND else item.why) + (
+            why = ("" if usual else item.why) + (
                 f" (replaces {item.old})" if item.old and item.old != item.name else "")
             for part in textwrap.wrap(why, 80):
                 col.label(text=part, icon='BLANK1')

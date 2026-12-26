@@ -16,7 +16,11 @@ import bpy
 
 sys.dont_write_bytecode = True  # no __pycache__ in the repository
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "addon"))
-from dark_bin import export_bin, material_files  # noqa: E402
+import dark_bin  # noqa: E402
+from dark_bin import export_bin, material_files, material_ui  # noqa: E402
+
+if not hasattr(bpy.types.Material, "dark_mtl_alpha"):  # a setting of the materials, stored in the .blend
+    dark_bin.register()
 
 ap = argparse.ArgumentParser(prog="write_mtl.py", description=__doc__.split("\n\n")[0])
 ap.add_argument("--out", required=True, help="folder of the textures, it must exist")
@@ -37,7 +41,7 @@ for item in args.set:
 
 objs = export_bin.get_objs_toexport(args.objects)
 materials, _ = export_bin.gather_materials(objs)
-plan = material_files.plan(args.out, materials, objs, **options)
+plan = material_files.plan(args.out, materials, objs, per_material=material_ui.per_material(materials), **options)
 for done, total, name in material_files.make(plan):
     print(f"[{done + 1}/{total}] {name}", flush=True)
 for t in plan.textures:

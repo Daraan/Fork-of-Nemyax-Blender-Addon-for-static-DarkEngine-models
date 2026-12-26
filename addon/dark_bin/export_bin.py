@@ -651,6 +651,9 @@ def rate(f, c):
 ### Intermediate model
 ###
 
+IMPORTED = "dark_mtl"  # on materials, nodes and images that material_import.py made from an .mtl
+
+
 def _surface_shader(m):
     """The Principled BSDF (by name, as main), else the shader linked to the material output."""
     if m.node_tree is None:
@@ -698,6 +701,21 @@ def texture_clashes(materials, options):
             for name, imgs in pictures.items() if len(imgs) > 1]
 
 
+def upstream(outs, used=False):
+    """All nodes behind these output sockets, whole node groups included. used: without those that change nothing,
+    behind a muted link or beside the output of a group."""
+    todo, seen = [o.node for o in outs], []
+    while todo:
+        node = todo.pop()
+        if node in seen:
+            continue
+        seen.append(node)
+        todo += [link.from_node for s in node.inputs for link in s.links if not (used and link.is_muted)]
+        if getattr(node, "node_tree", None):
+            todo += [n for n in node.node_tree.nodes if not used or n.bl_idname == "NodeGroupOutput"]
+    return seen
+
+
 def scene_warnings(objs, materials, options):
     """What the game will show wrong although the export works: no UV map, a texture name cut at 16
     characters (writer.encode_names)."""
@@ -743,6 +761,10 @@ def material_ir(m, options):
                 inputNode = inputNode.inputs['Shader'].links[0].from_node
             if 'Strength' in inputNode.inputs:
                 emission = inputNode.inputs['Strength'].default_value
+            elif 'ILLUM' in m and not options.get('mtl_glow') and any(  # an .mtl made this glow, the .bin has its own
+                    n.bl_idname == 'ShaderNodeMix' and n.get(IMPORTED)
+                    for n in upstream([emission_in.links[0].from_socket], used=True)):
+                emission = float(m['ILLUM'])
             else:  # 4.x: a colour (e.g. a texture) is linked; the strength is its own socket
                 emission = shaders['Emission Strength'].default_value
         else:

@@ -15,14 +15,15 @@ import bmesh
 import bpy
 import mathutils as mu
 
-from . import bin_to_ir, binreader, export_bin, unsplit
+from . import bin_to_ir, binreader, export_bin, material_import, unsplit
 
 FLAT_ANGLE = 0.01  # radians, "Merge flat faces"
 UV_EPS = 1e-3
 JOINT_PROP = "dark_joint"
 LIGHT_LAYER = "dark_light"
 OPTIONS = {'use_collections': True, 'fancy_txtrepl': True, 'support_3ds_export': False,
-           'undo_cuts': True, 'custom_normals': True, 'merge_flat': False, 'dbl_pairs': False}
+           'undo_cuts': True, 'custom_normals': True, 'merge_flat': False, 'dbl_pairs': False,
+           'material_files': True}
 
 
 class ImportFailed(Exception):
@@ -93,13 +94,12 @@ def _placeholder(name, kind, lines):
 
 def find_texture(dir_path, img_name):
     """The file in a txt / txt16 folder beside the model with this base name, any extension.
-    One that Blender cannot read (GIF, PCX, a wood.mtl) only if there is nothing else."""
+    One that Blender cannot read (GIF, PCX) only if there is nothing else."""
     base = os.path.splitext(img_name)[0].lower()
     found = []
-    for folder in glob.glob(os.path.join(glob.escape(dir_path), "*")):
-        if os.path.basename(folder).lower() in ("txt", "txt16") and os.path.isdir(folder):
-            found += [f for f in glob.glob(os.path.join(glob.escape(folder), "*.???"))
-                      if os.path.splitext(os.path.basename(f))[0].lower() == base]
+    for folder in reversed(material_import.folders(dir_path)):  # txt first
+        found += [f for f in glob.glob(os.path.join(glob.escape(folder), "*.???"))
+                  if os.path.splitext(os.path.basename(f))[0].lower() == base and not f.lower().endswith(".mtl")]
     return min(found, key=lambda f: os.path.splitext(f)[1].lower() not in bpy.path.extensions_image, default=None)
 
 
@@ -121,7 +121,7 @@ def load_img(file_path, img_name, options, lines):
                                                 "Blender cannot read GIF files") + ", placeholder used")
         return _placeholder(img_name, 'UV_GRID' if path is None else 'BLANK', lines)
     for img in bpy.data.images:
-        if img_name in (img.name, export_bin.texture_name(img.name)) and bpy.path.abspath(img.filepath) == path:
+        if export_bin.IMPORTED not in img and img_name in (img.name, export_bin.texture_name(img.name)) and bpy.path.abspath(img.filepath) == path:
             return img
     try:
         img = bpy.data.images.load(path)
@@ -170,25 +170,31 @@ def _fits(mat, want):
     have = export_bin.material_ir(mat, {'node_texture': "color" not in want})
     return (("color" in want or have["name"] == want["name"])
             and all(bool(have.get(k)) == bool(want.get(k)) for k in ("bright", "double_sided"))
-            and all(abs(have[k] - want[k]) < 1e-4 for k in ("alpha", "emission")))
+            and abs(have["alpha"] - want["alpha"]) < 1e-4
+            and abs(min(1.0, have["emission"]) - want["emission"]) < 1e-4)  # as the exporter writes it
 
 
 def make_material(want, file_path, options, lines):
     # custom normals: the file's light normals are the mesh's; From Blender exports them again
     shader = "BLENDER" if options['custom_normals'] else "FOLLOW"
-    for mat in bpy.data.materials:
-        if _fits(mat, want) and getattr(mat, "dark_shader", shader) == shader:
-            if "color" not in want:
-                tex = _principled(mat).inputs["Base Color"].links[0].from_node
-                if tex.image.source == 'GENERATED':  # the texture file may be there by now
-                    tex.image = load_img(file_path, want["name"], options, lines)
-                    if tex.image.source != 'GENERATED':
-                        tex.label = ""
-            return mat
+    fits = [m for m in bpy.data.materials if _fits(m, want) and getattr(m, "dark_shader", shader) == shader]
+    mtl = None
+    if options['material_files'] and "color" not in want:
+        mtl = material_import.load(os.path.dirname(file_path), want["name"], find_texture(os.path.dirname(file_path), want["name"]), lines)
+    # one that an .mtl was applied to shows maps that this file does not have
+    for mat in [m for m in fits if export_bin.IMPORTED not in m] if mtl is None else ():
+        if "color" not in want:
+            tex = _principled(mat).inputs["Base Color"].links[0].from_node
+            if tex.image.source == 'GENERATED':  # the texture file may be there by now
+                tex.image = load_img(file_path, want["name"], options, lines)
+                if tex.image.source != 'GENERATED':
+                    tex.label = ""
+        return mat
     mat = bpy.data.materials.new(want["name"])
     mat.dark_shader = shader
-    if mat.name != want["name"]:
-        lines.append(f"Material {want['name']} exists with other values. New one: {mat.name}")
+    renamed = f"Material {want['name']} exists with other values. New one: {mat.name}"
+    if mat.name != want["name"] and mtl is None:
+        lines.append(renamed)
     if mat.node_tree is None:  # Blender < 5.0
         mat.use_nodes = True
     nodes, links = mat.node_tree.nodes, mat.node_tree.links
@@ -219,6 +225,14 @@ def make_material(want, file_path, options, lines):
     if tex.image.source == 'GENERATED':
         tex.label = "IMAGE NOT FOUND"
     links.new(tex.outputs['Color'], inputs["Base Color"])
+    if mtl:
+        material_import.apply(mat, mtl, tex, want["emission"], lines)
+        same = next((m for m in fits if material_import.look(m) == material_import.look(mat)), None)
+        if same:
+            bpy.data.materials.remove(mat)
+            return same
+        if mat.name != want["name"]:
+            lines.append(renamed)
     return mat
 
 
@@ -421,22 +435,30 @@ def result(file_path, lines, objs):
     undone = re.search(r"^BSP cuts undone: (\d+)", text, re.M)
     missing = re.findall(r"^Texture (.+?): no file in txt or txt16", text, re.M)
     unreadable = re.findall(r"^Texture (.+?): Blender cannot read", text, re.M)
+    maps = re.findall(r"^Material file .+?: (?:normal|specular) map (.+): no such file$", text, re.M)
+    maps = list(dict.fromkeys(re.split(r"[\\/]", m)[-1] for m in maps))
+    partly = list(dict.fromkeys(m[1] for line in lines if (m := re.match(r"Material file (.+?): ", line)) and (
+        "Blender cannot read the" in line or line.endswith((". Not used", "txt16 or txt. Not loaded", "pixels. Not loaded")))))
     faces = sum(len(o.data.polygons) for o in objs)
     out = [f"Imported {os.path.basename(file_path)}: {faces} face{'s' * (faces != 1)}"
            + (f" ({undone[1]} cut{'s' * (undone[1] != '1')} undone)" if undone else "")]
-    if missing:
-        one = len(missing) == 1
-        out.append(f"{len(missing)} texture{'' if one else 's'} not found ({', '.join(missing)}). Put"
-                   f" {'it' if one else 'them'} into a folder txt16 or txt beside the .bin and import again")
+    for kind, names in (("texture", missing), ("map", maps)):
+        one = len(names) == 1
+        if names:
+            out.append(f"{len(names)} {kind}{'' if one else 's'} not found ({', '.join(names)}). Put"
+                       f" {'it' if one else 'them'} into a folder txt16 or txt beside the .bin and import again")
     if unreadable:
         out.append(f"{len(unreadable)} texture{'s' * (len(unreadable) > 1)} Blender cannot read"
                    f" ({', '.join(unreadable)}): a placeholder is shown. Save a PNG copy beside {'it' if len(unreadable) == 1 else 'each'} and"
                    " import again")
+    if partly:
+        out.append(f"Not everything of {', '.join(partly)} was loaded. The report says why")
     return ("WARNING" if len(out) > 1 else "INFO"), ". ".join(out) + "."
 
 
 def do_import(file_path, options):
     """Returns (report lines, objects). Raises ImportFailed before anything is created."""
+    file_path = os.path.abspath(bpy.path.abspath(file_path))
     options, lines = {**OPTIONS, **options}, []
     ir = load_ir(file_path, options, lines)
     objs = make_objects(ir, file_path, options, lines)
