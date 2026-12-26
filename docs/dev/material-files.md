@@ -232,7 +232,6 @@ the nodes behind the maps. If a new option changes a map but none of these, add 
 
 ### Use it from Python
 
-
 ```python
 from dark_bin import material_files as mf
 

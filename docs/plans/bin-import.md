@@ -17,7 +17,7 @@ describe the plan and the state before that. What came out differently is in sec
   tools"). Today's importer opens all of them. Unsplit needs a looser rule there.
 - **Are heuristics needed too?** Yes, for old-exporter files. This is an import option, off by default.
 - **Large flat n-gons first, split later?** No, not on export. The user wants merging on import only.
-  It saves nothing on models built from quads. It pays only for triangulated meshes (section 5).
+  It saves nothing on models built from quads. It pays only for triangulated meshes (section 5). (Changed on 2026-12-26: the export option *Merge faces* does this now.)
 
 Recommendation: rewrite the importer on top of `binreader.py`, undo BSP cuts by default, and offer "Merge flat
 faces" as an import option.

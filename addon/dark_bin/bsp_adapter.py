@@ -52,7 +52,7 @@ MAX_SWEEP_PLANES = 2
 # Automatic fallback when the tree is over the size budgets (user, 2026-12-25): retry with
 # params.cut_rule 1 (cut a face only where it really crosses another one; a face lying across a
 # split plane stays whole), then also min_part (no cut leaving a piece under this area share).
-# export option Warped faces -> params.warp_band (core.md 8.1); None leaves the core's rule 1,
+# export option Not quite flat faces -> params.warp_band (core.md 8.1); None leaves the core's rule 1,
 # so the default output does not change
 WARP_BANDS = {"SMALL": None, "ACCURATE": 0.0}
 RELAXED_STEPS = ({"cut_rule": 1.0, "min_part": 0.0}, {"cut_rule": 1.0, "min_part": 0.05})

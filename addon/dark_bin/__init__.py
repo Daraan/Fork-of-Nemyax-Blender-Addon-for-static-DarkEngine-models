@@ -126,7 +126,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         name="TRANSP / ILLUM properties",
         default=True,
         description="A material without a Principled BSDF takes transparency and glow from its"
-                    " custom properties TRANSP and ILLUM. Off: opaque and unlit")
+                    " custom properties TRANSP and ILLUM. Off: opaque, no glow")
     fix_zero_normals: BoolProperty(
         name="Positive zero in normals",
         default=writer.FIX_ZERO_NORMALS,
@@ -171,10 +171,10 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         description="Which faces the tree orders")
     bsp_effort: EnumProperty(
         name="Search effort",
-        items=(("fast", "Fast", "Quick tree, no search"),
-               ("normal", "Normal", "Searches for fewer cuts. Largest test model: 6 % smaller than Fast"),
-               ("thorough", "Thorough", "Searches longer than Normal"),
-               ("maximum", "Maximum", "Full search. Largest test model: 15 % smaller than Fast"),
+        items=(("fast", "Fast", "Quick tree, no search. Largest test model: 6 s, file 5 % bigger than Normal"),
+               ("normal", "Normal", "Searches for fewer cuts. Largest test model: 36 s"),
+               ("thorough", "Thorough", "Searches longer. Largest test model: 47 s, but file 7 % bigger than Normal"),
+               ("maximum", "Maximum", "Full search. Largest test model: 3 min, file 8 % smaller than Normal"),
                ("custom", "Custom", "Set the work limit yourself")),
         default=bsp_adapter.DEFAULT_EFFORT,
         description="More effort: fewer cuts, longer export. Simple models: under a second. Rough"
@@ -189,7 +189,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         default="auto", options={'HIDDEN'})
     bsp_traversal: EnumProperty(
         name="Traversal",
-        items=[(p, p, "How the engine walks the tree. H0 is what NewDark does; leave it")
+        items=[(p, p, "How we think the engine walks the tree. H0 fits what DromEd showed so far; leave it")
                for p in bsp_adapter.PRESETS],
         default="H0")
     bsp_repair: BoolProperty(

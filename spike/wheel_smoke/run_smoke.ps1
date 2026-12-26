@@ -1,10 +1,9 @@
 # Build wheel + extension zip, then install and run the smoke test headless in each Blender.
 # Each Blender gets a fresh isolated user dir via BLENDER_USER_RESOURCES; real config is never touched.
 param(
-    [string[]]$Blenders = @(
-        "C:\Users\DanielSperber\tools\blender\4.5.18\blender-4.5.18-windows-x64\blender.exe",
-        "C:\Users\DanielSperber\tools\blender\5.3.1\blender-5.3.1-windows-x64\blender.exe"
-    ),
+    # paths to blender.exe, oldest version first (it builds the zip)
+    [Parameter(Mandatory)]
+    [string[]]$Blenders,
     [string]$IsolatedRoot = "$env:TEMP\wheel_smoke_blender"
 )
 # no global ErrorActionPreference=Stop: PS 5.1 turns native stderr into terminating errors when redirected

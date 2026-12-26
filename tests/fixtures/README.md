@@ -4,22 +4,22 @@
 `main:io_scene_dark_bin.py` plus the fixes below). The restructured exporter in `addon/dark_bin/`
 must reproduce every file byte for byte (`tests/README.md`).
 
-- Name: `<case>.<sorting>.bin`, sorting = `vgs` (UI default), `none` or `bsp`.
+- Name: `<case>.<sorting>.bin`, sorting = `vgs` (the old exporter's default), `none` or `bsp`.
 - Cases (`tests/blender/cases.py`): every `tests/models/*.json`, plus
   - `dtrees_3b_lod`: `3bLeavesLod2` + `3bTrunkLod` from `tests/models/DTrees292.blend`;
   - `mixed_vgroups`: `mixed` with three vertex groups, so `vgs` really reorders;
   - `subobjects_joints`: children named `@sNN<name>` (joint ids, `@`-name sort key);
   - `subobjects_world`, `subobjects_custom`: root moved to (1, 2, 0.5), origin World / Custom.
 - Exception, **captured with this repo's exporter** (`tests/blender/capture_features.py`), because
-  main has no such features: `features` (WIP branch material switches DBL, bright, TRANSP/ILLUM,
+  main has no such features: `features` (material switches DBL, bright, TRANSP/ILLUM,
   `tests/models/features.json`) and `features_off` (the same scene, the three operator switches
   off). Identical in 4.5.18 and 5.3.1. Their structure is checked by
   `tests/wrapper/test_features.py` (copies, type byte, aux values), not by a second exporter.
 - `expected.txt` lists every case and sorting with its file size, or `REJECT`. The tests fail on
   a missing or extra fixture.
-- Options: the exporter UI defaults (Use Alpha, Use Emission, image instead of material name,
+- Options: the old exporter's defaults (Use Alpha, Use Emission, image instead of material name,
   origin = bounding box centre) and `export_filter = all` on a scene that holds only the case.
-- Captured in Blender 4.5.18 and 5.3.1: all 41 files are identical across the two versions, and
+- Captured in Blender 4.5.18 and 5.3.1: all 41 files of the old exporter are identical across the two versions, and
   two separate 4.5.18 runs gave identical files (first 27).
 - Recapture: `blender -b --factory-startup --python-exit-code 1 --python tests/blender/capture_fixtures.py -- <dir>`
 

@@ -12,7 +12,8 @@ files. See [Not checked yet](#not-checked-yet).*
 **[Video: write the files (25 s)](media/mtl_export.mp4)** ·
 **[Video: what is in the files, and what happens to a file you changed (54 s)](media/mtl_files.mp4)**
 
-*Made from screenshots of Blender 5.3.1. The mouse pointer and the captions are painted in.*
+*Made from screenshots of Blender 5.3.1. The mouse pointer and the captions are painted in. They show an older version
+of the dialog.*
 
 Contents: [Quick start](#quick-start) · [What to set in Blender](#what-to-set-in-blender) ·
 [The export options](#the-export-options) · [Holes and see-through textures](#holes-and-see-through-textures) ·
@@ -34,9 +35,10 @@ Try it with the [chest](examples/chest/). Copy its folder first, so that you can
 
 ![The export options, ready to write](media/mtl_dialog.png)
 
+*The picture shows an older version of the dialog.*
+
 This export writes no `.bin`. Export the model as before, with *Dark Engine Static Model (.bin)*. The `.bin` needs
-nothing
-special for the maps. The one exception is [glow](#glow).
+nothing special for the maps. The one exception is [glow](#glow).
 
 These are the files of the chest:
 
@@ -72,13 +74,14 @@ Use a *Principled BSDF*. The export reads these inputs:
 ### Glow
 
 The `.bin` can hold one glow value for the whole material. With a glow map you want only some places to glow. So export
-the `.bin` **without** *Use Emission*. We conclude this from the file format; it is not tested.
+the `.bin` **without** *Use Emission* (in the `.bin` export dialog, under *Expert options*). This also switches off the
+glow of all other materials of the model. We conclude this from the file format; it is not tested.
 
 ## The export options
 
 | Option | Default | What it does |
 |---|---|---|
-| Maps: *Copy images* | default | Copies pictures that are linked straight to an input, or through a *Normal Map* node. Fast. It leaves out everything else and tells you |
+| Maps: *Copy images* | yes | Copies pictures that are linked straight to an input, or through a *Normal Map* node. Fast. It leaves out everything else and tells you |
 | Maps: *Bake* | | Works with any nodes: *Bump*, *Color Ramp*, *Noise* and so on. Slower. Needs Cycles, which comes with Blender |
 | Maps: *No maps* | | Writes only the [alpha setting](#holes-and-see-through-textures) |
 | Map size | *Like the images* | The size of the maps. By default *Copy images* takes the largest linked picture, *Bake* the size of the texture, or 512 without one |
@@ -102,6 +105,8 @@ If a texture has alpha, NewDark decides itself how to draw it. You can set it fo
 
 ![Alpha in .mtl in the Material Properties](media/mtl_alpha.png)
 
+*The picture shows an older version of the panel.*
+
 | Choice | Meaning | Use it for |
 |---|---|---|
 | Auto | Nothing is written. Alpha of only 0 and 255 gives holes, other values are blended | Most textures |
@@ -123,6 +128,8 @@ The export never replaces a file that you changed.
 | Changed by hand, not made by this add-on, or copied from another texture | The window *Write material files?* asks: **Keep** or **Overwrite with backup** |
 
 ![The question before a changed file is replaced](media/mtl_question.png)
+
+*The picture shows an older version of the dialog.*
 
 - *Keep* is the default. With a single file the button names it: *Keep (oak.mtl is not updated)*.
 - *Overwrite with backup* renames the old file to `oak.mtl.bak1` (then `.bak2` and so on) and writes the new one.
@@ -218,7 +225,7 @@ it replaces it.
 |---|---|
 | Nothing changed | Is HWTL on? Is there an AnimLight or dynamic light near? Does the `.mtl` have the name of the texture? |
 | Bumps look like dents | Export again with *Bump direction: Inverted* |
-| The whole model glows | Export the `.bin` without *Use Emission* |
+| The whole model glows | Export the `.bin` without *Use Emission* (*Expert options*) |
 
 ## Not checked yet
 

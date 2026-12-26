@@ -1,12 +1,12 @@
 # Tests
 
-Blender: portable builds from `C:\Users\DanielSperber\tools\blender\README.txt`. Always set
+Blender: the portable zips of 4.5 LTS and 5.3. Always set
 `BLENDER_USER_RESOURCES` to a throwaway folder so the real Blender config is never touched.
 Commands are PowerShell, run from the repo root.
 
 ```powershell
-$B45 = "C:\Users\DanielSperber\tools\blender\4.5.18\blender-4.5.18-windows-x64\blender.exe"
-$B53 = "C:\Users\DanielSperber\tools\blender\5.3.1\blender-5.3.1-windows-x64\blender.exe"
+$B45 = "C:\path\to\blender-4.5\blender.exe"
+$B53 = "C:\path\to\blender-5.3\blender.exe"
 $env:BLENDER_USER_RESOURCES = "$env:TEMP\dark_bin_tests"
 ```
 
@@ -14,7 +14,7 @@ $env:BLENDER_USER_RESOURCES = "$env:TEMP\dark_bin_tests"
 
 ```powershell
 python tests/models/gen_models.py; git diff --exit-code tests/models   # JSON regenerates identically
-python tests/test_regression.py      # stored IR -> writer -> bytes == fixtures (45 cases)
+python tests/test_regression.py      # stored IR -> writer -> bytes == fixtures (51 cases)
 python tests/test_binreader.py       # every fixture round-trips through the reader
 python tests/test_json_models.py     # raw JSON models -> IR -> writer: structure == fixtures
 python tests/test_bin_to_ir.py       # fixtures -> reader -> IR -> writer: same polygons; damaged files
@@ -48,6 +48,9 @@ New-Item -ItemType Directory -Force addon/dist | Out-Null
 & $B45 --command extension install-file -r user_default -e addon/dist/dark_bin-0.6.0.zip
 ```
 
+This zip has no BSP core: the draw order "Automatic (BSP tree)" is refused, the others work. For a complete one see
+the next section.
+
 ## BSP-tree wrapper (`tests/wrapper/`)
 
 `darkbsp` comes from `core/python` (repo runs) or the extension's wheel (`--installed`).
@@ -61,7 +64,7 @@ python tests/wrapper/test_encode.py   # Result path == .none fixtures; hand-buil
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_greedy.py   # same, from scenes
 python tests/wrapper/test_unsplit.py  # native core: cut models come back bit for bit (17 models, 5 variants, DTrees)
 python tests/wrapper/test_merge.py    # native core: export option "Merge faces" (hand-built cases; 19 models as they are, triangulated, subdivided)
-python tests/wrapper/test_features.py # WIP material switches: DBL copies, bright type, TRANSP/ILLUM aux
+python tests/wrapper/test_features.py # material switches (DBL, bright, TRANSP / ILLUM): DBL copies, bright type, aux values
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_operator.py   # repo add-on
 ```
 
@@ -99,14 +102,21 @@ $env:BLENDER_USER_RESOURCES = "$env:TEMP\dark_bin_install\4.5.18"
 | `blender/capture_features.py` | `features*` fixtures from this repo's exporter (main lacks the features) |
 | `blender/test_light.py` | light normals: Shading / material override, transforms, sorts, import round trip, sizes |
 | `blender/test_materials.py` | `.mtl` files and maps: copy and bake, file states, one texture for two materials, sources that are safe, the scene left alone |
+| `blender/test_import.py` | importer: every fixture, every option |
+| `blender/test_material_ui.py` | the `.mtl` dialog without a window |
+| `blender/gui_material_ui.py` | the `.mtl` dialog in a real window, with simulated clicks |
+| `blender/gui_export_dialog.py` | the `.bin` export and import dialogs, report panel and material panel in a real window, with simulated clicks |
 | `blender/test_extension.py` | operator smoke test of the installed extension |
 | `fixtures/` | `.bin` fixtures, `expected.txt`, IR dumps, the minimally fixed main exporter |
 | `test_regression.py` | byte regression (Blender or plain Python) |
 | `test_binreader.py` | reader round trip and consistency |
 | `test_json_models.py` | writer on the raw JSON models via `addon/dark_bin/testmodel.py` (structural) |
+| `test_bin_to_ir.py` | reader to IR to writer; damaged files (plain Python) |
 | `wrapper/test_encode.py` | Result encoder: fixture parity, split-node round trip (plain Python) |
 | `wrapper/test_build_zip.py` | build_zip wheel versions from content, so a changed core replaces the installed one (plain Python) |
 | `wrapper/test_greedy.py` | native core, strategy greedy, end to end to binreader (plain Python or Blender) |
 | `wrapper/test_features.py` | `features*` fixtures and the IR transforms, via binreader (plain Python) |
 | `wrapper/test_merge.py` | `merge_faces.py`: what merges, corners on straight edges, the choice between the two trees, undo of cuts; folding after the tree, checked per triangle and with `order_check` (plain Python, native core) |
+| `wrapper/test_unsplit.py` | undo of BSP cuts, bit for bit (plain Python, native core) |
+| `wrapper/test_determinism.py` | same model, same bytes in every run (plain Python, native core) |
 | `wrapper/test_operator.py` | BSP-tree export operator, report, repair, relaxed-order fallback, selection (Blender) |

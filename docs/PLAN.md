@@ -1,5 +1,7 @@
 # BSP tool for Thief 2 .bin export: plan (gate 1)
 
+**History.** The plan of 2026-12-24, before the work began. For today's state see [the developer guide](dev/README.md).
+
 Goal: a Blender extension that exports a Thief 2 / DromEd `.bin` with faces ordered by a BSP
 tree so that transparency renders correctly. Priorities, in order: correct order, fit within
 the format limits, as few and as cheap cuts as possible, a balanced tree.
