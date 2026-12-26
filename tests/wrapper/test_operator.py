@@ -331,6 +331,12 @@ with open(path, "rb") as f:
 check(joints == {"base": -1, "@s03arm": 3, "arma": 0, "armb": 0, "door": 0, "knob": 0, "@s03lever": 3}
       and result == {"FINISHED"} and parms == [s["joint"] for s in ir["subobjects"]],
       f"joints: shared number 3 kept, unnumbered parts 0, root -1: {joints}, file {parms}")
+# the importer's dark_joint property wins over the name (and over the default 0)
+objs["arm"]["dark_joint"], objs["door"]["dark_joint"] = 7, 5  # arm is @s03arm now
+ir, msg = export_bin.extract_ir(cases.options("none"))
+joints = {s["name"]: s["joint"] for s in ir["subobjects"]} if ir else msg
+check(joints == {"base": -1, "@s03arm": 7, "arma": 0, "armb": 0, "door": 5, "knob": 0, "@s03lever": 3},
+      f"joints: dark_joint property wins over the name: {joints}")
 
 # 2. legacy sort still reports
 by_name["cube_opaque"][0]()
@@ -393,6 +399,27 @@ except RuntimeError as e:  # a WARNING report does not raise; an exception would
     sel = {"RAISED", str(e).splitlines()[0]}
 check(sel == {"CANCELLED"}, f"select_polys on an object outside the view layer: cancelled ({sel})")
 bpy.context.scene.collection.objects.link(obj)
+# a hidden object cannot enter edit mode: left out, no error
+obj.hide_set(True)
+try:
+    sel = bpy.ops.dark_bin.select_polys(ids=",".join(map(str, ids[0])))
+except RuntimeError as e:
+    sel = {"RAISED", str(e).splitlines()[0]}
+check(sel == {"CANCELLED"}, f"select_polys on a hidden object: cancelled ({sel})")
+obj.hide_set(False)
+second = bpy.data.objects.new("second", obj.data.copy())
+bpy.context.scene.collection.objects.link(second)
+second.hide_set(True)
+keep_ids = report()["face_ids"]
+report()["face_ids"] = [(obj.name, 0), (second.name, 0)]
+try:
+    sel = bpy.ops.dark_bin.select_polys(ids="0,1")
+except RuntimeError as e:
+    sel = {"RAISED", str(e).splitlines()[0]}
+check(sel == {"FINISHED"}, f"select_polys on a visible and a hidden object: the visible one ({sel})")
+if bpy.context.object.mode != 'OBJECT':
+    bpy.ops.object.mode_set(mode="OBJECT")
+report()["face_ids"] = keep_ids
 
 # planar but concave L-shaped hexagon: NOT_CONVEX, repaired into 4 triangles
 def concave():
@@ -516,6 +543,72 @@ check(ir == {"name": "emission_shader", "alpha": 0.5, "emission": 0.25, "transpa
 ir = mat_ir(m, custom_props=False, bright_faces=False)
 check(ir["alpha"] == 1.0 and ir["emission"] == 0.0 and "bright" not in ir,
       f"custom_props / bright_faces off: {ir}")
+
+# a material name as texture name: without the number Blender adds to a copy, but only behind an
+# image extension
+for principled in (True, False):
+    for name, want in (("wood.gif", "wood.gif"), ("wood.gif.001", "wood.gif"), ("Wood.PNG.1000", "Wood.PNG"),
+                       ("wood.001", "wood.001"), ("wood.old.001", "wood.old.001"), ("a.gif.b", "a.gif.b")):
+        m = material(name, principled)
+        got = [mat_ir(m, node_texture=n)["name"] for n in (True, False)]
+        check(m.name == name and got == [want] * 2, f"material {name}, Principled {principled}: texture name {got}")
+        bpy.data.materials.remove(m)
+
+# the same for image names; two different pictures of one name: a warning, and the user can fix it
+def image_material(name, img):
+    m = material(name)
+    tex = m.node_tree.nodes.new("ShaderNodeTexImage")
+    tex.image = img
+    m.node_tree.links.new(tex.outputs["Color"], m.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
+    return m
+
+
+def two_images():
+    load_model.clear_scene()
+    for img in list(bpy.data.images):
+        bpy.data.images.remove(img)
+    me = bpy.data.meshes.new("T")
+    me.from_pydata([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (2, 0, 0), (2, 1, 0)], [],
+                   [(0, 1, 2, 3), (1, 4, 5, 2)])
+    for i, name in enumerate(("left.png", "right.png")):
+        img = bpy.data.images.new("wood.gif", 4, 4)
+        img.source, img.filepath = "FILE", os.path.join(out_dir, name)
+        me.materials.append(image_material(name, img))
+        me.polygons[i].material_index = i
+    bpy.context.collection.objects.link(bpy.data.objects.new("T", me))
+
+
+by_name["two_images"] = (two_images, {})
+
+
+def names_written(**props):
+    """(texture names in the file, warnings about them), the same with and without the tree."""
+    got = []
+    for sorting in ("tree", "none"):
+        path = os.path.join(out_dir, "two_images.bin")
+        bpy.ops.export_scene.dark_bin(filepath=path, **dict(cases.options(sorting), **props))
+        with open(path, "rb") as f:
+            m = export_bin.binreader.read_bin(f.read())
+        got.append(([bytes(r[0]).split(b"\0")[0].decode() for r in m["materials"]],
+                    [ln for ln in report()["lines"] if "wood.gif" in ln]))
+    check(got[0] == got[1], f"texture names, tree and no sort alike: {got}")
+    return got[0]
+
+
+two_images()
+check(sorted(i.name for i in bpy.data.images) == ["wood.gif", "wood.gif.001"], "two images, the second numbered")
+names, warnings = names_written()
+check(names == ["wood.gif"] and len(warnings) == 1 and warnings[0].startswith("warning: ")
+      and "wood.gif.001" in warnings[0], f"two pictures called wood.gif: one shared slot, one warning {names} {warnings}")
+names, warnings = names_written(node_texture=False)
+check(names == ["left.png", "right.png"] and not warnings, f"fix 1, own material names: {names} {warnings}")
+bpy.data.images["wood.gif.001"].name = "oak.gif"
+names, warnings = names_written()
+check(names == ["wood.gif", "oak.gif"] and not warnings, f"fix 2, image renamed: {names} {warnings}")
+bpy.data.images["oak.gif"].name = "wood.gif.001"
+bpy.data.images["wood.gif.001"].filepath = bpy.data.images["wood.gif"].filepath
+names, warnings = names_written()
+check(names == ["wood.gif"] and not warnings, f"the same picture twice: no warning {names} {warnings}")
 
 m = bpy.data.materials.new("no_tree")
 if m.node_tree is None:  # 4.5 only; 5.x always creates a node tree

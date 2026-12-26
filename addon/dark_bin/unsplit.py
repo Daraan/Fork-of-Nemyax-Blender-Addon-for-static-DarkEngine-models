@@ -99,6 +99,8 @@ class _Run:
                     j = edges.get((self.key[i], b, a))
                     if j is None or j == i or j not in self.corners or max(a, b) < bound:
                         continue
+                    if (b, a) not in self._edges(j):  # j was joined in this pass: next pass
+                        continue
                     corners = self._joined(i, j, a, b, si)
                     if corners:
                         self.corners[i] = corners

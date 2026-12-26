@@ -48,7 +48,7 @@ class ImportDarkBin(bpy.types.Operator, ImportHelper):
         name="Double-sided faces to DBL",
         default=False,
         description="Keep only the front of double-sided faces and give the material the property"
-                    " DBL. Only for materials whose faces all have a back")
+                    " DBL. Only for materials whose faces all have a back with the same UVs")
     support_3ds_export: BoolProperty(
         name="(Experimental) Oldschool VHots+Axis",
         default=False,
@@ -117,6 +117,17 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         default=writer.FIX_ZERO_NORMALS,
         description="Write -0.0 face normal components as 0.0 (WIP branch fix). Off gives the"
                     " old exporter's bytes")
+    vertex_normals: BoolProperty(
+        name="Vertex normals (old exporter)",
+        default=False, options={'HIDDEN'},
+        description="Light normals from the vertex normals, ignoring Shading and the materials'"
+                    " setting. Gives the old exporter's bytes (tests)")
+    shading: EnumProperty(
+        name="Shading",
+        items=export_bin.SHADINGS,
+        default=export_bin.DEFAULT_SHADING,
+        description="Light normals written to the file. A material can override this (Material"
+                    " Properties > Dark BIN). The Blender mesh is not changed")
     node_texture: BoolProperty(
         name="Use image instead of material name",
         default=True,
@@ -201,7 +212,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         layout.prop(self, 'clear', icon='XRAY')
         layout.prop(self, 'bright', icon='LIGHT')
         layout.prop(self, 'node_texture', icon='FILE_IMAGE')
-        for prop in ('double_sided', 'bright_faces', 'custom_props', 'fix_zero_normals'):
+        for prop in ('shading', 'double_sided', 'bright_faces', 'custom_props', 'fix_zero_normals'):
             layout.prop(self, prop)
         for prop in ('sorting', 'use_origin', 'export_filter'):
             layout.prop(self, prop)
@@ -230,6 +241,8 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             'bright_faces': self.bright_faces,
             'custom_props': self.custom_props,
             'fix_zero_normals': self.fix_zero_normals,
+            'vertex_normals': self.vertex_normals,
+            'shading': self.shading,
             'bsp_mode': self.bsp_mode,
             'bsp_strategy': self.bsp_strategy,
             'bsp_time_budget': self.bsp_time_budget,
@@ -246,6 +259,8 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             self.report({'WARNING'}, long_name)
         if export_bin.LAST_REPORT["relaxed"]:  # tree over the size limits, relaxed cut rule used
             self.report({'WARNING'}, export_bin.LAST_REPORT["relaxed"])
+        for line in export_bin.LAST_REPORT["textures"]:
+            self.report({'WARNING'}, line)
         for line in lines:
             print("[dark_bin]", line)
         self.report({'INFO'}, "\n".join(lines))
@@ -271,11 +286,13 @@ class SelectDarkBinPolys(bpy.types.Operator):
                 name, fi = face_ids[int(tok)]
                 want.setdefault(name, set()).add(fi)
         objs = [bpy.data.objects.get(n) for n in want]
-        # export filter "all" also takes objects outside the view layer: they cannot be made active
-        objs = [o for o in objs if o is not None and o.type == 'MESH' and o.name in context.view_layer.objects]
+        # export filter "all" also takes hidden objects and objects outside the view layer: they
+        # cannot enter edit mode
+        objs = [o for o in objs if o is not None and o.type == 'MESH' and o.name in context.view_layer.objects
+                and o.visible_get()]
         if not objs:
             self.report({'WARNING'}, "No faces found for these ids (scene changed since export,"
-                                     " or the objects are not in this view layer?)")
+                                     " or the objects are hidden or not in this view layer?)")
             return {'CANCELLED'}
         if context.object and context.object.mode != 'OBJECT':
             bpy.ops.object.mode_set(mode='OBJECT')
@@ -327,12 +344,31 @@ def menu_func_export_bin(self, context):
     self.layout.operator(ExportDarkBin.bl_idname, text="Dark Engine Static Model (.bin)")
 
 
-CLASSES = (ImportDarkBin, ExportDarkBin, SelectDarkBinPolys, DARKBIN_PT_report)
+class DARKBIN_PT_material(bpy.types.Panel):
+    """Material properties: the shader the .bin export uses for this material's faces."""
+    bl_label = "Dark BIN"
+    bl_space_type = 'PROPERTIES'
+    bl_region_type = 'WINDOW'
+    bl_context = "material"
+
+    @classmethod
+    def poll(cls, context):
+        return context.material is not None
+
+    def draw(self, context):
+        self.layout.prop(context.material, "dark_shader")
+
+
+CLASSES = (ImportDarkBin, ExportDarkBin, SelectDarkBinPolys, DARKBIN_PT_report, DARKBIN_PT_material)
 
 
 def register():
     for c in CLASSES:
         bpy.utils.register_class(c)
+    bpy.types.Material.dark_shader = EnumProperty(
+        name="Shading", items=export_bin.SHADERS, default=export_bin.DEFAULT_SHADER,
+        description="Light normals of this material's faces in the exported .bin, instead of the"
+                    " export option. The Blender mesh is not changed")
     bpy.types.TOPBAR_MT_file_import.append(menu_func_import_bin)
     bpy.types.TOPBAR_MT_file_export.append(menu_func_export_bin)
 
@@ -340,5 +376,6 @@ def register():
 def unregister():
     bpy.types.TOPBAR_MT_file_export.remove(menu_func_export_bin)
     bpy.types.TOPBAR_MT_file_import.remove(menu_func_import_bin)
+    del bpy.types.Material.dark_shader
     for c in reversed(CLASSES):
         bpy.utils.unregister_class(c)

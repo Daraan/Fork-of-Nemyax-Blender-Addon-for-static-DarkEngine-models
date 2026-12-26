@@ -265,6 +265,42 @@ def test_textures():
     os.remove(os.path.join(folder, "txt16", "wood.png"))
     load(path)
     check(bpy.data.images["wood.gif"].source == 'GENERATED', "only a GIF: placeholder")
+    img = bpy.data.images.new("x", 4, 4)
+    img.filepath_raw, img.file_format = os.path.join(folder, "txt16", "wood.png"), 'PNG'
+    img.save()
+    load(path, clear=False)
+    img = bpy.data.images["wood.gif"]
+    check(img.source == 'FILE' and tuple(img.size) == (4, 4) and "wood.gif.001" not in bpy.data.images
+          and all(n.image == img and not n.label for m in bpy.data.materials for n in m.node_tree.nodes
+                  if n.bl_idname == 'ShaderNodeTexImage'),
+          "texture added later, imported again: it replaces the placeholder")
+    # files that Blender cannot read; it loads them without an error, with size 0 x 0
+    for ext in ("bin", "mtl", "pcx"):
+        with open(os.path.join(folder, "txt16", "wood." + ext), "wb") as f:
+            f.write(b"no picture")
+    load(path)
+    check(tuple(bpy.data.images["wood.gif"].size) == (4, 4), "wood.mtl and wood.pcx beside wood.png: the PNG is loaded")
+    os.rename(os.path.join(folder, "txt16", "wood.png"), os.path.join(folder, "txt16", "wood.keep"))
+    reset()
+    lines, _ = dark_bin.import_bin.do_import(path, {})
+    check([i.source for i in bpy.data.images] == ['GENERATED'] and any("cannot read" in ln for ln in lines),
+          f"only unreadable files: placeholder, reported {lines}")
+    os.rename(os.path.join(folder, "txt16", "wood.keep"), os.path.join(folder, "txt16", "wood.png"))
+    # the placeholder's name is taken by an image from a file
+    reset()
+    img = bpy.data.images.load(os.path.join(folder, "txt16", "wood.png"))
+    img.name = "wood.gif"
+    os.remove(os.path.join(folder, "txt16", "wood.png"))
+    lines, _ = dark_bin.import_bin.do_import(path, {})
+    check(not any("name is taken" in ln for ln in lines)
+          and bin_to_ir.text(export("wood3")["materials"][0][0]) == "wood.gif",
+          f"placeholder under another name: an export writes wood.gif {lines}")
+    # without an extension the number stays in the exported name
+    reset()
+    bpy.data.images.new("wood", 4, 4).source = 'FILE'
+    plain = {**ir, "materials": [{**ir["materials"][0], "name": "wood"}]}
+    lines, _ = dark_bin.import_bin.do_import(save(plain, "plain", folder), {})
+    check(any("name is taken" in ln and "wood.001" in ln for ln in lines), f"name without extension: reported {lines}")
 
 
 def test_subobjects():
@@ -307,6 +343,37 @@ def test_flags():
           and sorted(p["type"] for p in again["polygons"]) == sorted(
               p["type"] for p in original["polygons"]),
           "and an export writes both sides and the unlit types again")
+
+
+def test_settings():
+    """One texture with different settings: one Blender material each, and an export keeps the
+    texture name, the values and the face types."""
+    ir = quad_ir([[(x, 0), (x + 1, 0), (x + 1, 1), (x, 1)] for x in range(5)],
+                 [[[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]]] * 5, name="wood.gif")
+    ir["bbox"]["max"] = [5.0, 1.0, 0.0]
+    base = ir["materials"][0]
+    ir["materials"] = [base, {**base, "bright": True}, {**base, "alpha": 0.5, "transparent": True},
+                       {**base, "emission": 1.0}, {**base, "alpha": 0.5, "transparent": True, "bright": True}]
+    for i, p in enumerate(ir["subobjects"][0]["polygons"]):
+        p["mat"] = i
+
+    def faces(m):
+        """Per face, from left to right: type, texture, alpha and emission."""
+        slots = {r[2]: (bin_to_ir.text(r[0]), *(round(x, 4) for x in a[:2])) for r, a in zip(m["materials"], m["aux"])}
+        left = sorted(m["polygons"], key=lambda p: min(m["vertices"][v][0] for v in p["verts"]))
+        return [(p["type"], *slots[p["data"]]) for p in left]
+
+    path = save(ir, "settings")
+    with open(path, "rb") as f:
+        original = faces(binreader.read_bin(f.read()))
+    want = [(0x1B, "wood.gif", 1.0, 0.0), (0x03, "wood.gif", 1.0, 0.0), (0x1B, "wood.gif", 0.5, 0.0),
+            (0x1B, "wood.gif", 1.0, 1.0), (0x03, "wood.gif", 0.5, 0.0)]
+    check(original == want, f"one texture, five settings: written with one name {original}")
+    load(path)
+    images = {n.image.name for m in bpy.data.materials for n in m.node_tree.nodes if n.bl_idname == 'ShaderNodeTexImage'}
+    check(len(bpy.data.materials) == 5 and images == {"wood.gif"}, f"five materials, one image {images}")
+    again = faces(export("settings2"))
+    check(again == want, f"and an export keeps them {again}")
 
 
 def refused(path, part, msg):
@@ -412,7 +479,7 @@ def test_merge_flat():
 
 print("[import] blender", bpy.app.version_string, "darkbsp", darkbsp.BACKEND)
 for test in (test_all_fixtures, test_scene_state, test_normals, test_materials, test_textures,
-             test_subobjects, test_flags, test_files, test_undo_cuts, test_merge_flat):
+             test_subobjects, test_flags, test_settings, test_files, test_undo_cuts, test_merge_flat):
     test()
 print(f"test_import: {len(failures)} failed")
 for f in failures:

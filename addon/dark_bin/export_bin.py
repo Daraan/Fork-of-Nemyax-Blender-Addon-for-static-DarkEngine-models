@@ -18,6 +18,32 @@ from . import binreader, bsp_adapter, bsp_encode, writer
 re_joint = re.compile(r"@\D*(?P<number>\d+)(?P<name>.*)", re.IGNORECASE)
 
 MOTION_NAMES = {0: "none", 1: "rotate", 2: "slide"}
+JOINT_PROP = "dark_joint"  # set by the importer (import_bin.JOINT_PROP); wins over the name
+
+# Light normals: the export option "Shading" for all faces, a material may override it
+# (Material.dark_shader). They change only the exported light normals, never the Blender mesh.
+# GOURAUD and PHONG write the same bytes: nothing in a .bin is known to tell them apart
+# (docs/research/viewer.md section 5).
+SHADINGS = (
+    ("SMOOTH", "Smooth", "Smooth light over all faces, even those Blender shows flat. Edges marked"
+                         " sharp stay hard"),
+    ("FLAT", "Flat", "Every face lit flat: each corner gets the face normal"),
+    ("BLENDER", "From Blender (expert)", "The normals Blender shows: Shade Flat / Smooth, sharp edges,"
+                                         " Smooth by Angle, custom normals"),
+)
+DEFAULT_SHADING = "SMOOTH"
+SHADERS = (  # per material
+    ("FOLLOW", "Follow export option", "Use the export dialog's Shading"),
+    ("FLAT", "Flat", "Every corner of a face gets the face normal"),
+    ("GOURAUD", "Gouraud", "Smooth over this and the other smooth faces, even if Blender shows them"
+                           " flat; sharp edges stay hard. Same bytes as Phong"),
+    ("PHONG", "Phong", "As Gouraud: a .bin is not known to store the difference"),
+    ("BLENDER", "From Blender", "The normals Blender shows (the importer sets this, so a model keeps"
+                                " the file's light normals)"),
+)
+DEFAULT_SHADER = "FOLLOW"
+FOLLOW = {"SMOOTH": "GOURAUD", "FLAT": "FLAT", "BLENDER": "BLENDER"}  # export option -> shader
+LIGHT_LAYER = "dark_ln"  # float vector loop layer: light normal per corner
 
 
 class Subobject(object):
@@ -125,14 +151,48 @@ def calc_center(pts):
 SRC_LAYER = "dark_src"  # int face layer: index into face_src, only when face_src is tracked
 
 
-def get_mesh(obj, materials, face_src=None, triangulate=()): # and tweak materials
+def light_normals(bm, layer, shaders, default):
+    """Overwrite the light normals of FLAT and GOURAUD / PHONG faces. shaders: per slot;
+    default: for faces without a slot."""
+    def shader(f):
+        return shaders[f.material_index] if f.material_index < len(shaders) else default
+    smooth = {f for f in bm.faces if shader(f) in ("GOURAUD", "PHONG")}
+    for f in bm.faces:
+        if shader(f) == "FLAT":
+            for c in f.loops:
+                c[layer] = f.normal
+    for v in bm.verts:
+        fans = {c.face: [c] for c in v.link_loops if c.face in smooth}  # face -> its fan at v
+        for e in v.link_edges:  # join the fans across smooth (not sharp) edges
+            fs = [f for f in e.link_faces if f in smooth]
+            if e.smooth and len(e.link_faces) == 2 and len(fs) == 2 and fans[fs[0]] is not fans[fs[1]]:
+                a, b = fans[fs[0]], fans[fs[1]]
+                a += b
+                for c in b:
+                    fans[c.face] = a
+        for fan in {id(f): f for f in fans.values()}.values():
+            n = sum((c.face.normal * c.calc_angle() for c in fan), mu.Vector())
+            n = n.normalized() if n.length > 1e-12 else fan[0].face.normal
+            for c in fan:
+                c[layer] = n
+
+
+def get_mesh(obj, materials, face_src=None, triangulate=(), shading=DEFAULT_SHADING): # and tweak materials
+    """shading (SHADINGS): fill LIGHT_LAYER (per-corner light normals); None: main's vertex normals."""
     depsgraph = bpy.context.evaluated_depsgraph_get()
+    ev = obj.evaluated_get(depsgraph)
     mat_slot_lookup = {}  # slots of the evaluated object: modifiers may add materials
-    for i, slot in enumerate(obj.evaluated_get(depsgraph).material_slots):
+    for i, slot in enumerate(ev.material_slots):
         if slot.material and (slot.material.original in materials):
             mat_slot_lookup[i] = materials.index(slot.material.original)
+    me = ev.to_mesh()
     bm = bmesh.new()
-    bm.from_object(obj, depsgraph)
+    bm.from_mesh(me)  # the evaluated mesh, as bm.from_object(obj, depsgraph)
+    if shading:  # Blender's corner normals, in mesh loop order (bmesh keeps it)
+        layer = bm.loops.layers.float_vector.new(LIGHT_LAYER)
+        for c, n in zip((c for f in bm.faces for c in f.loops), me.corner_normals):
+            c[layer] = n.vector
+    ev.to_mesh_clear()
     if face_src is not None:
         # Remember (object, face index) per face. Face indices are those of the evaluated mesh:
         # equal to the user's faces only without topology-changing modifiers.
@@ -147,6 +207,10 @@ def get_mesh(obj, materials, face_src=None, triangulate=()): # and tweak materia
             # triangulate already sets each triangle's face normal; this refreshes the vertex
             # normals too, as append_bmesh does for the root (children are not re-normalised)
             bm.normal_update()
+    if shading:  # after the repair: FLAT uses the triangles' own normals
+        shaders = [getattr(s.material.original if s.material else None, "dark_shader", DEFAULT_SHADER)
+                   for s in ev.material_slots]
+        light_normals(bm, layer, [FOLLOW[shading] if m == "FOLLOW" else m for m in shaders], FOLLOW[shading])
 
     strip_wires(bm) # goodbye, box tweak hack
     uvs = bm.loops.layers.uv.verify()
@@ -163,6 +227,8 @@ def get_mesh(obj, materials, face_src=None, triangulate=()): # and tweak materia
 
 def append_bmesh(bm1, bm2, matrix):
     bm2.transform(matrix)
+    if matrix.determinant() < 0:  # mirrored (negative scale): keep the faces turned outwards
+        bmesh.ops.reverse_faces(bm2, faces=bm2.faces[:])
     uvs = bm1.loops.layers.uv.verify()
     uvs_orig = bm2.loops.layers.uv.verify()
     ord = bm1.faces.layers.int.verify()
@@ -171,6 +237,10 @@ def append_bmesh(bm1, bm2, matrix):
     src = None
     if src_orig is not None:
         src = bm1.faces.layers.int.get(SRC_LAYER) or bm1.faces.layers.int.new(SRC_LAYER)
+    ln_orig = bm2.loops.layers.float_vector.get(LIGHT_LAYER)
+    if ln_orig is not None:  # transform() moves vertex normals only: normals by the inverse transpose
+        ln = bm1.loops.layers.float_vector.get(LIGHT_LAYER) or bm1.loops.layers.float_vector.new(LIGHT_LAYER)
+        n_mtx = matrix.to_3x3().inverted_safe().transposed()
     vs_so_far = len(bm1.verts)
     for v in bm2.verts:
         bm1.verts.new(v.co)
@@ -189,6 +259,8 @@ def append_bmesh(bm1, bm2, matrix):
         for i in range(len(f.loops)):
             nf.loops[i][uvs].uv = f.loops[i][uvs_orig].uv
             nf.material_index = f.material_index
+            if ln_orig is not None:
+                nf.loops[i][ln] = (n_mtx @ f.loops[i][ln_orig]).normalized()
         bm1.faces.index_update()
     bm2.free()
     bm1.normal_update()
@@ -301,7 +373,7 @@ def prep_vg_based_ordering(objs, bms):
                     f[ord] = mark
 
 
-def prep_subs(all_objs, materials, use_origin, sorting, face_src=None, triangulate=()):
+def prep_subs(all_objs, materials, use_origin, sorting, face_src=None, triangulate=(), shading=DEFAULT_SHADING):
     bbox, root, gen2, gen3_plus = categorize_objs(all_objs)
     # Sort
     # Ordering by their @s__XX name in case of some extreme sub joints are wanted.
@@ -310,9 +382,9 @@ def prep_subs(all_objs, materials, use_origin, sorting, face_src=None, triangula
     # Doing for gen2 as well as it would be consistent, root meshes get combined and are sorted by name already.
     gen2.sort(key=lambda kv: (kv.name.casefold() if kv.name[0] != "@" else re_joint.match(kv.name)['name']))
 
-    root_meshes = [get_mesh(o, materials, face_src, triangulate) for o in root]
-    gen2_meshes = [get_mesh(o, materials, face_src, triangulate) for o in gen2]
-    gen3_plus_meshes = [get_mesh(o, materials, face_src, triangulate) for o in gen3_plus]
+    root_meshes = [get_mesh(o, materials, face_src, triangulate, shading) for o in root]
+    gen2_meshes = [get_mesh(o, materials, face_src, triangulate, shading) for o in gen2]
+    gen3_plus_meshes = [get_mesh(o, materials, face_src, triangulate, shading) for o in gen3_plus]
     if sorting == 'vgs':
         prep_vg_based_ordering(root, root_meshes)
         for a, b in zip(gen2, gen2_meshes):
@@ -429,6 +501,9 @@ def reorder_faces(bm, order):
     bm.clear()
     uvs = bm.loops.layers.uv.verify()
     uvs_orig = bm0.loops.layers.uv.verify()
+    ln_orig = bm0.loops.layers.float_vector.get(LIGHT_LAYER)
+    lns = bm.loops.layers.float_vector  # bm.clear() dropped the layer
+    ln = ln_orig and (lns.get(LIGHT_LAYER) or lns.new(LIGHT_LAYER))
     for v in bm0.verts:
         bm.verts.new(v.co)
         bm.verts.index_update()
@@ -442,6 +517,8 @@ def reorder_faces(bm, order):
         for i in range(len(f.loops)):
             nf.loops[i][uvs].uv = f.loops[i][uvs_orig].uv
             nf.material_index = f.material_index
+            if ln_orig is not None:
+                nf.loops[i][ln] = f.loops[i][ln_orig]
         bm.faces.index_update()
     bm.normal_update()
     bm0.free()
@@ -575,10 +652,40 @@ def _flag(m, key):
     return key in m and bool(m[key])
 
 
+def texture_name(name):
+    """Name of a Blender image or material as texture name. Blender numbers copies: wood.gif.001
+    still means wood.gif. Only behind an image extension: the number in wood.001 may be meant."""
+    return re.sub(r"(\.(gif|pcx|tga|png|dds|bmp|jpg))\.\d+$", r"\1", name, flags=re.IGNORECASE)
+
+
+def _base_image(m, options):
+    """The image that gives the texture name, None: the material name does."""
+    shader = _surface_shader(m)
+    if not options['node_texture'] or shader is None or not {'Emission Color', 'Base Color'} <= set(shader.inputs.keys()):
+        return None
+    links = shader.inputs["Base Color"].links
+    node = links[0].from_node if links else None
+    return node.image if node and node.bl_idname == 'ShaderNodeTexImage' else None
+
+
+def texture_clashes(materials, options):
+    """Warnings about different pictures that get the same texture name, such as the images
+    wood.gif and wood.gif.001 from two folders."""
+    pictures = {}  # texture name -> {file (or image name, without a file): image name}
+    for img in (_base_image(m, options) for m in materials):
+        if img:
+            path = os.path.normcase(bpy.path.abspath(img.filepath, library=img.library))
+            pictures.setdefault(texture_name(img.name), {}).setdefault(path or img.name, img.name)
+    return [f"{len(imgs)} different images are written as texture {name}: {', '.join(imgs.values())}."
+            " To keep them apart, rename an image, or switch off \"Use image instead of material name\""
+            for name, imgs in pictures.items() if len(imgs) > 1]
+
+
 def material_ir(m, options):
     """Name, alpha, emission and flags of a material. Principled values as main read them;
     without a Principled-like shader (no 'Emission Color' input) the NewDark Toolkit custom
     properties TRANSP and ILLUM, as the WIP branch did (option 'custom_props')."""
+    name = texture_name(m.name)
     shader = _surface_shader(m)
     shaders = shader.inputs if shader is not None else None
     if shaders is None or 'Emission Color' not in shaders:
@@ -586,19 +693,13 @@ def material_ir(m, options):
             alpha, emission = float(m.get('TRANSP', 1.0)), float(m.get('ILLUM', 0.0))
         else:  # main crashed here; the Principled defaults
             alpha, emission = 1.0, 0.0
-        ir = {"name": m.name, "alpha": alpha, "emission": emission,
+        ir = {"name": name, "alpha": alpha, "emission": emission,
               "transparent": 0.0 < alpha < 1.0}
     else:
-        name = m.name
         if options['node_texture'] and 'Base Color' in shaders:
-            image_name = None
-            input_links = shaders["Base Color"].links
-            if len(input_links):
-                inputNode = input_links[0].from_node
-                if inputNode.bl_idname == 'ShaderNodeTexImage' and inputNode.image:
-                    image_name = inputNode.image.name
-            if image_name:
-                name = image_name
+            image = _base_image(m, options)
+            if image:
+                name = texture_name(image.name)
             else:
                 print("No image node or image found for", m.name)
         # Blender 4.0+: 'Emission Color' and 'Emission Strength' (2.83: 'Emission', strength 1)
@@ -630,21 +731,28 @@ def subobject_ir(sub):
     bm = sub.mesh
     bm.verts.index_update()
     uv = bm.loops.layers.uv.active
+    ln = bm.loops.layers.float_vector.get(LIGHT_LAYER)
+    obj = bpy.data.objects.get(sub.name)
     isjoint = re_joint.match(sub.name)
+    if obj is not None and JOINT_PROP in obj:  # the importer's; wins over the name
+        joint = int(obj[JOINT_PROP])
+    else:  # a moving part without a number in its name: joint 0 (the lowest; parts may share one)
+        joint = int(isjoint['number']) if isjoint else (-1 if sub.parent is None else 0)
     return {
         "name": sub.name,
         "parent": sub.parent.index if sub.parent else None,
         "matrix": [list(row) for row in sub.matrix],
         "motion": {"type": MOTION_NAMES[sub.motion_type], "min": sub.min, "max": sub.max},
-        # a moving part without a number in its name: joint 0 (the lowest; parts may share a number)
-        "joint": int(isjoint['number']) if isjoint else (-1 if sub.parent is None else 0),
+        "joint": joint,
         "vhots": [{"id": i, "pos": list(p)} for i, p in sub.vhots],
         "vertices": [v.co[:] for v in bm.verts],
         "normals": [v.normal[:] for v in bm.verts],
         "polygons": [{"v": [l.vert.index for l in f.loops],
                       "mat": f.material_index,
                       "uv": [l[uv].uv[:] for l in f.loops],
-                      "normal": f.normal[:]} for f in bm.faces],
+                      "normal": f.normal[:],
+                      **({"ln": [l[ln].normalized()[:] for l in f.loops]} if ln else {})}
+                     for f in bm.faces],
     }
 
 
@@ -660,13 +768,14 @@ def extract_ir(options, face_ids=None, triangulate=()):
     if materials and no_material:  # never by the raw slot number: that is another material
         return None, ("Faces of " + ", ".join(no_material) + " have no material (empty material"
                       " slot, or no slot). Assign a material to them. Export cancelled.")
+    LAST_REPORT["textures"] = texture_clashes(materials, options)
     face_src = [] if face_ids is not None else None
     root_sub, bbox = prep_subs(
         objs,
         materials,
         options['use_origin'],
         options['sorting'],
-        face_src, triangulate)
+        face_src, triangulate, None if options.get('vertex_normals') else options.get('shading', DEFAULT_SHADING))
     subs = root_sub.list_subtree()
     if face_ids is not None:
         for s in subs:
@@ -707,21 +816,22 @@ def name_warning(file_path):
 
 
 # Report of the last export, for the operator and the "Dark BIN" panel: "lines" (text),
-# "items" (code, polygon ids) to select, "face_ids" (object name, face index) per polygon id.
-LAST_REPORT = {"lines": [], "items": [], "face_ids": [], "relaxed": None}
+# "items" (code, polygon ids) to select, "face_ids" (object name, face index) per polygon id,
+# "textures" (texture_clashes).
+LAST_REPORT = {"lines": [], "items": [], "face_ids": [], "relaxed": None, "textures": []}
 
 
 def _set_report(report, data=None, face_ids=()):
     summary = binreader.summary(binreader.read_bin(data)) if data else None
     LAST_REPORT.update(
-        lines=bsp_adapter.report_lines(report, summary),
+        lines=bsp_adapter.report_lines(report, summary) + ["warning: " + t for t in LAST_REPORT["textures"]],
         items=[(e.get("code", "?"), list(e.get("polys", [])))
                for kind in ("errors", "warnings") for e in report.get(kind, []) if e.get("polys")],
         face_ids=list(face_ids))
 
 
 def do_export(file_path, options):
-    LAST_REPORT.update(lines=[], items=[], face_ids=[], relaxed=None)
+    LAST_REPORT.update(lines=[], items=[], face_ids=[], relaxed=None, textures=[])
     if options['sorting'] == 'tree':
         return _export_tree(file_path, options)
     ir, msg = extract_ir(options)

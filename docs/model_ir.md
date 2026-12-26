@@ -50,7 +50,8 @@ Blender fixtures in structure but not byte for byte (`tests/test_json_models.py`
          "mat": 0,                      // index into "materials"
          "uv": [[u, v], ...],           // per corner, same order as "v" (V already flipped)
          "normal": [x, y, z],           // face normal
-         "ln": [[x, y, z], ...],        // optional: light normal per corner (else the vertex's)
+         "ln": [[x, y, z], ...],        // optional: light normal per corner (else the vertex's);
+                                         // the Blender exporter fills it (export option Shading)
          "d": 0.0}                      // optional: plane constant (else derived, see below)
       ],
       "plane_normals": [[x, y, z], ...]  // optional: normals of free BSP split planes (bsp_encode),
@@ -134,6 +135,10 @@ Everything main computed in Python, reproduced exactly:
 - header radius, max polygon radius and node spheres. main used mathutils (float32) for these;
   the writer emulates it (`_mag32`), checked against mathutils on 200k random vectors;
 - names (ASCII, truncated, de-duplicated), material and subobject records, header offsets.
+  Materials with the same name, alpha and emission share one slot, for example the lit and the
+  `bright` material of one texture. With another alpha or emission each has its own slot, with the
+  same name (main wrote `wood.gif` and `wood.gif1`). Only different names that are equal after 16
+  characters get a number.
 
 `writer.BinLimitError` is raised when a field overflows: a polygon starting after byte 65535
 of the polygon chunk, more than 65535 vertices / lights / UVs / normals, more than 255
