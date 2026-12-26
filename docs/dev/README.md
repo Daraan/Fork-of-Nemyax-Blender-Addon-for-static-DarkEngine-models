@@ -36,9 +36,9 @@ Blender scene
    ▼
 IR "dark-bin-ir/1" (plain dict)          docs/model_ir.md
    │
-   ├── Sort = BSP / By vertex group / Don't sort ────────────┐   the old exporter's sorts
+   ├── Draw order = Old exporter / By vertex group / Don't sort ┐ the old exporter's sorts
    │                                                         │
-   │  Sort = "BSP tree (darkbsp)"                            │
+   │  Draw order = "Automatic (BSP tree)"                    │
    ▼                                                         │
 bsp_adapter.build()   IR → flat buffers                      │
    ▼                                                         │

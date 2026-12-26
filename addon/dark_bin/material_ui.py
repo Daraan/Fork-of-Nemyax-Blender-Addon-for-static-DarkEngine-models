@@ -124,13 +124,13 @@ class ExportDarkMtl(bpy.types.Operator):
         default="IMAGES",
         description="What goes beside the .mtl files")
     green: EnumProperty(
-        name="Normal map green",
-        items=(("UP", "Up (Blender)", "Green leans to the image's top, as in Blender"),
-               ("DOWN", "Down", "Green leans to the image's bottom")),
+        name="Bump direction",
+        items=(("UP", "As in Blender", "Normal map green leans to the image's top, as in Blender"),
+               ("DOWN", "Inverted", "Normal map green leans to the image's bottom")),
         default="UP",
-        description="Which way normal maps lean. Not checked in the game")
+        description="Which way the normal maps' bumps point. Which way the game needs is not tested")
     node_texture: BoolProperty(
-        name="Use image instead of material name",
+        name="Texture name from image",
         default=True,
         description="As in the .bin export; must match it, or the names differ")
     export_filter: EnumProperty(

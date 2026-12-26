@@ -484,10 +484,10 @@ def gather_materials(objs):
 
 
 NOTHING = {  # no mesh object for the export filter
-    "selected": "Nothing written: no mesh object is selected. Select one, or set Export only to Visible.",
+    "selected": "Nothing written: no mesh object is selected. Select one, or set Objects to Visible.",
     "visible": "Nothing written: no mesh object is visible.",
     "collection": "Nothing written: the active collection has no mesh object. Click a collection with"
-                  " your model in the Outliner, or set Export only to Visible.",
+                  " your model in the Outliner, or set Objects to Visible.",
     "all": "Nothing written: the file has no mesh object.",
 }
 
@@ -694,7 +694,7 @@ def texture_clashes(materials, options):
             path = os.path.normcase(bpy.path.abspath(img.filepath, library=img.library))
             pictures.setdefault(texture_name(img.name), {}).setdefault(path or img.name, img.name)
     return [f"{len(imgs)} different images are written as texture {name}: {', '.join(imgs.values())}."
-            " To keep them apart, rename an image, or switch off \"Use image instead of material name\""
+            " To keep them apart, rename an image, or switch off \"Texture name from image\""
             for name, imgs in pictures.items() if len(imgs) > 1]
 
 
@@ -918,7 +918,7 @@ def _export_plain(file_path, options):
     except writer.BinLimitError as e:
         _set_report({})
         return (f"Model too big ({e}). Nothing written. Reduce the faces (Decimate, lower Subdivision"
-                " level), split the model, or use Sort: BSP tree.", {'CANCELLED'})
+                " level), split the model, or use Draw order: Automatic (BSP tree).", {'CANCELLED'})
     with open(file_path, 'wb') as f:
         f.write(bin_bytes)
     _set_report({}, bin_bytes)

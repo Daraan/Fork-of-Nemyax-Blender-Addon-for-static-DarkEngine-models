@@ -670,7 +670,8 @@ def recipe(m, base, directory, o, shown, notes):
         r.maps = [f"{base}_{k[0]}.png" for k in r.kinds]
         check_sources(m, r, directory, shown)
         if "Normal" in r.inputs or own:
-            notes.append(f"green points {o['green'].lower()}. Which way the game needs is not tested")
+            notes.append(f"Bump direction {'As in Blender' if o['green'] == 'UP' else 'Inverted'} (green points"
+                         f" {o['green'].lower()}). Which way the game needs is not tested")
             if ir.get("bright"):
                 notes.append("the material property bright writes its faces unlit: a normal map will"
                              " probably not show on them (not tested)")

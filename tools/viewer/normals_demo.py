@@ -81,7 +81,7 @@ Only the light normals differ. The shape is the same in all of them.
 ## The .blend (Blender 4.5 or newer)
 
 One collection per file. To export one yourself: click its collection, then File > Export > Dark Engine Static
-Model (.bin), set **Sort** to *BSP tree*, **Shading** as in the table, **Export only** to *Active Collection*.
+Model (.bin), set **Draw order** to *Automatic (BSP tree)*, **Shading** as in the table, **Objects** to *Active Collection*.
 The material setting is in Material Properties > Dark BIN.
 
 Textures: View.exe loads `.pcx` and **uncompressed** `.tga` (Blender: file format *Targa Raw*). Blender's

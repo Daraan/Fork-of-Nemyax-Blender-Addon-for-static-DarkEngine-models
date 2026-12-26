@@ -46,8 +46,8 @@ extension, so `wood.png` is used for `wood.gif`. Blender cannot read GIF and PCX
 | Custom normals | on | You want the light of the file. Off gives flat shading |
 | Merge flat faces | off | The model has many small faces in one plane, for example triangles or cuts of the old exporter |
 | Double-sided faces to DBL | off | You want one face instead of a front and a back face. The material gets the property `DBL`, and the export adds the backs again |
-| Use fancy replace0.gif | on | The model uses `replace0` to `replace3` as placeholder names. You see a coloured test grid. Turn it off to load your own `replace0` file |
-| (Experimental) Oldschool VHots+Axis | off | You export to `.3ds` and convert with `BSP.exe`. See [below](#oldschool-vhots) |
+| Test pattern for replace0-3 | on | The model uses `replace0` to `replace3` as placeholder names. You see a coloured test grid. Turn it off to load your own `replace0` file |
+| For 3ds + BSP.exe (old way) | off | You export to `.3ds` and convert with `BSP.exe`. See [below](#oldschool-vhots) |
 
 ### Undo BSP cuts
 
@@ -73,8 +73,8 @@ With the option on, the shading is kept when you export the model again. More in
 ## Export
 
 1. *File > Export > Dark Engine Static Model (.bin)*.
-2. Leave **Sort** at **BSP tree (darkbsp)**, the default. It draws the faces in the right order from every side.
-3. Check *Export only*. *Visible* writes everything you can see.
+2. Check *Objects*. *Visible* writes everything you can see.
+3. Leave **Draw order** at **Automatic (BSP tree)**, the default. It draws the faces in the right order from every side.
 4. *Export BIN*.
 5. The status bar says what was written, for example "Exported crate.bin: 6 faces, 0 cuts, 1 % of the size limit".
    The details are in the report: press N in the 3D view, tab *Dark BIN*.
@@ -85,13 +85,14 @@ The options that matter most:
 
 | Option | What to choose |
 |---|---|
-| Sort | *BSP tree (darkbsp)*, the default |
-| Search effort | *Normal*. Higher levels search longer for fewer cuts; the same .blend gives the same file |
-| Warped faces | *Smaller file*. *More accurate* orders the faces next to slightly warped faces exactly, for a bigger file (about 11 % on a rock). A model without warped faces gives the same file with both |
-| Shading | *Smooth*: everything smooth, sharp edges stay. *Flat*: every face flat. *From Blender*: as you see it in Blender |
-| Use image instead of material name | On: the texture name is the image's name (`wood.gif`). Off: the material's name, if you name textures by hand |
-| Double-sided (DBL) | On: materials with the custom property `DBL` are seen from both sides |
+| Objects | *Visible*: everything you can see |
 | Origin | *Bounding Box center* puts the origin in the middle of the model |
+| Texture name from image | On: the texture name is the image's name (`wood.gif`). Off: the material's name, if you name textures by hand |
+| Shading | *Smooth*: everything smooth, sharp edges stay. *Flat*: every face flat. *From Blender*: as you see it in Blender |
+| Double-sided materials (DBL) | On: materials with the custom property `DBL` are seen from both sides |
+| Draw order | *Automatic (BSP tree)*, the default |
+| Search effort | *Normal*. Higher levels search longer for fewer cuts; the same .blend gives the same file |
+| Not quite flat faces | *Smaller file*. *Better order* orders the faces next to slightly warped faces exactly, for a bigger file (about 11 % on a rock). A model without warped faces gives the same file with both |
 
 *Expert options* opens the rest. Leave them unless one of the cases below applies. If one differs from its default,
 the closed line says so, for example *Expert options (1 changed)*, and lists it. *Reset to defaults* in the box sets
@@ -105,25 +106,24 @@ Each setting trades something. What it changes, measured on the test models (Sea
 |---|---|---|---|
 | A smaller file from a big model | *Search effort* Thorough or Maximum | DTrees (849 faces, the largest test model): Maximum 15 % smaller. Thorough there 1 % bigger: it fits the size limit with a less relaxed order ([why](../dev/addon.md#export-dialog)) | DTrees: 47 s or 3 min instead of 36 s. Blender does not respond meanwhile |
 | A fast export while you work | *Search effort* Fast | DTrees: 6 s | Up to 6 % bigger on big models; small models are the same |
-| No wrong order next to slightly warped faces | *Warped faces* More accurate, or *Planarity tolerance* lower (0 = exact) | A rock: 156 instead of 1251 doubtful face pairs | About 11 % bigger file there; tolerance 0 splits every warped face into triangles |
+| No wrong order next to slightly warped faces | *Not quite flat faces* Better order, or *Planarity tolerance* lower (0 = exact) | A rock: 156 instead of 1251 doubtful face pairs | About 11 % bigger file there; tolerance 0 splits every warped face into triangles |
 | Fewer cuts where crossing parts have a gap | *Free split planes* on | bottles in a crate: 10 % smaller, no cut at all | Build up to 2 times slower; on dense models a little bigger (DTrees +0.5 %) |
 | Fewer faces on a triangulated or tessellated model | *Merge faces* Flat | A triangulated crate: about 30 % smaller file | The tree is built twice. Nothing changes on models without such faces |
 | Round shapes with fewer polygons | *Merge faces* Folded | A barrel: 15 % smaller file | Not checked in the game; the 1998 viewer shows thin gaps at the outline |
 | A smaller file, and order inside the object does not matter | *Mode* Partial | Far fewer cuts | NewDark does not depth-test inside an object: solid faces can show through each other |
-| A file to compare with the old exporter | *Sort* BSP (old), *Positive zero in normals* off | The old exporter's bytes | The order is wrong from some sides |
+| A file to compare with the old exporter | *Draw order* Old exporter (for comparing) | The old exporter's sort. Its exact bytes also need `fix_zero_normals=False`, from a script only | The order is wrong from some sides |
 
-Settings to leave alone: *Sweep planes* (made most test files bigger), *Traversal* (H0 is what the
-engine does), *Repair bad faces* (on: warped and concave faces are split on a copy; your mesh is not
-changed).
+Settings to leave alone: *Sweep planes* (made most test files bigger), *Repair bad faces* (on: warped
+and concave faces are split on a copy; your mesh is not changed).
 
-Which sort when:
+Which draw order when:
 
-- **BSP tree (darkbsp)**: every model. It cuts only where two faces really need an order.
+- **Automatic (BSP tree)**: every model. It cuts only where two faces really need an order.
 - **By vertex group**: you set the draw order yourself by naming vertex groups; nothing is cut.
   Only right if your order is right from every side.
 - **Don't sort**: the mesh's own order; fine for a model where no face can hide another (a convex
   box).
-- **BSP (old)**: the old exporter's sort, for comparing with old files.
+- **Old exporter (for comparing)**: the old exporter's sort, for comparing with old files.
 
 All options are in the [add-on reference](../dev/addon.md#export-dialog).
 
@@ -136,7 +136,7 @@ All options are in the [add-on reference](../dev/addon.md#export-dialog).
 - "Corners made by cuts lie inside an edge of another face" (`T_JUNCTION`) and "pieces left by cuts are very thin"
   (`SLIVER`) are common after cuts and usually harmless.
 - "Faces maybe in the wrong order" next to slightly warped faces (`EPSILON_BAND`): the order is right only up to their
-  warp. To reduce it, choose *Warped faces* > *More accurate*, or lower *Planarity tolerance* (0 = exact).
+  warp. To reduce it, choose *Not quite flat faces* > *Better order*, or lower *Planarity tolerance* (0 = exact).
 - [What the other messages mean](../dev/addon.md#report-and-warnings)
 
 Keep the file name at 15 characters or less, without the extension. DromEd does not load longer names.
@@ -175,7 +175,7 @@ The exporter writes the **name of the image in Blender**, not its file path. A n
 To choose the names yourself:
 
 - rename the image in Blender, or
-- switch off *Use image instead of material name* and name the materials.
+- switch off *Texture name from image* and name the materials.
 
 If two different pictures get the same name, the export warns you.
 
@@ -212,7 +212,7 @@ The importer makes the same kind of Empty.
 
 ### Oldschool VHots
 
-The import option *Oldschool VHots+Axis* is for the old way: export to `.3ds`, then convert with `BSP.exe`. It makes
+The import option *For 3ds + BSP.exe (old way)*: export to `.3ds`, then convert with `BSP.exe`. It makes
 small cubes named `@h01...` and helper lines named `@x...` or `@z...` instead of Empties.
 
 - The helper lines have `XX` in their name. Replace it with the parent yourself. Check the angles too.
@@ -225,7 +225,7 @@ Each folder has the Blender file, the exported `.bin` and its textures.
 
 | Example | Shows | Try this |
 |---|---|---|
-| [lantern](examples/lantern/) | Glass, crossing flames, an unlit material, a vhot | Export it with *Shading: Flat* and *BSP tree*. The report says 2 cuts |
+| [lantern](examples/lantern/) | Glass, crossing flames, an unlit material, a vhot | Export it with *Shading: Flat* and *Draw order: Automatic*. The report says 2 cuts |
 | [doors](examples/doors/) | Two moving parts with limits | Select a leaf, press R X X and turn it. It stops at 90° |
 | [vase](examples/vase/) | Smooth shading with sharp edges, many cuts | Import `vase.bin` with *Undo BSP cuts* off and on |
 | [chest](examples/chest/) | Material files: baked bump, normal map, glow map | See [Material files](materials.md) |
@@ -238,7 +238,7 @@ Each folder has the Blender file, the exported `.bin` and its textures.
 | "Faces of ... have no material" | Give those objects a material |
 | "... faces are not flat" or "... not convex" | Turn on *Repair bad faces* (Expert options) |
 | "Model too big" | Use fewer faces, or split the model |
-| Wrong faces drawn in front | Export with *BSP tree (darkbsp)* and *Mode* *Full* (Expert options; the default). *Partial* lets solid faces show through each other |
+| Wrong faces drawn in front | Export with *Draw order: Automatic (BSP tree)* and *Mode* *Full* (Expert options; the default). *Partial* lets solid faces show through each other |
 | Wrong texture name in the game | See [Texture names](#texture-names) |
 | Coloured faces have no colour after an export | The exporter writes all faces as textured. Give them a small texture |
 | "This is an AI mesh" | Characters and creatures cannot be imported, only object models |

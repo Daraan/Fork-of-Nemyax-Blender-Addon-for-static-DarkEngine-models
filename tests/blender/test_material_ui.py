@@ -294,13 +294,13 @@ check(op.got and op.got[0][0] == {'WARNING'} and ", 1 warning." in op.got[0][1]
       and any(ln.startswith("warning: crate_base.mtl: not written") for ln in material_ui.REPORT),
       f"report: WARNING, the file not written in the panel: {op.got}")
 t = p.textures[0]
-note = "green points up. Which way the game needs is not tested"
+note = "Bump direction As in Blender (green points up). Which way the game needs is not tested"
 t.notes = [n for n in t.notes if n != note] + [note]
 p.textures.append(mf.Texture(**{**t.__dict__, "material": "Twin", "notes": list(t.notes)}))
 op = Op()
 material_ui.finish(op, p, ())
 green = [ln for ln in material_ui.REPORT if "green points up" in ln]
-check(green == [f"note: {t.material}, Twin: green points up. Which way the game needs is not tested"],
+check(green == [f"note: {t.material}, Twin: Bump direction As in Blender (green points up). Which way the game needs is not tested"],
       f"the same note of two materials: once, naming both {green}")
 
 export_bin.LAST_REPORT.update(lines=["bin report"], items=[("x", [1])])

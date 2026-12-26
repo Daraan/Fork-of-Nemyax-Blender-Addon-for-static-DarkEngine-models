@@ -79,7 +79,7 @@ HINTS = {
     "PGON_BUDGET": "too many polygon bytes: fewer or merged faces",
     "NODE_BUDGET": "too many node bytes",
     # a warning: pairs ordered only up to a face's warp
-    "EPSILON_BAND": ("to reduce: Warped faces > More accurate, or a lower Planarity tolerance"
+    "EPSILON_BAND": ("to reduce: Not quite flat faces > Better order, or a lower Planarity tolerance"
                      " (0 = exact; Expert options)"),
 }
 
@@ -338,7 +338,7 @@ def messages(report):
                 hint = HINTS.get(code)
                 if code == "EPSILON_BAND":
                     hint = ("to reduce: a lower Planarity tolerance (Expert options)" if report.get("warp_band") == 0.0
-                            else "to reduce: Warped faces > More accurate")
+                            else "to reduce: Not quite flat faces > Better order")
                 text += f". {hint[:1].upper() + hint[1:]}" if hint else ""
             out.append({"level": level(e, kind, report), "text": text, "polys": polys,
                         "button": f"Select {noun or code} ({len(polys)})"})
@@ -428,13 +428,13 @@ def report_lines(report, summary=None):
     elif search.get("out_of_reach"):
         lines.append("search: skipped, the quick tree is too far over the size limit for it to help")
     if report.get("warp_fallback") is not None:
-        lines.append("warped faces: More accurate applies to the strict tree only; it did not fit,"
+        lines.append("not quite flat faces: Better order applies to the strict tree only; it did not fit,"
                      " so the relaxed order used the Smaller file rule")
     for kind in ("errors", "warnings"):
         for e in report.get(kind, []):
             polys = e.get("polys", [])
             hint = f" -> {HINTS[e.get('code')]}" if e.get("code") in HINTS else ""
-            if e.get("code") == "EPSILON_BAND" and report.get("warp_band") == 0.0:  # More accurate is on
+            if e.get("code") == "EPSILON_BAND" and report.get("warp_band") == 0.0:  # Better order is on
                 hint = " -> to reduce: a lower Planarity tolerance (0 = exact; Expert options)"
             lines.append(f"{level(e, kind, report).lower()}: {e.get('code')} {e.get('msg', '')}{hint}"
                          + (f" (subobjects {', '.join(e['names'])})" if e.get("names") else "")

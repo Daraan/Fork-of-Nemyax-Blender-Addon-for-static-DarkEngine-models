@@ -38,10 +38,10 @@ class ImportDarkBin(bpy.types.Operator, ImportHelper):
         default=True,
         description="Group together in a new collection. Else in scene.")
     fancy_txtrepl: BoolProperty(
-        name="Use fancy replace0.gif",
+        name="Test pattern for replace0-3",
         default=True,
-        description="Uses special images for replace# image names."
-                    " Deactivate if you have a custom replace# texture")
+        description="Textures named replace0 to replace3 (the game fills them in) get a grid image."
+                    " Off: loaded like other textures, for your own replace files")
     undo_cuts: BoolProperty(
         name="Undo BSP cuts",
         default=True,
@@ -61,10 +61,10 @@ class ImportDarkBin(bpy.types.Operator, ImportHelper):
         description="Keep only the front of double-sided faces and give the material the property"
                     " DBL. Only for materials whose faces all have a back with the same UVs")
     support_3ds_export: BoolProperty(
-        name="(Experimental) Oldschool VHots+Axis",
+        name="For 3ds + BSP.exe (old way)",
         default=False,
-        description="To be used with 3ds export and extern bsp.exe."
-                    " NOT COMPATIBLE with static exporter")
+        description="Experimental. VHots and joint axes as marker meshes, for a .3ds export and the"
+                    " external BSP.exe. This add-on's .bin export refuses such a scene")
     path_mode: path_reference_mode
 
     def draw(self, context):
@@ -114,7 +114,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         default=True,
         description="The game uses the materials' glow (Emission, or ILLUM). Off: nothing glows")
     double_sided: BoolProperty(
-        name="Double-sided (DBL)",
+        name="Double-sided materials (DBL)",
         default=True,
         description="Materials with the custom property DBL are visible from both sides. Cost:"
                     " twice their faces")
@@ -144,20 +144,20 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         description="How light falls on the faces in the game. A material can override it"
                     " (Material Properties > Dark BIN). The mesh is not changed")
     node_texture: BoolProperty(
-        name="Use image instead of material name",
+        name="Texture name from image",
         default=True,
         description="Texture name = the Base Color image's name (wood.gif). Off: the material's"
                     " name")
     sorting: EnumProperty(
-        name="Sort",
+        name="Draw order",
         items=(
-            ("bsp", "BSP (old)", "The old exporter's sort. Wrong order from some sides; for"
+            ("bsp", "Old exporter (for comparing)", "The old exporter's sort. Wrong order from some sides; for"
                                  " comparing with old files", 'NLA', 1),
             ("vgs", "By vertex group",
              "Faces in the alphabetical order of their vertex groups: you set the order. No cuts",
              'GROUP_VERTEX', 2),
             ("none", "Don't sort", "The mesh's own order. No cuts", 'BLANK', 3),
-            ("tree", "BSP tree (darkbsp)",
+            ("tree", "Automatic (BSP tree)",
              "Right order from every side, with few cuts. Recommended", 'NONE', 4)),
         default="tree",
         description="The order in which the game draws the faces")
@@ -214,14 +214,15 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         description="More planes that cut nothing (1 = 13 directions, 2 = also the faces'"
                     " directions; 0 = off). Usually a bigger file; 2: up to 3x build time")
     bsp_warp: EnumProperty(
-        name="Warped faces",
+        name="Not quite flat faces",
         items=(("SMALL", "Smaller file",
                 "Slightly warped faces count as flat: fewer cuts, but faces next to them may be"
                 " drawn in the wrong order from some sides"),
-               ("ACCURATE", "More accurate",
+               ("ACCURATE", "Better order",
                 "Faces next to warped faces in the right order. Cost: a bigger file (a rock: +11 %)")),
         default="SMALL",
-        description="For faces that are not quite flat. Without such faces both give the same file")
+        description="How faces that are only slightly warped are ordered. Without such faces both give"
+                    " the same file")
     bsp_merge: EnumProperty(
         name="Merge faces",
         items=(("OFF", "Off", "Write the faces as they are"),
@@ -244,7 +245,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             ("Custom", "Object origin", "Use origin like defined in blender.", 'TRANSFORM_ORIGINS', 3)),
         default="Center")
     export_filter: EnumProperty(
-        name="Export only",
+        name="Objects",
         items=(
             ("selected", "Selected", "Only currently selected.", 'SELECT_SET', 1),
             ("visible", "Visible", "Hidden objects are ignored.", 'HIDE_OFF', 2),
@@ -256,6 +257,11 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         layout = self.layout
         if export_bin.name_warning(self.filepath):  # the game's limit; the full sentence is in the report
             layout.label(text=f"File name too long (max. {export_bin.MAX_NAME_LEN})", icon='ERROR')
+        labelled(layout, self.properties, 'export_filter')
+        labelled(layout, self.properties, 'use_origin')
+        layout.prop(self, 'node_texture')
+        labelled(layout, self.properties, 'shading')
+        layout.prop(self, 'double_sided')
         labelled(layout, self.properties, 'sorting')
         if self.sorting == 'tree':
             bsp = bsp_adapter.load()
@@ -265,11 +271,6 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             if self.bsp_effort == 'custom':
                 layout.prop(self, 'bsp_work_millions')
             labelled(layout, self.properties, 'bsp_warp')
-        labelled(layout, self.properties, 'shading')
-        layout.prop(self, 'node_texture')
-        layout.prop(self, 'double_sided')
-        labelled(layout, self.properties, 'use_origin')
-        labelled(layout, self.properties, 'export_filter')
         changed = expert_changed(self)
         row = layout.row()
         row.alignment = 'LEFT'
@@ -281,7 +282,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
                 col.label(text=line, icon='BLANK1')
         else:
             box = layout.box()
-            for prop in ('clear', 'bright', 'custom_props', 'bright_faces', 'fix_zero_normals'):
+            for prop in ('clear', 'bright', 'custom_props', 'bright_faces'):  # Positive zero, Traversal: tests only, not shown
                 box.prop(self, prop)
             if self.sorting == 'tree':
                 box.label(text="BSP tree")
@@ -291,11 +292,11 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
                 labelled(box, self.properties, 'bsp_mode')
                 for prop in ('bsp_repair', 'bsp_planar_tol', 'bsp_free_planes', 'bsp_sweep_planes'):
                     box.prop(self, prop)
-                labelled(box, self.properties, 'bsp_traversal')
             box.operator(DARKBIN_OT_reset_expert.bl_idname, icon='LOOP_BACK')
         layout.separator()
-        layout.label(text="-- Objects to be exported --")
-        for o in export_bin.get_objs_toexport(self.export_filter):
+        objs = export_bin.get_objs_toexport(self.export_filter)
+        layout.label(text=f"Exports {len(objs)} object{'' if len(objs) == 1 else 's'}:")
+        for o in objs:
             layout.label(text=o.name)
 
     def execute(self, context):

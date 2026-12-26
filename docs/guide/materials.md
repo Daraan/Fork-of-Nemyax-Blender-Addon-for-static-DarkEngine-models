@@ -82,8 +82,8 @@ the `.bin` **without** *Use Emission*. We conclude this from the file format; it
 | Maps: *Bake* | | Works with any nodes: *Bump*, *Color Ramp*, *Noise* and so on. Slower. Needs Cycles, which comes with Blender |
 | Maps: *No maps* | | Writes only the [alpha setting](#holes-and-see-through-textures) |
 | Map size | *Like the images* | The size of the maps. By default *Copy images* takes the largest linked picture, *Bake* the size of the texture, or 512 without one |
-| Normal map green | *Up (Blender)* | *Down* turns the bumps the other way round in the up-down direction. Try it if bumps look like dents in the game |
-| Use image instead of material name | on | Must be the same as in the `.bin` export. See [Names](#names) |
+| Bump direction | *As in Blender* | *Inverted* turns the bumps the other way round in the up-down direction (normal map green down). Try it if bumps look like dents in the game |
+| Texture name from image | on | Must be the same as in the `.bin` export. See [Names](#names) |
 | Materials of | *Visible* | Which objects count |
 
 **Which one for Maps?** *Bake* is right for almost everything. Take *Copy images* if you have finished maps and want
@@ -136,7 +136,7 @@ The export never replaces a file that you changed.
 
 The game looks for a `.mtl` with the **name of the texture in the `.bin`**. That is why:
 
-- Set *Use image instead of material name* the same in both exports. On: the name of the picture in Blender. Off: the
+- Set *Texture name from image* the same in both exports. On: the name of the picture in Blender. Off: the
   name of the material. See [Texture names](README.md#texture-names).
 - The texture must be in the same folder as the `.mtl`. This export does not copy it. A note tells you if it is
   missing.
@@ -217,7 +217,7 @@ it replaces it.
 | In the game | Check |
 |---|---|
 | Nothing changed | Is HWTL on? Is there an AnimLight or dynamic light near? Does the `.mtl` have the name of the texture? |
-| Bumps look like dents | Export again with *Normal map green: Down* |
+| Bumps look like dents | Export again with *Bump direction: Inverted* |
 | The whole model glows | Export the `.bin` without *Use Emission* |
 
 ## Not checked yet

@@ -7,7 +7,7 @@ State 2026-12-26. Numbers are from our own tools, not the game.
 
 ## Export option "Merge faces"
 
-In the export dialog, with the sort *BSP tree (darkbsp)*. Values: *Off* (default), *Flat*, *Folded*.
+In the export dialog, with the draw order *Automatic (BSP tree)*. Values: *Off* (default), *Flat*, *Folded*.
 
 *Flat* merges faces of one object part into one face if all of this holds:
 
