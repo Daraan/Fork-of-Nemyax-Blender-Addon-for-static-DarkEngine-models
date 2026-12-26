@@ -13,7 +13,7 @@ It calls the add-on's own code (addon/dark_bin/merge_faces.py). Columns:
                  the whole face; equal light normals at the shared corners only
   idle           vertices no face uses after "Flat" (12 bytes each; the export drops them)
 
---tree also builds the tree as the export does (strategy auto, 5 s) and prints faces, polygon
+--tree also builds the tree as the export does (Search effort Normal) and prints faces, polygon
 bytes, node bytes and file bytes of what the export would write with "Merge faces" Off, Flat and
 Folded (12 degrees), and the seconds. It needs the native darkbsp in core/python
 (bash core/build_wheel.sh).

@@ -83,7 +83,7 @@ Face numbers in warnings are still those of the faces before merging. *Select fa
 | twin_doors, triangulated | 148 | 74 | 8449 | 6223 |
 | bottles_in_crate, triangulated | 140 | 62 | 7922 | 5525 |
 | Cylinder with 16 sides, triangulated | 60 | 18 | 3789 | 2631 |
-| DTrees, triangulated | 1416 | 1052 | not written: 80471 polygon bytes | 174263 (64162 polygon bytes, relaxed order) |
+| DTrees, triangulated | 1416 | 1052 | not written: 80434 polygon bytes | 172708 (63545 polygon bytes, relaxed order) |
 
 - Models built from quads gain nothing. Flat merging helps triangulated and subdivided meshes.
 - The triangulated DTrees only fits the polygon limit with merging.
@@ -142,14 +142,18 @@ Our painter simulation, 60 views per model. Not an engine.
 | Barrel | 74 to 47 | 2834 to 2159 | 0 | 0.07 % |
 | Sphere (quads) | 128 to 99 | 4544 to 3819 | 0 | 0.14 % |
 | Icosphere | 320 to 158 | 9920 to 5870 | 0 | 0.48 % |
-| Torus | 221 to 194 | 7847 to 7172 | 0 | 0.003 % |
-| Bumpy rock | 612 to 545 | 20094 to 18419 | 0 | 0.02 % |
-| DTrees | 1592 to 1573 | 57116 to 56641 | same as unfolded | same as unfolded |
+| Torus | 207 to 184 | 7305 to 6730 | 0 | 0.008 % |
+| Bumpy rock | 575 to 512 | 18731 to 17156 | 0 | 0.04 % |
+| DTrees | 1605 to 1570 | 57591 to 56716 | same as unfolded | same as unfolded |
 | Boxes, the 19 test and bench models | no fold | same | | |
 
 - With per-triangle culling the picture is the same as without folding.
-- With whole-polygon culling there are holes near the outline of round shapes. View.exe does both tests and showed
-  such gaps.
+- With whole-polygon culling there are holes near the outline of round shapes.
+- View.exe (the 1998 viewer, not NewDark) does both tests. Measured there on the export's folded files, 100 views:
+  holes in 0.76 % of the model's pixels (cylinder), 0.30 % (icosphere), 0.05 % (barrel), 0.01 % (rock). Never a
+  pixel too many. No change in the order.
+- View.exe, model cut by the screen edge: folded polygons change shape. The cylinder lost 1.1 % of its pixels, the
+  rock 0.01 %.
 - NewDark: not known. DromEd checks needed first: `np_cull` and `np_crown` from the DromEd note, and a textured
   folded face (is the texture mapped per triangle?).
 - The order checker gives the same verdict for a folded file, taken as triangles, as for the plain file (8 solids
