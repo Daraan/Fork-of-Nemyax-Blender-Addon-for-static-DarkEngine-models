@@ -244,8 +244,6 @@ Each folder has the Blender file, the exported `.bin` and its textures.
 
 ## If something is wrong
 
-Only a few test models were looked at in DromEd. [What was seen](../dev/README.md#what-is-proven-and-what-is-not).
-
 | Problem | What helps |
 |---|---|
 | A test grid instead of the texture | The texture is not in `txt16` or `txt`, or it is a GIF or PCX. Add a PNG and import again |
@@ -259,5 +257,6 @@ Only a few test models were looked at in DromEd. [What was seen](../dev/README.m
 
 ## Not checked yet
 
+- Only a few test models were looked at in DromEd. [What was seen](../dev/README.md#what-is-proven-and-what-is-not).
 - Imported and exported again, a model has not been tried in DromEd or in the game.
 - Original game files have not been tried. The importer was tested with 441 models from fan missions.
