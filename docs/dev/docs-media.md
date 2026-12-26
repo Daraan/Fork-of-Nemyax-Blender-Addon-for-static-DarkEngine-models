@@ -7,6 +7,7 @@ Everything was made with Blender 5.3.1 (the example models with 4.5.18) and the 
 |---|---|
 | `export_variants.py` | The `.bin` files behind the comparisons |
 | `simulate.py` | Painted pictures of `.bin` files side by side, wrong pixels marked, and frames for clips. The "not DromEd" label is part of the picture |
+| `mtl_pictures.py` | The [chest](../guide/materials.md) with and without its maps, and the maps, from the written `.mtl` files |
 | `split_planes.py` | Split planes, cut faces and new edges, from the core's result |
 | `make_examples.py` | The example models of the [user guide](../guide/README.md#examples), with painted textures |
 | `ui_capture.py` | Screenshots of a real Blender window, with simulated clicks |
@@ -93,6 +94,10 @@ capture joint    "$DEMO/examples/doors/doors.blend" 800
 capture usage    "$DEMO/examples/vase/my_vase.blend" 880   # writes my_vase.bin
 ```
 
+- The pictures of [materials.md](../guide/materials.md):
+  `"$B53" -b --factory-startup "$DEMO/examples/chest/chest.blend" --python-exit-code 1 --python
+  tools/docs_media/mtl_pictures.py -- "$OUT/mtl"`. Copy `chest_look.png` and `chest_maps.png` to `mtl_look.png` and
+  `mtl_maps.png`.
 - `usage` becomes the video, with `ui_clip` and `encode_clip` as above.
 - A `.blend` can hold the path of your Documents folder: the default screens have a file browser. `make_examples.py`
   overwrites it. Look for your user name in every `.blend` before you commit it. It is compressed (Zstandard).

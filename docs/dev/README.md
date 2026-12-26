@@ -79,7 +79,7 @@ Files in `addon/dark_bin/`:
 | `bsp_encode.py` | Core result to node bytes |
 | `merge_faces.py` | Merges flat faces before the tree and folds faces after it (export option *Merge faces*) |
 | `writer.py` | IR to `.bin` bytes |
-| `material_files.py` | Experimental: NewDark `.mtl` files and maps; no button yet ([page](material-files.md)) |
+| `material_files.py` | Experimental: NewDark `.mtl` files and maps ([page](material-files.md)) |
 | `binreader.py` | `.bin` bytes to a dict |
 | `import_bin.py` | The importer: IR to scene |
 | `bin_to_ir.py` | `binreader` dict to IR |
