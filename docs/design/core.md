@@ -1336,10 +1336,13 @@ There is no rule for faces that touch. A neighbour that shares a corner of A lyi
 is cut by A's plane like any other face (if it is flat), or counts as on it (if that corner is
 within its own warp). Tried and dropped, measured on the sphere below:
 
-- The old band kept between faces that share a corner: most band cases are such neighbours, and
-  the simulated wrong pairs fell from 124 to 106 only.
-- No slack at all where a warped face crosses a plane cleanly: 544 cuts instead of 280, and the
-  same simulated picture (0.016 % against 0.018 % of the pixels).
+- The old band kept between faces that share a corner. Not simulated: of the 653 band cases of
+  the old build only 96 were between faces that do not touch, so little would change.
+- The old band kept at the shared corners only, fading along the edges. 60 views: wrong pairs
+  124 -> 106, cuts 107 -> 186. (This rule in the same 60 views: 44 pairs.)
+- No slack even for the polygon's own warp, except on its own plane: a saddle then cannot be
+  cut by a plane almost parallel to it. 544 cuts instead of 280 and the same picture (200 views:
+  0.016 % / 0.025 % of the pixels, against 0.018 % / 0.025 %).
 
 **The price.** A warped face B is ordered and cut as the flat polygon on its stored plane. Its
 real surface is up to dev(B) away from that.
@@ -1351,18 +1354,19 @@ real surface is up to dev(B) away from that.
 - Models with warped faces get more cuts than before, because their flat neighbours are now cut.
 - Simulated with the painter model H0 (section 2), not seen in DromEd, on a noisy sphere whose
   triangles were merged into warped fans (190 faces, `core/tests/fixtures/warped_rock.json`,
-  `planar_tol` 0.1, worst dev 0.036), 200 views:
+  `planar_tol` 0.1, worst dev 0.036), 200 views. Two numbers where the culling matters: faces
+  culled by the winding of their triangles / by their stored plane (H0).
 
   | | old rule | this rule |
   |---|---|---|
-  | pixels that show a farther face | 0.080 % | 0.018 % |
-  | wrong pairs seen | 248 | 107 |
-  | of them two flat faces | 12 | 0 |
+  | pixels that show a farther face | 0.080 % / 0.077 % | 0.018 % / 0.025 % |
+  | wrong pairs seen | 248 / 256 | 107 / 119 |
+  | of them two flat faces (winding) | 12 | 0 |
   | cuts | 107 | 280 |
   | polygon / node bytes | 10113 / 3616 | 16394 / 6662 |
 
-  The same sphere with warps inside the default 0.01: 31 pixels before, 2 now. So there is no
-  safe value of `planar_tol` above 0, only smaller errors.
+  The same sphere with warps inside the default 0.01: 31 / 58 pixels before, 2 / 2 now. So
+  there is no safe value of `planar_tol` above 0, only smaller errors.
 - With the DTrees numbers w is at most 0.008 units.
 - Tolerated faces with dev > ε are listed in the `OFF_PLANE` warning, and `counts.max_off_plane`
   gives the largest dev.
@@ -1386,7 +1390,7 @@ the self-check.
   passes.
 - The number is an upper count: every pair an eye could see wrong if each face were flat on its
   stored plane, however thin the strip. On the sphere above it names 2934 pairs and 186 of 190
-  faces (old rule: 3336 and 188); the simulation showed 107 pairs in 200 views.
+  faces (old rule: 3336 and 188); the simulation showed 107 to 119 pairs in 200 views.
 - For a warped face the stored plane is only near the surface, so pairs with a warped face can
   be missing or too many. Zero pairs is no proof.
 - `self_check.epsilon_band`, `self_check.hard` and `ok` are as before. The file is written.

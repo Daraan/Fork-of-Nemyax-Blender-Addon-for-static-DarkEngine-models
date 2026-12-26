@@ -161,6 +161,25 @@ fn a_child_is_placed_with_its_rotation() {
 }
 
 #[test]
+fn a_child_under_a_warped_parent_face_is_ordered_against_it_exactly() {
+    // W is a saddle around z = 0 that faces +z, its corners 0.02 off its plane. The child card
+    // lies flat at z = -0.01 under the middle of W: inside W's warp of W's plane, but under W's
+    // surface everywhere. So it is behind W and must be called before it. Before 2026-12-26
+    // the warp of W widened W's plane for the child too (core.md 8.1).
+    let mut w = square(2, 0.0, 2.0, [0.0, 0.0]);
+    for (p, z) in w.iter_mut().zip([0.02, -0.02, 0.02, -0.02]) {
+        p[2] = z;
+    }
+    let child = vec![square(2, 0.0, 0.5, [0.0, 0.0])];
+    let (m, o) = (family(&[w], &[(child, at([0.0, 0.0, -0.01]))]), greedy());
+    let out = run(&m, &o);
+    clean(&m, &out, &o);
+    let call = (0..out.node_type.len()).find(|&i| out.node_type[i] == 2).expect("a call node");
+    assert_eq!((out.node_before[call], count(&out, "cuts")), (0, 0), "W after the call");
+    assert_eq!(warned(&out, "SUBOBJECT_UNORDERED"), Vec::<u64>::new());
+}
+
+#[test]
 fn a_sliding_child_is_ordered_for_its_whole_way() {
     // A pane at x = 1.5 facing +x. The child card rests at x = 0 and slides along x to 3: it
     // passes the pane's plane beside the pane (the pane is at y > 2), so a plane in between
