@@ -376,6 +376,20 @@ def test_settings():
     check(again == want, f"and an export keeps them {again}")
 
 
+def test_examples():
+    """The .bin files of the user guide: textures found, the faces and vhots of the .blend are back."""
+    folder = os.path.join(REPO, "docs", "guide", "examples")
+    for name, faces, pieces in (("lantern", 48, 50), ("doors", 74, 78), ("vase", 114, 199)):
+        path = os.path.join(folder, name, name + ".bin")
+        for undo, want in ((True, faces), (False, pieces)):
+            reset()
+            lines, objs = dark_bin.import_bin.do_import(path, {"undo_cuts": undo})
+            got = sum(len(o.data.polygons) for o in meshes(objs))
+            check(got == want and not any("Texture" in ln for ln in lines)
+                  and all(i.source == 'FILE' and i.size[0] for i in bpy.data.images),
+                  f"example {name}, undo cuts {undo}: {got} faces ({want}), textures found {lines}")
+
+
 def refused(path, part, msg):
     reset()
     keep = bpy.data.objects.new("keep", None)
@@ -479,7 +493,7 @@ def test_merge_flat():
 
 print("[import] blender", bpy.app.version_string, "darkbsp", darkbsp.BACKEND)
 for test in (test_all_fixtures, test_scene_state, test_normals, test_materials, test_textures,
-             test_subobjects, test_flags, test_settings, test_files, test_undo_cuts, test_merge_flat):
+             test_subobjects, test_flags, test_settings, test_examples, test_files, test_undo_cuts, test_merge_flat):
     test()
 print(f"test_import: {len(failures)} failed")
 for f in failures:

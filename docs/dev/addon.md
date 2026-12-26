@@ -6,6 +6,8 @@ The extension `dark_bin` needs Blender 4.5 or newer. It adds:
 - *File > Import > Dark Engine Static Model (.bin)* ([Import](#import))
 - a report panel in the 3D view's sidebar (key N, tab *Dark BIN*)
 
+This page is the reference. For the first steps, pictures and examples see the [user guide](../guide/README.md).
+
 [Clip: an export from the menu to the selected faces of a warning (19 s)](media/ui_export.mp4). It shows a real
 Blender 5.3.1 window. The mouse pointer and the caption are painted in.
 
@@ -194,7 +196,7 @@ steps with the real core.
 | Merge flat faces | off | Also merges flat neighbours if material, texture and light run on. Results stay convex |
 | Double-sided faces to DBL | off | Keeps the front face and sets the material property `DBL`. Only if every face of the material has a back with the same UVs |
 | Use fancy replace0.gif | on | A test pattern for the `replace0` to `replace3` textures |
-| Oldschool VHots+Axis | off | Experimental, for the 3ds way. Does not fit our exporter |
+| Oldschool VHots+Axis | off | Experimental, for the 3ds way ([explained](../guide/README.md#oldschool-vhots)). Our exporter refuses such a scene |
 
 The report line in Blender and the console say what happened: faces in the file, cuts undone, missing textures.
 

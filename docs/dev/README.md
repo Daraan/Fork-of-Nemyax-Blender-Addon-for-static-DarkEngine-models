@@ -7,6 +7,7 @@ This repository has two parts:
 
 This guide explains how they work and how to run them, and shows the results. See also:
 
+- [User guide](../guide/README.md): how to use the add-on in Blender, with examples and a video.
 - [Design document](../design/core.md): the reasons and the exact interface.
 - [STATUS](../STATUS.md): the state of the work.
 
@@ -62,7 +63,7 @@ Everything after `extract_ir` runs without Blender, so most tests are plain Pyth
 | `tools/order_check/` | Separate order checker and `.bin` inspection scripts |
 | `tools/build_zip.py` | Builds and validates the extension zip |
 | `tools/viewer/` | Pictures of `.bin` files in the original viewer, View.exe |
-| `tools/docs_media/` | Scripts for the pictures of this guide |
+| `tools/docs_media/` | Scripts for the pictures and examples of both guides |
 | `bench/` | Benchmark; simple models in `bench/models/` |
 | `tests/` | Test models, byte fixtures, Python and Blender tests |
 | `docs/` | Design, format research, plan, status |
