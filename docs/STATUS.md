@@ -557,6 +557,8 @@ this).
   DBL and bright; usually harmless report entries grouped as INFO, still shown.
 - Open: background export with Esc or *Fast* as default; clearer option names; the names
   *Double-sided* / *Unlit* (proposal). Core determinism bug: branch core/determinism.
+- 2026-12-26, user: the importer also reads .mtl and maps (what the exporter writes), verified on a full
+  export / import / export cycle: branch addon/mtl-import.
 
 ## Sessions
 | ID | State | Branch | Notes |
