@@ -556,7 +556,7 @@ this).
 - Decided 2026-12-26 (D to build): refuse a model without any material (import does not); check boxes for
   DBL and bright; usually harmless report entries grouped as INFO, still shown.
 - Open: background export with Esc or *Fast* as default; clearer option names; the names
-  *Double-sided* / *Unlit* (proposal). Core determinism bug: branch core/determinism.
+  *Double-sided* / *Unlit* (proposal). Determinism report: no bug, Blender's UV sphere primitive shuffles faces (test widened).
 - 2026-12-26, user: the importer also reads .mtl and maps (what the exporter writes), verified on a full
   export / import / export cycle: branch addon/mtl-import.
 
