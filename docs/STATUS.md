@@ -570,6 +570,8 @@ this).
 - .mtl import done on addon/mtl-import (note:26975eda); review (note:8c124c92) found 5 must-fix, being fixed;
   media and docs follow once D is merged.
 
+- Repo git identity set to Daraan (user). History rewrite (note:92000120) not yet approved; before any push.
+
 ## Sessions
 | ID | State | Branch | Notes |
 |----|-------|--------|-------|
