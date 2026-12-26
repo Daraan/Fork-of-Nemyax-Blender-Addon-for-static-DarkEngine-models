@@ -9,14 +9,14 @@ The extension `dark_bin` needs Blender 4.5 or newer. It adds:
 
 This page is the reference. For the first steps, pictures and examples see the [user guide](../guide/README.md).
 
-[Clip: an export from the menu to the selected faces of a warning (19 s)](media/ui_export.mp4). It shows a real
-Blender 5.3.1 window. The mouse pointer and the caption are painted in. It shows an older version of the dialog.
+[Clip: an export from the menu to the selected faces of a report entry (29 s)](media/ui_export.mp4). It shows a real
+Blender 5.3.1 window. The mouse pointer and the caption are painted in.
 
 ## Export dialog
 
-![Export dialog with the options of the BSP tree sort](media/ui_export_dialog.png)
+![Export dialog with the expert options open](media/ui_export_dialog.png)
 
-*Blender 5.3.1. The picture shows an older version of the dialog.*
+*Blender 5.3.1, with Expert options open. The rest of the box is further down.*
 
 The dialog shows the few options most exports need. *Expert options* opens the rest; each
 tooltip says in short what it does; the tables below give gain, cost and measurements. Menus have
@@ -230,7 +230,7 @@ the system console). The last import and the last *.mtl* export have a box each 
 
 ![Report panel for the twin doors with a warning's face selected](media/ui_report_doors.png)
 
-*Blender 5.3.1, model `twin_doors`. The picture shows an older version of the panel.*
+*Blender 5.3.1, model `twin_doors`: a warning, then an entry that is usually harmless, then the technical lines.*
 
 - A *Select …* button opens Edit Mode and selects the faces of that message.
 - Here it selected the lower face of the lintel, seen edge-on. The door leaves graze it when they turn.
@@ -239,7 +239,7 @@ Errors cancel the export. This is a warped and a non-convex face with *Repair ba
 
 ![Export refused, with the warped face selected](media/ui_error.png)
 
-*Blender 5.3.1. The picture shows an older version of the panel.*
+*Blender 5.3.1.*
 
 | Error | What to do |
 |---|---|
@@ -321,8 +321,7 @@ drawn in the wrong order". The add-on stops earlier in two cases:
 
 ![Report of a tree that only fits with the relaxed order](media/ui_relaxed.png)
 
-*Blender 5.3.1, the DTrees test tree with 849 faces. It is pink because its textures are missing. The picture
-shows an older version of the panel.*
+*Blender 5.3.1, the DTrees test tree with 849 faces, Search effort Fast.*
 
 Measured on this tree with Search effort Fast (greedy):
 

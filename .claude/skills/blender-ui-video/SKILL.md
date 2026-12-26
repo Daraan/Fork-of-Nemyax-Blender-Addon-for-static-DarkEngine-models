@@ -18,16 +18,17 @@ it before running one. This file holds what you need to write or repair a scenar
 
 ## Set up a run
 
-- Use Blender 5.3. Screenshots from 4.5 came out as an empty grey picture, so a GUI flow is only verified on the
-  version you captured. Say so when you report.
+- Use Blender 5.3. Screenshots from 4.5 are empty and grey unless Blender starts with `--gpu-backend vulkan`. A GUI flow
+  is only verified on the version you captured. Say so when you report.
 - Never use the user's real Blender profile. Point `BLENDER_USER_RESOURCES` at a throwaway folder, and `TEMP`/`TMP`
   too (session recovery goes there). Both are Windows paths (`cygpath -w`).
 - Wipe the profile before **every** run. Blender saves preferences on quit, so a second run of an install scenario
   would find the add-on already installed.
 - Start with `--enable-event-simulate --window-geometry 60 40 1280 800` and a `.blend` from a neutral folder such as
-  `C:/Users/Public/dark_bin_demo/`. Opening a file also keeps the splash screen away. Not with `-b`: no window, no
+  `C:/Users/Public/dark_bin_demo/`. An empty profile shows the first-start window over
+  everything, also with a file: send Esc first, as `steps()` in `ui_capture.py` does. Not with `-b`: no window, no
   screenshot.
-- Put `timeout 200` in front. If a script hangs, the window stays open.
+- Put `timeout 540` in front, and run at most two at once: with a busy CPU a start alone can take a minute. If a script hangs, the window stays open.
 
 For work without pictures (tests, building models, installing), use `blender -b --factory-startup
 --python-exit-code 1 --python SCRIPT.py -- ARGS`. Without `--python-exit-code` a failing script exits 0.
