@@ -242,6 +242,14 @@ check("whole material glow by 1 " in t.notes[-1], "glow map: note about the glow
 m.m["bright"] = 1
 check("unlit" in "".join(one(m).notes) and "unlit" not in "".join(t.notes), "bright and a normal map: note")
 del m.m["bright"]
+put(d, "file.png", mf.png(2, 2, [bytes([1, 2, 250, 4]), bytes([9, 8, 7, 6]), b"\xc8" * 4, bytes([0, 9, 128, 255])]))
+loaded = bpy.data.images.load(os.path.join(d, "file.png"))
+loaded.colorspace_settings.name = "Non-Color"
+user = nm.inputs["Color"].links[0].from_node
+generated, user.image = user.image, loaded
+check(pixels(files(one(m))["wood_n.png"])[2] == [[(250, 7, 200), (4, 6, 200)], [(1, 9, 200), (2, 8, 200)]],
+      "image loaded from a file with alpha: same RGB")
+user.image = generated
 m.set(Emission_Strength=0.0)
 check("illumination" not in "".join(body(one(m))), "no emission strength: no glow")
 odd = Mat("Odd", "odd.png", 3)

@@ -162,6 +162,7 @@ def column(name, m):
         u = i / 2 % 1
         uvs += [(u, 0), (u + 0.5, 0), (u + 0.5, 1), (u, 1)]
     ob = mesh(name, m, vs, fs, uvs)
+    bpy.ops.object.select_all(action='DESELECT')
     bpy.context.view_layer.objects.active = ob
     ob.select_set(True)
     bpy.ops.object.mode_set(mode='EDIT')
@@ -204,7 +205,7 @@ def model(ob, sorting="none", export_with={}, mtl=True, **options):
 
 model(box("mt_plain", material("mt_plain"), *CUBE), mtl=False)
 model(box("mt_flag", material("mt_flag"), *CUBE), maps="FLAGS", tile_factor=4)
-model(box("mt_num", material("mt_num", **{"Roughness": 0.3, "Specular IOR Level": 1.0}), *CUBE))
+model(box("mt_num", material("mt_num", **{"Roughness": 0.7, "Specular IOR Level": 1.0}), *CUBE))
 model(box("mt_up", material("mt_up", links=NM), *CUBE))
 model(box("mt_down", material("mt_down", links=NM), *CUBE), green="DOWN")
 model(box("mt_uv", material("mt_uv", links=NM), (-8, -1, -2), (8, 1, 2), (SQUARE, MIRROR, TURNED, UPSIDE)))

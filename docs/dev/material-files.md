@@ -41,6 +41,8 @@ An input without a link becomes a number in the `.mtl`; it needs no picture.
 - How strong *Specular IOR Level* must be to look as in Blender is **untested**. `specular_scale` multiplies it.
 - Glow keeps the picture's own values (sRGB), and only the brightest of R, G, B. **Inferred**: the game takes the
   colour from the texture.
+- A glow map has alpha 0 where nothing glows. We keep the RGB there. The game may change it: `tex_edge_padding 2`
+  processes all alpha textures up to 256 pixels (**Document**). Whether that includes these maps is **untested**.
 - Not written: height (parallax), cube maps, the old `render_pass` layers.
 
 Other options (`--set NAME=VALUE`; the full list is `OPTIONS` in the module):
@@ -70,6 +72,8 @@ Other options (`--set NAME=VALUE`; the full list is `OPTIONS` in the module):
 - The `.mtl` belongs to a texture name. Two materials with the same texture share one file; the second is refused with
   a message.
 - The name is the one the `.bin` holds: 16 characters with the extension.
+- Known limit: two long names that are equal in these 16 characters are refused as the same texture. The `.bin` export
+  gives the second one a number instead.
 - A map is refused if its name is the texture of another material (`wood_n`).
 - The path of the maps in the `.mtl` starts at the folder `obj`. Outside an `obj` folder it is `obj/txt16`.
 
@@ -109,6 +113,7 @@ lines = mf.write(directory, textures, backup={"wood.mtl"})  # report lines
   `backup`, or does not call `write()` for Cancel.
 - `plan()` makes the maps, so it can take seconds. Do not call it from `draw()`. For a quick list use `maps="FLAGS"`.
 - `write()` looks at the folder again. A file edited since `plan()` is kept.
+- To leave out a file that is `OURS`, remove it from `t.files` before `write()`.
 - An `OSError` (disk full, no rights) comes through. Files written before it stay.
 - Use the same `node_texture` value as the export, or the names do not match.
 - Test: `tests/blender/test_materials.py`.
@@ -131,8 +136,9 @@ The `.bin` stores a light normal per face corner, chosen by the option *Shading*
 
 ### Does the order of faces still matter?
 
-- **Document:** NewDark's text praises alpha test for "vegetation that has a lot of intersecting polygons". That
-  sounds like a depth test inside one object.
+- **Document:** `alpha_test_as_opaque` (on by default) avoids errors "where other parts or objects get incorrectly
+  drawn on top", and alpha test helps "vegetation that has a lot of intersecting polygons". That sounds like a depth
+  test inside one object.
 - **DromEd test by the user (2026-12-24):** faces of one object are not depth-tested against each other.
 - These two do not fit together. The test may have used another case or renderer. `mt_ord_opq`, `mt_ord_key` and
   `mt_ord_full` have two panels in the wrong order to settle it, with HWTL on and off.
