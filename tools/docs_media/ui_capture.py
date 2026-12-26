@@ -363,7 +363,7 @@ def install_scenario():
     """Edit > Preferences > Get Extensions > Install from Disk, then the entry in File > Export."""
     addon = "bl_ext.user_default.dark_bin"
     assert addon not in bpy.context.preferences.addons, "needs a profile without the add-on"
-    for at in ((750, 600), (750, 600), EDIT):  # a new window swallows the first clicks
+    for at in ((750, 600), (750, 600)):  # a new window swallows the first clicks
         yield from click(at)
     shot("Install the Dark BIN add-on from its zip. Start in Blender's Edit menu", EDIT, 2.0, True)
     yield from press(EDIT)
@@ -533,22 +533,17 @@ def mtl_import_scenario():
     yield from frame_all(1.1)
     yield from wait(40)
     shot("Bumps, highlights and glow are in the materials. The report names every file", (900, 300), 4.0)
-    left = area("VIEW_3D")
-    left.spaces.active.show_region_ui = False
-    with bpy.context.temp_override(window=window(), area=left):
-        bpy.ops.screen.area_split(direction="HORIZONTAL", factor=0.5)
-    yield
-    low, high = sorted(window().screen.areas, key=lambda a: a.y)
-    low.type, low.ui_type = "NODE_EDITOR", "ShaderNodeTree"
+    editor = area("VIEW_3D")
+    editor.type, editor.ui_type = "NODE_EDITOR", "ShaderNodeTree"
     obj = next(o for o in bpy.data.objects if o.type == "MESH")
     bpy.context.view_layer.objects.active = obj
     obj.select_set(True)
     for name in ("oak", "rune"):
         obj.active_material_index = next(i for i, m in enumerate(obj.data.materials) if m.name.startswith(name))
-        low.spaces.active.show_region_ui = low.spaces.active.show_region_toolbar = False
+        editor.spaces.active.show_region_ui = editor.spaces.active.show_region_toolbar = False
         yield from wait(8)
-        with bpy.context.temp_override(window=window(), area=low,
-                                       region=next(r for r in low.regions if r.type == "WINDOW")):
+        with bpy.context.temp_override(window=window(), area=editor,
+                                       region=next(r for r in editor.regions if r.type == "WINDOW")):
             bpy.ops.node.select_all(action="DESELECT")
             bpy.ops.node.view_all()
         yield from wait(12)

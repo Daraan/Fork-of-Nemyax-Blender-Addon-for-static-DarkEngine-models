@@ -2,14 +2,41 @@
 
 The add-on *Dark Engine Static Model* brings Thief / DromEd object models (`.bin`) into Blender and writes them again.
 
-**[Video: import, change and export a model (38 s)](media/usage.mp4)**
+**[Video: import, change and export a model (42 s)](media/usage.mp4)**
 
-*Made from screenshots of Blender 5.3.1. The mouse pointer and the captions are painted in. It shows an older version
-of the export dialog.*
+*Made from screenshots of Blender 5.3.1. The mouse pointer and the captions are painted in.*
 
-Contents: [Install](#install) · [Import](#import) · [Export](#export) · [Materials](#materials) ·
+Contents: [Getting started](#getting-started) · [Install](#install) · [Import](#import) · [Export](#export) ·
+[Import and export again](#import-and-export-again) · [Materials](#materials) ·
 [Texture names](#texture-names) · [Moving parts](#moving-parts) · [Vhots](#vhots) · [Examples](#examples) ·
 [If something is wrong](#if-something-is-wrong)
+
+## Getting started
+
+New here? These steps take you once through everything with the example vase. The video above shows the same.
+
+1. [Install](#install) the add-on.
+2. Get the [vase](examples/vase/): the whole folder, with `vase.bin` and the folder `txt16` beside it.
+3. In an empty Blender scene: *File > Import > Dark Engine Static Model (.bin)*, pick `vase.bin`, *Import BIN*. To see the
+   texture, switch the 3D view to *Material Preview* (the third ball at the top right).
+4. Change something, as in any mesh.
+5. *File > Export > Dark Engine Static Model (.bin)*. Give it a new name, for example `my_vase.bin`. Leave the options as
+   they are. *Export BIN*.
+6. Look at the status bar at the bottom: "Exported my_vase.bin: ...". For details press N in the 3D view and open the tab
+   *Dark BIN*.
+
+Then your own model. It needs:
+
+- a **material** on every face, with an *Image Texture* node on *Base Color* ([more](#materials))
+- a **UV map** (*Edit Mode > U* unwraps)
+- the **texture file**: the `.bin` holds only its name. Keep the picture in a folder `txt16` beside the `.bin`, so that you
+  can import the model again.
+
+Save your `.blend` too. The `.bin` does [not keep everything](#import-and-export-again).
+
+What next? [Which setting for what](#which-setting-for-what) if the file is too big,
+[Moving parts](#moving-parts) for doors, [Material files](materials.md) for bumps and glow,
+[If something is wrong](#if-something-is-wrong) if you are stuck.
 
 ## Install
 
@@ -40,8 +67,6 @@ extension, so `wood.png` is used for `wood.gif`. Blender cannot read GIF and PCX
 
 ![Import options](media/import_dialog.png)
 
-*The picture shows an older version of the dialog.* The table below is current.
-
 | Option | Default | Use it when |
 |---|---|---|
 | Group in new collection | on | You want the model in its own collection |
@@ -59,7 +84,7 @@ The game format cuts faces so that they can be drawn in the right order. The imp
 
 ![The same file with the option off and on](media/undo_cuts.png)
 
-*Left: off, 199 faces. Right: on, the 114 faces of the original.*
+*`vase.bin`. Left: off, 182 faces. Right: on, the 114 faces of the original.*
 
 - Files of this exporter: the original faces come back, apart from very rare cases.
 - Files of other tools: the pieces are joined carefully. We cannot prove that every join is right, so have a look.
@@ -86,8 +111,6 @@ With the option on, the shading is kept when you export the model again. More in
 
 ![Export options with the BSP tree](media/export_dialog.png)
 
-*The picture shows an older version of the dialog.* The table below is current.
-
 The options that matter most:
 
 | Option | What to choose |
@@ -109,7 +132,7 @@ All options are in the [add-on reference](../dev/addon.md#export-dialog).
 
 ![Report after an export](media/report.png)
 
-*The picture shows an older version of the panel.*
+*The changed vase of the video. Below the export is the last import.*
 
 - The first line is the result: faces, cuts and how much of the size limit the file uses.
 - Each problem follows in plain words. The *Select ...* button below it selects its faces. Warnings come first;
@@ -153,6 +176,24 @@ Which draw order when:
   box).
 - **Old exporter (for comparing)**: the old exporter's sort, for comparing with old files.
 
+## Import and export again
+
+You can import a `.bin`, change it and export it again, as often as you like. The shape, UVs, joints and vhots come back. The
+light comes back almost exactly: a few corners differ by a very small step ([details](../dev/shading.md#imported-models)).
+
+This does **not** come back, because the format has no place for it:
+
+| What | After the import |
+|---|---|
+| Separate main objects | One object |
+| Modifiers, vertex groups, constraints other than the joint limits | Gone. The faces are the result of the modifiers |
+| Names | Cut to 8 letters for moving parts, 16 for textures |
+| Your material nodes | Texture, alpha, glow and *Unlit*. For bumps and highlights see [material files](materials.md#the-full-cycle) |
+| Double-sided materials (DBL) | A front and a back face. The import option *Double-sided faces to DBL* turns them back |
+| Faces with a colour instead of a texture (files of others) | Blender keeps the colour, but the export writes them as textured |
+
+The new `.bin` is not the same byte for byte, even if you change nothing. **Your `.blend` is the original. Keep it.**
+
 ## Materials
 
 Every face needs a material: without one the export is refused and names the object. The exporter reads these
@@ -169,8 +210,7 @@ settings:
 
 ![Material settings of the lantern's flame, and its vhot](media/material.png)
 
-*The flame of the [lantern](#examples): unlit through `bright` = 1. The small cube is a vhot. The picture shows an older
-version of the panel.*
+*The flame of the [lantern](#examples): unlit through `bright` = 1. The small cube is a vhot.*
 
 The two check boxes are the custom properties `bright` and `DBL` = 1 on the material, so older files and scripts
 that set those properties by hand keep working. Unticking a box removes its property.
@@ -253,6 +293,8 @@ Each folder has the Blender file, the exported `.bin` and its textures.
 | "... faces are not flat" or "... not convex" | Turn on *Repair bad faces* (Expert options) |
 | "Model too big" | Use fewer faces, or split the model |
 | Wrong faces drawn in front | Export with *Draw order: Automatic (BSP tree)* and *Mode* *Full* (Expert options; the default). *Partial* lets solid faces show through each other |
+| "... has no UV map" | Unwrap the object: *Edit Mode > U* |
+| The new object is grey after an import | Switch the 3D view to *Material Preview* |
 | Wrong texture name in the game | See [Texture names](#texture-names) |
 | Coloured faces have no colour after an export | The exporter writes all faces as textured. Give them a small texture |
 | "This is an AI mesh" | Characters and creatures cannot be imported, only object models |

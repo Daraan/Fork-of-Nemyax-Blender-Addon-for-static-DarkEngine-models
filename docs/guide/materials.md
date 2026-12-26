@@ -12,12 +12,12 @@ files. See [Not checked yet](#not-checked-yet).*
 **[Video: write the files (25 s)](media/mtl_export.mp4)** ·
 **[Video: what is in the files, and what happens to a file you changed (54 s)](media/mtl_files.mp4)**
 
-*Made from screenshots of Blender 5.3.1. The mouse pointer and the captions are painted in. They show an older version
-of the dialog.*
+*Made from screenshots of Blender 5.3.1. The mouse pointer and the captions are painted in.*
 
 Contents: [Quick start](#quick-start) · [What to set in Blender](#what-to-set-in-blender) ·
 [The export options](#the-export-options) · [Holes and see-through textures](#holes-and-see-through-textures) ·
-[Files already there](#files-already-there) · [Import them again](#import-them-again) · [Names](#names) · [In the game](#in-the-game) ·
+[Files already there](#files-already-there) · [Import them again](#import-them-again) ·
+[The full cycle](#the-full-cycle) · [Names](#names) · [In the game](#in-the-game) ·
 [Change a file by hand](#change-a-file-by-hand) · [If something is wrong](#if-something-is-wrong)
 
 ## Quick start
@@ -34,8 +34,6 @@ Try it with the [chest](examples/chest/). Copy its folder first, so that you can
 6. Read the report: press N in the 3D view, tab *Dark BIN*. The `.mtl` export has its own box there.
 
 ![The export options, ready to write](media/mtl_dialog.png)
-
-*The picture shows an older version of the dialog.*
 
 This export writes no `.bin`. Export the model as before, with *Dark Engine Static Model (.bin)*. The `.bin` needs
 nothing special for the maps. The one exception is [glow](#glow).
@@ -105,8 +103,6 @@ If a texture has alpha, NewDark decides itself how to draw it. You can set it fo
 
 ![Alpha in .mtl in the Material Properties](media/mtl_alpha.png)
 
-*The picture shows an older version of the panel.*
-
 | Choice | Meaning | Use it for |
 |---|---|---|
 | Auto | Nothing is written. Alpha of only 0 and 255 gives holes, other values are blended | Most textures |
@@ -129,8 +125,6 @@ The export never replaces a file that you changed.
 
 ![The question before a changed file is replaced](media/mtl_question.png)
 
-*The picture shows an older version of the dialog.*
-
 - *Keep* is the default. With a single file a line below says what it means: *Keep: oak.mtl is not updated.*
 - *Overwrite with backup* renames the old file to `oak.mtl.bak1` (then `.bak2` and so on) and writes the new one.
 - The first line of the window is the folder. *OK* writes the new files and those set to *Overwrite with backup*.
@@ -146,6 +140,18 @@ The export never replaces a file that you changed.
 *File > Import > Dark Engine Static Model (.bin)* also reads the `.mtl` files and maps in `txt16` and `txt` beside the model, ours
 and those of others. The option *Material files (.mtl)* switches that off. No file is changed.
 
+![The chest after the import, with the report on the right](media/mtl_import.png)
+
+*The example chest, imported from `chest.bin` in Material Preview. The report names every file it used.*
+
+![The nodes that the import made for the oak](media/mtl_import_oak.png)
+
+*Oak: the normal map goes to Normal, the green channel of `oak_s.png` to Roughness.*
+
+![The nodes that the import made for the rune](media/mtl_import_rune.png)
+
+*Rune: the alpha channel of `rune_s.png` says where the texture glows.*
+
 - You get the maps on the *Principled BSDF*, and *Alpha in .mtl*. The import report names every file and what was not used.
 - Lines that Blender cannot show, such as `uv_clamp` or a height, stay in the material property `dark_mtl_lines`. The next
   export writes them again.
@@ -160,6 +166,34 @@ and those of others. The option *Material files (.mtl)* switches that off. No fi
 - The nodes and pictures you once made the maps from do not come back. Keep your `.blend`.
 - "It does not say which way green points": the file is not from this add-on. If bumps look like dents, set *Convention* of the
   *Normal Map* node to *DirectX* (Blender 5).
+
+## The full cycle
+
+Export, import and export again, with the chest:
+
+1. Export the model twice from your `.blend`: the `.bin` ([steps](README.md#export)) and the material files
+   ([steps](#quick-start)). The textures, `.mtl` files and maps lie together in `txt16` beside the `.bin`.
+2. Import that `.bin` into an empty scene, with *Material files (.mtl)* on.
+3. Change what you like.
+4. Export the `.bin` into a **new folder**, and the material files into a folder `txt16` in it. *Copy images* is enough: it copies
+   the imported maps as they are.
+5. Copy the textures (`oak.png`, `iron.png`, `rune.png`) into the new `txt16` yourself. No export does that.
+
+If you change nothing in step 3, the maps have the same pixels and the `.mtl` files the same lines. We checked this in Blender
+with the chest, not in the game.
+
+What does **not** come back:
+
+| What | What you get |
+|---|---|
+| The pictures and nodes behind the maps (*Bump*, *Color Ramp*, *Noise* ...) | The finished maps |
+| The colour of a glow | The colour of the texture. A map holds only how strong the glow is |
+| The name of a material | The name of its texture: `oak.png`, not `oak` |
+| *Map size* and *Bump direction* | Set them again if you do not use the defaults |
+| Very small numbers | A `.mtl` keeps four digits after the point |
+
+With files that others made, more can get lost: comments, special lines, other picture formats. The report of the import names
+what it did not use. The complete list is on the [developer page](../dev/material-files.md#export-after-an-import).
 
 ## Names
 

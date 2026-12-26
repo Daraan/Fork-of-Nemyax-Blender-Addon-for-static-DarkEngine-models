@@ -80,8 +80,7 @@ exported relaxed on purpose.
 
 ![Foliage strict and relaxed](media/relaxed_foliage.png)
 
-*`foliage_cluster`: 343 polygons strict, 173 relaxed, 121 with min part 5 %. The picture shows older files with 192 and
-169 polygons.*
+*`foliage_cluster`: 343 polygons strict, 173 relaxed, 121 with min part 5 %.*
 
 - The script chose the eye with the most wrong pixels it found.
 - In a dense bush with one texture the errors are hard to see without the magenta.
@@ -123,10 +122,10 @@ Only the user can take these. For each picture:
 | `dromed_doors.png` | Twin doors half open, from the front and below, before and after the fix | Before: `doors_f` in test package v7e. After: `doors_f` in `dark_bin_doors_fix.zip` |
 | `dromed_door_turn.png` | The same doors with a positive joint value. Which way do they turn? | `doors_f` and `doors_bf` (ordered for both directions) in `dark_bin_doors_fix.zip` |
 | `dromed_features.png` | `features` from the +y side. Is the flap still drawn over the middle card? | A new full export of `tests/models/features.json` |
-
-The zips are not in the repository; ask the maintainer.
 | `dromed_dtrees.png` | DTrees with the relaxed order, near and far. How visible are the errors? | A full export of DTrees. The fallback runs by itself |
 | `dromed_foliage.png` | Foliage strict next to relaxed | `foliage_cluster` greedy, relaxed0 and relaxed5 from `export_variants.py` |
+
+The zips are not in the repository; ask the maintainer.
 
 For `dromed_door_turn.png`: if `doors_f` is wrong when open and `doors_bf` is right, the engine turns the other way
 than the exporter assumes.
