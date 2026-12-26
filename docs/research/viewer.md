@@ -162,7 +162,8 @@ It cannot decide for NewDark:
 - the corner limit (`np_ngon*`)
 - translucency, texture alpha and clipping
 - which way a positive joint value turns a door in the game
-- anything about NewDark's hardware renderer, including a depth test
+- anything about NewDark's hardware renderer, including a depth test (what its documents
+  say: [newdark-hwtl.md](newdark-hwtl.md))
 
 Its answers to the first two groups are a good first guess, because NewDark comes from the same code base.
 The DromEd probes stay necessary.
