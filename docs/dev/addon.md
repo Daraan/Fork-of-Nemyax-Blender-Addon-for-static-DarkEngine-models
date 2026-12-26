@@ -237,15 +237,23 @@ Errors cancel the export. This is a warped and a non-convex face with *Repair ba
 | `PGON_BUDGET`, `NODE_BUDGET`: "Model too big: ... need N % of the space a .bin has" | Too big even after the fallback. Use fewer or merged faces, or split the model |
 | "Nothing written: no mesh object is selected" (and the like per *Export only*) | Select the model, or set *Export only* to *Visible* |
 
-| Warning | Meaning |
+Usually harmless entries are information (icon *i*): listed after the warnings, still with their *Select* button,
+and not counted as warnings in the status bar sentence. They are `T_JUNCTION`, `SLIVER`, `OFF_PLANE`, `REPAIRED`,
+`WORK_LIMIT_REACHED`, `EPSILON_BAND` without faces, and `ORDER_RELAXED` when its self-check found no wrong pair
+(`bsp_adapter.level()`; it looks at the entry, not only its code). In the technical lines they start with `info:`.
+All others are warnings.
+
+| Entry | Meaning |
 |---|---|
 | `T_JUNCTION` | A cut put a corner on the edge of an uncut neighbour. It can show as a pinhole |
 | `SLIVER` | A cut left a piece below 1 % of its face's area |
 | `OFF_PLANE` | Slightly warped faces were kept |
+| `REPAIRED` | Warped or non-convex faces were split into triangles on a copy |
+| `WORK_LIMIT_REACHED` | The search stopped at the *Search effort* limit; a higher level may give a smaller file |
 | `SUBOBJECT_MOTION` | A child's joint runs into a parent face or another child. The order holds only for the poses in the message |
 | `SUBOBJECT_UNORDERED` | The core found no order for a child that is right from every side, for example because it runs through a face. It is drawn where the fewest faces are wrong. The warning is cautious: sometimes nothing is wrong |
 | `SUBOBJECT_ORDER` | A child at rest is drawn in the wrong order with faces of its parent or of another child |
-| `ORDER_RELAXED` | The fallback was used. Some face pairs can be drawn in the wrong order |
+| `ORDER_RELAXED` | The fallback was used. Some face pairs can be drawn in the wrong order (information if the self-check found none) |
 | `EPSILON_BAND` | Next to slightly warped faces the order is right only up to their warp. To reduce it: *Warped faces* > *More accurate*, or a lower *Planarity tolerance* (0 = exact) |
 | File name over 15 characters | DromEd does not load the file. It is written anyway |
 | "Texture name too long: ... was cut to ..." | The .bin holds 16 characters of the texture name, extension included. Rename the image or material |

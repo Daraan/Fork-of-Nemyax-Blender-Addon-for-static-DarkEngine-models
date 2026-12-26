@@ -995,7 +995,8 @@ def _export_tree(file_path, options):
         _set_report(report, bin_bytes, face_ids)
         LAST_REPORT["relaxed"] = bsp_adapter.relaxed_line(report)
         if LAST_REPORT["relaxed"]:
-            LAST_REPORT["lines"].append("warning: " + LAST_REPORT["relaxed"])
+            LAST_REPORT["lines"].append(("info: " if bsp_adapter.relaxed_clean(report) else "warning: ")
+                                        + LAST_REPORT["relaxed"])
         return ("", {'FINISHED'})
     if note:
         LAST_REPORT["lines"].append(note.strip())

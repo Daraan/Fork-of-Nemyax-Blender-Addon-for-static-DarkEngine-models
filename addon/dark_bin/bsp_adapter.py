@@ -281,6 +281,28 @@ def counted(text, n):
     return text
 
 
+# usually harmless: INFO in the report, after the warnings, still with their Select buttons (user decision)
+INFO_CODES = {"T_JUNCTION", "SLIVER", "OFF_PLANE", "REPAIRED", "WORK_LIMIT_REACHED"}
+
+
+def relaxed_clean(report):
+    """True if the relaxed order was confirmed by the core and its self-check found no wrong pair."""
+    step = report.get("relaxed")
+    w = next((w for w in report.get("warnings", []) if w.get("code") == "ORDER_RELAXED"), {})
+    return bool(step) and float(report.get("cut_rule", 0.0)) == step["cut_rule"] and w.get("pairs") == 0
+
+
+def level(e, kind, report):
+    """ERROR, WARNING or INFO for one entry of the core's report. By the entry, not only its code."""
+    code = e.get("code")
+    if kind == "errors":
+        return "ERROR"
+    if (code in INFO_CODES or code == "EPSILON_BAND" and not e.get("polys")
+            or code == "ORDER_RELAXED" and e.get("pairs") == 0 and (relaxed_clean(report) or not report.get("relaxed"))):
+        return "INFO"
+    return "WARNING"
+
+
 def relaxed_plain(report):
     """The relaxed order in plain words, with the share of face pairs; None if not relaxed."""
     step = report.get("relaxed")
@@ -300,9 +322,9 @@ def relaxed_plain(report):
 
 
 def messages(report):
-    """The core's errors and warnings in plain words: [{level, text, polys, button}], errors first."""
+    """The core's entries in plain words: [{level, text, polys, button}], errors, then warnings, then INFO."""
     out = []
-    for kind, level in (("errors", "ERROR"), ("warnings", "WARNING")):
+    for kind in ("errors", "warnings"):
         for e in report.get(kind, []):
             code, msg, polys = e.get("code"), e.get("msg", ""), list(e.get("polys", []))
             text, noun = PLAIN.get(code, (None, None))
@@ -318,9 +340,9 @@ def messages(report):
                     hint = ("to reduce: a lower Planarity tolerance (Expert options)" if report.get("warp_band") == 0.0
                             else "to reduce: Warped faces > More accurate")
                 text += f". {hint[:1].upper() + hint[1:]}" if hint else ""
-            out.append({"level": level, "text": text, "polys": polys,
+            out.append({"level": level(e, kind, report), "text": text, "polys": polys,
                         "button": f"Select {noun or code} ({len(polys)})"})
-    return out
+    return sorted(out, key=lambda m: ("ERROR", "WARNING", "INFO").index(m["level"]))
 
 
 def failure(first, report, repair):
@@ -414,7 +436,7 @@ def report_lines(report, summary=None):
             hint = f" -> {HINTS[e.get('code')]}" if e.get("code") in HINTS else ""
             if e.get("code") == "EPSILON_BAND" and report.get("warp_band") == 0.0:  # More accurate is on
                 hint = " -> to reduce: a lower Planarity tolerance (0 = exact; Expert options)"
-            lines.append(f"{kind[:-1]}: {e.get('code')} {e.get('msg', '')}{hint}"
+            lines.append(f"{level(e, kind, report).lower()}: {e.get('code')} {e.get('msg', '')}{hint}"
                          + (f" (subobjects {', '.join(e['names'])})" if e.get("names") else "")
                          + (f" (polygons {', '.join(map(str, polys[:10]))}"
                             f"{'...' if len(polys) > 10 else ''})" if polys else ""))

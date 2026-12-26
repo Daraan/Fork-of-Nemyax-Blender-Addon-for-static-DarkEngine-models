@@ -467,12 +467,12 @@ class DARKBIN_PT_report(bpy.types.Panel):
             if rep["result"]:
                 text(box, rep["result"][1], ICONS[rep["result"][0]])
             for m in rep["messages"]:
-                text(box, m["text"], ICONS[m["level"]])
+                text(box, m["text"], 'INFO' if m["level"] == "INFO" else ICONS[m["level"]])  # usually harmless
                 if m["polys"]:
                     op = box.operator(SelectDarkBinPolys.bl_idname, text=m["button"], icon='RESTRICT_SELECT_OFF')
                     op.ids = ",".join(map(str, m["polys"]))
             for line in rep["lines"]:  # the technical record; the problems are above in plain words
-                if not line.startswith(("warning: ", "error: ")):
+                if not line.startswith(("warning: ", "error: ", "info: ")):
                     text(box, line)
         if imp["result"]:
             box = self.layout.box()

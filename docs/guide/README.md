@@ -130,7 +130,8 @@ All options are in the [add-on reference](../dev/addon.md#export-dialog).
 ![Report after an export](media/report.png)
 
 - The first line is the result: faces, cuts and how much of the size limit the file uses.
-- Each problem follows in plain words. The *Select ...* button below it selects its faces.
+- Each problem follows in plain words. The *Select ...* button below it selects its faces. Warnings come first;
+  usually harmless entries follow as information (icon *i*).
 - The technical lines come last.
 - "Corners made by cuts lie inside an edge of another face" (`T_JUNCTION`) and "pieces left by cuts are very thin"
   (`SLIVER`) are common after cuts and usually harmless.

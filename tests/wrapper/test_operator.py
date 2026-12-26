@@ -249,6 +249,25 @@ check("CANCELLED" in result and calls == [{}] and any("faces alone need" in r fo
 result, path, calls = ladder("cube_opaque", [over, relaxed(0)])
 check(result == {"FINISHED"} and "found no face pair drawn in the wrong order" in report()["relaxed"]
       and "may be drawn" not in report()["relaxed"], f"0 pairs: not worded as wrong: {report()['relaxed']}")
+check(any(ln.startswith("info: Order relaxed") for ln in report()["lines"])
+      and not any(ln.startswith("warning: Order relaxed") for ln in report()["lines"])
+      and all(m["level"] == "INFO" for m in report()["messages"] if "wrong order" in m["text"]),
+      f"0 pairs: INFO, not a warning {report()['lines'][-3:]}")
+lv, adapter = export_bin.bsp_adapter.level, export_bin.bsp_adapter
+check([lv({"code": c, "polys": [1]}, "warnings", {}) for c in ("T_JUNCTION", "SLIVER", "OFF_PLANE", "REPAIRED",
+                                                               "WORK_LIMIT_REACHED")] == ["INFO"] * 5
+      and lv({"code": "EPSILON_BAND", "polys": []}, "warnings", {}) == "INFO"
+      and lv({"code": "EPSILON_BAND", "polys": [3]}, "warnings", {}) == "WARNING"
+      and lv({"code": "ORDER_RELAXED", "pairs": 0}, "warnings", {}) == "INFO"
+      and lv({"code": "ORDER_RELAXED", "pairs": 4}, "warnings", {}) == "WARNING"
+      and lv({"code": "ORDER_RELAXED"}, "warnings", {}) == "WARNING"
+      and lv({"code": "SUBOBJECT_MOTION", "polys": []}, "warnings", {}) == "WARNING"
+      and lv({"code": "DEPTH_MODE_MISMATCH"}, "warnings", {}) == "WARNING"
+      and lv({"code": "T_JUNCTION"}, "errors", {}) == "ERROR", "levels: usually harmless entries are INFO, by the entry")
+msgs = adapter.messages({"warnings": [{"code": "SLIVER", "polys": [1], "msg": "1 fragment"},
+                                      {"code": "SUBOBJECT_ORDER", "polys": [2], "msg": "a child"}]})
+check([m["level"] for m in msgs] == ["WARNING", "INFO"] and msgs[1]["button"] == "Select thin pieces (1)",
+      f"INFO after the warnings, still with a Select button: {msgs}")
 result, path, calls = ladder("cube_opaque", [lambda rep: rep.update(ok=False, errors=[
     {"code": "NODE_BUDGET", "polys": [], "msg": "70000/65535 bytes"}]), relaxed(2)])
 check(result == {"FINISHED"} and calls == [{}, STEP2], f"NODE_BUDGET: retried {calls}")
