@@ -90,8 +90,8 @@ Other options (`--set NAME=VALUE`; the full list is `OPTIONS` in the module):
   material of the `.blend` that is not part of the call gives the same warning, also if it could not have a `.mtl` of
   its own.
 - "The same files" means: the same `.mtl` lines, the same size of the maps, and the same images or nodes behind them.
-  For `BAKE` the node trees are compared (types, values, links), so a copied material counts as the same. An image that was
-  loaded twice (`wood.png.001`) counts as one. Not compared: how large the texture is on the objects of each material.
+  For `BAKE` the node trees are compared (types, values, links), so a copied material counts as the same. An image
+  that was loaded twice (`wood.png.001`) counts as one. Not compared: how large the texture is on the objects of each material.
   The strength of a *Bump* follows the first material.
 - If two `.blend` files use the same texture with different settings, the last one written counts. The list and the
   report then say "last written for material X". That is information, not a question. If both materials have the same
@@ -242,6 +242,7 @@ p = mf.plan(directory, materials, objs, maps="BAKE", green="UP",      # quick: n
 p.error                                  # why nothing can be planned (folder, option), else ""
 for t in p.textures:
     t.material, t.base, t.error, t.notes # error: why this material gets no files
+    t.skipped                            # no files and nothing wrong: FLAGS, and no flag is set
     for f in t.files:
         f.name, f.state, f.why, f.old    # why: about a FOREIGN file, or who had an OURS file written; old: files in its way
 
@@ -272,6 +273,8 @@ lines = mf.write(p, backup={"wood.mtl"}) # report lines
 - Pass the export's `node_texture` value, or the names do not match.
 - A second material with the same needs has no files, no error, and a note. Notes that start with `warning: ` belong in
   the popup.
+- A material with `FLAGS` and no flag has `skipped`, no error; `write()` lists it without a prefix. If another material
+  with the same texture sets a flag, that one gets a `warning: ` note, because the flag applies to both.
 
 ## Maps and our shading
 

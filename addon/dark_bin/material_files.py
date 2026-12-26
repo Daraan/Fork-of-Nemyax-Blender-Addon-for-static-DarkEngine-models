@@ -3,8 +3,8 @@
 Three steps, all without a .bin export. plan() lists the files with their state: no pixels, no bake,
 quick enough for a popup. make() fills in the maps, one material per step, and can be stopped. write()
 writes, and keeps every file that is not ours unless the caller names it. What a user can get wrong
-comes back as text, not as an exception. The export dialog is material_ui.py, the script
-tools/materials/write_mtl.py. Reference: docs/dev/material-files.md. Nothing here was tried in the game.
+comes back as text, not as an exception. The dialog is material_ui.py (File > Export > Dark
+Engine material files), the script tools/materials/write_mtl.py. Reference: docs/dev/material-files.md. Nothing here was tried in the game.
 """
 
 import hashlib
@@ -61,6 +61,10 @@ WRITTEN, FOR = ": written by the Blender add-on dark_bin (experimental)", " for 
 
 class Unusable(Exception):
     """This material gives no file; the text says why."""
+
+
+class Nothing(Unusable):
+    """No file, and nothing is wrong: none was asked for."""
 
 
 # --- names ------------------------------------------------------------------------------------
@@ -510,10 +514,10 @@ def baked_maps(m, sockets, size, plane_size):
             coll.remove(item)
 
 
-def check_size(size):
+def check_size(size, advice="Set Map size (option size)"):
     if any(s & (s - 1) or not 0 < s <= MAX_SIZE for s in size):
         raise Unusable(f"maps of {size[0]} x {size[1]}: the game needs powers of two up to"
-                       f" {MAX_SIZE}. Set the option size")
+                       f" {MAX_SIZE}. {advice}")
 
 
 # --- the .mtl text ----------------------------------------------------------------------------
@@ -579,12 +583,14 @@ class File:
 
 @dataclass
 class Texture:
-    """The files of one texture name, the .mtl last. error: why there are none."""
+    """The files of one texture name, the .mtl last. If there are none: error says what is wrong, skipped
+    that none was asked for, else another material makes them (notes)."""
     material: str
     base: str
     files: list = field(default_factory=list)
     notes: list = field(default_factory=list)
     error: str = ""
+    skipped: str = ""
     key: tuple = ()
     texture: str = ""  # the name in the .bin before it is cut to 16 characters
     needs: dict = None  # needs() when the list was made
@@ -639,7 +645,7 @@ def recipe(m, base, directory, o, shown, notes):
                 if image.is_dirty or not os.path.isfile(bpy.path.abspath(image.filepath, library=image.library)):
                     raise Unusable(f"its normal map {image.name} is used as it is, but the file is missing or"
                                    " older than the image in Blender. Save the image")
-                check_size(image.size)
+                check_size(image.size, "Resize the picture")
                 own = bool(r.inputs.pop("Normal"))
                 notes.append(f"{image.name} is already the map {base}_n: used as it is")
         else:
@@ -670,7 +676,7 @@ def recipe(m, base, directory, o, shown, notes):
         shader = shader_lines(base, resource_folder(directory), values, mapped, "Normal" in r.inputs or own,
                               strength, glow, o)
     if not flags and not shader:
-        raise Unusable("nothing to write: no flag is set and maps is FLAGS")
+        raise Nothing("no .mtl: Alpha in .mtl is Auto, and No maps (FLAGS) writes only that flag")
     r.text = mtl_text(m, base, flags, shader)
     if not r.text.isascii():
         raise Unusable(f"the folder name {resource_folder(directory)} has letters that a .mtl cannot hold")
@@ -828,6 +834,8 @@ def plan(directory, materials, objs=(), per_material=None, **options):
                     try:
                         other = difference(mine, needs(x, recipe(x, base, p.directory, common, shown, []), common))
                         other = other and f"needs another .mtl: {other}"
+                    except Nothing:
+                        other = "gets this .mtl too"
                     except Unusable as e:
                         other = f"gets this .mtl too. It cannot have its own: {e}"
                     if other:
@@ -843,10 +851,17 @@ def plan(directory, materials, objs=(), per_material=None, **options):
             if ending and ending.lower() not in IMAGE_EXTS + (".jpg",):
                 t.notes.append(f"the .bin says {t.texture}. The game ignores an extension, so {ending} probably"
                                f" does not count and the texture is {base} (not tested)")
+        except Nothing as e:
+            t.skipped = str(e)
         except Unusable as e:
             t.error = str(e)
         except OSError as e:
             t.error = os_error(e)
+    for t in p.textures:
+        if t.skipped and t.base.lower() in done:
+            first = done[t.base.lower()][0]
+            first.notes.insert(0, f"warning: material {t.material} has the same texture and gets this .mtl too."
+                                  f" This one follows {first.material}")
     return p
 
 
@@ -874,7 +889,7 @@ def make(p):
         except OSError as e:
             t.files, t.error = [], os_error(e)
         except MemoryError:
-            t.files, t.error = [], "not enough memory. Use a smaller size"
+            t.files, t.error = [], "not enough memory. Use a smaller Map size (option size)"
     for t in p.textures:  # those that share the files of another material, which was right for the list
         if t.needs is not None and not t.files and not t.error:
             m, o = bpy.data.materials.get(t.key), p.options[t.key]
@@ -924,6 +939,9 @@ def write(p, backup=()):
     for t in p.textures:
         if t.error:
             lines.append(f"error: {t.material}: {t.error}")
+            continue
+        if t.skipped:
+            lines.append(f"{t.material}: {t.skipped}")
             continue
         if any(f.data is None for f in t.files):
             lines.append(f"error: {t.material}: its maps are not made yet, nothing written")
