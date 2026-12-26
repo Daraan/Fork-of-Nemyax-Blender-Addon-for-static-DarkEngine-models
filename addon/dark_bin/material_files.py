@@ -56,6 +56,9 @@ FLAGS = ("alpha", "uv_clamp", "no_mipmap", "ani_rate", "ani_mode", "tile_factor"
 NEW, IDENTICAL, OURS, FOREIGN = "NEW", "IDENTICAL", "OURS", "FOREIGN"
 CHANGED = "the material was changed since the list was made"
 MARK = "dark_bin sha256 "  # + checksum of the rest of the file (PNG: of the pixels, then material and texture)
+IMPORTED = export_bin.IMPORTED
+KEPT = "dark_mtl_lines"  # material property: lines of an imported .mtl without a place in Blender, "; " between them
+ABSENT = "dark_mtl_absent"  # material property: `shader` lines with NewDark's default 0 that the imported .mtl left out
 WRITTEN, FOR = ": written by the Blender add-on dark_bin (experimental)", " for texture "
 
 
@@ -286,6 +289,76 @@ def image_node(out, space, base):
     return node
 
 
+@dataclass
+class Packed:
+    """A map that came with an .mtl, as material_import.py links it. It is copied in both modes, never
+    baked: a channel stands for scale * lerp(1, channel, factor), as in the .mtl."""
+    node: object  # Image Texture
+    channel: int = 0
+    scale: float = 1.0  # normal map: its strength
+    factor: float = 1.0
+    down: bool = False  # normal map: green points down
+
+
+def imported(out, kind):
+    """The node of an output socket if the importer made it, else None."""
+    node = out.node if out else None
+    return node if node and node.bl_idname == "ShaderNode" + kind and node.get(IMPORTED) and not node.mute else None
+
+
+def map_node(out, base):
+    """The Image Texture node of an imported map, None if it was changed so that its pixels do not count as they are."""
+    node = imported(out, "TexImage")
+    image = node.image if node else None
+    return node if (image and image.size[0] and image.source in ("FILE", "GENERATED") and node.projection == "FLAT"
+                    and image.colorspace_settings.name != "sRGB"
+                    and uv_key(node) == (uv_key(base) if base else ("uv", ""))) else None
+
+
+def multiply_add(out):
+    """(factor, summand, socket behind) of an imported Multiply Add node, (1, 0, out) without one."""
+    node = imported(out, "Math")
+    if not node or node.operation != "MULTIPLY_ADD" or source(node.inputs[1]) or source(node.inputs[2]):
+        return 1.0, 0.0, out
+    return node.inputs[1].default_value, node.inputs[2].default_value, source(node.inputs[0])
+
+
+def packed(name, out, base):
+    """Packed if this Principled input shows a channel of an imported specular map, else None."""
+    if name == "Emission Color":  # texture * channel ^ 2.2
+        mix = imported(out, "Mix")
+        power = imported(source(mix.inputs[7]), "Math") if mix else None
+        out = source(power.inputs[0]) if power and power.operation == "POWER" else None
+    slope, start, out = multiply_add(out)
+    if name == "Roughness":
+        slope, start = -slope, 1.0 - start
+    split, channel = imported(out, "SeparateColor"), 3
+    if split and split.mode == "RGB":
+        channel, out = list(split.outputs).index(out), source(split.inputs[0])
+    node = map_node(out, base)
+    if not node or out.name != ("Alpha" if channel == 3 else "Color") or min(slope, start) < -1e-6:
+        return None
+    scale = slope + start
+    return Packed(node, channel, scale, slope / scale if scale > 1e-9 else 1.0)
+
+
+def packed_normal(out, base):
+    """Packed if the Normal input shows an imported normal map, else None."""
+    nm = imported(out, "NormalMap")
+    if not nm or nm.space != "TANGENT" or source(nm.inputs["Strength"]):
+        return None
+    down, out = points_down(out), source(nm.inputs["Color"])
+    turned = imported(out, "CombineColor")  # Blender 4.5 has no Convention
+    if turned:
+        slope, start, green = multiply_add(source(turned.inputs[1]))
+        split = imported(green, "SeparateColor")
+        if not split or (slope, start) != (-1.0, 1.0):
+            return None
+        down, out = not down, source(split.inputs[0])
+    node = map_node(out, base)
+    return Packed(node, scale=nm.inputs["Strength"].default_value, down=down) if node and out.name == "Color" else None
+
+
 def upstream(outs):
     """All nodes behind these output sockets, whole node groups included."""
     todo, seen = [o.node for o in outs], []
@@ -406,6 +479,29 @@ def copied_maps(inputs, normal, size, notes):
     if n and points_down(normal):
         n[1] = n[1].translate(FLIP)
     return got, n
+
+
+def resized(px, image, size, notes):
+    """Planes of an image in this size."""
+    old = tuple(image.size)
+    if old == size:
+        return px
+    notes.append(f"{image.name} was scaled from {old[0]} x {old[1]} to {size[0]} x {size[1]}")
+    return [scaled([c] * 3, old, size)[0] for c in px]
+
+
+def whole_size(p, o):
+    return (o["size"],) * 2 if o["size"] else tuple(p.node.image.size)
+
+
+def whole_map(kind, p, o, notes):
+    """All planes of an imported map, also channels that no input uses and the height in a normal map."""
+    px = resized(planes(p.node.image), p.node.image, whole_size(p, o), notes)
+    if kind == "specular":
+        return px if len(px) == 4 else px + [b"\xff" * len(px[0])]
+    if p.down != (o["green"] == "DOWN"):
+        px[1] = px[1].translate(FLIP)
+    return px if len(px) == 4 and min(px[3]) < 255 else px[:3]
 
 
 def uv_size(m, objs):
@@ -535,30 +631,44 @@ def flag_lines(o):
     return out
 
 
-def shader_lines(base, folder, values, mapped, has_normal, strength, glow, o):
-    """The HWTL block. mapped: inputs with a channel in the specular map, written as <scale> 1.
+def kept_lines(m, lines, height):
+    """(flags, shader lines) that the importer kept in the material and that are not in `lines`.
+    height: the normal map may hold a height, so `shader height` makes sense."""
+    def word(line):
+        words = line.lower().split()
+        return words[:2] if words[0] == "shader" else words[:1]
+    have = [word(x) for x in lines] + ([] if height else [["shader", "height"]])
+    kept = [" ".join(x.split()) for x in str(m.get(KEPT, "")).split(";") if x.strip()]
+    kept = [x for x in kept if word(x) not in have]
+    return [x for x in kept if word(x)[0] != "shader"], [x for x in kept if word(x)[0] == "shader"]
+
+
+def shader_lines(stems, folder, values, mapped, strength, glow, o):
+    """The HWTL block. stems: {normal, specular: file name of the map without extension}. mapped: {input
+    with a channel in the specular map: (scale, tex_factor)}, 1 and 1 unless it was imported.
     values: {input: number} of the inputs that are not linked, written with tex_factor 0."""
     def num(v):
         return f"{v:.4f}".rstrip("0").rstrip(".")  # not :g, which writes 2e+06
     out = []
-    if has_normal:
+    if "normal" in stems:
         out += ["# green 255 = towards the " + ("top" if o["green"] == "UP" else "bottom") + " of the image",
-                f"shader map normal {folder}/{base}_n", f"shader normal {num(strength)}"]
+                f"shader map normal {folder}/{stems['normal']}", f"shader normal {num(strength)}"]
     if mapped:
-        out.append(f"shader map specular {folder}/{base}_s")
-    mapped = {k: k in mapped for k, _ in CHANNELS}
-    known = {k: mapped[k] or k in values for k, _ in CHANNELS}
-    metal = 1.0 if mapped["Metallic"] else values.get("Metallic", 0.0)
-    if known["Specular IOR Level"]:
-        scale = o["specular_scale"] * (1.0 if mapped["Specular IOR Level"] else values["Specular IOR Level"])
-        out.append(f"shader specular {num(scale)} {mapped['Specular IOR Level']:d} {num(metal)}")
-    if known["Roughness"]:
-        out.append("shader gloss 1 1" if mapped["Roughness"] else
-                   f"shader gloss {num(min(MAX_GLOSS, 1.0 - values['Roughness']))} 0")
+        out.append(f"shader map specular {folder}/{stems['specular']}")
+    known = {**{k: (v, 0.0) for k, v in values.items()}, **mapped}
+    metal, metal_factor = known.get("Metallic", (0.0, 0.0))
+    if "Specular IOR Level" in known:
+        scale, factor = known["Specular IOR Level"]
+        out.append(f"shader specular {num(o['specular_scale'] * scale)} {num(factor)} {num(metal)}")
+    if "Roughness" in mapped:
+        out.append("shader gloss {} {}".format(*map(num, mapped["Roughness"])))
+    elif "Roughness" in values:
+        out.append(f"shader gloss {num(min(MAX_GLOSS, 1.0 - values['Roughness']))} 0")
     if metal:
-        out.append(f"shader environment {num(metal)} {mapped['Metallic']:d} 0 1")
-    if mapped["Emission Color"]:  # a plain glow is already in the .bin
-        out.append(f"shader illumination {num(glow)} 1")
+        out.append(f"shader environment {num(metal)} {num(metal_factor)} 0 1")
+    if "Emission Color" in mapped:  # a plain glow is already in the .bin
+        scale, factor = mapped["Emission Color"]
+        out.append(f"shader illumination {num(glow * scale)} {num(factor)}")
     return out
 
 
@@ -615,11 +725,30 @@ class Recipe:
     inputs: dict = field(default_factory=dict)  # input: Image Texture node (IMAGES) or socket (BAKE)
     normal: object = None  # the socket behind Normal
     size: tuple = ()
+    packed: dict = field(default_factory=dict)  # input: Packed, for a specular map with other sources too
+    whole: dict = field(default_factory=dict)  # normal, specular: Packed, an imported map copied as it is
+
+
+def as_it_is(kind, image, stem, notes):
+    """A finished map in the output folder: the game reads the file, not what Blender holds. Raises Unusable."""
+    if image.is_dirty or not os.path.isfile(bpy.path.abspath(image.filepath, library=image.library)):
+        raise Unusable(f"its {kind} map {image.name} is used as it is, but the file is missing or"
+                       " older than the image in Blender. Save the image")
+    check_size(image.size, "Resize the picture")
+    notes.append(f"{image.name} is already the map {stem}: used as it is")
+
+
+def stem_in(directory, image):
+    """File name without extension if the game finds this image in the output folder, else None."""
+    where = place_of(image)
+    stem = os.path.splitext(os.path.basename(image.filepath.replace("\\", "/")))[0]
+    return stem if where and where == place(directory, stem + ".x") and re.fullmatch(r"[\w\-.]+", stem, re.ASCII) else None
 
 
 def recipe(m, base, directory, o, shown, notes):
     """The Recipe of a material. Raises Unusable. shown: shown_files()."""
     r, flags, shader = Recipe(), flag_lines(o), []
+    flags += kept_lines(m, flags, False)[0]
     bsdf = export_bin._surface_shader(m) if o["maps"] != "FLAGS" else None
     if o["maps"] != "FLAGS" and (bsdf is None or bsdf.bl_idname != "ShaderNodeBsdfPrincipled"):
         if not flags:
@@ -630,51 +759,70 @@ def recipe(m, base, directory, o, shown, notes):
         linked = {k: s for k, s in ((k, source(bsdf.inputs[k])) for k, _ in CHANNELS) if s}
         values = {k: bsdf.inputs[k].default_value for k, _ in CHANNELS[:3] if k not in linked}
         ir = export_bin.material_ir(m, o)
-        glow = ir["emission"]
-        if glow <= 0.0:
-            linked.pop("Emission Color", None)
         r.normal = source(bsdf.inputs["Normal"])
         out = source(bsdf.inputs["Base Color"])
         tex = out.node if out and out.node.bl_idname == "ShaderNodeTexImage" and out.node.image else None
-        strength, own = 1.0, False
+        r.packed = {k: p for k, p in ((k, packed(k, s, tex)) for k, s in linked.items()) if p}
+        glow = bsdf.inputs["Emission Strength"].default_value if "Emission Color" in r.packed else ir["emission"]
+        if glow <= 0.0:
+            linked.pop("Emission Color", None)
+            r.packed.pop("Emission Color", None)
+        mapped = {k: (p.scale, p.factor) for k, p in r.packed.items()}
+        if r.packed.keys() == linked.keys() and len({p.node.image for p in r.packed.values()}) == 1 and all(
+                p.channel == [k for k, _ in CHANNELS].index(k) for k, p in r.packed.items()):
+            r.whole["specular"] = next(iter(r.packed.values()))
+            r.packed = {}
+        linked = {k: s for k, s in linked.items() if k not in mapped}
+        done = packed_normal(r.normal, tex)
+        if done:
+            r.whole["normal"] = done
+        strength, own, stems = done.scale if done else 1.0, False, {}
+        for kind, p in list(r.whole.items()):
+            stem = stem_in(directory, p.node.image)
+            if stem and (kind == "specular" or p.down == (o["green"] == "DOWN")):
+                as_it_is(kind, p.node.image, stem, notes)
+                stems[kind] = stem
+                del r.whole[kind]
+            else:
+                check_size(whole_size(p, o))
         if o["maps"] == "IMAGES":
-            r.inputs, strength = linked_images(linked, r.normal, tex, notes)
+            r.inputs, own_strength = linked_images(linked, None if done else r.normal, tex, notes)
+            strength = strength if done else own_strength
             image = r.inputs["Normal"].image if "Normal" in r.inputs else None
             if image and place_of(image) == place(directory, base + "_n") and points_down(r.normal) == (o["green"] == "DOWN"):
-                # the user's own finished map. The game reads the file, not what Blender holds
-                if image.is_dirty or not os.path.isfile(bpy.path.abspath(image.filepath, library=image.library)):
-                    raise Unusable(f"its normal map {image.name} is used as it is, but the file is missing or"
-                                   " older than the image in Blender. Save the image")
-                check_size(image.size, "Resize the picture")
+                as_it_is("normal", image, base + "_n", notes)  # the user's own finished map
                 own = bool(r.inputs.pop("Normal"))
-                notes.append(f"{image.name} is already the map {base}_n: used as it is")
         else:
-            r.inputs = dict(linked, **({"Normal": r.normal} if r.normal else {}))
+            r.inputs = dict(linked, **({"Normal": r.normal} if r.normal and not done else {}))
             if r.inputs and not hasattr(bpy.types.Scene, "cycles"):
                 raise Unusable("BAKE needs Cycles. Switch on the add-on Cycles Render Engine in the Preferences")
             notes += bake_notes(upstream(r.inputs.values()))
-        if r.inputs:
+        if r.inputs or r.packed:
             if o["size"]:
                 r.size = (o["size"],) * 2
             elif o["maps"] == "IMAGES":  # both maps get the size of the largest image
-                r.size = max((tuple(n.image.size) for n in r.inputs.values()), key=lambda s: s[0] * s[1])
+                r.size = max((tuple(n.image.size) for n in (
+                    *r.inputs.values(), *(p.node for p in r.packed.values()))), key=lambda s: s[0] * s[1])
             else:
                 r.size = tuple(tex.image.size) if tex and tex.image.size[0] else (DEFAULT_SIZE,) * 2
             check_size(r.size)
-        mapped = [k for k, _ in CHANNELS if k in r.inputs]
-        r.kinds = [k for k, need in (("normal", "Normal" in r.inputs), ("specular", mapped)) if need]
+        mapped.update({k: (1.0, 1.0) for k, _ in CHANNELS if k in r.inputs})
+        r.kinds = [k for k, need in (("normal", "Normal" in r.inputs or "normal" in r.whole),
+                                     ("specular", mapped and "specular" not in stems)) if need]
         r.maps = [f"{base}_{k[0]}.png" for k in r.kinds]
+        stems.update({k: f"{base}_{k[0]}" for k in (*r.kinds, *(["normal"] if own else []))})
         check_sources(m, r, directory, shown)
-        if "Normal" in r.inputs or own:
+        if "normal" in stems:
             notes.append(f"green points {o['green'].lower()}. Which way the game needs is not tested")
             if ir.get("bright"):
                 notes.append("the material property bright writes its faces unlit: a normal map will"
                              " probably not show on them (not tested)")
-        if "Emission Color" in mapped:
-            notes.append(f"the .bin makes the whole material glow by {min(glow, 1.0):g} as well. For a glow"
+        if "Emission Color" in mapped and ir["emission"] > 0.0:
+            notes.append(f"the .bin makes the whole material glow by {min(ir['emission'], 1.0):g} as well. For a glow"
                          " only where the map has it, export the .bin without \"Use Emission\" (not tested)")
-        shader = shader_lines(base, resource_folder(directory), values, mapped, "Normal" in r.inputs or own,
-                              strength, glow, o)
+        shader = shader_lines(stems, resource_folder(directory), values, mapped, strength, glow, o)
+        absent = str(m.get(ABSENT, "")).split("; ")
+        shader = [x for x in shader if x not in absent] + kept_lines(m, shader, bool(done))[1]
     if not flags and not shader:
         raise Nothing("no .mtl: Alpha in .mtl is Auto, and No maps (FLAGS) writes only that flag")
     r.text = mtl_text(m, base, flags, shader)
@@ -690,8 +838,12 @@ def map_files(m, base, r, objs, o, notes):
     if o["maps"] == "IMAGES":
         got, n = copied_maps(r.inputs, r.normal, r.size, notes)
     else:
-        got, n = baked_maps(m, r.inputs, r.size, uv_size(m, objs))
-    files = {}
+        got, n = baked_maps(m, r.inputs, r.size, uv_size(m, objs)) if r.inputs else ({}, None)
+    for k, p in r.packed.items():
+        plane = resized([planes(p.node.image)[p.channel]], p.node.image, r.size, notes)[0]
+        got[k] = bytes(255 - v for v in plane) if k == "Roughness" else plane
+    files = {f"{base}_{k[0]}.png": png(*whole_size(p, o), whole_map(k, p, o, notes), label(m.name), base)
+             for k, p in r.whole.items()}
     if n:
         if o["green"] == "DOWN":
             n[1] = n[1].translate(FLIP)
@@ -748,7 +900,7 @@ def needs(m, r, o):
     """What decides a texture's files, {what to compare: how to call it}: the .mtl lines, the size of the
     maps and what is behind each. No Blender data, it stays valid after an undo."""
     found, seen = {x.lower(): x for x in r.text.split("\n")[2:-1]}, {}
-    if r.maps:
+    if r.size:
         found[r.size] = f"maps of {r.size[0]} x {r.size[1]}"
     for k, x in r.inputs.items():
         if o["maps"] == "BAKE":
@@ -756,6 +908,9 @@ def needs(m, r, o):
         else:
             down = k == "Normal" and points_down(r.normal)
             found[k, image_key(x.image), down] = f"{k} from {x.image.name}" + " (DirectX)" * down
+    for k, p in (*r.packed.items(), *r.whole.items()):
+        found[k, image_key(p.node.image), p.channel if k in r.packed else whole_size(p, o), p.down] = (
+            f"{k} from {p.node.image.name}")
     return found
 
 

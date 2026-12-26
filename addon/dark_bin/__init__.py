@@ -51,6 +51,11 @@ class ImportDarkBin(bpy.types.Operator, ImportHelper):
         default=False,
         description="Keep only the front of double-sided faces and give the material the property"
                     " DBL. Only for materials whose faces all have a back with the same UVs")
+    material_files: BoolProperty(
+        name="Material files (.mtl)",
+        default=True,
+        description="Also read the .mtl of each texture and its maps (bumps, highlights, glow) from"
+                    " txt16 and txt. Experimental. No file is changed")
     support_3ds_export: BoolProperty(
         name="(Experimental) Oldschool VHots+Axis",
         default=False,
@@ -60,7 +65,7 @@ class ImportDarkBin(bpy.types.Operator, ImportHelper):
 
     def draw(self, context):
         self.layout.prop(self, 'use_collections', icon='GROUP')
-        for prop in ('undo_cuts', 'custom_normals', 'merge_flat', 'dbl_pairs'):
+        for prop in ('undo_cuts', 'custom_normals', 'merge_flat', 'dbl_pairs', 'material_files'):
             self.layout.prop(self, prop)
         self.layout.prop(self, 'fancy_txtrepl', icon='TEXTURE_DATA')
         self.layout.prop(self, 'support_3ds_export', icon='ERROR')

@@ -305,6 +305,7 @@ steps with the real core.
 | Custom normals | on | Takes the light normals of the file as custom normals and sets the new materials to *From Blender*, so an export writes them again. Off: flat shading |
 | Merge flat faces | off | Also merges flat neighbours if material, texture and light run on. Results stay convex |
 | Double-sided faces to DBL | off | Keeps the front face and sets the material property `DBL`. Only if every face of the material has a back with the same UVs |
+| Material files (.mtl) | on | Experimental: also reads the `.mtl` of each texture and its maps ([details](material-files.md#import)). Off: as if they were not there |
 | Use fancy replace0.gif | on | A test pattern for the `replace0` to `replace3` textures |
 | Oldschool VHots+Axis | off | Experimental, for the 3ds way ([explained](../guide/README.md#oldschool-vhots)). Our exporter refuses such a scene |
 
@@ -315,7 +316,7 @@ What an import does (`import_bin.do_import`):
 1. `binreader` reads the file. A damaged file or an AI mesh stops here, and the scene stays as it was.
 2. `unsplit.undo_cuts` joins the pieces.
 3. `bin_to_ir.to_ir` makes the [IR](../model_ir.md), the same form the exporter uses.
-4. `import_bin` makes materials, meshes and objects from it.
+4. `import_bin` makes materials, meshes and objects from it. `material_import` adds what the `.mtl` files say.
 
 ### Undoing cuts
 
@@ -332,7 +333,8 @@ What an import does (`import_bin.do_import`):
 - An imported model that is exported again keeps its light normals ([shading](shading.md#imported-models)).
 - The joint number is kept as the object property `dark_joint`. The exporter reads it first, before the name
   ([joint numbers](#joint-numbers)).
-- A material of the scene is reused only if its values are the same as in the file. Otherwise a new one is made.
+- A material of the scene is reused only if its values are the same as in the file, and in its `.mtl` if there is one.
+  Otherwise a new one is made.
 - Textures are searched in `txt` and `txt16` beside the file, with any extension. Blender cannot read GIF and PCX
   files, so these give a placeholder if there is no other file.
 - Faces with a colour instead of a texture keep the colour. An export writes them as textured faces.

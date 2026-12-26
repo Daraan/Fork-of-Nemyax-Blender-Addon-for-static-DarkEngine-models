@@ -157,7 +157,8 @@ To add a property: *Material Properties > Custom Properties > New*. Then click t
 If one texture is used with different settings, for example lit and unlit, the import gives you one material for each.
 All of them keep the texture's name on export.
 
-Normal and specular maps for NewDark 1.29 (`.mtl` files, experimental): see [Material files](materials.md).
+Normal and specular maps for NewDark 1.29 (`.mtl` files, experimental): see [Material files](materials.md). The import
+reads them too, if they lie beside the textures.
 
 ## Texture names
 

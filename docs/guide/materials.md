@@ -16,7 +16,7 @@ files. See [Not checked yet](#not-checked-yet).*
 
 Contents: [Quick start](#quick-start) · [What to set in Blender](#what-to-set-in-blender) ·
 [The export options](#the-export-options) · [Holes and see-through textures](#holes-and-see-through-textures) ·
-[Files already there](#files-already-there) · [Names](#names) · [In the game](#in-the-game) ·
+[Files already there](#files-already-there) · [Import them again](#import-them-again) · [Names](#names) · [In the game](#in-the-game) ·
 [Change a file by hand](#change-a-file-by-hand) · [If something is wrong](#if-something-is-wrong)
 
 ## Quick start
@@ -130,6 +130,21 @@ The export never replaces a file that you changed.
 - With more than 8 such files there is one choice for all of them.
 - The window also comes up if two materials [share a texture](#names) but need different files.
 - An `oak_n.dds` counts as the same map as our `oak_n.png`, because the game would take the `.dds`.
+
+## Import them again
+
+*File > Import > Dark Engine Static Model (.bin)* also reads the `.mtl` files and maps in `txt16` and `txt` beside the model, ours
+and those of others. The option *Material files (.mtl)* switches that off. No file is changed.
+
+- You get the maps on the *Principled BSDF*, and *Alpha in .mtl*. The import report names every file and what was not used.
+- Lines that Blender cannot show, such as `uv_clamp` or a height, stay in the material property `dark_mtl_lines`. The next
+  export writes them again.
+- An export copies imported maps unchanged, also with *Bake*. Into their own folder it writes only the `.mtl`.
+- If you change a picture or node of an imported material, export to **another folder**. In the folder of the maps the export
+  refuses to replace them.
+- The nodes and pictures you once made the maps from do not come back. Keep your `.blend`.
+- "It does not say which way green points": the file is not from this add-on. If bumps look like dents, set *Convention* of the
+  *Normal Map* node to *DirectX* (Blender 5).
 
 ## Names
 

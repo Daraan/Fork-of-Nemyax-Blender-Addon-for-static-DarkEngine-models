@@ -2,7 +2,7 @@
 
 NewDark 1.29 can draw normal and specular maps. They are named in a text file `wood.mtl` beside the texture
 `wood.png` ([research](../research/newdark-hwtl.md)). The module `addon/dark_bin/material_files.py` writes such files
-from Blender materials.
+from Blender materials. `addon/dark_bin/material_import.py` reads them back when a `.bin` is imported ([Import](#import)).
 
 **Nothing here was tried in the game.** The `.bin` export does not use the module; the `.mtl` export is separate.
 How to use it is in the [user guide](../guide/materials.md). This page is the reference, and for people and agents who
@@ -139,6 +139,69 @@ the next run would read our map as the source.
 - This counts for every material of the `.blend` that shows the picture, and also if this export leaves the picture out,
   for example for its Color Space.
 
+## Import
+
+The `.bin` importer looks for `<texture name>.mtl` in `txt16` and `txt` beside the model, first in the folder of the
+texture. Its maps must lie in these two folders as well. The import writes no file.
+
+| `.mtl` | In Blender |
+|---|---|
+| `shader map normal`, `shader normal` | *Normal Map* node, *Strength* |
+| `shader specular` | *Specular IOR Level*: number, or R of the map |
+| `shader gloss` | *Roughness* = 1 − gloss: number, or G |
+| `shader environment` | *Metallic*: number, or B |
+| `shader illumination` with a map | *Emission Color* = texture × A^2.2, *Emission Strength*. The colour from the texture is **inferred** |
+| `force_opaque`, `force_alpha_key`, `force_full_alpha` | *Alpha in .mtl* |
+| `uv_clamp`, `no_mipmap`, `ani_*`, `tile_factor`, `terrain_scale`, `edge_padding` and other simple flags, `shader height`, `shader diffuse`, `shader illumination` without a map | Not shown. Kept in the material property `dark_mtl_lines`, and every `.mtl` export writes them again. You can edit or delete it |
+| `render_pass`, `env_map`, `illum_map`, `shader water`, cube maps, unknown lines, the part that is not for HWTL | Not used. The report names them |
+
+- Missing numbers are 0, NewDark's default (**Document**). A `.mtl` without any `shader` line leaves these inputs alone.
+- **Green:** we write the direction as a comment (`# green 255 = towards the top of the image`), because the format has
+  no place for it. The importer reads that comment. Without it, it takes *up* and the report says so. *Down* becomes
+  *Convention: DirectX* in Blender 5, and three nodes that turn green in 4.5.
+- **Glow of the `.bin`:** the `.bin` has its own glow value, which can differ from the map's strength (export without *Use
+  Emission*). Then the material property `ILLUM` keeps the value of the `.bin`, and the `.bin` export uses it.
+- `.ifdef HWTL` is true, `DX6`, `0` and settings of the game (`$name`) count as not set; the report names the last ones.
+  `include` works for files of the same folder.
+- **Files of others:** paths are only compared with the names in `txt16` and `txt`, so nothing outside can be opened, not even
+  through a link. Limits: 256 KB and 5000 lines for a `.mtl`, 32 includes, 4096 pixels for a map (read from its header before
+  Blender loads it). What is broken gives a line in the report.
+- Blender cannot read PCX, GIF and CEL maps.
+
+### Export after an import
+
+The importer marks its nodes (`dark_mtl`). The exporter knows such maps and copies them, in *Copy images* **and** in *Bake*:
+same size, all four channels, also those that no line uses and the height in a normal map. If you change nodes in between or
+put another picture on one input, that input is exported as always and the other channels still come from the map.
+
+An export into the folder where the maps lie leaves them alone and writes only the `.mtl`. If a map would have to change there
+(other green direction, another picture on one input), the material is refused, as for any
+[source image](#a-source-image-where-the-map-would-go).
+
+Tested in 4.5.18 and 5.3.1 (`tests/blender/test_material_import.py`): scene, export A, import, export B gives the same `.mtl`
+lines and the same pixels, for the chest and for every line and channel the exporter writes, with both modes on both sides.
+
+What does **not** come back:
+
+| What | Why |
+|---|---|
+| The first two lines of a `.mtl`, the text chunk in a PNG | They name the material. After an import it is called like the texture: `oak.png`, not `oak` |
+| Images and nodes behind the maps (*Bump*, *Noise*, separate pictures) | The files hold only the result |
+| Colour of the glow | A map holds one value for the glow |
+| The options *green*, *size*, `specular_scale` | Each export uses its own. With another *green* the map is turned, with *size* it is scaled. `specular_scale` is already in the numbers |
+
+Files of others, in addition:
+
+| What | Why |
+|---|---|
+| Lines the report calls "not used" | No place in Blender |
+| Comments, order of the lines, `include`, upper case | The export writes its own form |
+| Names of maps | In another folder they become `<texture>_n` and `<texture>_s` |
+| Metal and reflection with different numbers; incidence and blur of `shader environment` | Blender has one *Metallic*. The export writes 0 and 1. The report says so |
+| `shader gloss` above 0.99 as a plain number | The export stays below 1 |
+| More than four digits behind the point | The export rounds |
+| DDS, TGA, BMP, 16-bit maps | Become PNG with 8 bits |
+
 ## For developers
 
 ### How it fits together
@@ -160,10 +223,12 @@ includes materials that only share the files of another one.
 | File | Job |
 |---|---|
 | `addon/dark_bin/material_files.py` | All the logic. No operator, no `bpy.ops` but the bake, no dialog text |
+| `addon/dark_bin/material_import.py` | `load()` reads a `.mtl`, `apply()` builds the nodes. `packed()` and `packed_normal()` in `material_files.py` read them back: change both together |
 | `addon/dark_bin/material_ui.py` | The export dialog, the question before a file is replaced, progress, report |
 | `tools/materials/write_mtl.py` | Command line for it |
 | `tools/materials/test_package.py` | Models and questions for DromEd |
 | `tests/blender/test_materials.py` | Its tests |
+| `tests/blender/test_material_import.py` | Import, and the full cycle export, import, export |
 | `tests/blender/test_material_ui.py`, `gui_material_ui.py` | Tests of the dialog, without and with a window |
 | `tools/docs_media/make_examples.py`, `mtl_pictures.py` | The chest of the user guide and its pictures |
 
@@ -182,6 +247,8 @@ Each has a test. If you change one of these on purpose, ask the user first.
 | "The same files" is only said if it is true | The second material would silently get the wrong maps | block "two materials with one texture" |
 | The green direction is named in the `.mtl` and noted in the report | It is **untested** | "a DirectX image is turned for UP" |
 | What a user can get wrong comes back as text | An exception would hide the report of the other materials | checks on `error` |
+| An import writes nothing and opens nothing outside `txt16` and `txt` | `.mtl` files come from anybody | `test_material_import.py`, `test_hostile`, and every `load()` there |
+| Export, import, export: same lines, same pixels, same `.bin` | An import must not wear a model down | `test_material_import.py`, `test_cycle`, `test_chest` |
 | No NumPy, no other packages | The module needs nothing else; only `tools/` uses NumPy | none: look at the imports |
 | No claim about the game without a test in the game | NewDark's text and a DromEd test already disagree once: [the order of faces](#does-the-order-of-faces-still-matter) | none |
 
@@ -218,6 +285,7 @@ the nodes behind the maps. If a new option changes a map but none of these, add 
 ```bash
 "$B45" -b --factory-startup --python-exit-code 1 --python tests/blender/test_materials.py
 "$B53" -b --factory-startup --python-exit-code 1 --python tests/blender/test_materials.py
+# the same for tests/blender/test_material_import.py; `-- cycle` or `-- files` runs one half
 ```
 
 - Set `B45`, `B53` and `BLENDER_USER_RESOURCES` as in [Build and test](build-and-test.md#what-you-need). Run both
