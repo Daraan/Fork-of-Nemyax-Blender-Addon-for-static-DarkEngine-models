@@ -291,12 +291,16 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
         (over(b) > 0 || too_many, over(b), b.e.too_many_corners.len(),
          b.stats.unresolved + b.geo.uncuttable + b.stats.children_stuck.len(), b.e.pgon_bytes + b.e.node_bytes)
     };
-    if o.strategy == StrategyName::Auto && !over_before_cuts && o.work_limit > 0 {
+    // params.search_reach r > 0: no search if greedy is over a budget by more than r times it;
+    // the add-on sets 1.5, past the best gain measured (-27 %), so a build that relaxed order
+    // replaces anyway does not search (DTrees in full mode: 2.6 times the polygon budget)
+    let reach = param(o, "search_reach", 0.0);
+    let out_of_reach = reach > 0.0
+        && (built.e.pgon_bytes as f64 > reach * o.pgon_limit as f64 || built.e.node_bytes as f64 > reach * o.node_limit as f64);
+    if o.strategy == StrategyName::Auto && !over_before_cuts && o.work_limit > 0 && !out_of_reach {
         let progress = param(o, "progress", 0.0) >= 1.0;
-        for (step, depth) in [0, 1, usize::MAX].into_iter().enumerate() {
-            if progress {
-                eprintln!("[darkbsp] search {} of 3 ({:.1} s so far)", step + 1, ms(t0) / 1000.0);
-            }
+        // progress: a line per 10 % of the work limit; a search that finishes early stays quiet
+        for depth in [0, 1, usize::MAX] {
             let mut search = lookahead(o, deadline);
             (search.depth, search.work_limit) = (depth, o.work_limit.saturating_sub(work));
             if progress {
@@ -409,6 +413,7 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     }
     out.report["strategy_used"] = json!(used);
     out.report["restarts_done"] = json!(restarts_done);
-    out.report["search"] = json!({ "work": work, "work_limit": o.work_limit, "work_limit_reached": work_up && !time_up, "time_limit_reached": time_up });
+    out.report["search"] = json!({ "work": work, "work_limit": o.work_limit, "work_limit_reached": work_up && !time_up, "time_limit_reached": time_up,
+        "out_of_reach": out_of_reach && o.strategy == StrategyName::Auto });
     Ok(out)
 }

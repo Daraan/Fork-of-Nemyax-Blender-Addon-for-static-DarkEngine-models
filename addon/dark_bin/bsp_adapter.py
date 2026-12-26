@@ -26,11 +26,15 @@ PRESETS = {
     "H0-untrusted": {"own_lists": "untrusted"},
 }
 # Search effort: the core's lookahead work limit (Options.work_limit), counted, so the same
-# model gives the same file on any PC. "fast" is plain greedy. Measured per build on
-# dtrees_3b_lod (2026-12-26): normal -10 % bytes in ~14 s, thorough -14 % in ~50 s, maximum
-# -27 % in ~7 min; greedy ~2 s. The small models finish their whole search under normal.
+# model gives the same file on any PC. "fast" is plain greedy. Whole exports of dtrees_3b_lod
+# (2026-12-26, relaxed order included): fast 6 s, normal 36 s (-6 % bytes), thorough 47 s (fits
+# one relaxed step earlier, +1 % bytes), maximum 3 min (one step earlier, -15 %). The small
+# models finish their whole search far under normal. Tuned on DTrees alone.
 EFFORTS = {"fast": 0, "normal": 250_000_000, "thorough": 700_000_000, "maximum": 5_000_000_000}
 DEFAULT_EFFORT = "normal"
+# no search if the quick tree is over a size limit by more than this factor: the best gain
+# measured is -27 %, so the export would relax the order anyway
+SEARCH_REACH = 1.5
 # Options.planar_tol (core.md 8.1): allowed warp, off-plane distance / face diameter. The core's
 # test decides; the wrapper runs no planarity test of its own.
 DEFAULT_PLANAR_TOL = 0.01
@@ -139,6 +143,8 @@ def build(ir, mode=None, strategy="auto", work_limit=None, preset="H0",
     params.update(relaxed or {})  # keys omitted on the first build: default output unchanged
     if progress:
         params["progress"] = 1.0
+    if strategy == "auto":  # no search where only relaxed order can help (core.md 5.3)
+        params["search_reach"] = SEARCH_REACH
     options = bsp.Options(mode=mode or bsp.DEFAULT_MODE, strategy=strategy,
                           work_limit=bsp.DEFAULT_WORK_LIMIT if work_limit is None else int(work_limit),
                           # Blender's float32 0.1 is a little over the core's limit
@@ -234,6 +240,8 @@ def report_lines(report, summary=None):
         lines.append("search: stopped at the Search effort limit; a higher level may give a smaller file")
     elif search.get("time_limit_reached"):
         lines.append("search: stopped by the time limit; the file may differ between PCs or runs")
+    elif search.get("out_of_reach"):
+        lines.append("search: skipped, the quick tree is too far over the size limit for it to help")
     for kind in ("errors", "warnings"):
         for e in report.get(kind, []):
             polys = e.get("polys", [])

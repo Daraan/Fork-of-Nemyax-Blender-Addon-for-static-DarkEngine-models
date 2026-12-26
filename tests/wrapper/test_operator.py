@@ -171,10 +171,11 @@ def ladder(name, plan, encode_errors=(), setup=True, **props):
         if len(calls) < len(plan) and plan[len(calls)]:
             plan[len(calls)](rep)
         ladder.progress.append(options.params.get("progress"))  # terminal progress, every build
-        calls.append({k: v for k, v in options.params.items() if k != "progress"})
+        ladder.reach.append((options.params.get("search_reach"), rep.get("search", {}).get("out_of_reach")))
+        calls.append({k: v for k, v in options.params.items() if k not in ("progress", "search_reach")})
         ladder.kept.append((options.strategy, str(options.mode), options.work_limit,
                             options.planar_tol, options.traversal.name,
-                            sorted((k, v) for k, v in options.params.items() if k not in STEP3 and k != "progress")))
+                            sorted((k, v) for k, v in options.params.items() if k not in STEP3 and k not in ("progress", "search_reach"))))
         return Edited(res, rep)
 
     def encode(ir, res):
@@ -184,7 +185,7 @@ def ladder(name, plan, encode_errors=(), setup=True, **props):
             raise err
         return real_encode(ir, res)
 
-    ladder.kept, ladder.seconds, ladder.progress = [], [], []
+    ladder.kept, ladder.seconds, ladder.progress, ladder.reach = [], [], [], []
     darkbsp.build, export_bin.bsp_encode.encode = build, encode
     try:
         result, path = export(name, setup, **props)
@@ -307,6 +308,8 @@ m = re.search(r"Order relaxed to fit the size limit: (\d+) face pairs may be dra
 print(f"[op] dtrees ladder seconds per step {[round(t, 2) for t in ladder.seconds]}, export total {total:.2f}")
 check(result == {"FINISHED"} and calls == [{}, STEP2, STEP3] and m and os.path.exists(path),
       f"dtrees_3b_lod fits at min part 5 %: {result} {calls} {report()['relaxed']}")
+# full mode is 2.6 times over the polygon budget: that build is not searched, the relaxed ones are
+check(ladder.reach == [(1.5, True), (1.5, False), (1.5, False)], f"dtrees search skipped where out of reach: {ladder.reach}")
 ORDER_CHECK = os.path.join(REPO, "tools", "order_check", "target", "release",
                            "order_check.exe" if os.name == "nt" else "order_check")
 if m and os.path.exists(ORDER_CHECK):

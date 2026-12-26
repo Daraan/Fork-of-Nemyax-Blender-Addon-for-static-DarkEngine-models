@@ -163,23 +163,24 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         default="default")
     bsp_effort: EnumProperty(
         name="Search effort",
-        items=(("fast", "Fast", "The quick tree only, no search. Large model with 5000 faces"
-                                " (DTrees): about 2 s"),
-               ("normal", "Normal", "Searches for a smaller tree. Small models: under a second."
-                                    " DTrees: about 14 s, file 10 % smaller"),
-               ("thorough", "Thorough", "Searches longer. DTrees: about 50 s, file 14 % smaller"),
-               ("maximum", "Maximum", "The full search. DTrees: about 7 min, file 27 % smaller."
-                                      " Blender does not respond until it is done"),
+        items=(("fast", "Fast", "The quick tree only, no search. The largest test model (5000"
+                                " faces, DTrees): about 6 s"),
+               ("normal", "Normal", "Searches for a tree with fewer cuts. Small models: under a"
+                                    " second. DTrees: about 35 s, file 6 % smaller"),
+               ("thorough", "Thorough", "Searches longer. DTrees: about 50 s; it fits with less"
+                                        " relaxed order there, which costs some bytes"),
+               ("maximum", "Maximum", "The full search. DTrees: about 3 min, file 15 % smaller,"
+                                      " less relaxed order. Blender does not respond until done"),
                ("custom", "Custom", "Set the work limit yourself")),
         default=bsp_adapter.DEFAULT_EFFORT,
-        description="More effort: smaller file, longer export. The same model and setting give"
-                    " the same file on every PC. Times are for one build: a model over the size"
-                    " limit is built up to three times")
+        description="More effort: fewer cuts, longer export. The same model and setting give the"
+                    " same file on every PC. Times are whole exports, also of a model that is"
+                    " built again with relaxed order to fit the size limit")
     bsp_work_millions: IntProperty(
         name="Work limit (millions)",
         default=bsp_adapter.EFFORTS[bsp_adapter.DEFAULT_EFFORT] // 1_000_000, min=0, max=100_000,
         description="The search's work limit. Normal is 250, Thorough 700, Maximum 5000; 0 = no"
-                    " search. DTrees takes about 1 s per 15-20 million")
+                    " search. DTrees takes about 1 s per 10 million")
     bsp_strategy: EnumProperty(  # tests and comparisons; the dialog shows Search effort
         name="Strategy",
         items=[(s, s, "") for s in bsp_adapter.STRATEGIES],

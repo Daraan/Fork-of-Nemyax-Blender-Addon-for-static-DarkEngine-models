@@ -38,22 +38,25 @@ Sorts:
 | BSP tree (darkbsp) | Uses the new core |
 
 Search effort. The core first builds the quick tree (greedy), then searches for one with fewer
-cuts and keeps the smaller. The effort is counted work, not time, so the same model gives the
-same file on every PC; a faster PC only finishes sooner. Times and gains measured on DTrees
-(5000 faces), the largest test model; small models finish their whole search at every level in
-well under a second:
+cuts and keeps the better. The effort is counted work, not time, so the same model gives the
+same file on every PC; a faster PC only finishes sooner. Whole exports of DTrees (849 faces in,
+the largest test model), which fits only with relaxed order (below); small models finish their
+whole search at every level in well under a second:
 
-| Search effort | Work limit | DTrees: time | DTrees: polygon and node bytes |
-|---|---|---|---|
-| Fast | none, quick tree only | about 2 s | as greedy |
-| Normal | 250 million | about 14 s | 10 % smaller |
-| Thorough | 700 million | about 50 s | 14 % smaller |
-| Maximum | 5000 million | about 7 min | 27 % smaller |
-| Custom | *Work limit (millions)* | | |
+| Search effort | Work limit | Export time | Faces | Polygon + node bytes | Relaxed steps | Hard / wrong pairs (order_check) |
+|---|---|---|---|---|---|---|
+| Fast | none, quick tree only | 6 s | 1671 | 90477 | 2 | 2582 / 109993 |
+| Normal | 250 million | 36 s | 1601 | 85259 (−6 %) | 2 | 2361 / 99624 |
+| Thorough | 700 million | 47 s | 1813 | 91435 (+1 %) | 1 | 1924 / 113379 |
+| Maximum | 5000 million | 3 min | 1561 | 76957 (−15 %) | 1 | 1609 / 111577 |
+| Custom | *Work limit (millions)* | | | | | |
 
-If the search stops at the limit, the report says so: a higher level may give a smaller file.
-A model over a size limit is built again with relaxed order (below), up to 3 more times, and each
-build searches again, so the export takes up to four times as long.
+The export takes the first relaxed step that fits, so a longer search can fit one step earlier
+with a larger file (Thorough above). A finished search is never worse than greedy in bytes on the
+same step; the wrong-pair count is not part of that comparison. If the search stops at the limit,
+the report says so: a higher level may give a smaller file. A build whose quick tree is more than
+1.5 times over a size limit is not searched, because no search measured so far gains that much:
+the export relaxes the order anyway. Each build that is searched searches again from the start.
 
 Progress: the export prints each build and the search's progress, every 10 % of the work limit,
 to the terminal (*Window > Toggle System Console* on Windows). Blender does not respond during a
@@ -202,7 +205,7 @@ If step 3 is still too big, the export is cancelled. The add-on stops earlier in
 
 *Blender 5.3.1, the DTrees test tree with 849 faces. It is pink because its textures are missing.*
 
-Measured on this tree with the default strategy:
+Measured on this tree with Search effort Fast (greedy):
 
 | Step | Polygon bytes (limit 65535) |
 |---|---|
@@ -211,7 +214,7 @@ Measured on this tree with the default strategy:
 | 3 | 60063, fits |
 
 - 109993 of 1395285 face pairs (7.9 %) can be drawn in the wrong order from some side.
-- All three builds took about 22 s with the default 5 s budget, and about 11 s with budget 0.
+- All three builds took about 6 s with Fast and 36 s with Normal (2026-12-26, see Search effort above).
 
 A file from step 2 or 3 always carries a warning with the number of pairs.
 [The results page](results.md#relaxed-order) shows the effect. `tests/wrapper/test_operator.py` tests all three

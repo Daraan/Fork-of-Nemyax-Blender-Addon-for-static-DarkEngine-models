@@ -459,6 +459,25 @@ fn auto_reports_a_search_that_ran_out_of_time() {
     assert!(pgon_bytes(&out) <= pgon_bytes(&greedy));
 }
 
+/// `params.search_reach`: a greedy tree far over a budget is not searched (the add-on would
+/// relax the order anyway); one within reach is.
+#[test]
+fn auto_does_not_search_a_tree_far_over_a_budget() {
+    let m = model("foliage_cluster");
+    let greedy = run(&m, &opts(Mode::Full, StrategyName::Greedy));
+    let mut o = opts(Mode::Full, StrategyName::Auto);
+    o.params.insert("search_reach".into(), 1.5);
+    o.pgon_limit = (pgon_bytes(&greedy) / 2) as u32;  // greedy is 2 times over
+    let far = run(&m, &o);
+    assert_eq!(far.report["search"]["out_of_reach"], true);
+    assert_eq!(far.report["search"]["work"], 0);
+    assert_eq!(far.report["strategy_used"], "greedy");
+    o.pgon_limit = (pgon_bytes(&greedy) * 9 / 10) as u32;  // 1.1 times over: searched
+    let near = run(&m, &o);
+    assert_eq!(near.report["search"]["out_of_reach"], false);
+    assert!(pgon_bytes(&near) < pgon_bytes(&greedy));
+}
+
 /// The Python package sends its own default, so the two must agree.
 #[test]
 fn the_python_default_work_limit_is_the_core_default() {

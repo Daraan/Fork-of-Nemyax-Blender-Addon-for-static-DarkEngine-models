@@ -869,10 +869,12 @@ def _export_tree(file_path, options):
     ir, msg = extract_ir(ir_options, face_ids)
     if ir is None:
         return (msg, {'CANCELLED'})
+    most = 1 + len(bsp_adapter.RELAXED_STEPS)  # builds without a repair
+
     def build(step, **kw):  # one tree build, announced in the terminal (Blender's system console)
         print(f"[dark_bin] BSP tree: {step}", flush=True)
         return bsp_adapter.build(ir, *args, progress=True, **kw)
-    res, report = build("build 1")
+    res, report = build(f"build 1 of up to {most}")
     bad = bsp_adapter.repairable_polys(report)
     repaired = None
     if bad and options['bsp_repair']:
@@ -901,8 +903,8 @@ def _export_tree(file_path, options):
                 or tried and float(report.get("cut_rule", 0.0)) != tried[-1]["cut_rule"]):
             break
         tried.append(bsp_adapter.RELAXED_STEPS[len(tried)])
-        res, report = build(f"over the size limit, relaxed order step {len(tried)} of "
-                            f"{len(bsp_adapter.RELAXED_STEPS)}", relaxed=tried[-1])
+        res, report = build(f"build {len(tried) + 1} of up to {most}: over the size limit, relaxed"
+                            f" order, min part {tried[-1]['min_part'] * 100:g} %", relaxed=tried[-1])
         if repaired:
             report.setdefault("warnings", []).append(repaired)
     note = ""

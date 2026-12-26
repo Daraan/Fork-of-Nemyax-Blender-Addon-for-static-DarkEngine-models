@@ -170,6 +170,8 @@ What to expect:
 | `cut_rule` | 0 | 1 = relaxed cut rule | Set by the fallback |
 | `min_part` | 0 | Smallest piece a cut may leave, as a share of the face (0 to 0.5). Needs `cut_rule` 1 | Set by the fallback |
 | `lookahead_width` | 8 | Planes tried per node | No |
+| `search_reach` | 0 (off) | `auto` does not search if greedy's tree is over a size limit by more than this factor | 1.5, always |
+| `progress` | 0 | 1 = print the search's progress to stderr | 1, always |
 | `lookahead_depth` | to the leaves | Levels looked ahead | No |
 | `restarts`, `top_k`, `temperature` | 64, 4, 40 | Random search | No |
 | `child_order` | 1 | 0 = children hang in the tree as in the old exporter | No |

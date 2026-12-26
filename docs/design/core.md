@@ -186,7 +186,7 @@ class Options:
     node_limit: int = 65535
     self_check: bool = True  # run the static certificate (6.1) on the result
     traversal: Traversal = Traversal()
-    params: Mapping[str, float] = field(default_factory=dict)   # restarts, top_k, temperature, lookahead_width, lookahead_depth, free_planes, sweep_planes, cut_rule, min_part (5.3); child_order (5.4)
+    params: Mapping[str, float] = field(default_factory=dict)   # restarts, top_k, temperature, lookahead_width, lookahead_depth, free_planes, sweep_planes, cut_rule, min_part, search_reach, progress (5.3); child_order (5.4)
 
 def build(mesh: Mesh, options: Options = Options()) -> Result: ...
 def version() -> str: ...
@@ -682,7 +682,7 @@ before emission, so it uses what is known there: sets left with a cycle, straddl
 not be cut, polygon bytes, new vertices, split nodes, depth, and last the restart index.
 
 Reproducibility: restart i uses a seed derived from (`seed`, i), so results do not depend on the
-thread count. The restart count is fixed by `params`; the time budget is only a cap. If the cap
+thread count. The restart count is fixed by `params`; a time limit, if set, is only a cap. If the cap
 cuts a run short, `restarts_done` in the report says so: it is the number of builds finished on
 the subobject that got the fewest, restart 0 included, and 0 if no search ran. No restart is
 started after the deadline, but one that has started is finished.
@@ -701,8 +701,13 @@ units per second on the development PC. `work_limit` (default 250e6, `DEFAULT_WO
 budget of the whole search of one build; 0 makes `auto` plain greedy. `report["search"]` gives
 `work`, `work_limit`, `work_limit_reached` and `time_limit_reached`. Hash sets and maps in the
 core are only inserted into and looked up, never iterated for output, so they do not change the
-order either. With `params.progress = 1` the core prints `[darkbsp] search n of 3` and every 10 %
-of the work limit to stderr; the tree does not change.
+order either. With `params.progress = 1` the core prints a line to stderr at every 10 % of the work
+limit used; a search that finishes early stops printing. The tree does not change.
+With `params.search_reach` r > 0, `auto` does not search when greedy's polygon or node bytes are
+over r times their budget; `report["search"]["out_of_reach"]` says so. The add-on sets 1.5: the
+best gain measured is −27 %, so such a tree does not fit after any search, and the export builds it
+again with relaxed order (DTrees in full mode is 2.6 times over the polygon budget). Off by default,
+so `auto` called directly always searches.
 
 **Why `auto` runs no restarts after lookahead.** Restarts pick by `exp()`, which may round
 differently between CPUs, and they gained little on DTrees. If lookahead finishes and the model still does not fit, restarts would
@@ -1159,7 +1164,8 @@ Faces written (input → output); the old exporter's own files are the column `b
 Build time on DTrees: `greedy` 2 s, `restarts` 26 s (64 builds), `baseline_qbsp` 0.3 s,
 `lookahead` 6 minutes. On foliage_cluster: 0.01 s, 0.14 s, 0.04 s and 0.6 s.
 The DTrees `lookahead` figures (3964 faces, 6 minutes) were measured before `lookahead` had a time
-cap and can no longer be reproduced, because `time_budget_ms` is clamped to 120000.
+cap. They can be rerun with `lookahead`, no time limit and a `work_limit` of 5e9 (not rechecked
+since; `auto` at that limit writes 186114 polygon and node bytes, −27 %).
 
 - **Lower bound** = faces in + `internal.min_cuts`: two faces that really touch cannot be ordered
   until one of them is cut along the line their planes share, and one cut of a face serves only
@@ -1201,6 +1207,23 @@ minutes, `lookahead` on DTrees wrote 5104 faces (measured before that rule).
 On DTrees one greedy build takes 2 s, so 5 s rate only the first candidates of the top node and
 the tree stays greedy's. The wall time passes the budget by about one greedy build: after the
 deadline the rest of the tree is still built, with greedy picks.
+
+Since 2026-12-26 the search is bounded by `work_limit`, not time, and `auto` always searches
+(5.3). One build of DTrees in full mode, polygon plus node bytes (greedy 255182, 2 s):
+
+| `work_limit` | Time | Bytes | Against greedy |
+|---|---|---|---|
+| 7e7 | 5.3 s | 252330 | −1.1 % |
+| 1.2e8 | 7.0 s | 249656 | −2.2 % |
+| 2.5e8 | 14.2 s | 228719 | −10.4 % |
+| 7e8 | 48.8 s | 219375 | −14 % |
+| 5e9 | 422 s | 186114 | −27 %, finished at 4.49e9 |
+
+The same on the tree the export writes (relaxed order, `min_part` 0.05; greedy 90477 bytes, 2 s):
+2.5e8 −5.8 % in 27 s, 7e8 −7.4 % in 45 s, finished at 2.7e9 −23.6 % in 155 s. The bench models
+finish their whole search under 2e5 units; only shrub gains (1702 against 1850 polygon bytes).
+`lookahead_width` 16, 32 and 64 gained nothing on the bench models; restarts gained 50 to 150
+bytes on three small models, but are not used (5.3). Whole exports per Search effort: addon.md.
 
 ### 7.2 Simple models, 2026-12-24
 
