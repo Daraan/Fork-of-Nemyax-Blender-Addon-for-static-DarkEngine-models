@@ -199,9 +199,12 @@ for x in (a, b):
 check("no texture wood " in " ".join(one(a, d).notes), "the texture is not in the folder: note")
 put(d, "WOOD.DDS")
 check("no texture" not in " ".join(one(a, d).notes), "it is there, with another extension: no note")
-Mat("Clash", "wood_n.png")
-check("named like the texture wood_n" in one(a).error and not one(a, maps="FLAGS", uv_clamp=True).error,
-      "map name = another texture's name")
+Mat("Clash", "Wood_S.png")
+check(not one(a).error, "a texture wood_s, but no map is needed: fine")
+a.image("Roughness", bpy.data.images["one source"])
+check("named like the texture Wood_S" in one(a).error and not one(a, maps="FLAGS", uv_clamp=True).error,
+      "map name = another texture's name, upper case does not matter")
+a.links.remove(a.bsdf.inputs["Roughness"].links[0])
 check("cannot be a file name" in one(Mat("Umlaut", "t\u00fcr.png"), uv_clamp=True).error, "name outside ASCII refused")
 # the names in a real .bin, with the exporter's option on and off
 dark_bin.register()
@@ -657,6 +660,282 @@ em, conv = glow.node("Emission", Strength=0.5), glow.node("ShaderToRGB")
 glow.links.new(em.outputs[0], conv.inputs[0])
 glow.links.new(conv.outputs[0], glow.bsdf.inputs["Emission Color"])
 check([f.name for f in one(glow, maps="BAKE").files] == ["glow.mtl"], "the importer's plain glow needs no map")
+
+# --- what the files were written for: a copy under another name is the user's
+clear()
+g4 = lambda v, n=4: [[(v,) * 3] * n] * n  # noqa: E731
+wood, brick = Mat("Wood", "wood.png"), Mat("VALIDATE\n for texture x", "brick.png")
+for x, v in ((wood, 10), (brick, 99)):
+    x.image("Roughness", image(f"r{v}", g4(v)))
+d = folder()
+mf.write(made(d, [wood.m, brick.m]))
+check([f.state for t in mf.plan(d, [wood.m, brick.m]).textures for f in t.files] == ["OURS", "IDENTICAL"] * 2
+      and mf.owner("brick_s.png", get(d, "brick_s.png")) == (mf.label(brick.m.name), "brick")
+      and mf.owner("brick.mtl", get(d, "brick.mtl")) == (mf.label(brick.m.name), "brick"),
+      "material name with IDAT, a line end and our own words: still ours")
+for x in ("_s.png", ".mtl"):
+    put(d, "brick" + x, get(d, "wood" + x))
+p = made(d, [brick.m])
+check([(f.state, f.why) for f in p.textures[0].files] == [("FOREIGN", "written for texture wood")] * 2,
+      "our files of wood, copied to brick by the user: not replaced")
+check(all("not written, kept" in x for x in mf.write(p)) and get(d, "brick.mtl") == get(d, "wood.mtl"), "they are kept")
+for x in ("_s.png", ".mtl"):  # as this add-on wrote them before the texture was noted
+    old = get(d, "wood" + x)
+    if x == ".mtl":
+        text = old.partition(b"\n")[2].replace(b" for texture wood", b"")
+        put(d, "wood.mtl", b"# " + mf.MARK.encode() + mf.checksum(text).encode() + b"\n" + text)
+    else:
+        i = old.index(b"tEXt") - 4
+        size, = struct.unpack(">I", old[i:i + 4])
+        chunk = old[i + 4:i + 8 + size].replace(b"\nwood", b"")
+        put(d, "wood_s.png", old[:i] + struct.pack(">I", len(chunk) - 4) + chunk + struct.pack(">I", zlib.crc32(chunk))
+            + old[i + 12 + size:])
+check([(f.state, f.why) for f in made(d, [wood.m]).textures[0].files] == [("OURS", "")] * 2, "files without the texture: still ours")
+wood.nodes["Image Texture"].image.name = "WOOD.png"
+check([(f.state, f.why) for f in made(d, [wood.m]).textures[0].files] == [("OURS", "")] * 2, "texture name in upper case: still ours")
+mf.write(made(d, [wood.m]))
+wood.nodes["Image Texture"].image.name = "wood.png"
+check([(f.state, f.why) for f in made(d, [wood.m]).textures[0].files] == [("OURS", "")] * 2, "and back")
+put(d, "wood_s.png", b"\x89PNG\r\n\x1a\n\xff\xff\xff")
+check(one(wood, d).files[0].state == "FOREIGN", "broken PNG: not ours, no exception")
+
+# --- two materials with one texture: what is the same, and what is not
+clear()
+d = folder()
+grad = image("grad", [[(x * 60,) * 3 for x in range(4)]] * 4)
+a, b = Mat("A", "brick.png"), Mat("B", "BRICK.png")
+
+
+def pair(what, same, **options):
+    """a and b on one texture: b has the same files, or an error, and a the warning."""
+    ts = mf.plan(folder(), [a.m, b.m], **options).textures
+    ok = (not ts[1].error and ts[1].notes == ["the same files as for material A"] and "warning" not in " ".join(ts[0].notes)
+          if same else "needs: " in ts[1].error and ts[0].notes[0].startswith("warning: material B has the same texture"))
+    check(ts[0].files and not ts[1].files and ok, f"{what}: {'same' if same else 'not the same'}. {ts[1].error or ts[1].notes}")
+
+
+node_a, node_b = a.image("Roughness", grad), b.image("Roughness", grad)
+for k in ("IMAGES", "BAKE"):
+    pair(f"{k}, same image", True, maps=k)
+node_b.name, node_b.location = "other name", (300, 5)
+bump = [x.node("Bump", Distance=0.3) for x in (a, b)]
+for x, n in zip((a, b), bump):
+    nm = x.normal_map(grad)
+    x.links.new(nm.outputs[0], n.inputs["Normal"])
+    x.links.new(n.outputs[0], x.bsdf.inputs["Normal"])
+pair("BAKE, copied nodes", True, maps="BAKE")
+bump[1].inputs["Distance"].default_value = 0.4
+pair("BAKE, another value two nodes behind", False, maps="BAKE")
+bump[1].inputs["Distance"].default_value = 0.3
+behind = bump[1].inputs["Normal"].links[0].from_node.inputs["Color"].links[0].from_node
+behind.image = image("another", g4(7))
+pair("BAKE, another image two nodes behind", False, maps="BAKE")
+behind.image = grad
+ramps = [x.node("ValToRGB") for x in (a, b)]
+for x, n, i in zip((a, b), ramps, (node_a, node_b)):
+    x.links.new(i.outputs["Color"], n.inputs[0])
+    x.links.new(n.outputs[0], x.bsdf.inputs["Roughness"])
+pair("BAKE, equal color ramps", True, maps="BAKE")
+ramps[1].color_ramp.elements[0].position = 0.25
+pair("BAKE, other color ramp", False, maps="BAKE")
+for x, n in zip((a, b), (node_a, node_b)):
+    x.links.new(n.outputs["Color"], x.bsdf.inputs["Roughness"])
+b.links.new(node_b.outputs["Alpha"], b.bsdf.inputs["Roughness"])
+pair("BAKE, Color against Alpha", False, maps="BAKE")
+b.links.new(node_b.outputs["Color"], b.bsdf.inputs["Roughness"])
+coord, mapping = b.node("TexCoord"), b.node("Mapping", Scale=(4, -1, 1))
+b.links.new(coord.outputs["UV"], mapping.inputs[0])
+b.links.new(mapping.outputs[0], node_b.inputs["Vector"])
+pair("BAKE, same image, other mapping", False, maps="BAKE")
+b.links.remove(node_b.inputs["Vector"].links[0])
+for x in (a, b):
+    x.links.remove(x.bsdf.inputs["Normal"].links[0])
+b.image("Base Color", image("brick.png.001", g4(9, 8), "sRGB"))
+pair("BAKE, base image of another size", False, maps="BAKE")
+pair("BAKE, the size is given", True, maps="BAKE", size=4)
+a.set(Metallic=0.5)
+a.set(Specular_IOR_Level=0.0)
+b.set(Specular_IOR_Level=0.0)
+ts = mf.plan(folder(), [a.m, b.m]).textures
+check("needs: shader specular 0 0 0" in ts[1].error, f"other metal value: {ts[1].error}")
+flags = {"A": {"uv_clamp": True}}
+ts = mf.plan(folder(), [a.m, b.m], maps="FLAGS", no_mipmap=True, per_material=flags).textures
+check("needs: without uv_clamp. " in ts[1].error, f"b lacks a line that a has: {ts[1].error}")
+a.set(Metallic=0.0)
+one_strength = [x.normal_map(grad) for x in (a, b)]
+if hasattr(one_strength[1], "convention"):
+    pair("same normal map", True)
+    one_strength[1].convention = "DIRECTX"
+    pair("same normal map, one as DirectX", False)
+for x in (a, b):
+    x.links.remove(x.bsdf.inputs["Normal"].links[0])
+put(d, "rough.png", mf.png(4, 4, [bytes([90]) * 16] * 3))
+twice = [bpy.data.images.load(os.path.join(d, "rough.png")) for _ in range(2)]
+for x, i in zip((a, b), twice):
+    i.colorspace_settings.name = "Non-Color"
+    x.image("Roughness", i)
+pair(f"one file, loaded twice as {twice[1].name}", True)
+twice[1].pixels.foreach_set([0.1] * 64)
+pair("one of them painted", False)
+b.links.remove(b.bsdf.inputs["Roughness"].links[0])
+b.set(Roughness=0.5)
+d2 = folder()
+t = mf.plan(d2, [b.m]).textures[0]
+check(t.notes[0].startswith("warning: material A has the same texture and needs another .mtl: "), "not in the plan: warning")
+a.image("Roughness", image("odd", g4(9, 3)))
+t = mf.plan(d2, [b.m]).textures[0]
+check(t.notes[0].startswith("warning: material A has the same texture and gets this .mtl too.")
+      and "powers of two" in t.notes[0], f"not in the plan and refused itself: warning. {t.notes[0]}")
+os.mkdir(os.path.join(d2, "brick.mtl"))
+c = Mat("C", "brick.png").set(Roughness=0.5, Specular_IOR_Level=0.0)
+ts = mf.plan(d2, [b.m, c.m]).textures
+check(ts[0].error and ts[1].error == ts[0].error, f"unreadable file: an error for both. {ts[1].error}")
+
+# --- a material that changed between the list and the maps
+d = folder()
+p = mf.plan(d, [b.m, c.m])
+b.set(Metallic=0.7)
+list(mf.make(p))
+check("changed" in p.textures[0].error and p.textures[1].error == p.textures[0].error and os.listdir(d) == [],
+      "a number changed since plan(): error, also for the one that shares its files")
+b.set(Metallic=0.0)
+p = mf.plan(d, [b.m, c.m])
+c.set(Metallic=0.7)
+list(mf.make(p))
+check(p.textures[0].files and "changed" in p.textures[1].error, "the one that shares the files changed: error")
+c.set(Metallic=0.0)
+p = mf.plan(d, [b.m, c.m])
+p.textures[0].files = []
+check(list(mf.make(p)) == [] and not p.textures[1].error, "files taken out of the plan: no exception")
+p = mf.plan(d, [b.m])
+bpy.data.images["BRICK.png"].name = bpy.data.images["brick.png.001"].name = "stone.png"
+list(mf.make(p))
+check("renamed" in p.textures[0].error, "the image was renamed since plan(): error")
+
+# --- a source is safe also where another input or another material shows it, and where this export leaves it out
+clear()
+brick, other, plaster = Mat("Brick", "brick.png"), Mat("Brick2", "brick.png"), Mat("Plaster", "plaster.png")
+d, (img_n, img_s) = sources(brick)
+brick.image("Roughness", img_s)
+other.image("Roughness", image("elsewhere", g4(5)))
+ts = mf.plan(d, [brick.m, other.m]).textures
+check(all("source image" in t.error and "is the file that the specular map" in t.error for t in ts)
+      and "of material Brick," in ts[1].error, f"another material on the same texture reads it: refused. {ts[1].error}")
+brick.links.remove(brick.bsdf.inputs["Roughness"].links[0])
+check(not mf.plan(d, [other.m]).textures[0].error, "nobody shows it any more: no refusal")
+plaster.image("Roughness", img_s)
+check("of material Plaster," in mf.plan(d, [other.m]).textures[0].error, "a material of another texture reads it: refused")
+plaster.links.remove(plaster.bsdf.inputs["Roughness"].links[0])
+img_s.colorspace_settings.name = "sRGB"
+brick.image("Roughness", img_s)
+brick.image("Metallic", image("met", g4(200)))
+t = one(brick, d)
+check("its source image brick_s.png" in t.error and "Color Space" in t.notes[0], f"left out for its Color Space: still refused. {t.error}")
+img_s.colorspace_settings.name = "Non-Color"
+brick.m.use_fake_user = False
+check(not mf.plan(d, [other.m]).textures[0].error, "a material without users does not count")
+brick.m.use_fake_user = True
+if os.path.normcase("A") == "a":  # Windows
+    os.rename(os.path.join(d, "brick_s.png"), os.path.join(d, "BRICK_S.PNG"))
+    img_s.filepath = os.path.join(d, "BRICK_S.PNG")
+    check("its source image" in one(brick, d.upper()).error, "folder and file in upper case: the same file")
+img_s.filepath = os.path.join(d, "brick_s.jpg")
+check("its source image" not in one(brick, d).error, "a .jpg is not in the way: the game does not read it")
+img_s.filepath = os.path.join(d, "brick_s.png")
+img_s.pack()
+check(not one(brick, d).error, "packed into the .blend: the file is not its source")
+for x in (brick, other, plaster):
+    bpy.data.materials.remove(x.m)
+
+# a finished normal map is read by the game, not by us
+brick = Mat("Brick", "brick.png")
+d, (img_n, img_s) = sources(brick)
+nm = brick.normal_map(img_n)
+check("is already the map brick_n: used as it is" in one(brick, d).notes[0], f"finished normal map: {one(brick, d).notes[0]}")
+if hasattr(nm, "convention"):
+    nm.convention = "DIRECTX"
+    check("is the file that" in one(brick, d).error and not one(brick, d, green="DOWN").error, "finished map, DirectX: only for DOWN")
+    nm.convention = "OPENGL"
+img_n.pixels.foreach_set([0.9] * 64)
+check("Save the image" in one(brick, d).error, "painted, not saved: refused")
+img_n.reload()
+assert img_n.size[0] == 4  # read by Blender before the file goes
+os.remove(os.path.join(d, "brick_n.png"))
+t = one(brick, d)
+check("the file is missing" in t.error, f"deleted: refused. {t.error or t.notes}")
+put(d, "brick_n.png", mf.png(3, 3, [bytes([128]) * 9] * 3))
+img_n.reload()
+check("powers of two" in one(brick, d).error, "its size is checked")
+
+# options that reach the maps, and errors of the slow part
+clear()
+m = Mat("M", "m.png")
+nm = m.normal_map(image("n", [[(128, 128, 255)] * 4] * 4))
+m.image("Specular IOR Level", image("sp", g4(50)))
+check("shader specular 2 1 0" in body(one(m, specular_scale=2.0)), "specular_scale also with a map")
+check(pixels(files(one(m, maps="BAKE", size=8))["m_s.png"])[:2] == (8, 8), "size with BAKE")
+value = m.node("Value")
+m.links.new(value.outputs[0], nm.inputs["Strength"])
+check("Normal left out" in one(m).notes[0], "linked Strength of a normal map: needs BAKE")
+m.links.remove(nm.inputs["Strength"].links[0])
+m.image("Emission Color", image("e", g4(9), "sRGB"))
+m.set(Emission_Strength=2000000.0)
+check("shader illumination 2000000 1" in body(one(m)), "a big number is written out")
+for bad in (float("nan"), float("inf")):
+    check("specular_scale" in mf.plan(folder(), [m.m], specular_scale=bad).error, f"specular_scale {bad}: error")
+nan = bpy.data.images.new("nan", 4, 4, float_buffer=True, alpha=True)
+nan.colorspace_settings.name = "Non-Color"
+nan.pixels.foreach_set([float("nan"), 0.5, 0.5, 1] * 16)
+m.image("Roughness", nan)
+check(files(one(m))["m_s.png"], "NaN in an image: a map, no exception")
+for error, text in ((MemoryError(), "not enough memory"), (TypeError("enum"), "bake failed: enum")):
+    real, state_before = mf.planes, len(bpy.data.scenes)
+
+    def broken(_):
+        raise error
+    mf.planes = broken
+    p = made(folder(), [m.m], maps="BAKE")
+    mf.planes = real
+    check(text in p.textures[0].error and len(bpy.data.scenes) == state_before, f"{type(error).__name__}: {p.textures[0].error}")
+check(mf.resource_folder(r"C:\obj\T2\obj\txt16") == "obj/txt16", "two folders obj: the last one counts")
+long_a, long_b = Mat("La", "a_name_longer_than_16_a.png"), Mat("Lb", "a_name_longer_than_16_b.png")
+bases = [t.base for t in mf.plan(folder(), [long_b.m, long_a.m], uv_clamp=True).textures]
+check(bases == ["a_name_longer_th", "a_name_longer_t1"], f"numbers follow the order of the call: {bases}")
+
+# what lies in the way
+d = folder()
+for x in ("m_s.dds", "m_n.TGA", "M_S.png", "M.MTL"):
+    put(d, x)
+p = made(d, [m.m])
+mf.write(p, backup=["M_s.PNG", "m_n.png", "m.mtl"])
+check({"m_s.dds.bak1", "m_n.TGA.bak1", "m_n.png", "M_S.png.bak1", "M.MTL.bak1", "m_s.png", "m.mtl"} <= set(os.listdir(d)),
+      f"all files in the way are backed up, upper case does not matter: {sorted(os.listdir(d))}")
+d = folder()
+p = made(d, [m.m])
+real = mf.state
+mf.state = lambda *x: (put(d, "m_n.png"), ("NEW", "", []))[1]
+lines = mf.write(p)
+mf.state = real
+check(get(d, "m_n.png") == b"mine" and "just appeared" in lines[0] and sorted(os.listdir(d)) == ["m_n.png"],
+      f"a file that appears at the last moment is not replaced: {lines}")
+
+# glow images with alpha: the bytes of the file, whatever its depth. 8 bit, 16 bit
+d = folder()
+raw = (b"\0" + struct.pack(">4H", *[v * 257 for v in (200, 100, 30, 64)]) * 4) * 4
+deep = b"\x89PNG\r\n\x1a\n"
+for tag, data in ((b"IHDR", struct.pack(">IIBBBBB", 4, 4, 16, 6, 0, 0, 0)), (b"IDAT", zlib.compress(raw)), (b"IEND", b"")):
+    deep += struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+for bits, data in ((8, mf.png(4, 4, [bytes([v]) * 16 for v in (200, 100, 30, 64)])), (16, deep)):
+    put(d, f"e{bits}.png", data)
+    img = bpy.data.images.load(os.path.join(d, f"e{bits}.png"))
+    for mode in ("STRAIGHT", "CHANNEL_PACKED"):
+        img.alpha_mode = mode
+        glow = Mat(f"G{bits}", "g.png").set(Emission_Strength=1.0)
+        glow.image("Emission Color", img)
+        t = one(glow)
+        got = pixels(files(t)["g_s.png"])[2][0][0][3]
+        check(abs(got - 200) <= 1 and "has alpha. The glow ignores it" in " ".join(t.notes), f"{bits} bit glow 200 with alpha 64, {mode}: {got}")
+        bpy.data.materials.remove(glow.m)
 
 print(f"{bpy.app.version_string}: {len(failures)} failure(s)")
 sys.exit(1 if failures else 0)
