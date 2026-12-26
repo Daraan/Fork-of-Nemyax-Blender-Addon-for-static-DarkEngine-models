@@ -58,6 +58,7 @@ fn self_check(mesh: &Mesh, o: &Options, out: &mut Output) {
         list_reverse: t.list_order == ListOrder::Reverse,
         zbuffer_opaque: t.zbuffer_opaque(o.mode),
         epsilon: o.epsilon,
+        warp_band: o.params.get("warp_band").copied().unwrap_or(0.0).clamp(0.0, 1.0),
     };
     let v = certify(&model, &traversal);
     // The band is an allowance, not a proof (core.md 8.1). Only a warped face has one, as wide

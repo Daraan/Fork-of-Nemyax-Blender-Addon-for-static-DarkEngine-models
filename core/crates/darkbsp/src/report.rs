@@ -177,12 +177,13 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     // `none` and the baselines keep their own rules
     let conflict_driven = matches!(o.strategy, StrategyName::Auto | StrategyName::Greedy | StrategyName::Lookahead | StrategyName::Restarts);
     let relaxed = (conflict_driven && param(o, "cut_rule", 0.0) >= 1.0).then(|| param(o, "min_part", 0.0).clamp(0.0, 0.5));
+    let plane_warp = param(o, "warp_band", 0.0).clamp(0.0, 1.0);
     let mode = serde_json::to_value(o.mode).unwrap();
     let base = |ok: bool, built: bool, budgets: Value, counts: Value, per_sub: Value, timing: Value, internal: Value, warnings: Vec<Value>, errors: Vec<Value>| {
         json!({
             "ok": ok, "built": built, "backend": "native", "version": VERSION, "mode": mode,
             "strategy_used": strategy.name(), "seed": o.seed, "restarts_done": 0,
-            "cut_rule": if relaxed.is_some() { 1.0 } else { 0.0 },
+            "cut_rule": if relaxed.is_some() { 1.0 } else { 0.0 }, "warp_band": plane_warp,
             "traversal": o.traversal, "budgets": budgets, "counts": counts, "per_subobject": per_sub,
             "timing_ms": timing, "self_check": Value::Null, "internal": internal,
             "warnings": warnings, "errors": errors,
@@ -216,7 +217,7 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     // or for its rest pose if that cannot be done.
     let child::Blocked { mut at_rest, limited } = if with_children {
         let sets: Vec<Vec<u32>> = by_sub.iter().map(|polys| polys.iter().filter(ordered).copied().collect()).collect();
-        child::blocked(m, &mut vols, &val.planes, &sets, &val.eps, &val.dev)
+        child::blocked(m, &mut vols, &val.planes, &sets, &val.eps, &val.dev, plane_warp)
     } else {
         child::Blocked::default()
     };
@@ -237,6 +238,7 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
             val.dev.clone(),
             polys,
         );
+        geo.plane_warp = plane_warp;
         let t1 = Instant::now();
         let mut stats = Stats::default();
         stats.census.on = param(o, "census", 0.0) >= 1.0;

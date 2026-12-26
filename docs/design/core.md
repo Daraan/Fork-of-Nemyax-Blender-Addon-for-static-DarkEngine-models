@@ -1320,6 +1320,12 @@ every face near it, and faces inside that band got no cut and no order (the bug 
 A dev of at most ε counts on both sides as before, so a model without warped faces builds bit
 for bit as before.
 
+`params.warp_band` k, 0 to 1, default 0, scales the old term: w = ε + dev(B) + k·dev(A). k = 1
+is the rule from before, bit for bit (108 of 108 measured rows). The checker takes the same k
+(`Traversal.warp_band`) and the report echoes it. Measured 2026-12-26
+(`tools/nonplanar/warp_cost.py`): values between 0 and 1 give no better trade than the two ends.
+Which end is the default, and an export option for it, is open with the user.
+
 The same w is used in occ() (5.1), in partitioning and in cutting. For a flat B it is ε,
 whatever A is. What it gives:
 

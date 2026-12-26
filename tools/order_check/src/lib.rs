@@ -62,13 +62,15 @@ pub struct Traversal {
     pub zbuffer_opaque: bool,
     /// thick-plane half-width; 0 = automatic per subobject
     pub epsilon: f64,
+    /// The share of a face's warp that widens its plane for other faces, 0 to 1 (core.md 8.1).
+    pub warp_band: f64,
 }
 
 impl Traversal {
     /// Preset H0 with the painter depth model.
     pub fn h0() -> Traversal {
         Traversal { plane_d_sign: 1, eye_front_first_behind: true, list_reverse: false,
-                    zbuffer_opaque: false, epsilon: 0.0 }
+                    zbuffer_opaque: false, epsilon: 0.0, warp_band: 0.0 }
     }
 }
 
@@ -168,7 +170,7 @@ impl<'a> Check<'a> {
     ///   fragment has the warp of the whole face, as in the builder.
     /// - Nothing else: the warp of a face does not excuse any other face.
     fn slack(&self, plane_dev: f64, p: u32) -> f64 {
-        self.eps + if plane_dev <= self.eps { plane_dev } else { 0.0 } + self.dev[p as usize]
+        self.eps + if plane_dev <= self.eps { plane_dev } else { self.t.warp_band * plane_dev } + self.dev[p as usize]
     }
 
     /// `slack` of polygon `p` against the plane of polygon `of`.

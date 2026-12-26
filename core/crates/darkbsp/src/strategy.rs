@@ -748,7 +748,7 @@ fn child_spot(tree: &Tree, id: PolyId, env: &Env<'_>) -> (usize, Vec<bool>, usiz
         Tree::Split { plane, neg, pos, before, after } => {
             let pl = geo.planes[*plane as usize];
             // exact, as `Geo::classify` is for a child (core.md 8.1)
-            let exact = |src: u32| env.eps + if geo.dev[src as usize] <= env.eps { geo.dev[src as usize] } else { 0.0 };
+            let exact = |src: u32| env.eps + geo.plane_slack(geo.dev[src as usize], env.eps);
             let w = exact(*plane);
             // the faces of the other side that are in the wrong order with what the child has there
             let across = |other: &Tree, side: f64| -> usize {

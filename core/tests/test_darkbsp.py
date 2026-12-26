@@ -620,6 +620,18 @@ class WarpedFaces(unittest.TestCase):
         self.assertEqual([r.poly_source[q] for q in draw_order(r, (0, 0, 5))], [1, 0])
         self.assertEqual((r.report["counts"]["cuts"], r.report["self_check"]["hard"]), (0, 0))
 
+    def test_warp_band_1_is_the_rule_from_before(self):
+        # params.warp_band 1: the warp of A widens A's plane for B again. B, 0.005 behind A's
+        # plane, lies on it then, and the input order stands. The report echoes the value.
+        a = [(-1, -1, 0.01), (1, -1, -0.01), (1, 1, 0.01), (-1, 1, -0.01)]
+        b = [(-1, -1, -0.005), (1, -1, -0.005), (1, 1, -0.005), (-1, 1, -0.005)]
+        r = darkbsp.build(quad_mesh([a, b]), darkbsp.Options(strategy="greedy", params={"warp_band": 1.0}))
+        self.assertTrue(r.report["ok"], r.report["errors"])
+        self.assertEqual([r.poly_source[q] for q in draw_order(r, (0, 0, 5))], [0, 1])
+        self.assertEqual((r.report["warp_band"], r.report["self_check"]["hard"]), (1.0, 0))
+        self.assertIn("EPSILON_BAND", codes(r.report["warnings"]))
+        self.assertEqual(darkbsp.build(quad_mesh([a, b]), darkbsp.Options(strategy="greedy")).report["warp_band"], 0.0)
+
     def test_two_warped_faces_of_one_shape_stacked_closer_than_their_warp_are_ordered(self):
         # A decal on a wall, both warped the same way, 0.005 apart; the upper one comes first in
         # the input. Each crosses the other's plane four times, so no cut is possible; with its

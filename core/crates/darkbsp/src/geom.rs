@@ -64,6 +64,9 @@ type PoolKey = (u32, [u32; 3], [u32; 3], [u64; 4]);
 /// All geometry of one build: input polygons, fragments, new vertices, derived corners.
 #[derive(Clone)]
 pub struct Geo {
+    /// `params.warp_band`, 0 to 1: the share of a face's warp that widens its plane for other
+    /// faces (core.md 8.1). 0: none. 1: the rule before 2026-12-26.
+    pub plane_warp: f64,
     /// Positions of all vertices, input then new, as the f32 values that get written.
     pub pos: Vec<V3>,
     /// Plane and off-plane distance (warp) per input polygon.
@@ -100,6 +103,7 @@ impl Geo {
     pub fn new(pos: Vec<V3>, planes: Vec<[f64; 4]>, dev: Vec<f64>, polys: Vec<Poly>) -> Geo {
         let n_in_loops = polys.iter().map(|p| p.verts.len()).sum();
         Geo {
+            plane_warp: 0.0,
             n_in_verts: pos.len(),
             n_in_loops,
             pos,
@@ -157,7 +161,13 @@ impl Geo {
     /// - Nothing else. The warp of a face does not widen its plane for any other face, not
     ///   even for a neighbour that shares a corner lying off the plane.
     pub fn width(&self, plane_dev: f64, poly: &Poly, eps: f64) -> f64 {
-        eps + if plane_dev <= eps { plane_dev } else { 0.0 } + self.dev[poly.src as usize]
+        eps + self.plane_slack(plane_dev, eps) + self.dev[poly.src as usize]
+    }
+
+    /// What the warp of a plane's own face adds to the plane's half-width for others:
+    /// all of it below eps (rounding), else the share `plane_warp` (`params.warp_band`).
+    pub fn plane_slack(&self, plane_dev: f64, eps: f64) -> f64 {
+        if plane_dev <= eps { plane_dev } else { self.plane_warp * plane_dev }
     }
 
     /// `width` for the plane of input polygon `plane_src` (or a free plane's id).
