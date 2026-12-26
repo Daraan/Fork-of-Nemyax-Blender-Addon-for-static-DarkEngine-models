@@ -167,6 +167,8 @@ work. **Not worth repeating.** It gave no new answer, and it is not NewDark's re
   Where the order is right, the rendering matches the viewer up to single edge pixels.
 - **[seen]** On closed models with warped polygons, the stored-plane test leaves holes.
 - The rendering draws every fan triangle. It does not model the culling by corner order.
+- **[seen]** A polygon can have any palette colour, the background's too. So the script takes every view
+  with two background colours and counts what changes between them as background.
 
 ## 12. Not checked
 

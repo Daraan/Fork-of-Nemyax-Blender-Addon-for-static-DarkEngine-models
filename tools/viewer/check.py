@@ -14,7 +14,7 @@ Run a known-bad and a known-good file along, to see that the script still tells 
 Exit code: 0 = measured, 1 = a model was not measured.
 
 One part only (no sub-objects). Colours repeat every 256 bytes of polygon records, so a few errors
-can hide. This is View.exe's behaviour, not NewDark's. See docs/dev/viewer.md.
+can hide. Every view is taken twice, to tell background from polygons. This is View.exe's behaviour, not NewDark's. See docs/dev/viewer.md.
 """
 
 import argparse
@@ -35,6 +35,22 @@ import shots
 W, H = shots.CROP[2] - shots.CROP[0], shots.CROP[3] - shots.CROP[1]
 FOCAL, CENTRE_X, CENTRE_Y = 320.0, 239.5, 238.5  # the viewer's projection in the cropped picture, fitted
 AROUND = (-W - 1, -W, -W + 1, -1, 1, W - 1, W, W + 1)
+BACKGROUND_INDEX = 0x46483C  # variable of the viewer: palette index of the background
+NOTHING = b"\x01\x02\x03"  # marks background pixels in a frame
+GREY = b"\xc7\xc7\xc7"     # the viewer's own background, for the pictures
+
+
+def shoot(viewer):
+    """One frame with the background marked. A polygon can have any palette colour, the background's too,
+    so the view is taken with two backgrounds: what changes between them is background."""
+    pair = []
+    for index in (0, 255):
+        viewer.put(BACKGROUND_INDEX, "<i", index)
+        pair.append(b"".join(viewer.picture()))
+    a, b = pair
+    if a == b:
+        raise RuntimeError("the background did not change")
+    return b"".join(NOTHING if a[i:i + 3] != b[i:i + 3] else a[i:i + 3] for i in range(0, len(a), 3))
 
 
 def view_directions(count):
@@ -130,20 +146,19 @@ def analyse(model, frames, views, distance):
     colour = {n: best[o % 256][0] for n, o in enumerate(offsets) if o % 256 in best}
 
     results, drawn = [], 0
-    background = frames[0][:3]
     for (ids, ties, hidden), shot in zip(seen_views, frames):
         wrong = []
-        if shot != shot[:3] * (W * H):  # nothing at all: one-sided faces seen from behind
+        if shot != NOTHING * (W * H):  # nothing at all: one-sided faces seen from behind
             drawn += sum(n >= 0 for n in ids)
             for y in range(1, H - 1):
                 for p in range(y * W + 1, y * W + W - 1):
                     seen = shot[3 * p:3 * p + 3]
-                    if seen == colour.get(ids[p], background):
+                    if seen == colour.get(ids[p], NOTHING):
                         continue
                     near = [p, *(p + o for o in AROUND)]
                     if any(ids[q] >= 0 and ids[q] not in colour for q in near):
                         continue  # a polygon of unknown colour is here: cannot judge
-                    if any(colour.get(n, background) == seen for q in near for n in (ids[q], *ties.get(q, ()))):
+                    if any(colour.get(n, NOTHING) == seen for q in near for n in (ids[q], *ties.get(q, ()))):
                         continue  # an edge pixel, or one of two polygons in the same place
                     wrong.append(p)
         results.append((wrong, hidden))
@@ -213,7 +228,7 @@ def capture(folder, models, views, distance):
             frames = []
             for view in views:
                 viewer.look(models[i], *view, distance)
-                frames.append(b"".join(viewer.picture()))
+                frames.append(shoot(viewer))
             return frames
         except (RuntimeError, OSError) as error:
             return str(error)
@@ -231,7 +246,7 @@ def measure(model, frames, views, distance):
             return frames
         colour, results, drawn, agreement = analyse(model, frames, views, distance)
         edge = [*range(W), *range(W * H - W, W * H), *range(0, W * H, W), *range(W - 1, W * H, W)]
-        clipped = sum(any(f[3 * p:3 * p + 3] != frames[0][:3] for p in edge) for f in frames)
+        clipped = sum(any(f[3 * p:3 * p + 3] != NOTHING for p in edge) for f in frames)
         return colour, split(model, views, distance, results), drawn, agreement, clipped, overlaps(model)
     except (RuntimeError, ValueError, KeyError, IndexError) as error:
         return str(error)
@@ -240,13 +255,14 @@ def measure(model, frames, views, distance):
 def picture(model, shot, view, distance, colour, wrong):
     """Rows: viewer | correct | viewer darkened, wrong pixels magenta."""
     ids = raster(model["polygons"], camera(model, view, distance)[1])[0]
-    background, gap, rows = shot[:3], b"\xff\xff\xff" * 4, []
+    gap, rows = b"\xff\xff\xff" * 4, []
     wrong = set(wrong)
     for y in range(H):
         line = range(y * W, (y + 1) * W)
-        correct = b"".join(colour.get(ids[p], background if ids[p] < 0 else b"\0\0\0") for p in line)
+        correct = b"".join(colour.get(ids[p], GREY if ids[p] < 0 else b"\0\0\0") for p in line)
         marked = b"".join(b"\xff\0\xff" if p in wrong else bytes(v // 3 for v in shot[3 * p:3 * p + 3]) for p in line)
-        rows.append(shot[y * W * 3:(y + 1) * W * 3] + gap + correct + gap + marked)
+        seen = b"".join(GREY if shot[3 * p:3 * p + 3] == NOTHING else shot[3 * p:3 * p + 3] for p in line)
+        rows.append(seen + gap + correct + gap + marked)
     return rows
 
 
