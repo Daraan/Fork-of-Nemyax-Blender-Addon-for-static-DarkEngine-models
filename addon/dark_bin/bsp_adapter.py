@@ -11,9 +11,10 @@ from array import array
 from struct import unpack
 
 try:
-    from . import writer
+    from . import bsp_encode, writer
     from .bsp_encode import poly_plane_d
 except ImportError:  # plain-Python tests
+    import bsp_encode
     import writer
     from bsp_encode import poly_plane_d
 
@@ -169,6 +170,44 @@ def build(ir, mode=None, strategy="auto", work_limit=None, preset="H0",
     return out, report
 
 
+def fit(ir, *args, built=None, fold=None, say=None):
+    """build(), encode, and while the result is over a size limit, again with the next relaxed
+    step. built: (result, report) of a build already made with these arguments.
+    fold: merge_faces.Fold, applied to every tree before it is written. Sizes count after it,
+    so a tree the core calls too big is written if it fits once folded.
+    say: called with a line before each build made here; those builds print their progress.
+    Returns (result, report, .bin bytes or None, writer / encode error or None, steps tried)."""
+    most = 1 + len(RELAXED_STEPS)
+
+    def run(step, **kw):
+        if say:
+            say(step)
+        return build(ir, *args, progress=bool(say), **kw)
+    res, report = built or run(f"build 1 of up to {most}")
+    tried = []  # relaxed steps run because the tree was over a size limit
+    while True:
+        bin_bytes = err = None
+        if report.get("ok") or fold and report.get("built") and size_failed(report):
+            try:
+                bin_bytes = bsp_encode.encode(ir, res, fold)
+            except (writer.BinLimitError, bsp_encode.EncodeError) as e:
+                err = e
+            if bin_bytes and fold:
+                report.update(ok=True, errors=[], fold=fold.line)  # only size errors were there
+                report["counts"]["polys_written"] = fold.faces
+        # only the chunk budgets: other overflows (over 255 materials, vhots or subobjects) do
+        # not shrink with fewer cuts
+        too_big = size_failed(report) or isinstance(err, writer.BudgetError)
+        if (not too_big or len(tried) == len(RELAXED_STEPS)
+                or report.get("budgets", {}).get("over_before_cuts")  # no cut rule can help
+                # the core did not apply the last step (no echo; strategy none or a baseline)
+                or tried and float(report.get("cut_rule", 0.0)) != tried[-1]["cut_rule"]):
+            return res, report, bin_bytes, err, tried
+        tried.append(RELAXED_STEPS[len(tried)])
+        res, report = run(f"build {len(tried) + 1} of up to {most}: over the size limit, relaxed"
+                          f" order, min part {tried[-1]['min_part'] * 100:g} %", relaxed=tried[-1])
+
+
 def size_failed(report):
     """True if the build failed on the size budgets alone (then the relaxed cut rule may help)."""
     codes = {e.get("code") for e in report.get("errors", [])}
@@ -225,6 +264,9 @@ def report_lines(report, summary=None):
                  + f", tree depth: {c.get('depth_max', summary['tree_depth'] if summary else '?')}")
     if c.get("max_off_plane"):
         lines.append(f"largest face warp (off-plane distance): {c['max_off_plane']:.4g}")
+    for key in ("merge", "fold"):  # merge_faces
+        if report.get(key):
+            lines.append(report[key])
     if report and not report.get("built", True):
         lines.append("not built: fix the errors below")
     if "wall_ms" in report:

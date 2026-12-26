@@ -38,6 +38,7 @@ fn check(m: &OwnedMesh, out: &Output, o: &Options) -> Value {
             list_reverse: t.list_order == darkbsp::ListOrder::Reverse,
             zbuffer_opaque: t.zbuffer_opaque(o.mode),
             epsilon: o.epsilon,
+            warp_band: o.warp_band(),
         };
     let v = certify(&model, &traversal);
     let (r, inner) = (raster(&model, &traversal, 48, 40), raster_inside(&model, &traversal, 48, 40));

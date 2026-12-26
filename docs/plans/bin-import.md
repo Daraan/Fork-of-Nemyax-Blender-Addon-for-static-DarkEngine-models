@@ -1,8 +1,8 @@
 # Plan: `.bin` to Blender import, with "unsplit"
 
-Status: 2026-12-25. **Stages 1, 2 and 4 are built** ([guide](../dev/addon.md#import)), and stage 5 as far as possible
-without ground truth. Stage 3 (exporter) is open. Sections 2 to 6 describe the state before that. What came out
-differently is in section 10.
+Status: 2026-12-26. **Stages 1 to 4 are built**, and stage 5 as far as possible without ground truth. Sections 2 to 7
+describe the plan and the state before that. What came out differently is in section 10. How to use it:
+[user guide](../guide/README.md#import), [add-on reference](../dev/addon.md#import).
 
 ## 1. Short answer
 
@@ -354,8 +354,14 @@ Each stage can be merged alone. No new package is needed.
 
 ### Stage 3: lossless re-export (exporter work)
 
-The importer is complete without this stage. It belongs to the add-on session. Without it, an import followed by an
-export loses the light normals and some joint numbers. The user allowed custom normals in the exporter.
+**Built on 2026-12-26** by the add-on session, with the export option *Shading* ([shading](../dev/shading.md)). It
+differs from the list below: a material setting decides if the custom normals are written, and the importer sets it to
+*From Blender*. Two points are weaker than planned:
+
+- Import and export are compared on five fixtures (`test_light.py`), not on all bench models. The test does not call
+  "Undo BSP cuts" on cut files, and 4 of 488 light normals are one step off.
+- The fixtures stay byte-identical only with a hidden option (`vertex_normals`). The new default *Smooth* changes some
+  light normals ([what changes](../dev/shading.md#what-the-exporter-writes)).
 
 What custom normals make possible:
 
@@ -392,14 +398,14 @@ What custom normals make possible:
 - Original game files: only if the user has some. Do not download them.
 - Done when: every sample imports or gives a clear error, and this file lists the result.
 
-Order: 1, 2, 3. Stages 4 and 5 can run beside 3. Stage 3 can be left to the add-on session.
+Order as planned: 1, 2, 3, with stages 4 and 5 beside 3.
 
 ## 8. The user's answers (2026-12-25)
 
 1. **Sample files:** none at hand, search online. Done: 441 fan-mission models (section 3).
 2. **"Undo BSP cuts" on by default:** yes.
 3. **"Merge flat faces":** import only. No export option.
-4. **Exporter writes custom normals:** allowed. Stage 3 says what this makes possible.
+4. **Exporter writes custom normals:** allowed. Built, see stage 3.
 5. **GIF textures:** no work on them.
 6. **Metadata record:** the user asked what it is for. Explained in section 4.3 and dropped, because nothing needs it.
 
@@ -414,7 +420,7 @@ default. No question is open.
 - Whether the joins in files from other tools are all right (section 3).
 - Whether NewDark ignores bytes after `mod_size`.
 - Whether DromEd cares about the extension in a texture name (problem 10).
-- The import dialog in a real Blender window.
+- An imported and exported model in DromEd or the game.
 
 ## 10. What was built, and what changed on the way
 
@@ -431,4 +437,16 @@ default. No question is open.
   "Merge flat faces" and "Double-sided faces to DBL" on, all of them import too.
 - The option "Convert gifs" is gone. It never worked in this version.
 
-Not checked: the import dialog in a real window, DromEd, original game files.
+After the code review and the user's answers (2026-12-26):
+
+- **Export after import:** light normals and joint numbers survive. 4 of 488 corners of the test files come back one step
+  (1/256) off, see [shading](../dev/shading.md#imported-models). Not lossless in the strict sense, and compared for the
+  sort "Don't sort" only.
+- **One texture with several settings:** the import gives one material for each. The export writes the same texture name
+  for all of them. Before, it wrote `wood.gif` and `wood.gif1`.
+- **Texture names:** Blender's number behind an extension is left out (`wood.gif.001` gives `wood.gif`), for images and
+  materials. The export warns if two different pictures get the same name.
+- **"Oldschool VHots+Axis" stays** (user's decision). Our exporter refuses its helper cubes, because they have no material.
+- **The import dialog works in a real window:** Blender 5.3.1, with simulated clicks ([video](../guide/media/usage.mp4)).
+
+Not checked: DromEd, original game files.

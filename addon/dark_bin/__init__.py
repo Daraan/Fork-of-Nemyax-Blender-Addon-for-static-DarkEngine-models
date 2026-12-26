@@ -8,7 +8,7 @@ import bpy
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, StringProperty
 from bpy_extras.io_utils import ExportHelper, ImportHelper, path_reference_mode
 
-from . import bsp_adapter, export_bin, import_bin, writer
+from . import bsp_adapter, export_bin, import_bin, merge_faces, writer
 
 
 class ImportDarkBin(bpy.types.Operator, ImportHelper):
@@ -213,6 +213,25 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         default=bsp_adapter.DEFAULT_SWEEP_PLANES, min=0, max=bsp_adapter.MAX_SWEEP_PLANES,
         description="Tries more of those planes: 1 = 13 fixed directions, 2 = also along the faces."
                     " Gain: fewer cuts on some models. Cost: slower, 2 the slowest. 0 = off")
+    bsp_merge: EnumProperty(
+        name="Merge faces",
+        items=(("OFF", "Off", "Write the faces as they are"),
+               ("FLAT", "Flat",
+                "Merge faces of one material that lie in one plane into one convex face, where one"
+                " UV map and one light normal (or a linear change of it) fit all of them, and"
+                " remove corners on straight edges. The tree is built with and without merging and"
+                " the smaller one is written, so the build takes about twice as long"),
+               ("FOLDED", "Folded (not checked in the game)",
+                "Flat, and then, after the tree is built, faces that meet at a small angle become"
+                " one folded polygon where material, UV and light normal fit at the shared corners."
+                " Smaller files for round shapes. Not checked in the game: the 1998 viewer leaves"
+                " thin gaps at the outline of such polygons")),
+        default="OFF")
+    bsp_fold_angle: FloatProperty(
+        name="Fold angle",
+        default=merge_faces.FOLD_ANGLE, min=1.0, max=45.0, precision=1, step=100,
+        description="Merge faces, Folded: how many degrees a face may turn away from the folded"
+                    " polygon it becomes a part of")
     use_origin: EnumProperty(
         name="Origin",
         items=(
@@ -244,6 +263,9 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             layout.prop(self, 'bsp_effort')
             if self.bsp_effort == 'custom':
                 layout.prop(self, 'bsp_work_millions')
+            layout.prop(self, 'bsp_merge')
+            if self.bsp_merge == "FOLDED":
+                layout.prop(self, 'bsp_fold_angle')
         for prop in ('shading', 'use_origin', 'export_filter'):
             layout.prop(self, prop)
         layout.prop(self, 'show_expert', icon='PREFERENCES')
@@ -287,7 +309,9 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             'bsp_repair': self.bsp_repair,
             'bsp_planar_tol': self.bsp_planar_tol,
             'bsp_free_planes': self.bsp_free_planes,
-            'bsp_sweep_planes': self.bsp_sweep_planes}
+            'bsp_sweep_planes': self.bsp_sweep_planes,
+            'bsp_merge': self.bsp_merge,
+            'bsp_fold_angle': self.bsp_fold_angle}
         msg, result = export_bin.do_export(self.filepath, options)
         lines = export_bin.LAST_REPORT["lines"]
         long_name = export_bin.name_warning(self.filepath)

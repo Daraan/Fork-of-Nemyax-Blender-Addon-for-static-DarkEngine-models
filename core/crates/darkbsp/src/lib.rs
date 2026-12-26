@@ -26,6 +26,9 @@ pub const FLAG_UNTEXTURED: u8 = 2;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_TIME_BUDGET_MS: u64 = 120_000;
 pub const MAX_PLANAR_TOL: f64 = 0.1;
+/// Default of `params.warp_band` (core.md 8.1). 1: the warp of a face widens its plane for
+/// other faces too. 0: it does not.
+pub const DEFAULT_WARP_BAND: f64 = 1.0;
 
 /// A whole model as flat arrays (core.md 3.2).
 pub struct Mesh<'a> {
@@ -254,6 +257,11 @@ impl Options {
             traversal: Traversal::default(),
             params: BTreeMap::new(),
         }
+    }
+
+    /// `params.warp_band`, 0 to 1 (core.md 8.1). Builder and checker must use the same value.
+    pub fn warp_band(&self) -> f64 {
+        self.params.get("warp_band").copied().unwrap_or(DEFAULT_WARP_BAND).clamp(0.0, 1.0)
     }
 }
 

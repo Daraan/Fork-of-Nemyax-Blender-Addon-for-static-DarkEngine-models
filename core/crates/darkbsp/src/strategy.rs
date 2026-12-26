@@ -361,7 +361,7 @@ impl<'a> Node<'a> {
         let (mut seen, mut found) = (HashSet::new(), Vec::new());
         for &(i, j) in pairs.iter().step_by(pairs.len().div_ceil(FREE_PAIRS).max(1)) {
             let (a, b) = (points(i), points(j));
-            let gap = 4.0 * geo.band(geo.polys[set[i] as usize].src, geo.polys[set[j] as usize].src, env.eps);
+            let gap = 4.0 * (env.eps + geo.dev[geo.polys[set[i] as usize].src as usize] + geo.dev[geo.polys[set[j] as usize].src as usize]);
             for ea in 0..a.len() {
                 for eb in 0..b.len() {
                     let (u, v) = (sub(&a[(ea + 1) % a.len()], &a[ea]), sub(&b[(eb + 1) % b.len()], &b[eb]));
@@ -401,7 +401,7 @@ impl<'a> Node<'a> {
         let mut side = vec![0i8; set.len()];
         for &m in &self.middle {
             let poly = &geo.polys[set[m] as usize];
-            let signs = geo.signs_at(&plane, env.eps + geo.dev[poly.src as usize], poly);
+            let signs = geo.signs_at(&plane, geo.width(0.0, poly, env.eps), poly);
             side[m] = match (signs.contains(&1), signs.contains(&-1)) {
                 (true, true) if !cutting || self.child[m] => return None,
                 (true, true) => {
@@ -755,7 +755,9 @@ fn child_spot(tree: &Tree, id: PolyId, env: &Env<'_>) -> (usize, Vec<bool>, usiz
         }
         Tree::Split { plane, neg, pos, before, after } => {
             let pl = geo.planes[*plane as usize];
-            let w = env.eps + geo.dev[*plane as usize];
+            // exact, as `Geo::classify` is for a child (core.md 8.1)
+            let exact = |src: u32| env.eps + geo.plane_slack(geo.dev[src as usize], env.eps);
+            let w = exact(*plane);
             // the faces of the other side that are in the wrong order with what the child has there
             let across = |other: &Tree, side: f64| -> usize {
                 let past: Vec<(&V3, f64)> = cloud.iter().map(|x| (x, side * dist(&pl, x))).filter(|x| x.1 > w).collect();
@@ -767,7 +769,7 @@ fn child_spot(tree: &Tree, id: PolyId, env: &Env<'_>) -> (usize, Vec<bool>, usiz
                 let bad = |f: &&PolyId| {
                     let f = &geo.polys[**f as usize];
                     let (own, near) = (&geo.planes[f.src as usize], f.verts.iter().map(|&v| side * dist(&pl, &geo.points(f)[v as usize])).fold(f64::INFINITY, f64::min));
-                    let band = env.eps + geo.dev[f.src as usize];
+                    let band = exact(f.src);
                     // seen from there the child is in front of the face, or from here behind it
                     geo.child(f).is_none() && past.iter().any(|&(x, far)| dist(own, x) > band || (dist(own, x) < -band && near < far))
                 };

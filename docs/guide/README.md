@@ -1,0 +1,195 @@
+# User guide
+
+The add-on *Dark Engine Static Model* brings Thief / DromEd object models (`.bin`) into Blender and writes them again.
+
+**[Video: import, change and export a model (38 s)](media/usage.mp4)**
+
+*Made from screenshots of Blender 5.3.1. The mouse pointer and the captions are painted in.*
+
+Contents: [Install](#install) · [Import](#import) · [Export](#export) · [Materials](#materials) ·
+[Texture names](#texture-names) · [Moving parts](#moving-parts) · [Vhots](#vhots) · [Examples](#examples) ·
+[If something is wrong](#if-something-is-wrong)
+
+## Install
+
+You need Blender 4.5 or newer. The BSP core in the zip is for Windows.
+
+1. If an older version is installed, remove it first.
+2. In Blender: *Edit > Preferences > Get Extensions*, open the menu in the top right corner, *Install from Disk*.
+3. Choose `dark_bin-0.6.0.zip`.
+
+## Import
+
+1. *File > Import > Dark Engine Static Model (.bin)*.
+2. Pick the file. The options are on the right. The defaults are fine for most models.
+3. *Import BIN*.
+
+Put the textures into a folder `txt16` or `txt` beside the `.bin`. The importer looks for the same name with any
+extension, so `wood.png` is used for `wood.gif`. Blender cannot read GIF and PCX files. Convert those to PNG.
+
+![Import options](media/import_dialog.png)
+
+| Option | Default | Use it when |
+|---|---|---|
+| Group in new collection | on | You want the model in its own collection |
+| Undo BSP cuts | on | Always, unless you want to see the pieces in the file |
+| Custom normals | on | You want the light of the file. Off gives flat shading |
+| Merge flat faces | off | The model has many small faces in one plane, for example triangles or cuts of the old exporter |
+| Double-sided faces to DBL | off | You want one face instead of a front and a back face. The material gets the property `DBL`, and the export adds the backs again |
+| Use fancy replace0.gif | on | The model uses `replace0` to `replace3` as placeholder names. You see a coloured test grid. Turn it off to load your own `replace0` file |
+| (Experimental) Oldschool VHots+Axis | off | You export to `.3ds` and convert with `BSP.exe`. See [below](#oldschool-vhots) |
+
+### Undo BSP cuts
+
+The game format cuts faces so that they can be drawn in the right order. The importer joins the pieces again.
+
+![The same file with the option off and on](media/undo_cuts.png)
+
+*Left: off, 199 faces. Right: on, the 114 faces of the original.*
+
+- Files of this exporter: the original faces come back, apart from very rare cases.
+- Files of other tools: the pieces are joined carefully. We cannot prove that every join is right, so have a look.
+
+### Custom normals
+
+The file stores a light direction for each corner of a face.
+
+![The same file with the option off and on](media/custom_normals.png)
+
+*Left: off, flat. Right: on, as in the file.*
+
+With the option on, the shading is kept when you export the model again. More in [Shading](../dev/shading.md).
+
+## Export
+
+1. *File > Export > Dark Engine Static Model (.bin)*.
+2. Set **Sort** to **BSP tree (darkbsp)**. It is not the default. It draws the faces in the right order from every side.
+3. Check *Export only*. *Visible* writes everything you can see.
+4. *Export BIN*.
+5. Read the report: press N in the 3D view, tab *Dark BIN*.
+
+![Export options with the BSP tree](media/export_dialog.png)
+
+The options that matter most:
+
+| Option | What to choose |
+|---|---|
+| Shading | *Smooth*: everything smooth, sharp edges stay. *Flat*: every face flat. *From Blender*: as you see it in Blender |
+| Sort | *BSP tree (darkbsp)* |
+| Origin | *Bounding Box center* puts the origin in the middle of the model |
+| Mode, Strategy, Traversal | Leave them |
+| Search budget | More seconds can give fewer cuts on models that are too big |
+| Repair bad faces | Leave it on. Your mesh is not changed |
+
+All options are in the [add-on reference](../dev/addon.md#export-dialog).
+
+![Report after an export](media/report.png)
+
+- The first lines compare the size with the limits of the format.
+- A *Select ...* button selects the faces of a warning.
+- `T_JUNCTION` and `SLIVER` are common after cuts and usually harmless.
+- [What the other messages mean](../dev/addon.md#report-and-warnings)
+
+Keep the file name at 15 characters or less, without the extension. DromEd does not load longer names.
+
+## Materials
+
+Every face needs a material. The exporter reads these settings:
+
+| You want | Set in Blender |
+|---|---|
+| A texture | An *Image Texture* node on *Base Color* |
+| Transparency | *Alpha* of the Principled BSDF. 1 is solid |
+| Glow | *Emission Strength* and *Emission Color* |
+| Faces without shading | Custom property `bright` = 1 on the material |
+| Faces visible from both sides | Custom property `DBL` = 1 on the material |
+| Own shading for one material | *Material Properties > Dark BIN > Shading* |
+
+![Material settings of the lantern's flame, and its vhot](media/material.png)
+
+*The flame of the [lantern](#examples): unlit through `bright` = 1. The small cube is a vhot.*
+
+To add a property: *Material Properties > Custom Properties > New*. Then click the gear and rename it.
+
+If one texture is used with different settings, for example lit and unlit, the import gives you one material for each.
+All of them keep the texture's name on export.
+
+## Texture names
+
+The exporter writes the **name of the image in Blender**, not its file path. A number that Blender added is left out:
+`wood.gif.001` becomes `wood.gif`.
+
+To choose the names yourself:
+
+- rename the image in Blender, or
+- switch off *Use image instead of material name* and name the materials.
+
+If two different pictures get the same name, the export warns you.
+
+## Moving parts
+
+A part that turns or slides is its own object and a child of the main object.
+
+![A door leaf and its limits](media/joint.png)
+
+*The [doors](#examples), opened a little by hand.*
+
+1. Select the part, then the main object, and press Ctrl P, *Object*.
+2. Name it with its joint number: `@s01door` is joint 1. Parts with the same number move together.
+3. Put its origin on the hinge. A part turns around, or slides along, **its own X axis**. The axis of a door points up.
+4. Add an object constraint, owner *Local Space*:
+   - *Limit Rotation* for a part that turns, with Min X and Max X
+   - *Limit Location* for a part that slides, with Min X and Max X
+
+An imported part has its number in the custom property `dark_joint`. That property wins over the name.
+
+**Tip:** put a door on the front or back of its frame, not inside it. A door that turns inside the frame gives the
+warning `SUBOBJECT_MOTION`: the order is then only right in some positions, for example closed.
+
+## Vhots
+
+A vhot is a numbered point on a model, meant for attaching something, such as a flame.
+
+1. *Add > Empty*.
+2. Name it `vhot` and its number, for example `vhot1`. The first number in the name counts.
+3. Make it a child of the part it belongs to.
+4. Move it to its place.
+
+The importer makes the same kind of Empty.
+
+### Oldschool VHots
+
+The import option *Oldschool VHots+Axis* is for the old way: export to `.3ds`, then convert with `BSP.exe`. It makes
+small cubes named `@h01...` and helper lines named `@x...` or `@z...` instead of Empties.
+
+- The helper lines have `XX` in their name. Replace it with the parent yourself. Check the angles too.
+- Do not use it with this exporter. It takes the cubes for moving parts and refuses the export, because they have no
+  material.
+
+## Examples
+
+Each folder has the Blender file, the exported `.bin` and its textures.
+
+| Example | Shows | Try this |
+|---|---|---|
+| [lantern](examples/lantern/) | Glass, crossing flames, an unlit material, a vhot | Export it with *Shading: Flat* and *BSP tree*. The report says 2 cuts |
+| [doors](examples/doors/) | Two moving parts with limits | Select a leaf, press R X X and turn it. It stops at 90° |
+| [vase](examples/vase/) | Smooth shading with sharp edges, many cuts | Import `vase.bin` with *Undo BSP cuts* off and on |
+
+## If something is wrong
+
+| Problem | What helps |
+|---|---|
+| A test grid instead of the texture | The texture is not in `txt16` or `txt`, or it is a GIF or PCX. Add a PNG and import again |
+| "Faces of ... have no material" | Give those objects a material |
+| `NOT_PLANAR` or `NOT_CONVEX` | Turn on *Repair bad faces* |
+| `PGON_BUDGET` or `NODE_BUDGET` | The model is too big. Use fewer faces, or split the model |
+| Wrong faces drawn in front | Export with *BSP tree (darkbsp)* and mode *Core default* |
+| Wrong texture name in the game | See [Texture names](#texture-names) |
+| Coloured faces have no colour after an export | The exporter writes all faces as textured. Give them a small texture |
+| "This is an AI mesh" | Characters and creatures cannot be imported, only object models |
+
+## Not checked yet
+
+- Imported and exported again, a model has not been tried in DromEd or in the game.
+- Original game files have not been tried. The importer was tested with 441 models from fan missions.

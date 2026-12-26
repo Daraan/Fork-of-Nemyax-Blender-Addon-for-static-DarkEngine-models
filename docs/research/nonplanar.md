@@ -276,9 +276,11 @@ out as before). It is the rule View.exe shows; whether NewDark uses it is open.
 - **Split planes.** A folded polygon has no plane of its own. Its stored plane cuts through its
   own parts, so it is a poor split plane. Its parts' planes are the natural candidates, and those
   are the planes of the unmerged model. The choice gets neither easier nor harder.
-- **Classification.** Today a warped face counts as flat inside a band `w = eps + dev(A) + dev(B)`
-  (`core.md` 8.1). With folds of 12 to 25° the band becomes several percent of the object. Order
-  is not guaranteed inside the band.
+- **Classification.** A warped face B is placed as if it were flat, inside a band of its own
+  warp, `w = eps + dev(B)` with `params.warp_band` 0 (`core.md` 8.1; the default is
+  `eps + dev(A) + dev(B)`). With
+  folds of 12 to 25° that warp becomes several percent of the object. The order of a pair with
+  such a face is not guaranteed inside the band.
 - **Cutting.** A plane can cross a folded outline more than twice. Cutting the outline as if it
   were flat moves the surface: the pieces' fans are not the old fan. The clean cut is per flat
   part: cut the parts, then merge the pieces on each side again where they still form a fan.

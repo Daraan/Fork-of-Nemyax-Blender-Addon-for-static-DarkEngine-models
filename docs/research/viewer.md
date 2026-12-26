@@ -158,7 +158,19 @@ work. **Not worth repeating.** It gave no new answer, and it is not NewDark's re
 - **Textures [seen, one file]:** textured mode drew our placeholder textures black. Solid mode works.
 - **Screenshot [seen]:** the `P` key writes `viewNNN.pcx`, also in Direct3D.
 
-## 11. Not checked
+## 11. Pixel-exact check (run 2026-12-26)
+
+`tools/viewer/check.py` compares solid-mode pictures with its own depth-correct rendering.
+
+- **[code]** In solid mode a polygon's colour comes from the low byte of its record's address.
+- **[seen]** In the script's 480x478 crop the projection has focal length 320 and centre 239.5 / 238.5.
+  Where the order is right, the rendering matches the viewer up to single edge pixels.
+- **[seen]** On closed models with warped polygons, the stored-plane test leaves holes.
+- The rendering draws every fan triangle. It does not model the culling by corner order.
+- **[seen]** A polygon can have any palette colour, the background's too. So the script takes every view
+  with two background colours and counts what changes between them as background.
+
+## 12. Not checked
 
 - In Direct3D: depth buffer (`zd3d`), corner limit, translucency.
 - `.cmp` files, slide joints in a picture.

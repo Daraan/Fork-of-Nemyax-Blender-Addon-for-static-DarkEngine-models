@@ -121,6 +121,37 @@ fn defects(m: &Mesh, out: &Output, eps: &[f64]) -> [(u64, Vec<u32>); 2] {
     [slivers, tees]
 }
 
+/// Input polygons whose pieces do not add up to them: the area of the pieces, seen along the
+/// face's normal, is not the area of the face. Pieces that overlap give too much (seen
+/// 2026-12-26 on a warped face: a stretch of its outline went into both pieces of a cut).
+/// Allowed: 1e-4 of the area, and the f32 rounding of the cut vertices.
+fn pieces_mismatch(m: &Mesh, out: &Output, planes: &[[f32; 4]]) -> Vec<u32> {
+    let pos = |v: u32| if (v as usize) < m.vertices.len() { m.vertices[v as usize] } else { out.new_vertices[v as usize - m.vertices.len()] }.map(|x| x as f64);
+    // (area along n, perimeter)
+    let measure = |verts: &[u32], n: &[f32; 4]| {
+        let (mut area, mut around) = (0.0, 0.0);
+        for (i, &v) in verts.iter().enumerate() {
+            let (p, q) = (pos(v), pos(verts[(i + 1) % verts.len()]));
+            let c = [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+            area += 0.5 * (0..3).map(|k| n[k] as f64 * c[k]).sum::<f64>();
+            around += (0..3).map(|k| (q[k] - p[k]).powi(2)).sum::<f64>().sqrt();
+        }
+        (area, around)
+    };
+    let big = m.vertices.iter().flatten().fold(0.0f64, |b, &x| b.max(x.abs() as f64));
+    let mut sum = vec![0.0; planes.len()];
+    for (q, &s) in out.poly_source.iter().enumerate() {
+        sum[s as usize] += measure(&out.loop_vertex[out.poly_loop_start[q] as usize..out.poly_loop_start[q + 1] as usize], &planes[s as usize]).0;
+    }
+    (0..planes.len())
+        .filter(|&p| {
+            let (own, around) = measure(&m.loop_vertex[m.poly_loop_start[p] as usize..m.poly_loop_start[p + 1] as usize], &planes[p]);
+            (sum[p] - own).abs() > 1e-4 * own.abs() + 1e-6 * around * big
+        })
+        .map(|p| p as u32)
+        .collect()
+}
+
 /// One complete build with one strategy.
 struct Built {
     geo: Geo,
@@ -179,12 +210,13 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     // `none` and the baselines keep their own rules
     let conflict_driven = matches!(o.strategy, StrategyName::Auto | StrategyName::Greedy | StrategyName::Lookahead | StrategyName::Restarts);
     let relaxed = (conflict_driven && param(o, "cut_rule", 0.0) >= 1.0).then(|| param(o, "min_part", 0.0).clamp(0.0, 0.5));
+    let plane_warp = o.warp_band();
     let mode = serde_json::to_value(o.mode).unwrap();
     let base = |ok: bool, built: bool, budgets: Value, counts: Value, per_sub: Value, timing: Value, internal: Value, warnings: Vec<Value>, errors: Vec<Value>| {
         json!({
             "ok": ok, "built": built, "backend": "native", "version": VERSION, "mode": mode,
             "strategy_used": strategy.name(), "seed": o.seed, "restarts_done": 0,
-            "cut_rule": if relaxed.is_some() { 1.0 } else { 0.0 },
+            "cut_rule": if relaxed.is_some() { 1.0 } else { 0.0 }, "warp_band": plane_warp,
             "traversal": o.traversal, "budgets": budgets, "counts": counts, "per_subobject": per_sub,
             "timing_ms": timing, "self_check": Value::Null, "internal": internal,
             "warnings": warnings, "errors": errors,
@@ -218,7 +250,7 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     // or for its rest pose if that cannot be done.
     let child::Blocked { mut at_rest, limited } = if with_children {
         let sets: Vec<Vec<u32>> = by_sub.iter().map(|polys| polys.iter().filter(ordered).copied().collect()).collect();
-        child::blocked(m, &mut vols, &val.planes, &sets, &val.eps, &val.dev)
+        child::blocked(m, &mut vols, &val.planes, &sets, &val.eps, &val.dev, plane_warp)
     } else {
         child::Blocked::default()
     };
@@ -239,6 +271,7 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
             val.dev.clone(),
             polys,
         );
+        geo.plane_warp = plane_warp;
         let t1 = Instant::now();
         let mut stats = Stats::default();
         stats.census.on = param(o, "census", 0.0) >= 1.0;
@@ -325,6 +358,10 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     let n_type = |t: u8| out.node_type.iter().filter(|&&x| x == t).count() as u64;
     let forks = (0..out.node_type.len()).filter(|&i| out.node_type[i] == 1 && out.node_plane[i] == [0.0; 4]).count() as u64;
 
+    let mismatch = pieces_mismatch(m, &out, &val.planes);
+    if !mismatch.is_empty() {
+        errors.push(entry("PIECES_MISMATCH", &mismatch, format!("the pieces of {} face(s) do not add up to the face: they overlap or leave a gap (a bug in the core)", mismatch.len())));
+    }
     if !e.too_many_corners.is_empty() {
         errors.push(entry("TOO_MANY_CORNERS", &e.too_many_corners, "a fragment has more than 255 corners".into()));
     }

@@ -7,6 +7,7 @@ This repository has two parts:
 
 This guide explains how they work and how to run them, and shows the results. See also:
 
+- [User guide](../guide/README.md): how to use the add-on in Blender, with examples and a video.
 - [Design document](../design/core.md): the reasons and the exact interface.
 - [STATUS](../STATUS.md): the state of the work.
 
@@ -62,7 +63,7 @@ Everything after `extract_ir` runs without Blender, so most tests are plain Pyth
 | `tools/order_check/` | Separate order checker and `.bin` inspection scripts |
 | `tools/build_zip.py` | Builds and validates the extension zip |
 | `tools/viewer/` | Pictures of `.bin` files in the original viewer, View.exe |
-| `tools/docs_media/` | Scripts for the pictures of this guide |
+| `tools/docs_media/` | Scripts for the pictures and examples of both guides |
 | `bench/` | Benchmark; simple models in `bench/models/` |
 | `tests/` | Test models, byte fixtures, Python and Blender tests |
 | `docs/` | Design, format research, plan, status |
@@ -75,6 +76,7 @@ Files in `addon/dark_bin/`:
 | `export_bin.py` | Scene to IR |
 | `bsp_adapter.py` | Calls the core; no other module does |
 | `bsp_encode.py` | Core result to node bytes |
+| `merge_faces.py` | Merges flat faces before the tree and folds faces after it (export option *Merge faces*) |
 | `writer.py` | IR to `.bin` bytes |
 | `binreader.py` | `.bin` bytes to a dict |
 | `import_bin.py` | The importer: IR to scene |
@@ -90,7 +92,8 @@ Files in `addon/dark_bin/`:
 - [Results side by side](results.md): pictures, numbers, missing DromEd screenshots
 - [Helper tools](tools.md): checker, `.bin` inspection, benchmark
 - [Checking a model with View.exe](viewer.md): the original 1998 `.bin` viewer as a quick look before DromEd
-- [Non-flat faces and n-gons](nonplanar.md): what they would save, what is still open
+- [Merging faces, n-gons and non-flat faces](nonplanar.md): the export option *Merge faces*, what it saves, what is
+  still open
 - [Build, test, package](build-and-test.md): all commands
 - [How the pictures and clips were made](docs-media.md): scripts and their limits
 
