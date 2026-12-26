@@ -989,7 +989,12 @@ def test_check_import():
                 p = write_mtl(a, maps=maps)
                 check(tree(a) == before and all("up to date" in x for x in p.lines), f"{maps}, saved and opened, as the guide says: nothing to do. {p.lines}")
                 continue
-            check(tree(a) == before and not p.textures[0].error and all("up to date" in x for x in p.lines), f"{maps}, the original again: nothing to do. {p.lines}")
+            objs = export_bin.get_objs_toexport("visible")
+            p = mf.plan(os.path.join(a, "txt16"), export_bin.gather_materials(objs)[0], objs, maps=maps)
+            check([f.state for f in p.textures[0].files] == ["FOREIGN", "FOREIGN", "IDENTICAL"], f"{maps}, the original again: the window asks before the pixels are known. {[f.state for f in p.textures[0].files]}")
+            for backup in ((), ["wood_n.png", "wood_s.png"]):
+                p = write_mtl(a, maps=maps, backup=backup)
+                check(tree(a) == before and not p.textures[0].error and all("up to date" in x for x in p.lines), f"whatever the answer: nothing to do. {p.lines}")
             m.name = "renamed"  # another label in the file, the same pixels
             p = write_mtl(a, maps=maps)
             check(not any("kept" in x for x in p.lines) and all(pixels(tree(a)[x]) == pixels(before[x]) for x in MAPS), f"with another name: no question for the same pixels. {p.lines}")
