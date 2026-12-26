@@ -65,10 +65,11 @@ Other options (`--set NAME=VALUE`; the full list is `OPTIONS` in the module):
 - Nodes that depend on the object (Object coordinates, Ambient Occlusion, a noise without UV) can come out
   different. The plan has a note then.
 - Everything happens in a scene of its own with a copy of the material. Your scene, selection, mode and render engine
-  are not touched. Tested in Blender 4.5.18 and 5.3.1, headless and with a window, also from Edit Mode.
+  are not touched. Tested in Blender 4.5.18 and 5.3.1, headless, also from Edit Mode. With a
+  window, and with an undo between list and bake, it was tried by hand only.
 - Blender does not respond during a bake. Time for all maps of a noise material (one PC, two Blenders at once):
-  512: 0.6 s, 1024: 2 s, 2048: 12 s. Packing without NumPy: reading an image and writing the PNG takes 0.3 s at 1024,
-  about 1.5 s at 2048 and 5 to 6 s at 4096.
+  512: 0.6 s, 1024: 2 s, 2048: 12 s. Packing without NumPy: reading an image and writing the PNG takes 0.3 to 0.7 s
+  at 1024, 1.5 to 3 s at 2048 and 5 to 11 s at 4096 (the same PC on different runs).
 - One sample per pixel. Detail finer than a pixel of the map gets rough edges.
 
 ## Names
@@ -140,7 +141,11 @@ lines = mf.write(p, backup={"wood.mtl"}) # report lines
   `draw()`.
 - Before `make()` a map of ours has the state `OURS`; `make()` finds out if it is `IDENTICAL`.
 - **Progress:** `make()` is a generator. A modal operator can take one step per timer event. Blender does not respond
-  within a step. Cancel leaves nothing behind, in the folder or in Blender.
+  within a step. It yields *before* each material, so the last one is done only when the generator ends
+  (`StopIteration`): do not stop at `done + 1 == total`.
+- **Cancel:** drop the plan. `make()` has written nothing and leaves nothing in Blender. Do not call `write()` then: it
+  writes the materials that are already finished.
+- Names in `per_material` that are not in `materials` are ignored.
 - **Undo:** a plan holds text and bytes, no Blender data. It survives an undo. A material that was changed or renamed
   since `plan()` so that its files differ gets an error.
 - **Errors:** the three functions return text for everything a user can get wrong: folder, options, missing Cycles, a

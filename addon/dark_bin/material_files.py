@@ -612,6 +612,8 @@ def recipe(m, base, directory, o, notes):
     if not flags and not shader:
         raise Unusable("nothing to write: no flag is set and maps is FLAGS")
     r.text = mtl_text(m, flags, shader)
+    if not r.text.isascii():
+        raise Unusable(f"the folder name {resource_folder(directory)} has letters that a .mtl cannot hold")
     return r
 
 
@@ -750,7 +752,10 @@ def put(directory, name, data, now, old, lines):
             os.rename(path + TMP, path)
     except OSError:
         for before, after in reversed(moved):
-            os.rename(after, before)
+            try:
+                os.rename(after, before)
+            except OSError:  # the user must know where the old file is
+                lines.append(f"error: {os.path.basename(before)} is now called {os.path.basename(after)}")
         if os.path.exists(path + TMP):
             os.remove(path + TMP)
         raise

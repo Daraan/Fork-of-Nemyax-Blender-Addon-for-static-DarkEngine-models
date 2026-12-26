@@ -311,6 +311,13 @@ check(lines[0] == "error: wood_s.png: not written: No space left on device" and 
       f"move fails: old file back in place, no .mtl without its map, other materials written. {lines}")
 
 
+os.rename = lambda a, b: rename(a, b) if ".bak" in b else rename("", "wood_s.png" + mf.TMP) if ".bak" in a else rename(a, b)
+lines = mf.write(p, backup=["wood_s.png"])
+os.rename = real
+check(any("wood_s.png is now called wood_s.png.bak1" in x for x in lines) and get(d, "wood_s.png.bak1") == b"mine",
+      f"putting the old file back fails too: the report names it. {lines}")
+
+
 class Full:
     def __init__(self, path, mode):
         self.f = open(path, mode)
@@ -448,6 +455,9 @@ here = os.getcwd()
 os.chdir(d)
 check("shader map specular obj/txt/chan_s" in body(one(chan, ".")), "relative folder")
 os.chdir(here)
+
+t = one(chan, folder("obj", "t\u00fcr"))
+check("cannot hold" in t.error, f"folder outside ASCII: {t.error}")
 
 # --- a source image that lies where our map goes
 def sources(mat, n_name="brick_n.png", s_name="brick_s.png", where=None):
