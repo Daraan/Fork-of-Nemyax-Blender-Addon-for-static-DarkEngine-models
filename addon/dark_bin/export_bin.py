@@ -817,7 +817,9 @@ def extract_ir(options, face_ids=None, triangulate=()):
     objs = get_objs_toexport(options['export_filter'])
     if not objs:
         return None, NOTHING[options['export_filter']]
-    materials, no_material = gather_materials(objs)
+    # bbox objects only give the box (categorize_objs): no material or UV map needed
+    parts = [o for o in objs if not o.name.lower().startswith("bbox")]
+    materials, no_material = gather_materials(parts)
     if no_material:  # never by the raw slot number: that is another material; none at all: no texture to show
         return None, ("Faces of " + ", ".join(no_material) + " have no material (empty material"
                       " slot, or no slot). Assign a material to them. Nothing written.")
@@ -829,7 +831,8 @@ def extract_ir(options, face_ids=None, triangulate=()):
         return None, (", ".join(empty) + " has no faces but carries other parts. A part without faces"
                       " cannot be exported yet: give it a face, or parent its children to another part."
                       " Nothing written.")
-    LAST_REPORT["textures"] = texture_clashes(materials, options) + scene_warnings(objs, materials, options)
+    LAST_REPORT["textures"] = texture_clashes(materials, options) + scene_warnings(
+        [o for o in parts if o.data.polygons], materials, options)
     face_src = [] if face_ids is not None else None
     root_sub, bbox = prep_subs(
         objs,
@@ -915,7 +918,11 @@ def do_export(file_path, options):
     LAST_REPORT.update(lines=[], items=[], face_ids=[], relaxed=None, textures=[], result=None, messages=[],
                        stats=None)
     start = time.perf_counter()
-    msg, result = (_export_tree if options['sorting'] == 'tree' else _export_plain)(file_path, options)
+    try:
+        msg, result = (_export_tree if options['sorting'] == 'tree' else _export_plain)(file_path, options)
+    except OSError as e:  # the file cannot be written (read-only, open in another program, no folder)
+        msg, result = (f"Cannot write {os.path.basename(file_path)}: {e.strerror or e}. Nothing written.",
+                       {'CANCELLED'})
     if result == {'FINISHED'}:
         long_name = name_warning(file_path)
         if long_name:  # written anyway; every sort mode
@@ -1019,6 +1026,10 @@ def _export_tree(file_path, options):
         if LAST_REPORT["relaxed"]:
             LAST_REPORT["lines"].append(("info: " if bsp_adapter.relaxed_clean(report) else "warning: ")
                                         + LAST_REPORT["relaxed"])
+            # the panel hides "warning: " lines and shows messages; without ORDER_RELAXED none says it
+            if not any(w.get("code") == "ORDER_RELAXED" for w in report.get("warnings", [])):
+                LAST_REPORT["messages"].append({"level": "WARNING", "polys": [],
+                                                "text": bsp_adapter.relaxed_plain(report)})
         return ("", {'FINISHED'})
     if note:
         LAST_REPORT["lines"].append(note.strip())
