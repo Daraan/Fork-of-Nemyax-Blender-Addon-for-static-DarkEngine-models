@@ -356,7 +356,12 @@ Each stage can be merged alone. No new package is needed.
 
 **Built on 2026-12-26** by the add-on session, with the export option *Shading* ([shading](../dev/shading.md)). It
 differs from the list below: a material setting decides if the custom normals are written, and the importer sets it to
-*From Blender*. Result: section 10.
+*From Blender*. Two points are weaker than planned:
+
+- Import and export are compared on five fixtures (`test_light.py`), not on all bench models. The test does not call
+  "Undo BSP cuts" on cut files, and 4 of 488 light normals are one step off.
+- The fixtures stay byte-identical only with a hidden option (`vertex_normals`). The new default *Smooth* changes some
+  light normals ([what changes](../dev/shading.md#what-the-exporter-writes)).
 
 What custom normals make possible:
 
@@ -400,7 +405,7 @@ Order as planned: 1, 2, 3, with stages 4 and 5 beside 3.
 1. **Sample files:** none at hand, search online. Done: 441 fan-mission models (section 3).
 2. **"Undo BSP cuts" on by default:** yes.
 3. **"Merge flat faces":** import only. No export option.
-4. **Exporter writes custom normals:** allowed. Stage 3 says what this makes possible.
+4. **Exporter writes custom normals:** allowed. Built, see stage 3.
 5. **GIF textures:** no work on them.
 6. **Metadata record:** the user asked what it is for. Explained in section 4.3 and dropped, because nothing needs it.
 

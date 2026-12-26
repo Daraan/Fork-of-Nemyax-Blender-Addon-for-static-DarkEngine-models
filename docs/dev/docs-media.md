@@ -1,7 +1,7 @@
 # How the pictures and clips were made
 
-Everything was made with Blender 5.3.1 and the scripts in `tools/docs_media/`, on 2026-12-25 and 2026-12-26. The scripts use NumPy,
-which Blender ships. They need no ffmpeg and no other packages.
+Everything was made with Blender 5.3.1 (the example models with 4.5.18) and the scripts in `tools/docs_media/`, on
+2026-12-25 and 2026-12-26. The scripts use NumPy, which Blender ships. They need no ffmpeg and no other packages.
 
 | Script | Makes |
 |---|---|

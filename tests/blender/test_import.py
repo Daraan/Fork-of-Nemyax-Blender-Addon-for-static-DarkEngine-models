@@ -377,17 +377,17 @@ def test_settings():
 
 
 def test_examples():
-    """The .bin files of the user guide: textures found, the faces and vhots of the .blend are back."""
+    """The .bin files of the user guide: textures found, the faces of the .blend are back."""
     folder = os.path.join(REPO, "docs", "guide", "examples")
-    for name, faces, pieces in (("lantern", 48, 50), ("doors", 74, 78), ("vase", 114, 199)):
+    for name, faces, pieces, textures in (("lantern", 48, 50, 3), ("doors", 74, 78, 2), ("vase", 114, 199, 1)):
         path = os.path.join(folder, name, name + ".bin")
         for undo, want in ((True, faces), (False, pieces)):
             reset()
             lines, objs = dark_bin.import_bin.do_import(path, {"undo_cuts": undo})
             got = sum(len(o.data.polygons) for o in meshes(objs))
-            check(got == want and not any("Texture" in ln for ln in lines)
-                  and all(i.source == 'FILE' and i.size[0] for i in bpy.data.images),
-                  f"example {name}, undo cuts {undo}: {got} faces ({want}), textures found {lines}")
+            found = sum(i.source == 'FILE' and i.size[0] > 0 for i in bpy.data.images)
+            check(got == want and found == len(bpy.data.images) == textures,
+                  f"example {name}, undo cuts {undo}: {got} faces ({want}), {found} textures ({textures}) {lines}")
 
 
 def refused(path, part, msg):
