@@ -10,7 +10,7 @@ materials.
 files. See [Not checked yet](#not-checked-yet).*
 
 **[Video: write the files (25 s)](media/mtl_export.mp4)** ·
-**[Video: what is in the files, and what happens to a file you changed (51 s)](media/mtl_files.mp4)**
+**[Video: what is in the files, and what happens to a file you changed (54 s)](media/mtl_files.mp4)**
 
 *Made from screenshots of Blender 5.3.1. The mouse pointer and the captions are painted in.*
 
@@ -200,6 +200,7 @@ it replaces it.
 | "... left out: not linked straight to an image; needs BAKE" | Set *Maps* to *Bake* |
 | "... should have Color Space Non-Color" | Set it in the *Image Texture* node |
 | "no .mtl: Alpha in .mtl is Auto, and No maps (FLAGS) writes only that flag" | Nothing is wrong. Set *Alpha in .mtl*, or choose other *Maps* |
+| "No maps: set Alpha in .mtl on a material (Material > Dark BIN)" | The same for all materials: nothing was written |
 | "... source image ... is the file that the normal map would replace" | Move that picture out of `txt16`, or give it another name. It can belong to another material |
 | "... is used as it is, but the file is missing or older than the image in Blender" | Save the image in Blender |
 | "... has alpha. The glow ignores it" | Fine if the glow should ignore it. Else use *Bake* |
