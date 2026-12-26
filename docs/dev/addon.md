@@ -284,7 +284,8 @@ The dialog is `material_ui.py`; the module `material_files.py` does the work (pl
 
 - The export makes a plan and hands it on under a job number (`PENDING[job]`) to its popup and its run. Each of
   them takes only its own job, so exports in two windows never mix answers.
-- The popup comes only for files that are not ours, or for warnings. Over 8 such files it shows one choice for all.
+- The popup comes only for files that are not ours or in use (`FOREIGN`), or for warnings. Over 8 such files it shows one
+  choice for all, and how many of them are in use or imported.
   If all were changed by hand or not made by us, the heading says so. Otherwise each file has its reason below it.
 - The run makes one material per timer step; the status text names it ("Baking oak (1/3). Esc cancels after this
   material"). Input waits meanwhile: Esc cancels, nothing else starts. An error in

@@ -234,6 +234,11 @@ class DARKBIN_OT_mtl_confirm(bpy.types.Operator):
             col.label(text=f"{len(self.files)} files are {there}")
             for part in textwrap.wrap(names, 75, max_lines=3, placeholder=" ..."):
                 col.label(text=part, icon='BLANK1')
+            for start, text in ((mf.IN_USE, "used by materials in Blender, which would then show the new maps"),
+                                (mf.ONLY_COPY, "imported, maybe the only copy")):
+                n = sum(i.why.startswith(start) for i in self.files)
+                if n:
+                    col.label(text=f"{n} of them: {text}", icon='ERROR')
             row = col.row()
             row.label(text="All of them:")
             row.prop_enum(self, "choice", "KEEP")

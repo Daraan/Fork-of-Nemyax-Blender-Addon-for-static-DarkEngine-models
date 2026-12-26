@@ -8,7 +8,8 @@ Use a throwaway BLENDER_USER_RESOURCES. Saves OUTDIR/gui_NN.png and prints PASS/
 Runs: bake into an empty folder (progress), a file that is not ours (popup, Keep), Esc in the popup, Overwrite
 with backup (clicks), Esc during the bake, another extension, a warning, two windows with a popup each, input
 during a run, an error during a run, many files (one choice for all), the report panel, a file loaded during a run,
-our own export, imported to look at it (each file with its reason).
+our own export, imported to look at it (each file with its reason),
+many maps in use.
 """
 
 import os
@@ -393,6 +394,37 @@ def steps():
     key("RET")
     yield from until_done()
     check(read(x, "oak_s.png") == before and not [n for n in os.listdir(x) if ".bak" in n], f"Keep: both stay {sorted(os.listdir(x))}")
+
+    # 15. many maps in use: no line for each, but the window says what overwriting does
+    clear()
+    o = many(5)
+    x = folder()
+    for i, m in enumerate(o.data.materials):
+        m.name = f"Used{i}"
+        for kind, socket in (("n", "Normal"), ("s", "Roughness")):
+            image = bpy.data.images.new(f"{m.name}_{kind}.png", 8, 8, is_data=True)
+            image.pixels.foreach_set([0.1 * i, 0.4, 0.7, 1.0] * 64)
+            image.filepath_raw, image.file_format = os.path.join(x, image.name), "PNG"
+            image.save()
+            tex = m.node_tree.nodes.new("ShaderNodeTexImage")
+            tex.image = image
+            out, bsdf = tex.outputs["Color"], m.node_tree.nodes["Principled BSDF"]
+            if kind == "n":
+                bump = m.node_tree.nodes.new("ShaderNodeNormalMap")
+                m.node_tree.links.new(out, bump.inputs["Color"])
+                out = bump.outputs[0]
+            m.node_tree.links.new(out, bsdf.inputs[socket])
+    before = {n: read(x, n) for n in os.listdir(x)}
+    begin(x, green="DOWN")
+    yield from wait(8)
+    shot("many_in_use")
+    job = next(iter(material_ui.PENDING.values()), None)
+    n = sum(f.why.startswith(mf.IN_USE) for f in material_ui.foreign(job["plan"])) if job else 0
+    event("MOUSEMOVE", "NOTHING", (640, 400))
+    yield from wait(3)
+    key("RET")
+    yield from until_done()
+    check(n == 10 and before == {n: read(x, n) for n in os.listdir(x)}, f"many maps in use, Keep: nothing changes {n}")
 
 
 def folder():

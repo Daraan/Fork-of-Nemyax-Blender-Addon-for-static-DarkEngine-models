@@ -66,6 +66,7 @@ ABSENT = "dark_mtl_absent"
 WRITTEN, FOR = ": written by the Blender add-on dark_bin (experimental)", " for texture "
 
 
+IN_USE, ONLY_COPY = "used by material ", "imported map, maybe the only copy"
 CHANGED_BY_HAND = "changed by hand, or not made by this add-on"
 BAKE_IT = ". Set Maps to Bake to include it"  # for inputs that Copy images cannot take
 
@@ -463,7 +464,7 @@ def place_of(image):
 def used_files():
     """{place(): why our map should not just replace this file}: the pictures that the materials of the .blend show,
     because the next run would read our map as the source, and all imported maps."""
-    users, used = {}, {place_of(i): "imported map, maybe the only copy" for i in bpy.data.images if i.get(IMPORTED)}
+    users, used = {}, {place_of(i): ONLY_COPY for i in bpy.data.images if i.get(IMPORTED)}
     for m in bpy.data.materials:
         outputs = [n for n in m.node_tree.nodes if n.bl_idname == "ShaderNodeOutputMaterial"] if m.node_tree else []
         for at in {place_of(getattr(n, "image", None)) for n in upstream(
@@ -471,7 +472,7 @@ def used_files():
             users.setdefault(at, []).append(m.name)
     for at, names in users.items():
         more = f" and {len(names) - 2} more" if len(names) > 2 else ""
-        used[at] = f"used by material {', '.join(names[:2])}{more}, which would then show the new map"
+        used[at] = f"{IN_USE}{', '.join(names[:2])}{more}, which would then show the new map"
     used.pop(None, None)
     return used
 

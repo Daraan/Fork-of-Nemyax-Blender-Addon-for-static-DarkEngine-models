@@ -113,7 +113,7 @@ checksum and the texture name: in the first two lines of a `.mtl`, in a text chu
 | `NEW` | not there | writes |
 | `IDENTICAL` | the same bytes | leaves it |
 | `OURS` | we wrote it for this texture and nobody changed it | replaces it |
-| `FOREIGN` | edited by hand, from somebody else, written for another texture, the same map with another extension, or see [Export after an import](#export-after-an-import) | keeps it. If named in `backup`: renames it to `.bak1`, `.bak2` … and writes the new one |
+| `FOREIGN` | edited by hand, from somebody else, written for another texture, the same map with another extension, a picture that a material in Blender uses, or see [Export after an import](#export-after-an-import) | keeps it. If named in `backup`: renames it to `.bak1`, `.bak2` … and writes the new one |
 
 - The decision is per file. A hand-tuned `.mtl` stays while its maps are renewed. If the kept `.mtl` does not name a
   new map, a warning says so. The other way round too: a new `.mtl` that uses a map we did not make.
