@@ -18,7 +18,8 @@ import bpy
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "addon"))
-from dark_bin import export_bin, material_files as mf  # noqa: E402
+import dark_bin  # noqa: E402
+from dark_bin import binreader, export_bin, material_files as mf  # noqa: E402
 
 failures = []
 
@@ -176,20 +177,65 @@ check([mf.resource_folder(p) for p in (r"C:\T2\Mod\OBJ\txt16", "/x/obj/txt/", "/
 name = "a_name_longer_than_16.png"
 check(one(Mat("Long", name), uv_clamp=True).base == name[:16], "a long name is cut as in the .bin")
 b, c = Mat("Second", "wood.gif.001"), Mat("Other picture", "wood.png")
+for x in (a, b, c):
+    x.set(Roughness=0.0, Metallic=0.5, Specular_IOR_Level=0.5)
 d = folder()
-ts = made(d, [a.m, b.m], uv_clamp=True).textures
-check(not ts[0].error and "Other picture" in ts[0].notes[0] and "Wall has the same" in ts[1].error,
-      f"one .mtl per texture name: {ts[0].notes}, {ts[1].error}")
+ts = mf.plan(d, [a.m, b.m]).textures
+check(ts[0].files and not any("needs another" in n for n in ts[0].notes) and not ts[1].files and not ts[1].error
+      and ts[1].notes == ["the same files as for material Wall"], f"two materials, one texture, same needs: {ts[1].notes}")
+b.set(Roughness=0.25)
+ts = made(d, [a.m, b.m]).textures
+check(ts[0].files and "Second has the same texture and needs another" in ts[0].notes[0]
+      and "needs: shader gloss 0.75 0." in ts[1].error, f"other needs: warning before anything is written. {ts[1].error}")
+ts = mf.plan(d, [a.m]).textures
+check(sum("Second has the same texture and needs another .mtl: shader gloss 0.75 0." in n for n in ts[0].notes) == 1
+      and not any("Other picture" in n for n in ts[0].notes), "the other material is not in the plan: the same warning")
+b.set(Roughness=0.0)
+b.image("Roughness", image("other source", [[(3,) * 3] * 4] * 4))
+a.image("Roughness", image("one source", [[(9,) * 3] * 4] * 4))
+check("needs: Roughness from other source" in mf.plan(d, [a.m, b.m]).textures[1].error, "same text, other image: seen")
+for x in (a, b):
+    x.links.remove(x.bsdf.inputs["Roughness"].links[0])
+check("no texture wood " in " ".join(one(a, d).notes), "the texture is not in the folder: note")
+put(d, "WOOD.DDS")
+check("no texture" not in " ".join(one(a, d).notes), "it is there, with another extension: no note")
 Mat("Clash", "wood_n.png")
 check("named like the texture wood_n" in one(a).error and not one(a, maps="FLAGS", uv_clamp=True).error,
       "map name = another texture's name")
 check("cannot be a file name" in one(Mat("Umlaut", "t\u00fcr.png"), uv_clamp=True).error, "name outside ASCII refused")
-for name, image_too in (("wood.gif.002", False), ("plain", False), ("wood.tga.003", True)):
-    m = Mat(name, "wood.tga.003" if image_too else None)
-    for flag in (True, False):
-        o = {"node_texture": flag}
-        check(mf.base_name(m.m, o) == os.path.splitext(export_bin.material_ir(m.m, o)["name"])[0],
-              f"same name as the .bin: {mf.base_name(m.m, o)}")
+# the names in a real .bin, with the exporter's option on and off
+dark_bin.register()
+clear()
+bpy.data.objects["Cube"].hide_set(True)
+picks = [("brick", "brick.png"), ("brick copy", "brick.png.001"), ("wood.001", "wood.tga.002"), ("plain", None),
+         ("mat_longer_than_16_a", "a_name_longer_than_16_a.png"), ("mat_longer_than_16_b", "a_name_longer_than_16_b.png"),
+         ("Stone.gif.004", None)]
+mats = [Mat(*x).m for x in picks]
+me = bpy.data.meshes.new("strip")
+me.from_pydata([(x, y, 0) for x in range(len(mats) + 1) for y in (0, 1)], [],
+               [(2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1) for i in range(len(mats))])
+me.uv_layers.new()
+for x in mats:
+    me.materials.append(x)
+me.polygons.foreach_set("material_index", range(len(mats)))
+strip = bpy.data.objects.new("strip", me)
+bpy.context.scene.collection.objects.link(strip)
+bpy.context.view_layer.update()
+for flag in (True, False):
+    path = os.path.join(folder(), "strip.bin")
+    bpy.ops.export_scene.dark_bin(filepath=path, node_texture=flag, sorting="none")
+    with open(path, "rb") as f:
+        written = [x[0].rstrip(b"\0").decode("ascii") for x in binreader.read_bin(f.read())["materials"]]
+    p = made(folder(), export_bin.gather_materials([strip])[0], maps="IMAGES", node_texture=flag)
+    mtls = list(dict.fromkeys(t.base for t in p.textures))  # two materials, one texture: one entry
+    check(mtls == [os.path.splitext(x)[0] for x in written] and not any(t.error for t in p.textures)
+          and {f.name for t in p.textures for f in t.files} == {os.path.splitext(x)[0] + ".mtl" for x in written},
+          f"option {flag}: .bin {written}, .mtl {mtls}")
+check("probably does not count" in " ".join(mf.plan(folder(), [mats[2]], node_texture=False).textures[0].notes),
+      "material name wood.001 as texture name: note")
+bpy.data.objects.remove(strip)
+bpy.data.meshes.remove(me)
+bpy.data.objects["Cube"].hide_set(False)
 check("space" in one(Mat("Space", "my wood.png"), uv_clamp=True).notes[0], "space in the name: note")
 
 # --- quick list, progress, cancel
@@ -277,18 +323,17 @@ lines = mf.write(made(d, [m.m]))
 check("now uses wood_s.png, which we did not make" in lines[-1] and get(d, "wood_s.png") == b"mine",
       f"new .mtl with somebody else's map: warning. {lines[-1]}")
 
-# --- one .mtl per texture name, also over several calls
+# --- a file belongs to the texture, not to a material
 d = folder()
-same = Mat("Twin", "wood.png")
-same.image("Roughness", rough)
-first, second = made(d, [m.m]), made(d, [same.m], uv_clamp=True)  # both planned before either is written
-mf.write(first)
-before = {x: get(d, x) for x in os.listdir(d)}
-lines = mf.write(second)
-check({x: get(d, x) for x in os.listdir(d)} == before and all("written for material Wall" in x for x in lines[:2]),
-      f"a second material with this texture replaces nothing silently: {lines}")
-check([(f.state, f.why) for f in mf.plan(d, [same.m]).textures[0].files] == [("FOREIGN", "written for material Wall")] * 2,
-      "the quick list says so too")
+mf.write(made(d, [m.m]))
+m.m.name = "Renamed"
+p = made(d, [m.m])
+check([(f.state, f.why) for f in p.textures[0].files] == [("OURS", "last written for material Wall")] * 2,
+      "material renamed: still ours, with a line about it")
+lines = mf.write(p)
+check(lines == ["wood_s.png: written (last written for material Wall)", "wood.mtl: written (last written for material Wall)"]
+      and [f.state for f in one(m, d).files] == ["IDENTICAL"] * 2, f"replaced, and the report says so: {lines}")
+m.m.name = "Wall"
 
 # --- failed writes: whole files or none, and the report survives
 d = folder()
@@ -365,7 +410,7 @@ if hasattr(nm, "convention"):  # Blender 5.x
     nm.convention = "DIRECTX"
     check(pixels(files(one(m))["wood_n.png"])[2][0][0] == (200, 156, 230), "a DirectX image is turned for UP")
     nm.convention = "OPENGL"
-check("whole material glow by 1 " in t.notes[-1], "glow map: note about the glow in the .bin")
+check("whole material glow by 1 " in " ".join(t.notes), "glow map: note about the glow in the .bin")
 m.m["bright"] = 1
 check("unlit" in "".join(one(m).notes) and "unlit" not in "".join(t.notes), "bright and a normal map: note")
 del m.m["bright"]

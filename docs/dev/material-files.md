@@ -74,14 +74,22 @@ Other options (`--set NAME=VALUE`; the full list is `OPTIONS` in the module):
 
 ## Names
 
-- The `.mtl` belongs to a texture name. Two materials with the same texture share one file; the second is refused with
-  a message.
-- That also holds over several runs: a file we wrote for another material counts as `FOREIGN`. After renaming a material
-  in Blender its files are asked about once. Two `.blend` files with the same material and texture name are not told
-  apart.
-- The name is the one the `.bin` holds: 16 characters with the extension.
-- Known limit: two long names that are equal in these 16 characters are refused as the same texture. The `.bin` export
-  gives the second one a number instead.
+- The `.mtl` belongs to a texture, not to a material: the game looks for `<texture name>.mtl`.
+- The texture name is the one the `.bin` holds. `node_texture` is the export's option *Use image instead of material
+  name* and must have the same value: on, the Base Color image's name; off, the material's name. The test exports a
+  `.bin` with both values and compares.
+- The texture must be there too, in the same path of the game or a mod. If the output folder has no image with that
+  name, a note says so.
+- Two materials with the same texture share one `.mtl`. If they need the same files, one set is written. If not, the
+  first material makes the file, the second gets an error that names the difference, and the first gets a warning. A
+  material of the `.blend` that is not part of the call gives the same warning.
+- If two `.blend` files use the same texture with different settings, the last one written counts. The list and the
+  report then say "last written for material X". That is information, not a question.
+- A material name such as `wood.001` as texture name: the game ignores extensions (**Document**), so `.001` probably
+  does not count (**Inferred**) and the files are `wood.mtl` and `wood.png`. A note says so.
+- The name in the `.bin` has at most 16 characters, with the extension. Two longer names that are equal then get a
+  number, and so do their `.mtl` files. The numbers depend on the order: plan with the materials of one model, from
+  `export_bin.gather_materials`.
 - A map is refused if its name is the texture of another material (`wood_n`).
 - The path of the maps in the `.mtl` starts at the folder `obj`. Outside an `obj` folder it is `obj/txt16`.
 
@@ -95,7 +103,7 @@ checksum: in the first line of a `.mtl`, in a text chunk of a PNG.
 | `NEW` | not there | writes |
 | `IDENTICAL` | the same bytes | leaves it |
 | `OURS` | we wrote it and nobody changed it | replaces it |
-| `FOREIGN` | edited by hand, from somebody else, written for another material, or the same map with another extension | keeps it. If named in `backup`: renames it to `.bak1`, `.bak2` … and writes the new one |
+| `FOREIGN` | edited by hand, from somebody else, or the same map with another extension | keeps it. If named in `backup`: renames it to `.bak1`, `.bak2` … and writes the new one |
 
 - The decision is per file. A hand-tuned `.mtl` stays while its maps are renewed. If the kept `.mtl` does not name a
   new map, a warning says so. The other way round too: a new `.mtl` that uses a map we did not make.
@@ -126,7 +134,7 @@ p.error                                  # why nothing can be planned (folder, o
 for t in p.textures:
     t.material, t.base, t.error, t.notes # error: why this material gets no files
     for f in t.files:
-        f.name, f.state, f.why, f.old    # why: text for a FOREIGN file; old: the files in its way
+        f.name, f.state, f.why, f.old    # why: about a FOREIGN file, or who had an OURS file written; old: files in its way
 
 for done, total, name in mf.make(p):     # slow: one material per step
     ...                                  # progress. To cancel, stop here and do not call write()
@@ -152,7 +160,9 @@ lines = mf.write(p, backup={"wood.mtl"}) # report lines
   failed bake, a full disk. Lines of `write()` start with `error: ` or `warning: ` if there is a problem.
 - `write()` looks at the folder again. A file edited since `plan()` is kept.
 - To leave out a file that is `OURS`, remove it from `t.files` before `write()`.
-- Use the same `node_texture` value as the export, or the names do not match.
+- Pass the export's `node_texture` value, or the names do not match.
+- A second material with the same needs has no files, no error, and a note. Notes that start with `warning: ` belong in
+  the popup.
 - Test: `tests/blender/test_materials.py`.
 
 ## Maps and our shading
