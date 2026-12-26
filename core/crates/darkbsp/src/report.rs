@@ -120,6 +120,37 @@ fn defects(m: &Mesh, out: &Output, eps: &[f64]) -> [(u64, Vec<u32>); 2] {
     [slivers, tees]
 }
 
+/// Input polygons whose pieces do not add up to them: the area of the pieces, seen along the
+/// face's normal, is not the area of the face. Pieces that overlap give too much (seen
+/// 2026-12-26 on a warped face: a stretch of its outline went into both pieces of a cut).
+/// Allowed: 1e-4 of the area, and the f32 rounding of the cut vertices.
+fn pieces_mismatch(m: &Mesh, out: &Output, planes: &[[f32; 4]]) -> Vec<u32> {
+    let pos = |v: u32| if (v as usize) < m.vertices.len() { m.vertices[v as usize] } else { out.new_vertices[v as usize - m.vertices.len()] }.map(|x| x as f64);
+    // (area along n, perimeter)
+    let measure = |verts: &[u32], n: &[f32; 4]| {
+        let (mut area, mut around) = (0.0, 0.0);
+        for (i, &v) in verts.iter().enumerate() {
+            let (p, q) = (pos(v), pos(verts[(i + 1) % verts.len()]));
+            let c = [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+            area += 0.5 * (0..3).map(|k| n[k] as f64 * c[k]).sum::<f64>();
+            around += (0..3).map(|k| (q[k] - p[k]).powi(2)).sum::<f64>().sqrt();
+        }
+        (area, around)
+    };
+    let big = m.vertices.iter().flatten().fold(0.0f64, |b, &x| b.max(x.abs() as f64));
+    let mut sum = vec![0.0; planes.len()];
+    for (q, &s) in out.poly_source.iter().enumerate() {
+        sum[s as usize] += measure(&out.loop_vertex[out.poly_loop_start[q] as usize..out.poly_loop_start[q + 1] as usize], &planes[s as usize]).0;
+    }
+    (0..planes.len())
+        .filter(|&p| {
+            let (own, around) = measure(&m.loop_vertex[m.poly_loop_start[p] as usize..m.poly_loop_start[p + 1] as usize], &planes[p]);
+            (sum[p] - own).abs() > 1e-4 * own.abs() + 1e-6 * around * big
+        })
+        .map(|p| p as u32)
+        .collect()
+}
+
 /// One complete build with one strategy.
 struct Built {
     geo: Geo,
@@ -294,6 +325,10 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     let n_type = |t: u8| out.node_type.iter().filter(|&&x| x == t).count() as u64;
     let forks = (0..out.node_type.len()).filter(|&i| out.node_type[i] == 1 && out.node_plane[i] == [0.0; 4]).count() as u64;
 
+    let mismatch = pieces_mismatch(m, &out, &val.planes);
+    if !mismatch.is_empty() {
+        errors.push(entry("PIECES_MISMATCH", &mismatch, format!("the pieces of {} face(s) do not add up to the face: they overlap or leave a gap (a bug in the core)", mismatch.len())));
+    }
     if !e.too_many_corners.is_empty() {
         errors.push(entry("TOO_MANY_CORNERS", &e.too_many_corners, "a fragment has more than 255 corners".into()));
     }

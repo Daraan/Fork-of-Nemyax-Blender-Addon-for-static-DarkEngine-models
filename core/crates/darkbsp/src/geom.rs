@@ -232,7 +232,8 @@ impl Geo {
         )
     }
 
-    /// Corner counts a cut would produce. None: not a straddler, or not cuttable.
+    /// Corner counts a cut would produce. None: not a straddler, or not cuttable. For a warped
+    /// face it can count a few corners too many (`cut` shares only one band vertex per side).
     pub fn cut_plan(signs: &[i8]) -> Option<CutPlan> {
         if !signs.contains(&1) || !signs.contains(&-1) {
             return None;
@@ -288,11 +289,33 @@ impl Geo {
         if !signs.contains(&1) || !signs.contains(&-1) {
             return None;
         }
-        let Some(member) = Geo::membership(&signs) else {
+        let Some(mut member) = Geo::membership(&signs) else {
             self.uncuttable += 1;
             return None;
         };
         let n = signs.len();
+        // The two pieces share one chord: one vertex or cut point between the arcs on each
+        // side. Of several vertices in the band there, only the one nearest the plane joins
+        // both pieces; the others go with the arc next to them. For a flat face they would lie
+        // on one line. For a warped face (core.md 8.1) they do not, and pieces that both took
+        // all of them overlapped.
+        let pl = self.planes[plane_src as usize];
+        let off: Vec<f64> = poly.verts.iter().map(|&v| dist(&pl, &self.pos[v as usize]).abs()).collect();
+        for i in 0..n {
+            let at = |k: usize| (i + k) % n;
+            if member[i] != FRONT | BACK || member[at(n - 1)] == FRONT | BACK {
+                continue;
+            }
+            let len = (1..n).find(|&k| member[at(k)] != FRONT | BACK).unwrap();
+            if len < 2 {
+                continue;
+            }
+            let nearest = (0..len).min_by(|&a, &b| off[at(a)].total_cmp(&off[at(b)])).unwrap();
+            let (before, after) = (member[at(n - 1)], member[at(len)]);
+            for k in (0..len).filter(|&k| k != nearest) {
+                member[at(k)] = if k < nearest { before } else { after };
+            }
+        }
         let mut parts = [Poly { verts: vec![], corners: vec![], src: poly.src }, Poly { verts: vec![], corners: vec![], src: poly.src }];
         for i in 0..n {
             for (part, bit) in parts.iter_mut().zip([FRONT, BACK]) {
@@ -593,6 +616,34 @@ mod tests {
         assert_eq!(g.classify(0, &g.polys[1].clone(), 1e-6), FRONT);
         g.pos[4][2] = -0.005;
         assert_eq!(g.classify(0, &g.polys[1].clone(), 1e-6), FRONT | BACK);
+    }
+
+    #[test]
+    fn the_pieces_of_a_cut_warped_face_do_not_overlap() {
+        // Polygon 1 stands in y = 0 and crosses z = 0. Two of its corners, C and D, are 0.003
+        // under and over that plane: inside the band of its warp (0.004), not on the plane.
+        // Both pieces got both of them and overlapped by the triangle C, D, cut point.
+        let mut g = geo(&[[0.0, 0.0, -1.0], [2.0, 0.0, -1.0], [2.2, 0.0, -0.003], [2.2, 0.0, 0.003], [2.0, 0.0, 1.0], [0.0, 0.0, 1.0]]);
+        g.dev[1] = 0.004;
+        let area = |g: &Geo, id: PolyId| {
+            let v: Vec<V3> = g.polys[id as usize].verts.iter().map(|&v| g.pos[v as usize]).collect();
+            (0..v.len()).map(|i| (v[i][2] * v[(i + 1) % v.len()][0] - v[i][0] * v[(i + 1) % v.len()][2]) / 2.0).sum::<f64>()
+        };
+        let whole = area(&g, 1);
+        let (f, b) = g.cut(0, 1, 1e-6, 0).unwrap();
+        assert!((area(&g, f) + area(&g, b) - whole).abs() < 1e-9, "{} + {} != {whole}", area(&g, f), area(&g, b));
+        // exactly one of the two joins both pieces
+        let shared = g.polys[f as usize].verts.iter().filter(|v| g.polys[b as usize].verts.contains(v)).count();
+        assert_eq!(shared, 2, "one band corner and the cut point");
+        // The second way to the same overlap (face 11 of the warped rock): an edge E-A of the
+        // face lies in the plane, and on the other side one corner C is in the band. The
+        // pieces are C, D, E and E, A, B, C; before, both held E, A and C.
+        let mut g = geo(&[[0.0, 0.0, 0.0], [1.0, 0.0, -1.0], [2.0, 0.0, 0.002], [1.0, 0.0, 1.0], [0.5, 0.0, 0.0]]);
+        g.dev[1] = 0.004;
+        let whole = area(&g, 1);
+        let (f, b) = g.cut(0, 1, 1e-6, 0).unwrap();
+        assert!((area(&g, f) + area(&g, b) - whole).abs() < 1e-9, "{} + {} != {whole}", area(&g, f), area(&g, b));
+        assert_eq!((g.polys[f as usize].verts.len(), g.polys[b as usize].verts.len()), (3, 4));
     }
 
     #[test]
