@@ -378,7 +378,9 @@ What an import does (`import_bin.do_import`):
 - A material of the scene is reused only if its values are the same as in the file, and in its `.mtl` if there is one.
   Otherwise a new one is made.
 - Textures are searched in `txt` and `txt16` beside the file, with any extension. Blender cannot read GIF and PCX
-  files, so these give a placeholder if there is no other file.
+  files itself. GIFs are read by `gifread.py` (our own, from the GIF89a specification: the vendored
+  `modules/gif2png` has no licence file or header and needs `pkg_resources`, so none of it is used). PCX stays
+  unreadable: a placeholder, if there is no other file. Test: `tests/wrapper/test_gifread.py`.
 - Faces with a colour instead of a texture keep the colour. An export writes them as textured faces.
 - Vhots are named `vhot<ID>`.
 - An object `bbox` appears only if the box in the file is not simply the box of the mesh.

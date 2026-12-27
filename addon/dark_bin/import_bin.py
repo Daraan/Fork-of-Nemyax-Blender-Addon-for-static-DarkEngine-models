@@ -15,7 +15,7 @@ import bmesh
 import bpy
 import mathutils as mu
 
-from . import bin_to_ir, binreader, export_bin, material_import, unsplit
+from . import bin_to_ir, binreader, export_bin, gifread, material_import, unsplit
 
 FLAT_ANGLE = 0.01  # radians, "Merge flat faces"
 UV_EPS = 1e-3
@@ -94,13 +94,14 @@ def _placeholder(name, kind, lines):
 
 def find_texture(dir_path, img_name):
     """The file in a txt / txt16 folder beside the model with this base name, any extension.
-    One that Blender cannot read (GIF, PCX) only if there is nothing else."""
+    A GIF (we read it ourselves) only without a picture that Blender reads, a PCX only if there is nothing else."""
     base = os.path.splitext(img_name)[0].lower()
     found = []
     for folder in reversed(material_import.folders(dir_path)):  # txt first
         found += [f for f in glob.glob(os.path.join(glob.escape(folder), "*.???"))
                   if os.path.splitext(os.path.basename(f))[0].lower() == base and not f.lower().endswith(".mtl")]
-    return min(found, key=lambda f: os.path.splitext(f)[1].lower() not in bpy.path.extensions_image, default=None)
+    return min(found, default=None, key=lambda f: (os.path.splitext(f)[1].lower() not in bpy.path.extensions_image,
+                                                 not f.lower().endswith(".gif")))
 
 
 def load_img(file_path, img_name, options, lines):
@@ -116,22 +117,27 @@ def load_img(file_path, img_name, options, lines):
             pass
         return img
     path = find_texture(os.path.dirname(file_path), img_name)
-    if path is None or path.lower().endswith(".gif"):
-        lines.append(f"Texture {img_name}: " + ("no file in txt or txt16" if path is None else
-                                                "Blender cannot read GIF files") + ", placeholder used")
-        return _placeholder(img_name, 'UV_GRID' if path is None else 'BLANK', lines)
+    if path is None:
+        lines.append(f"Texture {img_name}: no file in txt or txt16, placeholder used")
+        return _placeholder(img_name, 'UV_GRID', lines)
     for img in bpy.data.images:
         if export_bin.IMPORTED not in img and img_name in (img.name, export_bin.texture_name(img.name)) and bpy.path.abspath(img.filepath) == path:
             return img
+    why = ""
     try:
-        img = bpy.data.images.load(path)
-        if not img.size[0]:  # no error for a file that is no picture
-            bpy.data.images.remove(img)
-            img = None
-    except RuntimeError:
+        if path.lower().endswith(".gif"):
+            img = material_import.gif_image(path)
+        else:
+            img = bpy.data.images.load(path)
+            if not img.size[0]:  # no error for a file that is no picture
+                bpy.data.images.remove(img)
+                img = None
+    except gifread.Broken as e:
+        img, why = None, f" (broken GIF: {e})"
+    except (OSError, RuntimeError):
         img = None
     if img is None:
-        lines.append(f"Texture {img_name}: Blender cannot read {path}, placeholder used")
+        lines.append(f"Texture {img_name}: Blender cannot read {path}{why}, placeholder used")
         return _placeholder(img_name, 'BLANK', lines)
     old = bpy.data.images.get(img_name)
     if old and old.source == 'GENERATED' and not old.is_dirty:  # placeholder of an earlier import

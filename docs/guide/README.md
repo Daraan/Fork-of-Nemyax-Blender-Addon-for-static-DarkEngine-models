@@ -63,7 +63,8 @@ You need Blender 4.5 or newer. The BSP core in the zip is for Windows.
 3. *Import BIN*.
 
 Put the textures into a folder `txt16` or `txt` beside the `.bin`. The importer looks for the same name with any
-extension, so `wood.png` is used for `wood.gif`. Blender cannot read GIF and PCX files. Convert those to PNG.
+extension, so `wood.png` is used for `wood.gif`. GIF files are read too (the first picture of an animated one);
+they are packed into the .blend. Blender cannot read PCX files: convert those to PNG.
 
 ![Import options](media/import_dialog.png)
 
@@ -289,7 +290,7 @@ Each folder has the Blender file, the exported `.bin` and its textures.
 
 | Problem | What helps |
 |---|---|
-| A test grid instead of the texture | The texture is not in `txt16` or `txt`, or it is a GIF or PCX. Add a PNG and import again |
+| A test grid instead of the texture | The texture is not in `txt16` or `txt`, or it is a PCX or a damaged GIF. Add a PNG and import again |
 | "Faces of ... have no material" | Give those objects a material |
 | "... faces are not flat" or "... not convex" | Turn on *Repair bad faces* (Expert options) |
 | "Model too big" | Use fewer faces, or split the model |

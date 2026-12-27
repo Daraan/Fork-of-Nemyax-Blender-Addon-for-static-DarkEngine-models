@@ -276,6 +276,43 @@ def test_textures():
     check(import_bin.LAST["result"] == ("WARNING", "Imported wood.bin: 1 face. 1 texture Blender cannot read"
                                          " (wood.gif): a placeholder is shown. Save a PNG copy beside it and"
                                          " import again."), f"only a GIF: said so {import_bin.LAST['result']}")
+    # a good GIF, 2 x 1: red, then the transparent colour
+    with open(os.path.join(folder, "txt16", "wood.gif"), "wb") as f:
+        f.write(bytes.fromhex("474946383961 0200 0100 80 00 00 ff0000 00ff00 21f904 01 0000 01 00"
+                              "2c 0000 0000 0200 0100 00 02 02 44 0a 00 3b"))
+    load(path)
+    img = bpy.data.images["wood.gif"]
+    px = [round(v, 2) for v in img.pixels]
+    check(tuple(img.size) == (2, 1) and img.packed_file is not None and not img.is_dirty
+          and px[:4] == [1, 0, 0, 1] and px[7] == 0, f"only a GIF: read {tuple(img.size)} {px}")
+    check(import_bin.LAST["result"] == ("INFO", "Imported wood.bin: 1 face."), f"GIF: {import_bin.LAST['result']}")
+    load(path, clear=False)
+    check(len([i for i in bpy.data.images if "wood" in i.name]) == 1, "GIF imported again: image is reused")
+    blend = os.path.join(TMP, "gif.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=blend)
+    bpy.ops.wm.open_mainfile(filepath=blend)
+    img = bpy.data.images["wood.gif"]
+    check([round(v, 2) for v in img.pixels] == px and bpy.path.abspath(img.filepath).endswith("wood.gif"),
+          f"GIF after save and reopen: pixels and path kept {img.filepath}")
+    check(bin_to_ir.text(export("wood4")["materials"][0][0]) == "wood.gif", "and an export writes wood.gif")
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    with open(os.path.join(folder, "txt16", "wood_n.gif"), "wb") as f:  # a map as GIF
+        with open(os.path.join(folder, "txt16", "wood.gif"), "rb") as g:
+            f.write(g.read())
+    with open(os.path.join(folder, "txt16", "wood.mtl"), "w") as f:
+        f.write("shader normal 1\nshader map normal obj/txt16/wood_n\n")
+    load(path)
+    img = bpy.data.images.get("wood_n.gif")
+    check(img is not None and img.colorspace_settings.name == "Non-Color" and img.packed_file is not None
+          and bpy.data.images["wood.gif"] != img, f"GIF normal map loaded {import_bin.LAST['lines']}")
+    load(path, clear=False)
+    check(len([i for i in bpy.data.images if i.name.startswith("wood_n")]) == 1, "GIF map imported again: reused")
+    os.remove(os.path.join(folder, "txt16", "wood.mtl"))
+    os.remove(os.path.join(folder, "txt16", "wood_n.gif"))
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    with open(os.path.join(folder, "txt16", "wood.gif"), "wb") as f:
+        f.write(b"GIF89a")
+    load(path)
     img = bpy.data.images.new("x", 4, 4)
     img.filepath_raw, img.file_format = os.path.join(folder, "txt16", "wood.png"), 'PNG'
     img.save()

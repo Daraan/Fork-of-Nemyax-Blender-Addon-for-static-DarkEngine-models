@@ -14,7 +14,9 @@ import struct
 from dataclasses import dataclass, field
 
 import bpy
+import numpy as np
 
+from . import gifread
 from . import material_files as mf
 
 MAX_BYTES, MAX_LINES, MAX_INCLUDES, MAX_DEPTH = 256 * 1024, 5000, 32, 4
@@ -246,6 +248,23 @@ def report(lines, mtl, text):
         lines.append(line)
 
 
+def gif_image(path, space="sRGB"):
+    """An image of a GIF file, which Blender cannot read itself: the pixels are packed into the .blend, the
+    path stays the GIF's. Raises gifread.Broken and OSError."""
+    width, height, rgba = gifread.load(path)
+    here = os.path.normcase(os.path.realpath(path))
+    img = next((i for i in bpy.data.images if i.packed_file and not i.is_dirty and not i.library and i.filepath
+                and i.colorspace_settings.name == space and tuple(i.size) == (width, height)
+                and mf.file_of(i) == here), None)
+    if img is None:
+        img = bpy.data.images.new(os.path.basename(path), width, height, alpha=True)
+        img.colorspace_settings.name = space
+    img.pixels.foreach_set(np.frombuffer(rgba, np.uint8).astype(np.float32) / 255)
+    img.pack()
+    img.filepath_raw = path
+    return img
+
+
 def load_map(mtl, kind, lines):
     """The image of a map, None with a line in the report."""
     path = mtl.maps[kind].replace("\\", "/")
@@ -266,14 +285,16 @@ def load_map(mtl, kind, lines):
                 and i.alpha_mode == 'CHANNEL_PACKED' and not i.is_dirty and not i.packed_file and not i.library
                 and mf.file_of(i) == here), None)
     try:
-        if max(side_lengths(file)) > mf.MAX_SIZE:
+        if file.lower().endswith(".gif"):
+            img = gif_image(file, "Non-Color")  # it checks the size itself
+        elif max(side_lengths(file)) > mf.MAX_SIZE:
             report(lines, mtl, f"{kind} map {os.path.basename(file)} is larger than {mf.MAX_SIZE} pixels. Not loaded")
             return None
         if img:
             img.reload()  # the file may be another one than at the last import
         else:
             img = bpy.data.images.load(file)
-    except (OSError, struct.error, RuntimeError):
+    except (OSError, struct.error, RuntimeError, gifread.Broken):
         img = None
     if img:
         img.colorspace_settings.name = "Non-Color"
