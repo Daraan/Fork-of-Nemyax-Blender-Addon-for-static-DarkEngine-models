@@ -598,3 +598,7 @@ this).
   DromEd checks / in-game pictures. Open: scope of the overwrite question; the go-ahead to publish.
 - 2026-12-26, user: docs site published by hand (mkdocs gh-deploy from 7d788b4, gh-pages b81f7b3). main not pushed; 5 links into
   source files on the site give 404 until it is.
+- 2026-12-27, user: UI/UX checks stay open, the user does them (report note:c6b679c9, session:1d959d84 kept).
+  Done sessions archived (media, .mtl import, M, two TTLG) and their worktrees removed. Kept: H (session:70fd15ae,
+  research/viewer), D (session:986a2000, addon/wrapper; compacted, for follow-up wrapper work), docs hosting
+  (waits for the user's style choice), poc/background-export (13 uncommitted files, user's trial).
