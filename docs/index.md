@@ -7,6 +7,7 @@ It builds on nemyax's *Dark Engine model importer-exporter*.
 
 - [User guide](guide/README.md): install, import, export, examples and videos
 - [Material files](guide/materials.md): normal, glow and specular maps for NewDark
+- [Viewer2](guide/viewer2.md): our model viewer; see sorting mistakes, parts and joints of a `.bin`
 - [Developer guide](dev/README.md): how the add-on and the BSP core work
 - [Design notes](design/core.md) and [format research](research/format.md): background
 

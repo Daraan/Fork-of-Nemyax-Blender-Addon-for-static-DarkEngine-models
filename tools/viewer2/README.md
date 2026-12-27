@@ -9,6 +9,13 @@ buffer, so sorting mistakes show. It is not NewDark: check the model in DromEd t
 - Or run `viewer2 MODEL.bin [MORE.bin ...]`. Several models open as tabs.
 - Or start `viewer2.exe` and drop files on the window.
 
+`F5` reads the files again after a new export.
+
+## Parts and joints
+
+Open **PARTS** to see which part has which number and joint id. Hover a row or its `joint N` to highlight it.
+`m` steps to "Colour per joint": parts that share a joint id share a colour.
+
 ## Textures
 
 They are searched in `txt16`, then `txt`, then the model's own folder. A dialog asks for a missing one.

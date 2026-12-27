@@ -12,6 +12,8 @@ Contents: [Getting started](#getting-started) · [Install](#install) · [Import]
 [Texture names](#texture-names) · [Moving parts](#moving-parts) · [Vhots](#vhots) · [Examples](#examples) ·
 [If something is wrong](#if-something-is-wrong)
 
+To look at an exported `.bin` without DromEd, there is a separate program: [Viewer2](viewer2.md).
+
 ## Getting started
 
 New here? These steps take you once through everything with the example vase. The video above shows the same.
