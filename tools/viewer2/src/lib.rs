@@ -91,6 +91,8 @@ pub struct Model {
     pub pgon_bytes: usize,
     pub node_bytes: usize,
     pub over_limit: bool,
+    /// the file is shorter than its header says: parts of the model are missing
+    pub cut: bool,
     pub warnings: Vec<String>,
 }
 
@@ -160,6 +162,14 @@ impl Model {
         let v4 = version >= 4 && off[0].min(data.len()) >= 122;
         let (mat_flags, amat_off, amat_size) =
             if v4 { (b.u32(110)?, b.u32(114)? as usize, b.u32(118)? as usize) } else { (0, 0, 0) };
+        let need = off.iter().copied().chain([amat_off, mod_size]).max().unwrap_or(0);
+        if need > data.len() {
+            m.cut = true;
+            m.warnings.push(format!(
+                "FILE CUT OFF: it has {} bytes but its header points up to byte {need}. Chunks lie outside the file, parts of the model are missing.",
+                data.len()
+            ));
+        }
         // a section ends where the next one (by offset) starts
         let mut starts = off.clone();
         if amat_off > 0 {
@@ -548,6 +558,7 @@ mod tests {
                 drawn.sort();
                 assert_eq!(drawn, (0..m.polys.len()).collect::<Vec<_>>(), "{path:?} draw order");
             }
+            assert!(!m.cut, "{path:?} taken for cut off");
             if m.over_limit {
                 println!("{path:?}: {}", m.warnings[0]);
             }
@@ -700,6 +711,16 @@ mod tests {
         nodes.extend([7u8, 0, 0, 0, 9, 0, 0, 0]); // lost, polygon 0, lost | polygon 0
         let m = Model::read(&tiny(&nodes)).unwrap();
         assert_eq!((m.nodes[1].polys.as_slice(), m.nodes[1].before), (&[0usize, 0][..], 1));
+    }
+
+    #[test]
+    fn a_cut_off_file_says_so() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide/examples/chest/chest.bin");
+        let data = std::fs::read(path).unwrap();
+        for len in [1000, 3000, 5000, data.len() - 1] {
+            let m = Model::read(&data[..len]).unwrap();
+            assert!(m.cut && m.warnings[0].starts_with("FILE CUT OFF"), "{len}: {:?}", m.warnings);
+        }
     }
 
     #[test]
