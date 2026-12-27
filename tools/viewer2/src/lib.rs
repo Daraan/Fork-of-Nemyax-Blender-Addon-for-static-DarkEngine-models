@@ -435,8 +435,7 @@ impl Walk<'_> {
     fn node(&mut self, at: Option<usize>, sub: usize) {
         let Some(i) = at.filter(|&i| i < self.m.nodes.len() && self.budget > 0) else { return };
         self.budget -= 1;
-        let m = self.m;
-        let n = &m.nodes[i];
+        let n = &self.m.nodes[i];
         match n.kind {
             // the sub-object's own tree is the next node
             SUBOBJ if n.sub < self.eye.len() => self.node(Some(i + 1), n.sub),
@@ -446,11 +445,11 @@ impl Walk<'_> {
                 if n.kind == CALL {
                     self.node(n.a, sub);
                 } else {
-                    // a split whose behind child is a sub-object is a fork: it carries no order
-                    let fork = n.a.is_some_and(|a| m.nodes[a].kind == SUBOBJ);
+                    // also for the "dummy" splits that only reach child parts: they store normal number 0
+                    // and d = 0, and View.exe orders the children by that plane like by any other
                     let e = self.eye[sub];
                     let front = n.plane[0] * e.x + n.plane[1] * e.y + n.plane[2] * e.z + n.plane[3] >= 0.0;
-                    let (far, near) = if fork || front { (n.a, n.b) } else { (n.b, n.a) };
+                    let (far, near) = if front { (n.a, n.b) } else { (n.b, n.a) };
                     self.node(far, sub);
                     self.node(near, sub);
                 }
