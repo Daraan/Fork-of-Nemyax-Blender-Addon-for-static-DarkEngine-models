@@ -17,7 +17,8 @@ View:
   --heading DEG  --pitch DEG  --bank DEG   turn the model (start: heading 67.5)
   --zoom F                                 1 = 90 degrees wide
   --move X,Y,Z                             move the model, in model radii (x away, y left, z up)
-  --mode textured|solid|sub|material|wire  what the polygons show
+  --mode textured|solid|sub|material|wire|joint  what the polygons show
+  --highlight part=N|joint=N               outline sub-object N, or all that move with joint N, dim the rest
   --info 0..4                              overlay: 1 parts and joints, 2 vhots, 3 normals, 4 bounds
   --joints off|file|fixed                  swing the joints
   --joint-pos T                            hold the joints at T (0..1) of their range in the file
@@ -60,7 +61,7 @@ const KEYS: &str = "\
 arrows, i k j l   turn (or drag the mouse)     u o   bank
 w s  a d  q e     move closer, sideways, up     z Z + -  zoom (or the wheel)
 c                 reset the view               f1    this list
-m                 textured / solid by polygon / by part / by material / wireframe
+m                 textured / solid by polygon / by part / by material / wireframe / by joint
 ` or r            reverse the painting order   0     depth buffer on / off
 g                 paint back faces too         space blend translucent materials
 x                 joints: off / range in the file / fixed range     X  hold them
@@ -71,11 +72,12 @@ n  f2  f3         NewDark material files (.mtl): maps on / off, next channel, gr
 t                 texture list: click a row to choose a file, right click for the automatic one
 h or tab          next model                   ctrl+o  open     ctrl+w  close
 f4                panel: minimal / normal / detail
+f5                read the shown model, its textures and .mtl files from disk again
 f6                edit mode (rename textures, .mtl numbers)  ctrl+s  save
 p                 screenshot beside the model  esc   quit
 Drop .bin files on the window to open them.";
 
-const MODES: [&str; 5] = ["textured", "solid", "sub", "material", "wire"];
+const MODES: [&str; 6] = ["textured", "solid", "sub", "material", "wire", "joint"];
 const INFO: [&str; 5] = ["", "parts and joints", "vhots", "corner normals", "bounds"];
 const JOINTS: [&str; 3] = ["off", "file", "fixed"];
 const CHANNELS: [&str; 6] = ["final", "normal", "specular", "gloss", "glow", "height"];
@@ -267,6 +269,47 @@ struct Hwtl {
     white: Texture2D,
 }
 
+/// What is highlighted: one sub-object, or every part that moves with a joint id.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Pick {
+    Part(usize),
+    Joint(i32),
+}
+
+impl Pick {
+    fn parse(s: &str) -> Option<Pick> {
+        match s.split_once('=')? {
+            ("part", n) => n.parse().ok().map(Pick::Part),
+            ("joint", n) => n.parse().ok().map(Pick::Joint),
+            _ => None,
+        }
+    }
+
+    /// Whether sub-object `s` belongs to it. A fixed part has no joint.
+    fn holds(self, s: usize, sub: Option<&SubObject>) -> bool {
+        match self {
+            Pick::Part(p) => p == s,
+            Pick::Joint(j) => sub.is_some_and(|sub| sub.kind != 0 && sub.joint == j),
+        }
+    }
+
+    fn text(self) -> String {
+        match self {
+            Pick::Part(p) => format!("part {p}"),
+            Pick::Joint(j) => format!("joint {j}"),
+        }
+    }
+}
+
+/// The colour of a part in the mode: by joint id (fixed parts grey), else by part.
+fn part_colour(model: &Model, s: usize, mode: usize) -> Color {
+    match model.subs.get(s) {
+        _ if mode != 5 => hue(s),
+        Some(sub) if sub.kind != 0 => hue(sub.joint as usize),
+        _ => GRAY,
+    }
+}
+
 struct Tab {
     path: PathBuf,
     model: Model,
@@ -279,6 +322,7 @@ struct Tab {
     radius: f32,
     /// what the view turns around: the middle of the bounding box if that is not the origin
     pivot: Vec3,
+    pick: Option<Pick>, // highlighted until clicked again
 }
 
 struct View {
@@ -334,6 +378,7 @@ struct Job {
     tilt: f32,
     tumble: f32,
     fps: f32,
+    pick: Option<Pick>,
 }
 
 fn stem(name: &str) -> String {
@@ -470,7 +515,7 @@ impl Tab {
         let pivot = if middle.is_finite() && middle.length() > 0.01 * radius { middle } else { Vec3::ZERO };
         let mut tab = Tab {
             path: path.to_path_buf(), model, disk: data.clone(), data, slots, shading: Vec::new(),
-            over: vec![Default::default(); n], expanded: vec![false; n], radius, pivot,
+            over: vec![Default::default(); n], expanded: vec![false; n], radius, pivot, pick: None,
         };
         if job.hwtl {
             tab.load_shading();
@@ -591,6 +636,25 @@ impl Tab {
         Ok(())
     }
 
+    /// The files again from disk; what was chosen by hand for this session stays.
+    fn reload(&self, job: &Job) -> Result<Tab, String> {
+        let mut tab = Tab::open(&self.path, &Job { dialog: false, textures: job.textures.clone(), hwtl: job.hwtl, ..Default::default() })?;
+        tab.pick = self.pick;
+        for i in 0..tab.slots.len() {
+            let name = &tab.model.materials[i].name;
+            let Some(j) = self.model.materials.iter().position(|m| m.name == *name) else { continue };
+            (tab.over[i], tab.expanded[i]) = (self.over[j].clone(), self.expanded[j]);
+            let old = &self.slots[j];
+            // a choice by hand, or one from the question at start
+            if old.replaced || (tab.slots[i].file.is_none() && old.file.is_some()) {
+                tab.slots[i] = Slot::load(old.file.clone());
+                tab.slots[i].replaced = old.replaced;
+            }
+            tab.load_slot(i);
+        }
+        Ok(tab)
+    }
+
     fn dirty(&self) -> bool {
         self.data != self.disk || self.shading.iter().flatten().any(|s| s.dirty)
     }
@@ -701,7 +765,7 @@ fn part_kind(s: &SubObject) -> String {
 }
 
 /// Paints the model and returns labels for the overlay as (screen x, screen y, text, colour).
-fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, area: (f32, f32)) -> Vec<(f32, f32, String, Color)> {
+fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, area: (f32, f32), pick: Option<Pick>) -> Vec<(f32, f32, String, Color)> {
     let (m, r) = (&tab.model, tab.radius);
     let eye = vec3(-1.5 * r, 0.0, 0.0);
     let aspect = area.0 / area.1;
@@ -767,6 +831,7 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, 
         gl_use_default_material();
     };
     let mut normals = Vec::new();
+    let mut outline = Vec::new(); // edges of the highlighted parts, drawn over everything
     for &(p, s) in &order {
         let (poly, x) = (&m.polys[p], &world[s]);
         let n = poly.verts.len();
@@ -779,6 +844,7 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, 
             1 | 4 => Some(hue(poly.offset)),
             2 => Some(hue(s)),
             3 => Some(hue(poly.data as usize)),
+            5 => Some(part_colour(m, s, view.mode)),
             _ => None,
         };
         // which texture this polygon needs; None = plain colour
@@ -801,6 +867,13 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, 
             (None, None) if !textured => GRAY,
             _ => WHITE,
         };
+        let marked = pick.map(|p| p.holds(s, m.subs.get(s)));
+        let base = if marked == Some(false) { Color::new(base.r * 0.3, base.g * 0.3, base.b * 0.3, base.a) } else { base };
+        if marked == Some(true) {
+            for c in 0..n {
+                outline.push((x.transform_point3(m.verts[poly.verts[c]]), x.transform_point3(m.verts[poly.verts[(c + 1) % n]])));
+            }
+        }
         let alpha = match material {
             Some(mt) if flat.is_none() && view.blend && mt.trans > 0.0 && mt.trans < 1.0 => mt.trans,
             _ => 1.0,
@@ -856,6 +929,7 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, 
             labels.push((x, y, text, colour));
         }
     };
+    outline.iter().for_each(|&(a, b)| draw_line_3d(a, b, YELLOW));
     match view.info {
         1 => {
             for (s, sub) in m.subs.iter().enumerate() {
@@ -865,7 +939,7 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, 
                 draw_line_3d(o - x.transform_vector3(Vec3::X) * if sub.kind == 0 { 0.0 } else { len }, o + x.transform_vector3(Vec3::X) * len, RED);
                 draw_line_3d(o, o + x.transform_vector3(Vec3::Y) * 0.1 * r, GREEN);
                 draw_line_3d(o, o + x.transform_vector3(Vec3::Z) * 0.1 * r, BLUE);
-                label(o, format!("{s} {} ({})", sub.name, part_kind(sub)), hue(s));
+                label(o, format!("{s} {} ({})", sub.name, part_kind(sub)), part_colour(m, s, view.mode));
             }
         }
         2 => {
@@ -955,7 +1029,7 @@ struct Ui {
     mouse: Vec2,
     left: bool,
     right: bool,
-    hint: Option<&'static str>,
+    hint: Option<String>,
     keys: Vec<KeyCode>,
     x: f32,
     w: f32,
@@ -965,6 +1039,8 @@ struct Ui {
     shift: bool,
     rows: Vec<(usize, Rect)>, // where the texture rows are, for dropped files
     in_field: bool,           // the click was in the rename field
+    hovered: Option<Pick>,    // the mouse is on a row of PARTS
+    clicked: Option<Pick>,
 }
 
 /// What a click in the texture section asks for; `true` = back to the automatic one.
@@ -1005,6 +1081,19 @@ enum Modal {
     Quit,
     /// the automatic .mtl again for this material
     Auto(usize),
+    /// F5 with unsaved changes
+    Reload,
+}
+
+/// F5. Returns the message to show; a file that cannot be read leaves the tab as it is.
+fn reload(tab: &mut Tab, job: &Job) -> (String, Option<f64>) {
+    match tab.reload(job) {
+        Ok(new) => {
+            *tab = new;
+            (format!("Reloaded {}", tab.name()), Some(get_time() + 3.0))
+        }
+        Err(e) => (format!("Not reloaded: {e}"), None),
+    }
 }
 
 fn close_tab(tabs: &mut Vec<Tab>, active: &mut usize, modal: &mut Option<Modal>, i: usize) {
@@ -1028,7 +1117,7 @@ impl Ui {
         draw_rectangle(x, y, w, 20.0, fill);
         if hover && hint.is_some() {
             draw_rectangle(x, y, w, 20.0, Color::new(1.0, 1.0, 1.0, 0.12));
-            self.hint = hint;
+            self.hint = hint.map(Into::into);
         }
         label(s, x + 7.0, y + 15.0, 15.0, WHITE);
         (hover && self.left, w)
@@ -1044,11 +1133,11 @@ impl Ui {
     }
 
     /// A highlighted row if the mouse is on it. Returns whether it is.
-    fn hover(&mut self, h: f32, hint: &'static str) -> bool {
+    fn hover(&mut self, h: f32, hint: &str) -> bool {
         let hover = self.hot(self.x, self.w, h);
         if hover {
             draw_rectangle(self.x, self.y, self.w, h, Color::new(1.0, 1.0, 1.0, 0.09));
-            self.hint = Some(hint);
+            self.hint = Some(hint.into());
         }
         hover
     }
@@ -1070,7 +1159,7 @@ impl Ui {
         draw_rectangle(self.x, self.y, self.w, 22.0, if hover { CHIP_ON } else { BAR_BG });
         label(&format!("{} {title}", if open { "v" } else { ">" }), self.x + 8.0, self.y + 16.0, 15.0, ACCENT);
         if hover {
-            self.hint = Some("Click to open or close this section.");
+            self.hint = Some("Click to open or close this section.".into());
         }
         self.y += 26.0;
         hover && self.left
@@ -1101,7 +1190,7 @@ impl Ui {
         draw_rectangle(x, self.y, group, 20.0, CHIP);
         if hover {
             draw_rectangle(if back { x } else { x + 22.0 }, self.y, if back { 22.0 } else { group - 22.0 }, 20.0, CHIP_ON);
-            self.hint = Some(hint);
+            self.hint = Some(hint.into());
         }
         label("<", x + 7.0, self.y + 15.0, 15.0, INK);
         label(value, x + 22.0, self.y + 15.0, 15.0, ACCENT);
@@ -1159,6 +1248,45 @@ fn part_motion(view: &View, radius: f32, s: &SubObject) -> String {
     }
 }
 
+/// A row of PARTS: index, name, joint id and motion. The row picks the part, `joint N` all parts with that id.
+fn part_row(ui: &mut Ui, tab: &Tab, view: &View, s: usize) {
+    let sub = &tab.model.subs[s];
+    // bounded: a broken file may name a parent in a circle
+    let depth = std::iter::successors(sub.parent, |&p| tab.model.subs.get(p)?.parent).take(4).count();
+    let indent = 8.0 + 10.0 * depth as f32;
+    let motion = part_motion(view, tab.radius, sub);
+    let height = 20.0 + 18.0 * wrap(&motion, ui.w - indent - 23.0, 13.0).len() as f32;
+    let joint = (sub.kind != 0).then(|| format!("joint {}", sub.joint));
+    let chip = joint.as_ref().map_or(0.0, |j| width(j, 15.0) + 14.0);
+    let x = ui.x + ui.w - chip - 6.0;
+    let on_joint = joint.is_some() && ui.hot(x, chip, 20.0);
+    let top = ui.y;
+    if tab.pick == Some(Pick::Part(s)) {
+        draw_rectangle(ui.x, top, ui.w, height, CHIP_ON);
+    }
+    if on_joint {
+        ui.hovered = Some(Pick::Joint(sub.joint));
+        ui.hint = Some("All parts that move with this joint id. Click to keep them highlighted, again to stop.".into());
+    } else if ui.hover(height, "Highlights this part. Click to keep it highlighted, again to stop.") {
+        ui.hovered = Some(Pick::Part(s));
+    }
+    if ui.left {
+        ui.clicked = ui.hovered.filter(|_| ui.hot(ui.x, ui.w, height)).or(ui.clicked);
+    }
+    if ui.shown(20.0) {
+        draw_rectangle(ui.x + indent, top + 5.0, 9.0, 9.0, part_colour(&tab.model, s, view.mode));
+        label(&fit(&format!("{s} {}", sub.name), ui.w - indent - 25.0 - chip, 15.0), ui.x + indent + 15.0, top + 15.0, 15.0, INK);
+        if let Some(j) = &joint {
+            let picked = tab.pick == Some(Pick::Joint(sub.joint));
+            draw_rectangle(x, top, chip, 19.0, if picked { CHIP_ON } else { CHIP });
+            label(j, x + 7.0, top + 15.0, 15.0, if picked || on_joint { ACCENT } else { INK });
+        }
+    }
+    ui.y += 20.0;
+    ui.row(&motion, indent + 15.0, 13.0, DIM);
+    ui.y = top + height + 2.0;
+}
+
 /// The side panel. Returns what a click in the texture section asks for.
 fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections, rename: Option<&(usize, String)>) -> Option<Act> {
     let m = &tab.model;
@@ -1175,7 +1303,7 @@ fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections, 
         let far = m.polys.iter().map(|p| p.offset).chain(m.nodes.iter().map(|n| n.offset)).max().unwrap_or(0);
         let (top, used) = (ui.y, (far * 100).div_ceil(LIMIT));
         if ui.hot(ui.x, ui.w, 20.0) {
-            ui.hint = Some("The game reaches polygons and nodes only up to byte 65535 of their chunk.");
+            ui.hint = Some("The game reaches polygons and nodes only up to byte 65535 of their chunk.".into());
         }
         ui.y = top;
         ui.row(&format!("Engine limit: {used}% used"), 8.0, 15.0, if m.over_limit { WARN } else { INK });
@@ -1194,7 +1322,7 @@ fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections, 
     }
 
     if sections.header(ui, VIEW, "VIEW", level, &mut target) {
-        let shows = ["Textured", "Colour per polygon", "Colour per part", "Colour per material", "Wireframe"];
+        let shows = ["Textured", "Colour per polygon", "Colour per part", "Colour per material", "Wireframe", "Colour per joint"];
         match ui.stepper("Show", shows[view.mode], "Colour per material", "What the polygons show (key m).") {
             1 => ui.keys.push(KeyCode::M),
             -1 => view.mode = (view.mode + MODES.len() - 1) % MODES.len(),
@@ -1283,14 +1411,8 @@ fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections, 
     }
 
     if sections.header(ui, PARTS, &format!("PARTS ({})", m.subs.len()), level, &mut target) {
-        for (s, sub) in m.subs.iter().enumerate() {
-            // bounded: a broken file may name a parent in a circle
-            let depth = std::iter::successors(sub.parent, |&p| m.subs.get(p)?.parent).take(4).count();
-            let indent = 8.0 + 10.0 * depth as f32;
-            if ui.shown(12.0) {
-                draw_rectangle(ui.x + indent, ui.y + 5.0, 9.0, 9.0, hue(s));
-            }
-            ui.row(&format!("{s} {}: {}", sub.name, part_motion(view, tab.radius, sub)), indent + 15.0, 15.0, INK);
+        for s in 0..m.subs.len() {
+            part_row(ui, tab, view, s);
         }
     }
 
@@ -1305,7 +1427,8 @@ fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections, 
         ui.row("Drop a picture or .mtl onto a row. Right-click: search again", 8.0, 13.0, DIM);
     }
 
-    sections.textures_seen = textures < ui.bottom - 40.0 && ui.y > ui.top + 40.0;
+    // the header alone, at the edge, is not "seen": a row has to show
+    sections.textures_seen = textures < ui.bottom - 70.0 && ui.y > ui.top + 40.0;
     let content = ui.y + sections.scroll - ui.top + 8.0;
     sections.scroll = target.unwrap_or(sections.scroll).clamp(0.0, (content - (ui.bottom - ui.top)).max(0.0));
     sections.reveal = None;
@@ -1345,7 +1468,13 @@ fn texture_row(ui: &mut Ui, tab: &Tab, view: &View, i: usize, rename: Option<&(u
         lines.push((format!("slot {}, material {}{mark}", mat.slot, mat.name), 13.0, if renamed { WARN } else { DIM }));
     }
     let height = lines.iter().map(|(s, size, _)| wrap(s, ui.w - 58.0, *size).len() as f32 * (size + 5.0)).sum::<f32>().max(40.0) + 4.0;
-    let hover = ui.hover(height, "Click to choose a picture, right-click to search again.");
+    let about = "Click to choose a picture, right-click to search again.";
+    // the whole path of the file in use
+    let about = match &slot.file {
+        Some(f) => format!("{}  {about}", std::path::absolute(f).unwrap_or_else(|_| f.clone()).display()),
+        None => about.into(),
+    };
+    let hover = ui.hover(height, &about);
     if hover && (ui.left || ui.right) {
         *act = Some(Act::Texture(i, ui.right));
     }
@@ -1395,7 +1524,7 @@ fn texture_row(ui: &mut Ui, tab: &Tab, view: &View, i: usize, rename: Option<&(u
     });
     // the marker opens and closes the row, the name picks another file
     if ui.hot(ui.x, 24.0, 18.0) {
-        ui.hint = Some("Show or hide the material.");
+        ui.hint = Some("Show or hide the material.".into());
         if ui.left {
             *act = Some(Act::Expand(i));
         }
@@ -1664,6 +1793,10 @@ fn parse_args() -> Result<(Job, View), String> {
                 job.hwtl = true;
                 view.maps = true;
             }
+            "--highlight" => {
+                let v = value()?;
+                job.pick = Some(Pick::parse(&v).ok_or(format!("--highlight {v}: write part=N or joint=N"))?);
+            }
             "--channel" => view.channel = choice(value()?, &CHANNELS)?,
             "--mtl-green" => view.green_up = choice(value()?, &["up", "down"])? == 0,
             "--no-dialog" => job.dialog = false,
@@ -1918,6 +2051,13 @@ async fn main() {
         prevent_quit(); // the title bar's close button asks too
     }
     let mut dragging = false;
+    let mut hovered: Option<Pick> = None; // last frame's PARTS row under the mouse
+    if job.pick.is_some() {
+        tabs.iter_mut().for_each(|t| t.pick = job.pick);
+        if !view.panel && !view.edit {
+            sections.show(PARTS, &mut view);
+        }
+    }
 
     loop {
         let dt = get_frame_time().min(0.1);
@@ -2037,6 +2177,13 @@ async fn main() {
                         active = tabs.len() - 1;
                     }
                     Err(e) => messages.push(cannot_open(&f, &e)),
+                }
+            }
+            if pressed(KeyCode::F5) && active < tabs.len() {
+                if tabs[active].dirty() {
+                    modal = Some(Modal::Reload);
+                } else {
+                    messages.push(reload(&mut tabs[active], &job));
                 }
             }
             if ctrl && pressed(KeyCode::W) && active < tabs.len() {
@@ -2191,7 +2338,7 @@ async fn main() {
         clear_background(view.back);
         let mut labels = Vec::new();
         if let Some(tab) = tabs.get(active) {
-            labels = draw_model(tab, &view, &checker, hwtl.as_ref(), area);
+            labels = draw_model(tab, &view, &checker, hwtl.as_ref(), area, hovered.or(tab.pick));
         }
 
         // names on the model, each kept inside the model's area
@@ -2230,6 +2377,8 @@ async fn main() {
             shift,
             rows: Vec::new(),
             in_field: false,
+            hovered: None,
+            clicked: None,
         };
         // while a question is up, only its own buttons get the mouse
         let real = (ui.mouse, ui.left);
@@ -2242,6 +2391,7 @@ async fn main() {
         }
 
         let mut y = BAR + 6.0; // under the chips and messages drawn so far
+        let mut unpick = false;
         if chrome {
             if let Some(tab) = tabs.get(active) {
                 let warnings = tab.warnings().len();
@@ -2282,6 +2432,9 @@ async fn main() {
                 }
                 if view.joints > 0 && view.hold.is_some() && badge(&mut ui, "JOINTS HELD", WARM_FILL) {
                     view.hold = None;
+                }
+                if tab.pick.is_some_and(|p| badge(&mut ui, &format!("HIGHLIGHT: {}", p.text()), WARM_FILL)) {
+                    unpick = true;
                 }
                 if view.maps && badge(&mut ui, "NEWDARK MAPS (unchecked)", GREEN_FILL) {
                     view.maps = false;
@@ -2340,6 +2493,15 @@ async fn main() {
             act = side_panel(&mut ui, tab, &mut view, &mut sections, rename.as_ref());
         }
         rows = std::mem::take(&mut ui.rows);
+        hovered = ui.hovered;
+        if let Some(tab) = tabs.get_mut(active) {
+            if let Some(p) = ui.clicked {
+                tab.pick = (tab.pick != Some(p)).then_some(p);
+            }
+            if unpick {
+                tab.pick = None;
+            }
+        }
         if ui.left && !ui.in_field {
             rename = None;
         }
@@ -2405,9 +2567,9 @@ async fn main() {
                 rename = None;
             }
             if view.level > 0 {
-                let mut hint = ui.hint.unwrap_or("Drag to turn, wheel to zoom. Polygons paint in file order, like the game's engine.");
+                let mut hint = ui.hint.as_deref().unwrap_or("Drag to turn, wheel to zoom, F5 reloads. Polygons paint in file order, like the game's engine.");
                 if ui.hint.is_none() && width(hint, 14.0) > sw - 16.0 {
-                    hint = "Drag to turn, wheel to zoom.";
+                    hint = "Drag to turn, wheel to zoom, F5 reloads.";
                 }
                 // a long hint in a narrow window takes more lines, upwards over the model and panel
                 let lines = wrap(hint, sw - 16.0, 14.0);
@@ -2445,6 +2607,14 @@ async fn main() {
                         None => {}
                     }
                 }
+                Modal::Reload => match ask(&mut ui, &[format!("Discard changes to {} and read it again?", names(false, active))], &["Discard".into(), "Cancel".into()]) {
+                    Some(0) => {
+                        messages.push(reload(&mut tabs[active], &job));
+                        modal = None;
+                    }
+                    Some(_) => modal = None,
+                    None => {}
+                },
                 Modal::Quit => match ask(&mut ui, &[format!("Discard changes to {}?", names(true, 0))], &["Discard".into(), "Cancel".into()]) {
                     Some(0) => break,
                     Some(_) => modal = None,
@@ -2554,6 +2724,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn highlight_takes_one_part_or_all_of_a_joint() {
+        let doors = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide/examples/doors/doors.bin");
+        let mut m = Model::read(&std::fs::read(doors).unwrap()).unwrap();
+        m.subs[2].joint = 1; // two leaves on one joint
+        let of = |p: &str| { let p = Pick::parse(p).unwrap(); m.subs.iter().enumerate().map(|(s, sub)| p.holds(s, Some(sub))).collect::<Vec<_>>() };
+        assert_eq!((of("part=2"), of("joint=1"), of("joint=-1")), (vec![false, false, true], vec![false, true, true], vec![false; 3]));
+        assert!(part_colour(&m, 1, 5) == part_colour(&m, 2, 5) && part_colour(&m, 0, 5) == GRAY);
+        assert!(["part", "part=x", "polygon=1", ""].iter().all(|s| Pick::parse(s).is_none()));
+    }
+
+    #[test]
     fn stacked_labels_do_not_cover_each_other() {
         let mut boxes = [Rect::new(0.0, 80.0, 50.0, 19.0); 4];
         boxes[3].x = 200.0; // far to the side: stays
@@ -2586,7 +2767,7 @@ mod tests {
         let name_at = model.mat_off + 26 * iron;
         let mut tab = Tab {
             path: bin.clone(), model, disk: data.clone(), data: data.clone(), slots,
-            shading: (0..n).map(|_| None).collect(), over: vec![Default::default(); n], expanded: vec![false; n], radius: 1.0, pivot: Vec3::ZERO,
+            shading: (0..n).map(|_| None).collect(), over: vec![Default::default(); n], expanded: vec![false; n], radius: 1.0, pivot: Vec3::ZERO, pick: None,
         };
         let oak_mtl = dir.join("txt16/oak.mtl");
         let oak_text = std::fs::read(&oak_mtl).unwrap();
