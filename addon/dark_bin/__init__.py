@@ -3,6 +3,7 @@
 Based on nemyax's exporter and the Daraan fork 0.5.7 (io_scene_dark_bin.py on main).
 """
 
+import os
 import textwrap
 
 import bmesh
@@ -262,12 +263,18 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             ("collection", "Active Collection", "Exports objects in the current active collection.", 'GROUP', 4),
             ("all", "All", "Export all objects in the file.", 'BLENDER', 8)),
         default="visible")
+    batch: BoolProperty(
+        name="One file per model",
+        default=False,
+        description="Each object without a parent is written with its children to its own .bin, named after"
+                    " it. The file name above is not used. Existing files are replaced")
 
     def draw(self, context):
         layout = self.layout
-        if export_bin.name_warning(self.filepath):  # the game's limit; the full sentence is in the report
+        if not self.batch and export_bin.name_warning(self.filepath):  # the game's limit; the full sentence is in the report
             layout.label(text=f"File name too long (max. {export_bin.MAX_NAME_LEN})", icon='ERROR')
         labelled(layout, self.properties, 'export_filter')
+        layout.prop(self, 'batch')
         labelled(layout, self.properties, 'use_origin')
         layout.prop(self, 'node_texture')
         layout.prop(self, 'copy_textures')
@@ -306,6 +313,14 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             box.operator(DARKBIN_OT_reset_expert.bl_idname, icon='LOOP_BACK')
         layout.separator()
         objs = export_bin.get_objs_toexport(self.export_filter)
+        if self.batch:
+            tops = [top for top, _ in export_bin.split_models(objs)[0]]
+            folder = os.path.dirname(bpy.path.abspath(self.filepath))
+            layout.label(text=f"Writes {len(tops)} file{'' if len(tops) == 1 else 's'}:")
+            for name in export_bin.model_file_names(tops):
+                exists = os.path.exists(os.path.join(folder, name))
+                layout.label(text=name + " (replaces a file)" * exists)
+            return
         layout.label(text=f"Exports {len(objs)} object{'' if len(objs) == 1 else 's'}:")
         for o in objs:
             layout.label(text=o.name)
@@ -351,7 +366,11 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
                     bpy.ops.wm.redraw_timer(type='DRAW_WIN_SWAP', iterations=1)
                 except RuntimeError:  # no redraw here: the export runs anyway
                     pass
-            msg, result = export_bin.do_export(self.filepath, options)
+            if self.batch:
+                folder = os.path.dirname(os.path.abspath(bpy.path.abspath(self.filepath)))
+                msg, result = export_bin.do_batch(folder, options)
+            else:
+                msg, result = export_bin.do_export(self.filepath, options)
         finally:
             if win:
                 win.cursor_modal_restore()

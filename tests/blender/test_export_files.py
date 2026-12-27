@@ -7,7 +7,9 @@ import tempfile
 
 import bpy
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "addon"))
+REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+sys.path.insert(0, os.path.join(REPO, "addon"))
+sys.path.insert(0, os.path.join(REPO, "core", "python"))  # darkbsp, as test_operator: native if built, else the stub
 import dark_bin  # noqa: E402
 from dark_bin import binreader, export_bin, material_files  # noqa: E402
 
@@ -137,6 +139,74 @@ def test_copy():
     check(read(os.path.join(both, "wood.png")) == before, f"material export keeps the copy {os.listdir(both)}")
     export(os.path.join(TMP, "both", "box.bin"))
     check(read(os.path.join(both, "wood.png")) == before, "and the next .bin export keeps it")
+
+
+def test_batch():
+    clear()
+    out = os.path.join(TMP, "batch")
+    os.makedirs(out)
+    wood = picture(os.path.join(TMP, "bsrc"), "wood.png")
+    iron = picture(os.path.join(TMP, "bsrc"), "iron.png")
+    a, b = material("a", wood), material("b", iron)
+    door = cube("door", [a])
+    cube("@s01handle", [b], parent=door, at=(1, 0, 0))
+    chair = cube("chair.001", [b], at=(5, 0, 0))
+    cube("averyveryverylongname_one", [a], at=(9, 0, 0))
+    cube("AveryveryverylongName_two", [a], at=(12, 0, 0))
+    cube("CON", [a], at=(15, 0, 0))
+    holder = bpy.data.objects.new("holder", None)  # not a mesh: its children are models
+    bpy.context.collection.objects.link(holder)
+    cube("lamp", [a], parent=holder)
+    bpy.ops.mesh.primitive_cube_add(size=9)
+    bpy.context.object.name = "bbox"  # no parent: belongs to no model
+    bpy.context.view_layer.update()
+    with open(os.path.join(out, "door.bin"), "wb") as f:
+        f.write(b"old")
+    for sorting in ("tree", "none"):
+        export(os.path.join(out, "ignored.bin"), batch=True, sorting=sorting)
+        got = sorted(f for f in os.listdir(out) if f.endswith(".bin"))
+        check(got == sorted(["door.bin", "chair_001.bin", "AveryveryveryLo.bin", "averyveryveryl2.bin", "_CON.bin",
+                             "lamp.bin"]) or sorted(n.lower() for n in got) == sorted(
+            ["door.bin", "chair_001.bin", "averyveryverylo.bin", "averyveryveryl2.bin", "_con.bin", "lamp.bin"]),
+            f"{sorting}: one file per model, names cut and unique {got}")
+        check(all(len(os.path.splitext(n)[0]) <= export_bin.MAX_NAME_LEN for n in got), "names fit DromEd")
+    # each file is what an export of that model alone writes: nothing of another model in it
+    for name, objs in (("door.bin", ("door", "@s01handle")), ("chair_001.bin", ("chair.001",))):
+        batch = read(os.path.join(out, name))
+        for o in bpy.data.objects:
+            o.select_set(o.name in objs)
+        alone = os.path.join(TMP, "alone")
+        os.makedirs(alone, exist_ok=True)
+        export(os.path.join(alone, name), export_filter="selected")
+        check(batch == read(os.path.join(alone, name)), f"{name}: the same bytes as alone")
+    level, text = export_bin.LAST_REPORT["result"]
+    for o in bpy.data.objects:
+        o.select_set(False)
+
+    chair.data.materials.clear()  # this one fails now
+    os.remove(os.path.join(out, "chair_001.bin"))
+    error = export(os.path.join(out, "x.bin"), batch=True)
+    level, text = export_bin.LAST_REPORT["result"]
+    check(not error and level == "WARNING" and "5 of 6 models written" in text and "Failed: chair_001.bin." in text
+          and "replaced" in text and "Left out, as they belong to no model: bbox." in text,
+          f"one model fails, the others are written: {level} {text} {error}")
+    check(os.path.isfile(os.path.join(out, "lamp.bin")) and not os.path.exists(os.path.join(out, "chair_001.bin")),
+          "the files of the others, none for the failed one")
+    got = messages()
+    check(any(lv == "ERROR" and t.startswith("chair_001.bin (object chair.001) failed: Faces of chair.001 have no")
+              for lv, t in got), f"the report names it {got}")
+    check(sorted(os.listdir(os.path.join(out, "txt16"))) == ["iron.png", "wood.png"], "textures copied once")
+
+    # the Select buttons of a later model point at its faces
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(20, 0, 0))
+    warped = bpy.context.object
+    warped.name = "warped"
+    warped.data.materials.append(a)
+    warped.data.vertices[0].co.z += 0.4
+    export(os.path.join(out, "x.bin"), batch=True, sorting="tree")
+    ids = [i for m in export_bin.LAST_REPORT["messages"] for i in m["polys"]]
+    named = {export_bin.LAST_REPORT["face_ids"][i][0] for i in ids}
+    check(ids and named == {"warped"}, f"Select picks the faces of the right model {named}")
 
 
 for test in [v for k, v in sorted(globals().items()) if k.startswith("test_")]:

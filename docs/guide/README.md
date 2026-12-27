@@ -117,6 +117,7 @@ The options that matter most:
 | Option | What to choose |
 |---|---|
 | Objects | *Visible*: everything you can see |
+| One file per model | On: a `.bin` for each model ([batch export](#many-models-at-once)) |
 | Origin | *Bounding Box center* puts the origin in the middle of the model |
 | Texture name from image | On: the texture name is the image's name (`wood.gif`). Off: the material's name, if you name textures by hand |
 | Copy textures | On: missing textures are copied into `txt16` beside the `.bin` ([below](#textures-beside-the-bin)) |
@@ -222,6 +223,21 @@ All of them keep the texture's name on export.
 
 Normal and specular maps for NewDark 1.29 (`.mtl` files, experimental): see [Material files](materials.md). The import
 reads them too, if they lie beside the textures.
+
+## Many models at once
+
+*One file per model* writes every model of the scene in one go. *Objects* still says which objects take part.
+
+- A model is an object without a parent together with its children, their sub-objects. An object under an *Empty* is
+  a model of its own, unless a mesh further up takes it in.
+- Each file is named after that top object, in the folder that you choose; the file name in the browser is not used.
+  Characters other than letters, digits, `_` and `-` become `_` (`chair.001` is `chair_001.bin`), and the name is cut
+  to 15 characters. Two equal names get a number.
+- Existing `.bin` files are replaced, as with a single export, without a question. The export dialog marks them
+  *(replaces a file)*. Textures are never replaced. Material files are a separate export.
+- A `bbox` object counts for the model that it is a child of. Without a parent it belongs to none, and the report
+  says so.
+- A model that fails does not stop the others. The report names each file and what was wrong with it.
 
 ## Textures beside the .bin
 

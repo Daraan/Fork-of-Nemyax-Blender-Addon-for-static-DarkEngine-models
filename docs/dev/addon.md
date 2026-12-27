@@ -32,6 +32,7 @@ Normal options:
 | Origin | Bounding Box center | Where the model's origin goes |
 | Texture name from image (`node_texture`) | on | Writes the Base Color image's name as the texture name. Off, or without an image: the material name. See "Texture names" below |
 | Copy textures (`copy_textures`) | on | Copies missing textures into `txt16` beside the written `.bin`, never over a file (`textures.py`). Script calls of `export_bin.do_export` copy only if they pass it |
+| One file per model (`batch`) | off | One `.bin` per parented hierarchy (`export_bin.do_batch`); existing files are replaced |
 | Shading | Smooth | Light normals: Smooth, Flat or From Blender ([shading](shading.md)) |
 | Double-sided materials (DBL) | on | Material property `DBL`: adds a turned copy of each face before the sort, so those materials cost twice the faces |
 | Draw order (`sorting`) | Automatic (BSP tree) | See the next table |

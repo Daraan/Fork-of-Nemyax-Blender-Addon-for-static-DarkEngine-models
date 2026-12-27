@@ -8,6 +8,7 @@ fixes listed in tests/fixtures/README.md. The bytes are written by the bpy-free 
 import os
 import re
 import time
+import traceback
 
 import bmesh
 import bpy
@@ -814,7 +815,8 @@ def extract_ir(options, face_ids=None, triangulate=()):
 
     face_ids: a list to fill with (object name, face index) per IR polygon, in IR order (the
     darkbsp input polygon ids). triangulate: such pairs to triangulate on the temporary copy."""
-    objs = get_objs_toexport(options['export_filter'])
+    # a copy: categorize_objs removes the bbox objects from the list
+    objs = list(options.get('objects') or get_objs_toexport(options['export_filter']))
     if not objs:
         return None, NOTHING[options['export_filter']]
     # bbox objects only give the box (categorize_objs): no material or UV map needed
@@ -916,8 +918,7 @@ def done_sentence(file_path):
 
 def do_export(file_path, options):
     """(message, result). Fills LAST_REPORT: result and messages for the window, lines for the console."""
-    LAST_REPORT.update(lines=[], items=[], face_ids=[], relaxed=None, textures=[], result=None, messages=[],
-                       stats=None, materials=[])
+    reset_report()
     start = time.perf_counter()
     try:
         msg, result = (_export_tree if options['sorting'] == 'tree' else _export_plain)(file_path, options)
@@ -942,6 +943,95 @@ def do_export(file_path, options):
     else:
         LAST_REPORT["result"] = ("ERROR", msg)
     return msg, result
+
+
+def split_models(objs):
+    """([(top object, its objects)], bbox objects of no model): one entry per parented hierarchy among objs."""
+    inside, groups, loose = set(objs), {}, []
+    for o in objs:
+        top, up = o, o.parent
+        while up:  # through what is not exported too: an empty between two parts does not split a model
+            top, up = up if up in inside else top, up.parent
+        if top.name.lower().startswith("bbox"):
+            loose.append(top.name)
+        else:
+            groups.setdefault(top, []).append(o)
+    return list(groups.items()), loose
+
+
+DEVICES = re.compile(r"(con|prn|aux|nul|com\d|lpt\d)", re.IGNORECASE)  # no file names in Windows
+
+
+def model_file_names(tops):
+    """The .bin name of each model: from its top object, safe characters, at most MAX_NAME_LEN, no two alike."""
+    used, out = set(), []
+    for o in tops:
+        stem = re.sub(r"[^A-Za-z0-9_-]+", "_", o.name)[:MAX_NAME_LEN]
+        if DEVICES.fullmatch(stem):
+            stem = "_" + stem
+        name, n = stem, 1
+        while name.lower() in used:
+            n += 1
+            name = stem[:MAX_NAME_LEN - len(str(n))] + str(n)
+        used.add(name.lower())
+        out.append(name + ".bin")
+    return out
+
+
+def do_batch(directory, options):
+    """(message, result). One .bin per model into directory; a model that fails does not stop the others."""
+    reset_report()
+    groups, loose = split_models(get_objs_toexport(options['export_filter']))
+    if not groups:
+        msg = NOTHING[options['export_filter']]
+        LAST_REPORT["result"] = ("ERROR", msg)
+        return msg, {'CANCELLED'}
+    lines, messages, face_ids, failed, replaced, warned = [], [], [], [], 0, False
+    for (top, parts), name in zip(groups, model_file_names([top for top, _ in groups])):
+        path = os.path.join(directory, name)
+        existed = os.path.exists(path)
+        reset_report()
+        try:
+            if not any(o.data.polygons for o in parts):
+                msg, result = "it has no faces. Nothing written.", {'CANCELLED'}
+            else:
+                msg, result = do_export(path, dict(options, objects=parts))
+        except Exception as e:  # a bug or odd data in one model must not stop the others
+            traceback.print_exc()
+            msg, result = f"{type(e).__name__}: {e}. Nothing written.", {'CANCELLED'}
+        of = f" (object {top.name})" if name != top.name + ".bin" else ""
+        if result == {'FINISHED'}:
+            level = LAST_REPORT["result"][0]
+            replaced += existed
+            msg = msg.replace(f"Exported {name}", f"Exported {name}{of}", 1) + (" Replaced the old file." * existed)
+        else:
+            level = "ERROR"
+            failed.append(name)
+            msg = f"{name}{of} failed: {msg}"
+        warned |= level != "INFO"
+        offset = len(face_ids)
+        face_ids += LAST_REPORT["face_ids"]
+        messages.append({"level": level, "text": msg, "polys": []})
+        messages += [dict(m, polys=[p + offset for p in m["polys"]]) for m in LAST_REPORT["messages"]]
+        lines += [f"--- {msg}"] + LAST_REPORT["lines"]
+    done = len(groups) - len(failed)
+    msg = f"Batch export: {done} of {len(groups)} model{'s' * (len(groups) != 1)} written to {directory}"
+    if failed:
+        msg += f". Failed: {', '.join(failed)}"
+    if replaced:
+        msg += f". {replaced} old file{'s' * (replaced > 1)} replaced"
+    if loose:
+        msg += f". Left out, as they belong to no model: {', '.join(loose)}"
+    msg += "."
+    reset_report()
+    LAST_REPORT.update(lines=lines, messages=messages, face_ids=face_ids,
+                       result=("ERROR" if not done else "WARNING" if warned or loose else "INFO", msg))
+    return msg, {'FINISHED'} if done else {'CANCELLED'}
+
+
+def reset_report():
+    LAST_REPORT.update(lines=[], items=[], face_ids=[], relaxed=None, textures=[], result=None, messages=[],
+                       stats=None, materials=[])
 
 
 def _export_plain(file_path, options):
