@@ -1,0 +1,548 @@
+//! Dark Engine static models (.bin, LGMD v3/v4): reader, joint posing and the draw-order walk.
+//! The reader is a port of addon/dark_bin/binreader.py. Layout and node rules: docs/research/format.md.
+//! A file is untrusted input: every offset and index is checked, nothing here may panic.
+
+use macroquad::math::{Mat4, Vec3, vec3};
+use std::collections::HashMap;
+
+pub const RAW: u8 = 0;
+pub const SPLIT: u8 = 1;
+pub const CALL: u8 = 2;
+pub const VCALL: u8 = 3;
+pub const SUBOBJ: u8 = 4;
+/// A polygon or node the engine uses must start at or below this offset in its chunk (u16 references).
+pub const LIMIT: usize = 65535;
+
+pub struct SubObject {
+    pub name: String,
+    /// 0 fixed, 1 rotates about its x axis (radians), 2 slides along it
+    pub kind: u8,
+    pub joint: i32,
+    pub min: f32,
+    pub max: f32,
+    /// into the parent's space; identity for a root
+    pub xform: Mat4,
+    pub parent: Option<usize>,
+    pub node: Option<usize>,
+    pub vhots: (usize, usize),
+}
+
+pub struct Material {
+    pub name: String,
+    /// 0 texture, 1 colour
+    pub kind: u8,
+    pub slot: u8,
+    pub argb: u32,
+    /// opacity, when the file has it; 0 means "not translucent"
+    pub trans: f32,
+    pub illum: f32,
+}
+
+pub struct Polygon {
+    pub offset: usize,
+    /// material slot
+    pub data: u16,
+    pub kind: u8,
+    pub normal: Vec3,
+    pub d: f32,
+    pub verts: Vec<usize>,
+    pub lights: Vec<usize>,
+    pub uvs: Vec<usize>,
+}
+
+pub struct Node {
+    pub offset: usize,
+    pub kind: u8,
+    pub sub: usize,
+    pub before: usize,
+    pub polys: Vec<usize>,
+    /// split: behind child; call: the called node
+    pub a: Option<usize>,
+    /// split: front child
+    pub b: Option<usize>,
+    pub plane: [f32; 4],
+}
+
+#[derive(Default)]
+pub struct Model {
+    pub name: String,
+    pub version: u32,
+    pub radius: f32,
+    pub bbox: [Vec3; 2],
+    pub subs: Vec<SubObject>,
+    pub materials: Vec<Material>,
+    pub uvs: Vec<[f32; 2]>,
+    pub vhots: Vec<(u32, Vec3)>,
+    pub verts: Vec<Vec3>,
+    /// corner normals, unpacked
+    pub lights: Vec<Vec3>,
+    pub polys: Vec<Polygon>,
+    pub nodes: Vec<Node>,
+    /// polygons no node lists: the engine never draws them
+    pub unreferenced: Vec<usize>,
+    pub pgon_bytes: usize,
+    pub node_bytes: usize,
+    pub over_limit: bool,
+    pub warnings: Vec<String>,
+}
+
+struct Bytes<'a>(&'a [u8]);
+
+impl Bytes<'_> {
+    fn get<const N: usize>(&self, at: usize) -> Result<[u8; N], String> {
+        at.checked_add(N)
+            .and_then(|end| self.0.get(at..end))
+            .map(|s| s.try_into().unwrap())
+            .ok_or_else(|| format!("file ends at byte {}, a field at {at} is missing", self.0.len()))
+    }
+    fn u8(&self, at: usize) -> Result<u8, String> {
+        Ok(self.get::<1>(at)?[0])
+    }
+    fn u16(&self, at: usize) -> Result<usize, String> {
+        Ok(u16::from_le_bytes(self.get(at)?) as usize)
+    }
+    fn i16(&self, at: usize) -> Result<i16, String> {
+        Ok(i16::from_le_bytes(self.get(at)?))
+    }
+    fn u32(&self, at: usize) -> Result<u32, String> {
+        Ok(u32::from_le_bytes(self.get(at)?))
+    }
+    fn f32(&self, at: usize) -> Result<f32, String> {
+        Ok(f32::from_le_bytes(self.get(at)?))
+    }
+    fn v3(&self, at: usize) -> Result<Vec3, String> {
+        Ok(vec3(self.f32(at)?, self.f32(at + 4)?, self.f32(at + 8)?))
+    }
+    fn u16s(&self, at: usize, n: usize) -> Result<Vec<usize>, String> {
+        (0..n).map(|i| self.u16(at + 2 * i)).collect()
+    }
+    fn text(&self, at: usize, n: usize) -> Result<String, String> {
+        let raw = self.0.get(at..at + n).ok_or("file ends inside a name")?;
+        let end = raw.iter().position(|&c| c == 0).unwrap_or(n);
+        Ok(String::from_utf8_lossy(&raw[..end]).into_owned())
+    }
+}
+
+impl Model {
+    pub fn read(data: &[u8]) -> Result<Model, String> {
+        let b = Bytes(data);
+        if data.get(..4) != Some(b"LGMD") {
+            return Err("not a static model: the file does not start with LGMD".into());
+        }
+        let version = b.u32(4)?;
+        if !(3..=4).contains(&version) {
+            return Err(format!("version {version} is not supported (3 and 4 are)"));
+        }
+        let mut m = Model {
+            name: b.text(8, 8)?,
+            version,
+            radius: b.f32(16)?,
+            bbox: [b.v3(36)?, b.v3(24)?],
+            ..Default::default()
+        };
+        let (mats, subobjs) = (b.u8(66)? as usize, b.u8(69)? as usize);
+        // subobj, mat, uv, vhot, vert, light, norm, pgon, node
+        let mut off = Vec::new();
+        for i in 0..9 {
+            off.push(b.u32(70 + 4 * i)? as usize);
+        }
+        let mod_size = b.u32(106)? as usize;
+        // some v4 files end the header after amat_size (BSP.exe); read what fits before the first section
+        let v4 = version >= 4 && off[0].min(data.len()) >= 122;
+        let (mat_flags, amat_off, amat_size) =
+            if v4 { (b.u32(110)?, b.u32(114)? as usize, b.u32(118)? as usize) } else { (0, 0, 0) };
+        // a section ends where the next one (by offset) starts
+        let mut starts = off.clone();
+        if amat_off > 0 {
+            starts.push(amat_off);
+        }
+        starts.sort();
+        let last = *starts.last().unwrap();
+        let file_end = if mod_size < data.len() && last < mod_size { mod_size } else { data.len() };
+        let end_of = |start: usize| starts.iter().copied().find(|&s| s > start).unwrap_or(file_end).min(data.len());
+        let count = |i: usize, size: usize| end_of(off[i]).saturating_sub(off[i]) / size;
+
+        for i in 0..count(4, 12) {
+            m.verts.push(b.v3(off[4] + 12 * i)?);
+        }
+        for i in 0..count(2, 8) {
+            m.uvs.push([b.f32(off[2] + 8 * i)?, b.f32(off[2] + 8 * i + 4)?]);
+        }
+        for i in 0..count(3, 16) {
+            m.vhots.push((b.u32(off[3] + 16 * i)?, b.v3(off[3] + 16 * i + 4)?));
+        }
+        for i in 0..count(5, 8) {
+            // three signed 10-bit fields with 8 fraction bits: x at bit 22, y at 12, z at 2
+            let packed = b.u32(off[5] + 8 * i + 4)?;
+            let part = |shift: u32| (((packed >> shift) as i32) << 22 >> 22) as f32 / 256.0;
+            m.lights.push(vec3(part(22), part(12), part(2)));
+        }
+        let mut normals = Vec::new();
+        for i in 0..count(6, 12) {
+            normals.push(b.v3(off[6] + 12 * i)?);
+        }
+
+        for i in 0..mats {
+            let p = off[1] + 26 * i;
+            let aux = amat_off + amat_size * i;
+            m.materials.push(Material {
+                name: b.text(p, 16)?,
+                kind: b.u8(p + 16)?,
+                slot: b.u8(p + 17)?,
+                argb: b.u32(p + 18)?,
+                trans: if mat_flags & 1 != 0 && amat_size >= 4 { b.f32(aux)? } else { 0.0 },
+                illum: if mat_flags & 2 != 0 && amat_size >= 8 { b.f32(aux + 4)? } else { 0.0 },
+            });
+        }
+
+        for i in 0..subobjs.min(count(0, 93)) {
+            let p = off[0] + 93 * i;
+            let mut x = [0.0; 12];
+            for (k, v) in x.iter_mut().enumerate() {
+                *v = b.f32(p + 21 + 4 * k)?;
+            }
+            m.subs.push(SubObject {
+                name: b.text(p, 8)?,
+                kind: b.u8(p + 8)?,
+                joint: b.u32(p + 9)? as i32,
+                min: b.f32(p + 13)?,
+                max: b.f32(p + 17)?,
+                // stored column by column, then the translation
+                xform: Mat4::from_cols_array(&[x[0], x[1], x[2], 0.0, x[3], x[4], x[5], 0.0, x[6], x[7], x[8], 0.0, x[9], x[10], x[11], 1.0]),
+                parent: None,
+                node: None,
+                vhots: (b.u16(p + 73)?, b.u16(p + 75)?),
+            });
+            // child is the last child, next leads to the sibling before it
+            let _ = (b.i16(p + 69)?, b.i16(p + 71)?);
+        }
+        for s in 0..m.subs.len() {
+            let mut k = b.i16(off[0] + 93 * s + 69)? as isize;
+            while k >= 0 && (k as usize) < m.subs.len() && m.subs[k as usize].parent.is_none() && k as usize != s {
+                m.subs[k as usize].parent = Some(s);
+                k = b.i16(off[0] + 93 * k as usize + 71)? as isize;
+            }
+        }
+        for s in &mut m.subs {
+            if s.parent.is_none() {
+                s.xform = Mat4::IDENTITY; // a root stores zeros
+            }
+        }
+
+        // polygons
+        let (start, end) = (off[7], end_of(off[7]));
+        m.pgon_bytes = end.saturating_sub(start);
+        let mut poly_at = HashMap::new();
+        let mut pos = start;
+        let mut bad = 0;
+        while pos + 12 <= end {
+            let (kind, num) = (b.u8(pos + 4)?, b.u8(pos + 5)? as usize);
+            let textured = kind & 7 == 3;
+            let size = 12 + 2 * num * if textured { 3 } else { 2 } + (version >= 4) as usize;
+            if pos + size > end {
+                m.warnings.push(format!("polygon at byte {} runs past the polygon chunk", pos - start));
+                break;
+            }
+            let p = Polygon {
+                offset: pos - start,
+                data: b.u16(pos + 2)? as u16,
+                kind,
+                normal: normals.get(b.u16(pos + 6)?).copied().unwrap_or(Vec3::ZERO),
+                d: b.f32(pos + 8)?,
+                verts: b.u16s(pos + 12, num)?,
+                lights: b.u16s(pos + 12 + 2 * num, num)?,
+                uvs: if textured { b.u16s(pos + 12 + 4 * num, num)? } else { Vec::new() },
+            };
+            pos += size;
+            if p.verts.iter().any(|&v| v >= m.verts.len()) {
+                bad += 1;
+                continue;
+            }
+            poly_at.insert(p.offset, m.polys.len());
+            m.polys.push(p);
+        }
+        if bad > 0 {
+            m.warnings.push(format!("{bad} polygons name a vertex that is not in the file; not drawn"));
+        }
+
+        // nodes: first the raw records with offsets, then offsets become indices
+        let (start, end) = (off[8], end_of(off[8]));
+        m.node_bytes = end.saturating_sub(start);
+        let mut raw = Vec::new(); // (node, poly offsets, a offset, b offset)
+        let mut pos = start;
+        while pos < end {
+            let kind = b.u8(pos)?;
+            let mut n = Node { offset: pos - start, kind, sub: 0, before: 0, polys: Vec::new(), a: None, b: None, plane: [0.0; 4] };
+            let (mut refs, mut a, mut bb) = (Vec::new(), None, None);
+            let size = match kind {
+                SUBOBJ => {
+                    n.sub = b.u16(pos + 1)?;
+                    3
+                }
+                VCALL => 19,
+                RAW | SPLIT | CALL => {
+                    let (head, count) = match kind {
+                        RAW => {
+                            n.before = b.u16(pos + 17)?;
+                            (19, n.before)
+                        }
+                        SPLIT => {
+                            n.before = b.u16(pos + 17)?;
+                            let normal = normals.get(b.u16(pos + 19)?).copied().unwrap_or(Vec3::ZERO);
+                            n.plane = [normal.x, normal.y, normal.z, b.f32(pos + 21)?];
+                            a = Some(b.u16(pos + 25)?);
+                            bb = Some(b.u16(pos + 27)?);
+                            (31, n.before + b.u16(pos + 29)?)
+                        }
+                        _ => {
+                            n.before = b.u16(pos + 17)?;
+                            a = Some(b.u16(pos + 19)?);
+                            (23, n.before + b.u16(pos + 21)?)
+                        }
+                    };
+                    if pos + head + 2 * count > end {
+                        m.warnings.push(format!("node at byte {} runs past the node chunk", pos - start));
+                        break;
+                    }
+                    refs = b.u16s(pos + head, count)?;
+                    head + 2 * count
+                }
+                _ => {
+                    m.warnings.push(format!("unknown node type {kind} at byte {} of the node chunk; the rest is not read", pos - start));
+                    break;
+                }
+            };
+            raw.push((n, refs, a, bb));
+            pos += size;
+        }
+        let node_at: HashMap<usize, usize> = raw.iter().enumerate().map(|(i, r)| (r.0.offset, i)).collect();
+        let (mut lost_polys, mut lost_nodes) = (0, 0);
+        let mut used = vec![false; m.polys.len()];
+        for (mut n, refs, a, bb) in raw {
+            for (i, r) in refs.iter().enumerate() {
+                match poly_at.get(r) {
+                    Some(&p) => {
+                        used[p] = true;
+                        n.polys.push(p);
+                    }
+                    None => {
+                        lost_polys += 1;
+                        if i < n.before {
+                            n.before -= 1;
+                        }
+                    }
+                }
+            }
+            n.before = n.before.min(n.polys.len());
+            n.a = a.and_then(|o| node_at.get(&o).copied());
+            n.b = bb.and_then(|o| node_at.get(&o).copied());
+            lost_nodes += (a.is_some() && n.a.is_none()) as usize + (bb.is_some() && n.b.is_none()) as usize;
+            if n.kind == SUBOBJ {
+                match m.subs.get_mut(n.sub) {
+                    Some(s) => s.node = Some(m.nodes.len()),
+                    None => m.warnings.push(format!("a node names sub-object {} that is not in the file", n.sub)),
+                }
+            }
+            m.nodes.push(n);
+        }
+        if lost_polys > 0 {
+            m.warnings.push(format!("{lost_polys} polygon references in nodes point at no polygon"));
+        }
+        if lost_nodes > 0 {
+            m.warnings.push(format!("{lost_nodes} node references point at no node"));
+        }
+        m.unreferenced = (0..m.polys.len()).filter(|&p| !used[p]).collect();
+
+        let far_polys = m.polys.iter().filter(|p| p.offset > LIMIT).count();
+        let far_nodes = m.nodes.iter().filter(|n| n.offset > LIMIT).count();
+        m.over_limit = far_polys > 0 || far_nodes > 0;
+        if m.over_limit {
+            m.warnings.insert(0, format!(
+                "TOO LARGE FOR THE DARK ENGINE: {far_polys} polygons and {far_nodes} nodes start after byte {LIMIT} of their chunk \
+                 (polygon chunk {} bytes, node chunk {} bytes). The engine cannot reach them.",
+                m.pgon_bytes, m.node_bytes
+            ));
+        }
+        if !m.unreferenced.is_empty() {
+            m.warnings.push(format!("{} polygons are in no node: the engine never draws them (shown here, drawn last)", m.unreferenced.len()));
+        }
+        Ok(m)
+    }
+
+    /// Each sub-object's matrix into model space, with `value(sub)` as its joint value.
+    pub fn pose(&self, value: impl Fn(&SubObject) -> f32) -> Vec<Mat4> {
+        let own: Vec<Mat4> = self.subs.iter().map(|s| {
+            s.xform * match s.kind {
+                1 => Mat4::from_rotation_x(value(s)),
+                2 => Mat4::from_translation(vec3(value(s), 0.0, 0.0)),
+                _ => Mat4::IDENTITY,
+            }
+        }).collect();
+        (0..self.subs.len()).map(|s| {
+            let (mut m, mut up) = (own[s], self.subs[s].parent);
+            let mut steps = 0; // a parent loop in a broken file must end
+            while let Some(p) = up.filter(|_| steps < self.subs.len()) {
+                m = own[p] * m;
+                up = self.subs[p].parent;
+                steps += 1;
+            }
+            m
+        }).collect()
+    }
+
+    /// (polygon, sub-object) in the order the engine paints them: far first.
+    /// `eye[s]` is the eye in sub-object s's own posed space. `cull` drops polygons whose stored plane faces away.
+    pub fn draw_order(&self, eye: &[Vec3], cull: bool) -> Vec<(usize, usize)> {
+        let mut walk = Walk { m: self, eye, cull, out: Vec::new(), budget: 64 * self.nodes.len() + 64 };
+        if self.subs.is_empty() || eye.len() < self.subs.len() {
+            if eye.is_empty() {
+                return Vec::new();
+            }
+            walk.node(Some(0), 0);
+        }
+        for (s, sub) in self.subs.iter().enumerate() {
+            if sub.parent.is_none() && s < eye.len() {
+                walk.node(sub.node, s);
+            }
+        }
+        let root = if self.subs.is_empty() { 0 } else { self.subs.iter().position(|s| s.parent.is_none()).unwrap_or(0) };
+        if root < eye.len() {
+            walk.list(&self.unreferenced, root);
+        }
+        walk.out
+    }
+}
+
+struct Walk<'a> {
+    m: &'a Model,
+    eye: &'a [Vec3],
+    cull: bool,
+    out: Vec<(usize, usize)>,
+    /// node visits left: a broken file can call in circles
+    budget: usize,
+}
+
+impl Walk<'_> {
+    fn list(&mut self, polys: &[usize], sub: usize) {
+        for &p in polys {
+            let poly = &self.m.polys[p];
+            if !self.cull || poly.normal.dot(self.eye[sub]) + poly.d > 0.0 {
+                self.out.push((p, sub));
+            }
+        }
+    }
+
+    fn node(&mut self, at: Option<usize>, sub: usize) {
+        let Some(i) = at.filter(|&i| i < self.m.nodes.len() && self.budget > 0) else { return };
+        self.budget -= 1;
+        let m = self.m;
+        let n = &m.nodes[i];
+        match n.kind {
+            // the sub-object's own tree is the next node
+            SUBOBJ if n.sub < self.eye.len() => self.node(Some(i + 1), n.sub),
+            RAW => self.list(&n.polys, sub),
+            SPLIT | CALL => {
+                self.list(&n.polys[..n.before], sub);
+                if n.kind == CALL {
+                    self.node(n.a, sub);
+                } else {
+                    // a split whose behind child is a sub-object is a fork: it carries no order
+                    let fork = n.a.is_some_and(|a| m.nodes[a].kind == SUBOBJ);
+                    let e = self.eye[sub];
+                    let front = n.plane[0] * e.x + n.plane[1] * e.y + n.plane[2] * e.z + n.plane[3] >= 0.0;
+                    let (far, near) = if fork || front { (n.a, n.b) } else { (n.b, n.a) };
+                    self.node(far, sub);
+                    self.node(near, sub);
+                }
+                self.list(&n.polys[n.before..], sub);
+            }
+            _ => {} // vcall: another model attached by the game
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    fn bins() -> Vec<std::path::PathBuf> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut out: Vec<_> = std::fs::read_dir(root.join("tests/fixtures")).unwrap().map(|e| e.unwrap().path()).collect();
+        for name in ["chest", "doors", "lantern", "vase"] {
+            out.push(root.join(format!("docs/guide/examples/{name}/{name}.bin")));
+        }
+        out.retain(|p| p.extension().is_some_and(|e| e == "bin"));
+        assert!(out.len() > 40);
+        out
+    }
+
+    fn eyes(m: &Model, eye: Vec3) -> Vec<Vec3> {
+        m.pose(|s| s.max).iter().map(|x| x.inverse().transform_point3(eye)).collect()
+    }
+
+    #[test]
+    fn reads_every_fixture_as_the_header_says() {
+        for path in bins() {
+            let data = std::fs::read(&path).unwrap();
+            let m = Model::read(&data).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+            let u16_at = |at| u16::from_le_bytes([data[at], data[at + 1]]) as usize;
+            assert_eq!(m.polys.len(), u16_at(60), "{path:?} polygons");
+            assert_eq!(m.verts.len(), u16_at(62), "{path:?} vertices");
+            assert_eq!(m.subs.len(), data[69] as usize, "{path:?} sub-objects");
+            assert!(m.subs.iter().all(|s| s.node.is_some()), "{path:?} sub-object nodes");
+            // the stored plane holds the polygon's corners
+            for p in &m.polys {
+                for &v in &p.verts {
+                    assert!((p.normal.dot(m.verts[v]) + p.d).abs() < 0.02 * m.radius.max(1.0), "{path:?} plane");
+                }
+            }
+            // without culling, every polygon is drawn exactly once, from any side
+            for eye in [vec3(9.0, 7.0, 5.0), vec3(-9.0, -7.0, -5.0)] {
+                let mut drawn: Vec<usize> = m.draw_order(&eyes(&m, eye), false).iter().map(|d| d.0).collect();
+                drawn.sort();
+                assert_eq!(drawn, (0..m.polys.len()).collect::<Vec<_>>(), "{path:?} draw order");
+            }
+            if m.over_limit {
+                println!("{path:?}: {}", m.warnings[0]);
+            }
+        }
+    }
+
+    #[test]
+    fn doors_open_a_quarter_turn() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide/examples/doors/doors.bin");
+        let m = Model::read(&std::fs::read(root).unwrap()).unwrap();
+        assert_eq!(m.subs.iter().map(|s| (s.kind, s.joint)).collect::<Vec<_>>(), [(0, -1), (1, 1), (1, 2)]);
+        let (shut, open) = (m.pose(|_| 0.0), m.pose(|s| s.max));
+        let y = vec3(0.0, 1.0, 0.0);
+        let turned = shut[1].transform_vector3(y).dot(open[1].transform_vector3(y));
+        assert!(turned.abs() < 1e-3, "{turned}");
+        assert_eq!(m.materials[1].name, "glass.png");
+        assert_eq!(m.materials[1].trans, 0.5);
+    }
+
+    #[test]
+    fn broken_files_do_not_panic() {
+        for path in bins().iter().step_by(5) {
+            let data = std::fs::read(path).unwrap();
+            for cut in (0..data.len()).step_by(data.len() / 60 + 1) {
+                let _ = Model::read(&data[..cut]);
+            }
+            // flip bytes all over the file, the header included
+            let mut seed = 12345u32;
+            for _ in 0..300 {
+                let mut bad = data.clone();
+                for _ in 0..4 {
+                    seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                    let at = seed as usize % bad.len();
+                    bad[at] = (seed >> 24) as u8;
+                }
+                if let Ok(m) = Model::read(&bad) {
+                    let e = eyes(&m, vec3(3.0, 2.0, 1.0));
+                    let _ = m.draw_order(&e, true);
+                }
+            }
+        }
+    }
+}
