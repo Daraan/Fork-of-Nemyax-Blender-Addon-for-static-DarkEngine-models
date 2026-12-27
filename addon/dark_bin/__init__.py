@@ -153,6 +153,11 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         default=True,
         description="Texture name = the Base Color image's name (wood.gif). Off: the material's"
                     " name")
+    copy_textures: BoolProperty(
+        name="Copy textures",
+        default=True,
+        description="Copies the textures that are missing into the folder txt16 beside the .bin."
+                    " Never replaces a file")
     sorting: EnumProperty(
         name="Draw order",
         items=(
@@ -265,6 +270,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         labelled(layout, self.properties, 'export_filter')
         labelled(layout, self.properties, 'use_origin')
         layout.prop(self, 'node_texture')
+        layout.prop(self, 'copy_textures')
         labelled(layout, self.properties, 'shading')
         layout.prop(self, 'double_sided')
         labelled(layout, self.properties, 'sorting')
@@ -312,6 +318,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             'sorting': self.sorting,
             'export_filter': self.export_filter,
             'node_texture': self.node_texture,
+            'copy_textures': self.copy_textures,
             'double_sided': self.double_sided,
             'bright_faces': self.bright_faces,
             'custom_props': self.custom_props,

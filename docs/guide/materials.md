@@ -176,8 +176,8 @@ Export, import and export again, with the chest:
 2. Import that `.bin` into an empty scene, with *Material files (.mtl)* on.
 3. Change what you like.
 4. Export the `.bin` into a **new folder**, and the material files into a folder `txt16` in it. *Copy images* is enough: it copies
-   the imported maps as they are.
-5. Copy the textures (`oak.png`, `iron.png`, `rune.png`) into the new `txt16` yourself. No export does that.
+   the imported maps as they are. The `.bin` export
+   copies the textures (`oak.png`, `iron.png`, `rune.png`) there too ([Copy textures](README.md#textures-beside-the-bin)).
 
 If you change nothing in step 3, the maps have the same pixels and the `.mtl` files the same lines. We checked this in Blender
 with the chest, not in the game.
@@ -278,7 +278,7 @@ it replaces it.
 | "the material was changed since the list was made" | Export again |
 | "maps of ... the game needs powers of two up to 4096. Set Map size" | Choose a *Map size*, or resize the picture |
 | "not enough memory. Use a smaller Map size" | Choose a smaller *Map size* |
-| "no texture ... in this folder" | Copy the texture there, or check the folder and the [names](#names) |
+| "no texture ... in this folder" | Copy the texture there (the `.bin` export into the folder above [does it](README.md#textures-beside-the-bin)), or check the folder and the [names](#names) |
 | "the normal map is flat everywhere" | Raise *Distance* of the *Bump* node |
 | "texture ... gets the .mtl of material ..." | Two materials, one texture. Give one of them another texture name |
 | "Maps: Bake needs Cycles" | Switch on *Cycles Render Engine* in *Preferences > Add-ons* |

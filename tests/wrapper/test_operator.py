@@ -644,7 +644,7 @@ def names_written(**props):
         with open(path, "rb") as f:
             m = export_bin.binreader.read_bin(f.read())
         got.append(([bytes(r[0]).split(b"\0")[0].decode() for r in m["materials"]],
-                    [ln for ln in report()["lines"] if "wood.gif" in ln]))
+                    [ln for ln in report()["lines"] if ln.startswith("warning: ") and "wood.gif" in ln]))
     check(got[0] == got[1], f"texture names, tree and no sort alike: {got}")
     return got[0]
 

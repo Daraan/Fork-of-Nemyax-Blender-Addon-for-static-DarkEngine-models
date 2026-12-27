@@ -833,6 +833,7 @@ def extract_ir(options, face_ids=None, triangulate=()):
                       " Nothing written.")
     LAST_REPORT["textures"] = texture_clashes(materials, options) + scene_warnings(
         [o for o in parts if o.data.polygons], materials, options)
+    LAST_REPORT["materials"] = materials
     face_src = [] if face_ids is not None else None
     root_sub, bbox = prep_subs(
         objs,
@@ -884,7 +885,7 @@ def name_warning(file_path):
 # index) per polygon id, "textures" (texture_clashes and scene_warnings), "result" (level, the one
 # sentence for the status bar), "messages" (plain text per problem, for the panel), "stats".
 LAST_REPORT = {"lines": [], "items": [], "face_ids": [], "relaxed": None, "textures": [], "result": None,
-               "messages": [], "stats": None}
+               "messages": [], "stats": None, "materials": []}
 LIMIT = 65535  # polygon bytes and node bytes of a .bin, each
 DETAILS = " Details: sidebar (N) > Dark BIN"  # after the status bar sentence
 
@@ -916,7 +917,7 @@ def done_sentence(file_path):
 def do_export(file_path, options):
     """(message, result). Fills LAST_REPORT: result and messages for the window, lines for the console."""
     LAST_REPORT.update(lines=[], items=[], face_ids=[], relaxed=None, textures=[], result=None, messages=[],
-                       stats=None)
+                       stats=None, materials=[])
     start = time.perf_counter()
     try:
         msg, result = (_export_tree if options['sorting'] == 'tree' else _export_plain)(file_path, options)
@@ -929,6 +930,11 @@ def do_export(file_path, options):
             LAST_REPORT["lines"].append("warning: " + long_name)
             LAST_REPORT["messages"].append({"level": "WARNING", "text": long_name[0].upper() + long_name[1:],
                                             "polys": []})
+        if options.get('copy_textures'):
+            from . import textures  # it needs material_files, which needs this module
+            for level, text in textures.copy(file_path, LAST_REPORT["materials"], options):
+                LAST_REPORT["lines"].append(f"{level.lower()}: {text}")
+                LAST_REPORT["messages"].append({"level": level, "text": text, "polys": []})
         LAST_REPORT["lines"].append(f"total time: {time.perf_counter() - start:.1f} s")
         msg = done_sentence(file_path)
         warned = any(m["level"] != "INFO" for m in LAST_REPORT["messages"])  # not the file name's words

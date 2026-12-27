@@ -29,8 +29,8 @@ Then your own model. It needs:
 
 - a **material** on every face, with an *Image Texture* node on *Base Color* ([more](#materials))
 - a **UV map** (*Edit Mode > U* unwraps)
-- the **texture file**: the `.bin` holds only its name. Keep the picture in a folder `txt16` beside the `.bin`, so that you
-  can import the model again.
+- the **texture file**: the `.bin` holds only its name. The export copies the picture into a folder `txt16` beside the
+  `.bin` ([Textures beside the .bin](#textures-beside-the-bin)).
 
 Save your `.blend` too. The `.bin` does [not keep everything](#import-and-export-again).
 
@@ -119,6 +119,7 @@ The options that matter most:
 | Objects | *Visible*: everything you can see |
 | Origin | *Bounding Box center* puts the origin in the middle of the model |
 | Texture name from image | On: the texture name is the image's name (`wood.gif`). Off: the material's name, if you name textures by hand |
+| Copy textures | On: missing textures are copied into `txt16` beside the `.bin` ([below](#textures-beside-the-bin)) |
 | Shading | *Smooth*: everything smooth, sharp edges stay. *Flat*: every face flat. *From Blender*: as you see it in Blender |
 | Double-sided materials (DBL) | On: materials with the custom property `DBL` are seen from both sides |
 | Draw order | *Automatic (BSP tree)*, the default |
@@ -221,6 +222,18 @@ All of them keep the texture's name on export.
 
 Normal and specular maps for NewDark 1.29 (`.mtl` files, experimental): see [Material files](materials.md). The import
 reads them too, if they lie beside the textures.
+
+## Textures beside the .bin
+
+With *Copy textures* on, the export copies each texture of the model into the folder `txt16` beside the `.bin`, under the
+name that the `.bin` holds (16 characters with the extension at most) and with the extension of your file.
+
+- A file is never replaced. A texture that is in `txt16` or `txt` already, with any extension, is left as it is. To
+  update it, delete the old copy first.
+- The game reads `dds`, `png`, `tga`, `bmp`, `pcx`, `gif` and `cel`. Other files, for example `jpg`, are not copied:
+  save the image as PNG.
+- An image without a file, for example a generated or placeholder image, cannot be copied. A packed image can.
+- The report lists what was copied, what was there already and what could not be copied.
 
 ## Texture names
 
