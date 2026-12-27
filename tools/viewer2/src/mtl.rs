@@ -52,7 +52,8 @@ impl Mtl {
     /// `include(name)` gives the text of another file in the same folder, if there is one.
     pub fn parse(text: &str, include: &mut dyn FnMut(&str) -> Option<String>) -> Mtl {
         let mut m = Mtl::default();
-        m.read(text, include, 0);
+        // files in all: without a limit, a file that includes itself many times never ends
+        m.read(text, include, 0, &mut 16);
         if m.shader && m.layers > 0 {
             m.notes.push("shader lines and material layers in one material: NewDark does not support that".into());
         }
@@ -62,7 +63,8 @@ impl Mtl {
         m
     }
 
-    fn read(&mut self, text: &str, include: &mut dyn FnMut(&str) -> Option<String>, depth: usize) {
+    fn read(&mut self, text: &str, include: &mut dyn FnMut(&str) -> Option<String>, depth: usize, budget: &mut usize) {
+        let text = text.trim_start_matches('\u{feff}'); // Notepad's byte order mark
         let mut on: Vec<bool> = Vec::new(); // one entry per open .ifdef: is its branch read?
         let mut block = 0; // inside the braces of a render_pass
         for raw in text.lines().take(10_000) {
@@ -135,13 +137,16 @@ impl Mtl {
                     let [u, v] = numbers::<2>(rest);
                     self.tile_factor = [u, if rest.len() > 1 { v } else { u }];
                 }
-                "force_opaque" => self.force_opaque = true,
+                "force_opaque" => self.force_opaque = rest.first() != Some(&"0"),
                 "render_pass" | "env_map" | "illum_map" => {
                     self.layers += 1;
                     self.notes.push(format!("{key}: material layers are read but not drawn"));
                 }
-                "include" if depth < 4 => match rest.first().and_then(|name| include(name.trim_matches('"'))) {
-                    Some(more) => self.read(&more, include, depth + 1),
+                "include" if depth < 4 && *budget > 0 => match rest.first().and_then(|name| include(name.trim_matches('"'))) {
+                    Some(more) => {
+                        *budget -= 1;
+                        self.read(&more, include, depth + 1, budget)
+                    }
                     None => self.notes.push(format!("{line}: file not found")),
                 },
                 _ => self.notes.push(format!("{line}: not drawn")),
@@ -222,6 +227,11 @@ impl Mtl {
         lines.join(line_end) + if text.ends_with('\n') || text.is_empty() { line_end } else { "" }
     }
 
+    /// The file changes the picture: it has shader lines, or one of the general options we draw.
+    pub fn draws(&self) -> bool {
+        self.shader || self.force_opaque || self.tile_factor != [1.0; 2]
+    }
+
     /// The highlight's exponent for a gloss value: hwtl_variant.txt, `s = 2 / (1 - gloss)^4 - 2`.
     pub fn exponent(gloss: f32) -> f32 {
         2.0 / (1.0 - gloss).clamp(0.01, 1.0).powi(4) - 2.0
@@ -277,6 +287,22 @@ mod tests {
         // a file without a block gets one; a line in a branch NewDark skips is not the one to change
         let plain = Mtl { normal: 1.0, ..Mtl::default() }.update("force_opaque\n.ifndef HWTL\nshader normal 0.3\n.endif\n");
         assert_eq!(plain, "force_opaque\n.ifndef HWTL\nshader normal 0.3\n.endif\n.ifdef HWTL\nshader normal 1\n.endif\n");
+    }
+
+    #[test]
+    fn byte_order_mark_include_storm_and_option_values() {
+        let m = Mtl::parse("\u{feff}shader diffuse 0.5 0\r\nforce_opaque 0\r\n", &mut |_| None);
+        assert_eq!((m.diffuse, m.force_opaque, m.notes.len()), ([0.5, 0.0], false, 0));
+        assert!(Mtl::parse("force_opaque", &mut |_| None).draws() && Mtl::parse("tile_factor 2", &mut |_| None).draws());
+        assert!(!Mtl::parse("no_mipmap", &mut |_| None).draws());
+        // 30 lines that each include the file again: must end at once
+        let storm = "include a.mtl\n".repeat(30);
+        let mut reads = 0;
+        Mtl::parse(&storm, &mut |_| {
+            reads += 1;
+            Some(storm.clone())
+        });
+        assert!(reads <= 16, "{reads}");
     }
 
     #[test]
