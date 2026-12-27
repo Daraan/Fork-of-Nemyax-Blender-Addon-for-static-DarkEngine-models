@@ -25,6 +25,8 @@ pub struct SubObject {
     pub parent: Option<usize>,
     pub node: Option<usize>,
     pub vhots: (usize, usize),
+    /// its range in the normal table: start, count
+    pub normals: (usize, usize),
 }
 
 pub struct Material {
@@ -61,6 +63,8 @@ pub struct Node {
     /// split: front child
     pub b: Option<usize>,
     pub plane: [f32; 4],
+    /// the part whose normal the split plane uses; its eye decides the side
+    pub plane_sub: Option<usize>,
 }
 
 #[derive(Default)]
@@ -212,6 +216,7 @@ impl Model {
                 parent: None,
                 node: None,
                 vhots: (b.u16(p + 73)?, b.u16(p + 75)?),
+                normals: (b.u16(p + 85)?, b.u16(p + 87)?),
             });
             // child is the last child, next leads to the sibling before it
             let _ = (b.i16(p + 69)?, b.i16(p + 71)?);
@@ -272,7 +277,7 @@ impl Model {
         let mut pos = start;
         while pos < end {
             let kind = b.u8(pos)?;
-            let mut n = Node { offset: pos - start, kind, sub: 0, before: 0, polys: Vec::new(), a: None, b: None, plane: [0.0; 4] };
+            let mut n = Node { offset: pos - start, kind, sub: 0, before: 0, polys: Vec::new(), a: None, b: None, plane: [0.0; 4], plane_sub: None };
             let (mut refs, mut a, mut bb) = (Vec::new(), None, None);
             let size = match kind {
                 SUBOBJ => {
@@ -288,7 +293,9 @@ impl Model {
                         }
                         SPLIT => {
                             n.before = b.u16(pos + 17)?;
-                            let normal = normals.get(b.u16(pos + 19)?).copied().unwrap_or(Vec3::ZERO);
+                            let index = b.u16(pos + 19)?;
+                            n.plane_sub = m.subs.iter().position(|s| (s.normals.0..s.normals.0 + s.normals.1).contains(&index));
+                            let normal = normals.get(index).copied().unwrap_or(Vec3::ZERO);
                             n.plane = [normal.x, normal.y, normal.z, b.f32(pos + 21)?];
                             a = Some(b.u16(pos + 25)?);
                             bb = Some(b.u16(pos + 27)?);
@@ -446,8 +453,10 @@ impl Walk<'_> {
                     self.node(n.a, sub);
                 } else {
                     // also for the "dummy" splits that only reach child parts: they store normal number 0
-                    // and d = 0, and View.exe orders the children by that plane like by any other
-                    let e = self.eye[sub];
+                    // and d = 0, and View.exe orders the children by that plane like by any other.
+                    // It works out n.eye once per part, for that part's own normals: a split in a child
+                    // part that uses normal 0 is decided by the eye in the root's space.
+                    let e = self.eye[n.plane_sub.filter(|&s| s < self.eye.len()).unwrap_or(sub)];
                     let front = n.plane[0] * e.x + n.plane[1] * e.y + n.plane[2] * e.z + n.plane[3] >= 0.0;
                     let (far, near) = if front { (n.a, n.b) } else { (n.b, n.a) };
                     self.node(far, sub);
