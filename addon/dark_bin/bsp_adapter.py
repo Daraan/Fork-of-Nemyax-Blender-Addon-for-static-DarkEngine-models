@@ -133,10 +133,31 @@ def mesh_buffers(ir, flag_translucent):
     return b
 
 
-def build(ir, mode=None, strategy="auto", work_limit=None, preset="H0",
-          planar_tol=DEFAULT_PLANAR_TOL, free_planes=DEFAULT_FREE_PLANES,
-          sweep_planes=DEFAULT_SWEEP_PLANES, warp_band=None, relaxed=None, progress=False):
-    """Run darkbsp.build on the IR. Returns (result as a dict of lists, report dict).
+def drive(steps):
+    """Runs a generator that yields (mesh, options) for each tree it needs, one after the other,
+    and returns its value. export_run.py does the same without blocking Blender."""
+    try:
+        job = next(steps)
+        while True:
+            job = steps.send(load().build(*job))
+    except StopIteration as e:
+        return e.value
+
+
+def build(ir, *args, **kw):
+    """build_steps at once."""
+    return drive(build_steps(ir, *args, **kw))
+
+
+def fit(ir, *args, **kw):
+    """fit_steps at once."""
+    return drive(fit_steps(ir, *args, **kw))
+
+
+def build_steps(ir, mode=None, strategy="auto", work_limit=None, preset="H0",
+                planar_tol=DEFAULT_PLANAR_TOL, free_planes=DEFAULT_FREE_PLANES,
+                sweep_planes=DEFAULT_SWEEP_PLANES, warp_band=None, relaxed=None, progress=False):
+    """Steps for `drive`: run darkbsp.build on the IR. Returns (result as a dict of lists, report dict).
     `relaxed`: one of RELAXED_STEPS, or None for today's cut rule. `work_limit`: the search's
     counted work (Options.work_limit), None for the core's default. `progress`: the core prints
     its search progress to the terminal (stderr); the tree does not change. `warp_band`: None
@@ -164,7 +185,7 @@ def build(ir, mode=None, strategy="auto", work_limit=None, preset="H0",
                           params=params)
     mesh = bsp.Mesh(**mesh_buffers(ir, bsp.FLAG_TRANSLUCENT))
     t0 = time.perf_counter()
-    res = bsp.build(mesh, options)
+    res = yield mesh, options
     wall_ms = (time.perf_counter() - t0) * 1000.0
     out = {k: getattr(res, k).tolist() for k in RESULT_FIELDS}
     report = dict(res.report)
@@ -180,8 +201,8 @@ def build(ir, mode=None, strategy="auto", work_limit=None, preset="H0",
     return out, report
 
 
-def fit(ir, *args, built=None, fold=None, say=None):
-    """build(), encode, and while the result is over a size limit, again with the next relaxed
+def fit_steps(ir, *args, built=None, fold=None, say=None):
+    """Steps for `drive`: build(), encode, and while the result is over a size limit, again with the next relaxed
     step. built: (result, report) of a build already made with these arguments.
     fold: merge_faces.Fold, applied to every tree before it is written. Sizes count after it,
     so a tree the core calls too big is written if it fits once folded.
@@ -192,8 +213,8 @@ def fit(ir, *args, built=None, fold=None, say=None):
     def run(step, **kw):
         if say:
             say(step)
-        return build(ir, *args, progress=bool(say), **kw)
-    res, report = built or run(f"build 1 of up to {most}")
+        return (yield from build_steps(ir, *args, progress=bool(say), **kw))
+    res, report = built or (yield from run(f"build 1 of up to {most}"))
     strict_warp = args[7] if len(args) > 7 and args[7] is not None else None
     tried = []  # relaxed steps run because the tree was over a size limit
     while True:
@@ -217,8 +238,8 @@ def fit(ir, *args, built=None, fold=None, say=None):
                 report["warp_fallback"] = strict_warp  # the relaxed steps used the core's rule
             return res, report, bin_bytes, err, tried
         tried.append(RELAXED_STEPS[len(tried)])
-        res, report = run(f"build {len(tried) + 1} of up to {most}: over the size limit, relaxed"
-                          f" order, min part {tried[-1]['min_part'] * 100:g} %", relaxed=tried[-1])
+        res, report = yield from run(f"build {len(tried) + 1} of up to {most}: over the size limit, relaxed"
+                                     f" order, min part {tried[-1]['min_part'] * 100:g} %", relaxed=tried[-1])
 
 
 def size_failed(report):

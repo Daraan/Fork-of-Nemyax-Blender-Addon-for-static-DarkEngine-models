@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 pub mod census;
 mod child;
 mod conflict;
+pub mod control;
 mod cover;
 mod emit;
 pub mod generate;
@@ -311,14 +312,23 @@ impl std::error::Error for InputError {}
 /// validate -> planes -> per subobject: strategy -> emit -> report.
 /// Geometry problems and exceeded budgets are reported in `Output::report`, not as errors.
 pub fn build(mesh: &Mesh, options: &Options) -> Result<Output, InputError> {
+    build_with(mesh, options, Default::default())
+}
+
+/// `build` that another thread can watch and stop. Cancelled: it unwinds with
+/// `control::Cancelled`.
+pub fn build_with(mesh: &Mesh, options: &Options, control: std::sync::Arc<control::Control>) -> Result<Output, InputError> {
     validate::check_input(mesh, options)?;
     // deep trees recurse deeply: run on a thread with a large stack
     std::thread::scope(|s| {
         std::thread::Builder::new()
             .stack_size(512 << 20)
-            .spawn_scoped(s, || report::run(mesh, options))
+            .spawn_scoped(s, || {
+                control::enter(control);
+                report::run(mesh, options)
+            })
             .expect("spawn build thread")
             .join()
-            .expect("build thread panicked")
+            .unwrap_or_else(|payload| std::panic::resume_unwind(payload))
     })
 }

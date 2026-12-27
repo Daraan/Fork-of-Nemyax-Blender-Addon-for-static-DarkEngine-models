@@ -46,6 +46,8 @@ def main():
         base = np.concatenate([base, np.full((BAR, base.shape[1], 3), 24.0)])
         target = np.array(step["cursor"], dtype=float)
         still, move, press = int(step["hold"] * fps), max(1, int(0.6 * fps)), 3 if step["click"] else 0
+        if step.get("live"):  # one of a row of pictures: only as long as it lasted
+            still, move = max(0, round(step["hold"] * fps) - 1), 1
         for i in range(still + move + press):
             t = min(max((i - still + 1) / move, 0), 1)
             img = base.copy()

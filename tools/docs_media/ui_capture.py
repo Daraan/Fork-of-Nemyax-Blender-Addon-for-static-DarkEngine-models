@@ -22,6 +22,7 @@ Scenarios: export  the whole way from File > Export to the selected faces of a w
            mtl       write the .mtl files and maps of a copy of the example chest (no maps in its txt16 yet)
            mtl_alpha the setting "Alpha in .mtl" of a material of the chest
            mtl_files the same folder afterwards: the files, an edit by hand, the question before it is replaced
+           background  an export with its progress, then one that Esc cancels (a model that takes 5 s or more)
 The mtl scenarios need no installed extension: they register the add-on of this repository.
 Writes numbered PNGs and OUTDIR/SCENARIO_timeline.json, which ui_clip.py turns into a clip.
 Exit code 1 and no timeline if the scenario failed.
@@ -32,6 +33,7 @@ up in the screenshots of 5.3.1; measure again when Blender's menus or the displa
 import json
 import os
 import sys
+import time
 import traceback
 
 import bpy
@@ -484,6 +486,75 @@ def mtl_files_scenario():
     assert os.path.exists(path + ".bak1"), os.listdir(folder)
 
 
+def running_export(caption, stop_after=None):
+    """Clicks Export BIN and takes a picture about three times a second until the export ends. stop_after:
+    presses Esc once so many seconds have passed."""
+    export_run = sys.modules["bl_ext.user_default.dark_bin.export_run"]
+    yield from click(EXPORT_BIN)
+    yield from wait(2)
+    assert export_run.RUN, "the export does not run in the background"
+    start = last = time.perf_counter()
+    shots = 0
+    while export_run.RUN:
+        if stop_after and time.perf_counter() - start > stop_after:
+            stop_after = None
+            shot("Esc cancels", (640, 400), 1.2)
+            event("ESC", "PRESS", (640, 400))
+            event("ESC", "RELEASE", (640, 400))
+            yield
+            continue
+        shot(caption, (640, 400))
+        shots += 1
+        yield
+        now = time.perf_counter()
+        timeline[-1].update(hold=now - last, live=True)  # the video runs as fast as the export did
+        last = now
+    print(f"[capture] {shots} pictures in {time.perf_counter() - start:.1f} s")
+    assert shots > 5, "too few pictures: Blender was blocked, or the model is too small"
+    yield from wait(6)
+
+
+def open_export():
+    yield from press(FILE)
+    shot("File > Export", EXPORT, 0.4, True)
+    yield from press(EXPORT)
+    event("MOUSEMOVE", "NOTHING", DARK_ENGINE)
+    yield from wait()
+    shot("Dark Engine Static Model (.bin)", DARK_ENGINE, 0.8, True)
+    yield from press(DARK_ENGINE)
+    return (yield from file_browser())
+
+
+def background_scenario():
+    bpy.context.preferences.view.show_tooltips = False
+    path = os.path.splitext(bpy.data.filepath)[0] + ".bin"
+    assert not os.path.exists(path), "delete the .bin of the last run"
+    for at in ((500, 700), (500, 700)):  # a new window swallows the first clicks
+        yield from click(at)
+    shot("A rough rock. Its export takes a while", FILE, 2.0, True)
+    space = yield from open_export()
+    shot("The export runs in the background now. The switch is in the expert options", EXPORT_BIN, 1.8)
+    space.active_operator.show_expert = True
+    for _ in range(12):
+        event("WHEELDOWNMOUSE", "PRESS", (1165, 500))
+        yield
+    yield from wait()
+    shot("Keep Blender responsive: on by default", EXPORT_BIN, 2.5, True)
+    yield from running_export("Status bar and sidebar show the progress")
+    assert os.path.getsize(path) > 0
+    shot("Done. The report is in the sidebar", (900, 300), 3.0)
+    with open(path, "rb") as f:
+        first = f.read()
+    yield from open_export()
+    shot("The same export again, to cancel it", EXPORT_BIN, 1.2, True)
+    yield from running_export("Changed your mind?", 3.0)
+    shot("Cancelled. No file was written", (900, 300), 3.0)
+    lines = sys.modules["bl_ext.user_default.dark_bin"].export_bin.LAST_REPORT["lines"]
+    assert lines == ["Export cancelled. No file was written."], lines
+    with open(path, "rb") as f:
+        assert f.read() == first, "the cancelled export changed the file"
+
+
 def steps():
     if os.path.exists(TIMELINE):  # of an earlier run: a failure must not leave it
         os.remove(TIMELINE)
@@ -507,6 +578,8 @@ def steps():
         yield from install_scenario()
     elif SCENARIO == "export":
         yield from export_scenario()
+    elif SCENARIO == "background":
+        yield from background_scenario()
     elif SCENARIO == "usage":
         yield from usage_scenario()
     elif SCENARIO == "mtl":

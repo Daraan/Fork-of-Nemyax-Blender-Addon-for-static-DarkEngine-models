@@ -4,6 +4,9 @@
 //! The ordering self-check runs here, not inside `darkbsp::build`, so that the builder and
 //! the checker (`order_check`) never depend on each other.
 
+use std::sync::Arc;
+
+use darkbsp::control::Control;
 use darkbsp::{EyeFrontFirst, FLAG_TRANSLUCENT, ListOrder, Mesh, Options, Output, StrategyName, Subobject};
 use order_check::{Model, NO_POLY, Traversal, certify, certify_flat};
 use serde_json::{Value, json};
@@ -129,7 +132,7 @@ fn self_check(mesh: &Mesh, o: &Options, out: &mut Output) {
 #[allow(clippy::too_many_arguments)]
 fn run(vertices: &[u8], poly_loop_start: &[u8], loop_vertex: &[u8], poly_flags: &[u8], poly_subobject: &[u8],
        subobj_parent: &[u8], subobj_sphere: &[u8], subobj_anchor: &[u8], poly_planes: Option<&[u8]>,
-       joints: [Option<&[u8]>; 3], options_json: &str)
+       joints: [Option<&[u8]>; 3], options_json: &str, control: Arc<Control>)
        -> Result<Output, String> {
     let o: Options = serde_json::from_str(options_json).map_err(|e| err(format!("options: {e}")))?;
     let vertices = floats::<3>("vertices", vertices)?;
@@ -163,7 +166,7 @@ fn run(vertices: &[u8], poly_loop_start: &[u8], loop_vertex: &[u8], poly_flags: 
         subobjects: &subobjects,
         poly_planes: planes.as_deref(),
     };
-    let mut out = darkbsp::build(&mesh, &o).map_err(|e| e.to_string())?;
+    let mut out = darkbsp::build_with(&mesh, &o, control).map_err(|e| e.to_string())?;
     // strategy "none" asks for no ordering, so there is nothing to certify
     if o.self_check && o.strategy != StrategyName::None && out.report["built"] == true {
         self_check(&mesh, &o, &mut out);
@@ -177,7 +180,13 @@ fn le<T: Copy, const W: usize>(items: &[T], f: impl Fn(T) -> [u8; W]) -> Vec<u8>
 
 #[pyo3::pymodule]
 mod _native {
-    use pyo3::exceptions::PyValueError;
+    use std::sync::Arc;
+    use std::sync::atomic::Ordering::Relaxed;
+    use std::thread::JoinHandle;
+
+    use darkbsp::Output;
+    use darkbsp::control::{Cancelled, Control};
+    use pyo3::exceptions::{PyRuntimeError, PyValueError};
     use pyo3::prelude::*;
     use pyo3::types::{PyBytes, PyDict};
 
@@ -199,8 +208,65 @@ mod _native {
                   poly_planes: Option<&[u8]>, subobj_basis: Option<&[u8]>, subobj_motion: Option<&[u8]>, subobj_range: Option<&[u8]>,
                   options_json: &str) -> PyResult<Bound<'py, PyDict>> {
         let out = py
-            .detach(|| super::run(vertices, poly_loop_start, loop_vertex, poly_flags, poly_subobject, subobj_parent, subobj_sphere, subobj_anchor, poly_planes, [subobj_basis, subobj_motion, subobj_range], options_json))
+            .detach(|| super::run(vertices, poly_loop_start, loop_vertex, poly_flags, poly_subobject, subobj_parent, subobj_sphere, subobj_anchor, poly_planes, [subobj_basis, subobj_motion, subobj_range], options_json, Default::default()))
             .map_err(PyValueError::new_err)?;
+        to_dict(py, out)
+    }
+
+    /// A build on a thread of its own. That thread never runs Python: Blender does not support
+    /// Python threads beside its own code.
+    #[pyclass]
+    struct Job {
+        control: Arc<Control>,
+        thread: Option<JoinHandle<Result<Output, String>>>,
+    }
+
+    #[pymethods]
+    impl Job {
+        /// Share of the search's work limit used so far, 0 to 1.
+        fn share(&self) -> f64 {
+            self.control.share.load(Relaxed) as f64 / 1000.0
+        }
+        fn done(&self) -> bool {
+            self.thread.as_ref().is_none_or(|t| t.is_finished())
+        }
+        fn cancel(&self) {
+            self.control.cancel.store(true, Relaxed);
+        }
+        /// Waits for the build; what `build` returns. Once only. RuntimeError if cancelled.
+        fn result<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+            let thread = self.thread.take().ok_or_else(|| PyRuntimeError::new_err("darkbsp: the result was taken already"))?;
+            match py.detach(|| thread.join()) {
+                Ok(out) => to_dict(py, out.map_err(PyValueError::new_err)?),
+                Err(payload) if payload.is::<Cancelled>() => Err(PyRuntimeError::new_err("darkbsp: cancelled")),
+                Err(_) => Err(PyRuntimeError::new_err("darkbsp: the build panicked, see the console")),
+            }
+        }
+    }
+
+    impl Drop for Job {
+        fn drop(&mut self) {
+            self.cancel(); // nobody can take the result any more
+        }
+    }
+
+    /// Like `build`, but returns a `Job` at once.
+    #[pyfunction]
+    #[pyo3(signature = (vertices, poly_loop_start, loop_vertex, poly_flags, poly_subobject, subobj_parent, subobj_sphere, subobj_anchor, poly_planes, subobj_basis, subobj_motion, subobj_range, options_json, /))]
+    #[allow(clippy::too_many_arguments)]
+    fn start(vertices: Vec<u8>, poly_loop_start: Vec<u8>, loop_vertex: Vec<u8>, poly_flags: Vec<u8>, poly_subobject: Vec<u8>,
+             subobj_parent: Vec<u8>, subobj_sphere: Vec<u8>, subobj_anchor: Vec<u8>, poly_planes: Option<Vec<u8>>,
+             subobj_basis: Option<Vec<u8>>, subobj_motion: Option<Vec<u8>>, subobj_range: Option<Vec<u8>>, options_json: String) -> Job {
+        let control = Arc::new(Control::default());
+        let inner = control.clone();
+        let thread = std::thread::spawn(move || {
+            super::run(&vertices, &poly_loop_start, &loop_vertex, &poly_flags, &poly_subobject, &subobj_parent, &subobj_sphere, &subobj_anchor,
+                       poly_planes.as_deref(), [subobj_basis.as_deref(), subobj_motion.as_deref(), subobj_range.as_deref()], &options_json, inner)
+        });
+        Job { control, thread: Some(thread) }
+    }
+
+    fn to_dict(py: Python<'_>, out: Output) -> PyResult<Bound<'_, PyDict>> {
         let d = PyDict::new(py);
         let put = |k: &str, b: Vec<u8>| d.set_item(k, PyBytes::new(py, &b));
         let f = |x: f32| x.to_le_bytes();

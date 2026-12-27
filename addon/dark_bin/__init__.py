@@ -10,7 +10,7 @@ import bpy
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, StringProperty
 from bpy_extras.io_utils import ExportHelper, ImportHelper, path_reference_mode
 
-from . import bsp_adapter, export_bin, import_bin, material_ui, merge_faces, writer
+from . import bsp_adapter, export_bin, export_run, import_bin, material_ui, merge_faces, writer
 
 
 class ImportDarkBin(bpy.types.Operator, ImportHelper):
@@ -233,6 +233,12 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             ("Center", "Bounding Box center", "Bounding box center.", 'LIGHTPROBE_CUBEMAP', 2),
             ("Custom", "Object origin", "Use origin like defined in blender.", 'TRANSFORM_ORIGINS', 3)),
         default="Center")
+    ask: BoolProperty(default=False, options={'HIDDEN', 'SKIP_SAVE'})  # set by invoke: may run in the background
+    background: BoolProperty(
+        name="Keep Blender responsive",
+        default=True,
+        description="Shows the progress and lets Esc cancel the export. Off: Blender waits until the"
+                    " file is written")
     export_filter: EnumProperty(
         name="Export only",
         items=(
@@ -273,14 +279,21 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
                 if self.bsp_merge == "FOLDED":
                     box.prop(self, 'bsp_fold_angle')
                 for prop in ('bsp_mode', 'bsp_repair', 'bsp_planar_tol', 'bsp_free_planes',
-                             'bsp_sweep_planes', 'bsp_traversal'):
+                             'bsp_sweep_planes', 'bsp_traversal', 'background'):
                     box.prop(self, prop)
         layout.separator()
         layout.label(text="-- Objects to be exported --")
         for o in export_bin.get_objs_toexport(self.export_filter):
             layout.label(text=o.name)
 
+    def invoke(self, context, event):
+        self.ask = True
+        return super().invoke(context, event)
+
     def execute(self, context):
+        if export_run.RUN:  # possible from a second window or a script
+            self.report({'ERROR'}, "An export is still running. Wait for it, or cancel it with Esc")
+            return {'CANCELLED'}
         options = {
             'clear': self.clear,
             'bright': self.bright,
@@ -307,21 +320,27 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             'bsp_warp': self.bsp_warp,
             'bsp_merge': self.bsp_merge,
             'bsp_fold_angle': self.bsp_fold_angle}
-        msg, result = export_bin.do_export(self.filepath, options)
+        if self.ask and self.background and self.sorting == 'tree' and export_run.available():
+            return export_run.begin(self, options)
+        return self.finish(self, self.filepath, *export_bin.do_export(self.filepath, options))
+
+    @staticmethod
+    def finish(op, filepath, msg, result):
+        """Report of a finished export, through the operator that ends it."""
         lines = export_bin.LAST_REPORT["lines"]
-        long_name = export_bin.name_warning(self.filepath)
+        long_name = export_bin.name_warning(filepath)
         if long_name and result == {'FINISHED'}:  # written anyway; every sort mode
             lines.append("warning: " + long_name)
-            self.report({'WARNING'}, long_name)
+            op.report({'WARNING'}, long_name)
         if export_bin.LAST_REPORT["relaxed"]:  # tree over the size limits, relaxed cut rule used
-            self.report({'WARNING'}, export_bin.LAST_REPORT["relaxed"])
+            op.report({'WARNING'}, export_bin.LAST_REPORT["relaxed"])
         for line in export_bin.LAST_REPORT["textures"]:
-            self.report({'WARNING'}, line)
+            op.report({'WARNING'}, line)
         for line in lines:
             print("[dark_bin]", line)
-        self.report({'INFO'}, "\n".join(lines))
+        op.report({'INFO'}, "\n".join(lines))
         if result == {'CANCELLED'}:
-            self.report({'ERROR'}, msg)
+            op.report({'ERROR'}, msg)
         print(msg)
         return result
 
@@ -383,6 +402,9 @@ class DARKBIN_PT_report(bpy.types.Panel):
     def draw(self, context):
         rep = export_bin.LAST_REPORT
         width, scale = context.region.width, context.preferences.system.ui_scale
+        if export_run.RUN:
+            export_run.draw(self.layout, width, scale)
+            return
         if not rep["lines"] and not material_ui.REPORT:
             self.layout.label(text="No export yet in this session.")
         for line in wrapped(rep["lines"], width, scale):
@@ -428,7 +450,7 @@ class DARKBIN_PT_material(bpy.types.Panel):
         self.layout.prop(context.material, "dark_mtl_alpha")
 
 
-CLASSES = (ImportDarkBin, ExportDarkBin, SelectDarkBinPolys, DARKBIN_PT_report, DARKBIN_PT_material)
+CLASSES = (ImportDarkBin, ExportDarkBin, export_run.DARKBIN_OT_export_run, SelectDarkBinPolys, DARKBIN_PT_report, DARKBIN_PT_material)
 
 
 def register():

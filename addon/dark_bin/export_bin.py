@@ -836,6 +836,9 @@ def name_warning(file_path):
 LAST_REPORT = {"lines": [], "items": [], "face_ids": [], "relaxed": None, "textures": []}
 
 
+STEPS = []  # what the running (or last) tree export has done so far, a line per tree build
+
+
 def _set_report(report, data=None, face_ids=()):
     summary = binreader.summary(binreader.read_bin(data)) if data else None
     LAST_REPORT.update(
@@ -845,10 +848,15 @@ def _set_report(report, data=None, face_ids=()):
         face_ids=list(face_ids))
 
 
-def do_export(file_path, options):
+def clear_report():
     LAST_REPORT.update(lines=[], items=[], face_ids=[], relaxed=None, textures=[])
+    STEPS.clear()
+
+
+def do_export(file_path, options):
+    clear_report()
     if options['sorting'] == 'tree':
-        return _export_tree(file_path, options)
+        return bsp_adapter.drive(tree_steps(file_path, options))
     ir, msg = extract_ir(options)
     if ir is None:
         return (msg, {'CANCELLED'})
@@ -863,8 +871,8 @@ def do_export(file_path, options):
     return ("File \"" + file_path + "\" written successfully.", {'FINISHED'})
 
 
-def _export_tree(file_path, options):
-    """Sort with the darkbsp core (bsp_adapter), repair bad faces if allowed, write the tree."""
+def tree_steps(file_path, options):
+    """Steps for bsp_adapter.drive; they use bpy, so only on Blender's main thread. Sort with the darkbsp core (bsp_adapter), repair bad faces if allowed, write the tree."""
     if bsp_adapter.load() is None:
         LAST_REPORT["lines"] = ["backend: darkbsp missing (extension built without the core)"]
         return ("darkbsp is missing: this build has no BSP core. Export cancelled.", {'CANCELLED'})
@@ -878,28 +886,29 @@ def _export_tree(file_path, options):
     if ir is None:
         return (msg, {'CANCELLED'})
     def say(step):  # one tree build, announced in the terminal (Blender's system console)
+        STEPS.append(step)
         print(f"[dark_bin] BSP tree: {step}", flush=True)
 
     def build(step):
         say(step)
-        return bsp_adapter.build(ir, *args, progress=True)
-    res, report = build(f"build 1 of up to {1 + len(bsp_adapter.RELAXED_STEPS)}")
+        return (yield from bsp_adapter.build_steps(ir, *args, progress=True))
+    res, report = yield from build(f"build 1 of up to {1 + len(bsp_adapter.RELAXED_STEPS)}")
     bad = bsp_adapter.repairable_polys(report)
     repaired = None
     if bad and options['bsp_repair']:
         tri = {face_ids[i] for i in bad}
         face_ids = []
         ir, msg = extract_ir(ir_options, face_ids, tri)
-        res, report = build(f"again, {len(tri)} bad face(s) triangulated")
+        res, report = yield from build(f"again, {len(tri)} bad face(s) triangulated")
         repaired = {
             "code": "REPAIRED", "polys": [i for i, f in enumerate(face_ids) if f in tri],
             "msg": f"triangulated {len(tri)} non-planar / non-convex face(s) on a temporary copy"}
     level = options.get('bsp_merge', merge_faces.LEVELS[0])
     fold = (merge_faces.Fold(options.get('bsp_fold_angle', merge_faces.FOLD_ANGLE))
             if level == "FOLDED" else None)
-    cand = bsp_adapter.fit(ir, *args, built=(res, report), fold=fold, say=say)
+    cand = yield from bsp_adapter.fit_steps(ir, *args, built=(res, report), fold=fold, say=say)
     if level != merge_faces.LEVELS[0]:
-        (ir, cand, _), _ = merge_faces.better(ir, cand, args, fold, say)
+        (ir, cand, _), _ = yield from merge_faces.better_steps(ir, cand, args, fold, say)
     res, report, bin_bytes, err, tried = cand
     if repaired and repaired not in report.get("warnings", ()):
         report.setdefault("warnings", []).append(repaired)
