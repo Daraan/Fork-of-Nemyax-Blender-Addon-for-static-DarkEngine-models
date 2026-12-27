@@ -984,7 +984,7 @@ def model_file_names(tops):
         if DEVICES.fullmatch(stem):
             stem = "_" + stem
         name, n = stem, 1
-        while name.lower() in used:
+        while name.lower() in used or DEVICES.fullmatch(name):  # "com" numbered is "com2", a device
             n += 1
             name = stem[:MAX_NAME_LEN - len(str(n))] + str(n)
         used.add(name.lower())

@@ -209,6 +209,21 @@ def test_batch():
     check(ids and named == {"warped"}, f"Select picks the faces of the right model {named}")
 
 
+def test_device_names():
+    tops = [type("Top", (), {"name": n})() for n in ("com", "Com", "nul")]
+    got = export_bin.model_file_names(tops)
+    check(got[0] == "com.bin" and got[2] == "_nul.bin" and not export_bin.DEVICES.fullmatch(got[1][:-4]),
+          f"no device names, also after numbering: {got}")
+    clear()
+    out = os.path.join(TMP, "device")
+    os.makedirs(out)
+    nul = picture(os.path.join(TMP, "dsrc"), "wood.png")
+    nul.name = "nul.png"
+    cube("box", [material("a", nul)])
+    export(os.path.join(out, "box.bin"))
+    check(("WARNING", "Texture nul.png not copied: its name cannot be a file name") in messages(), f"{messages()}")
+
+
 def test_batch_core_error():
     """A model whose tree the core cannot build does not stop the others."""
     clear()

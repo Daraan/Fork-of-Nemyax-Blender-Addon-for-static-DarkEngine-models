@@ -593,8 +593,8 @@ def custom_switch(key):
     return get, set
 
 
-CLASSES = (ImportDarkBin, ExportDarkBin, export_run.DARKBIN_OT_export_run, DARKBIN_OT_reset_expert,
-           SelectDarkBinPolys, DARKBIN_PT_report, DARKBIN_PT_material)
+CLASSES = (ImportDarkBin, ExportDarkBin, export_run.DARKBIN_OT_export_run,
+           export_run.DARKBIN_OT_export_block, DARKBIN_OT_reset_expert, SelectDarkBinPolys, DARKBIN_PT_report, DARKBIN_PT_material)
 
 
 def register():

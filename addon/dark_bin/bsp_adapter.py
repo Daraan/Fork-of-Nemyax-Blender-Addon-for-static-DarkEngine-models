@@ -143,7 +143,11 @@ def drive(steps):
         while True:
             try:
                 built = load().build(*job)
-            except Exception as error:  # raised inside the steps: a batch goes on with the next model
+            except BaseException as error:  # raised inside the steps: a batch goes on with the next model
+                if type(error).__name__ == "PanicException":  # a panic of the core is no Exception
+                    error = RuntimeError(f"darkbsp: the build panicked: {error}")
+                elif not isinstance(error, Exception):
+                    raise
                 job = steps.throw(error)
             else:
                 job = steps.send(built)
@@ -358,7 +362,8 @@ def messages(report):
                        + msg.partition(":")[2])
             elif code == "EPSILON_BAND" and re.match(r"\d+ pair\(s\) of faces may be drawn", msg):
                 msg = f"{n[0]} face pairs may be drawn in the wrong order next to warped faces"
-            msg = re.sub(r"\b(\w+)\(s\)", r"\1" if n and n[0] == "1" else r"\1s", msg)
+            msg = re.sub(r"\b(\w+)\(s\)",  # by the last number before the word
+                         lambda m: m[1] + "s" * (re.findall(r"\d+", m.string[:m.start()])[-1:] != ["1"]), msg)
             if code == "ORDER_RELAXED":
                 text = relaxed_plain(report) or msg
             elif text:

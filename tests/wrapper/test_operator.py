@@ -280,6 +280,29 @@ check([m["text"] for m in msgs] == [
     " > Better order", "1 pair of faces in two subobjects are drawn wrong"]
       and [m["button"] for m in msgs[:2]] == ["Select these faces (1)", "Select these faces (2)"],
       f"plain words: names, not numbers or codes; no (s): {msgs}")
+text = adapter.messages({"errors": [{"code": "ORDER_VIOLATION", "msg": "1 ordering violation(s), 3 structure error(s)"
+                                     " under traversal H0"}]})[0]["text"]
+check(text == "1 ordering violation, 3 structure errors under traversal H0", f"each count its own number: {text}")
+
+
+def panics():
+    class PanicException(BaseException):  # as pyo3's
+        pass
+
+    def steps():
+        try:
+            yield ()
+        except Exception as e:
+            return str(e)
+    real = adapter.load
+    adapter.load = lambda: type("Core", (), {"build": lambda self: (_ for _ in ()).throw(PanicException("boom"))})()
+    try:
+        return adapter.drive(steps())
+    finally:
+        adapter.load = real
+
+
+check(panics() == "darkbsp: the build panicked: boom", f"a panic of the core is an Exception in the steps: {panics()}")
 result, path, calls = ladder("cube_opaque", [lambda rep: rep.update(ok=False, errors=[
     {"code": "NODE_BUDGET", "polys": [], "msg": "70000/65535 bytes"}]), relaxed(2)])
 check(result == {"FINISHED"} and calls == [{}, STEP2], f"NODE_BUDGET: retried {calls}")

@@ -305,9 +305,50 @@ def background(d):
     yield from batch(d)
 
 
+def two_windows(d):
+    """A second window's input waits too, and Esc there cancels."""
+    with bpy.context.temp_override(window=window()):
+        bpy.ops.wm.window_new()
+    yield from wait(12)
+    other = bpy.context.window_manager.windows[1]
+    view = max(other.screen.areas, key=lambda a: a.width * a.height)
+    at = dict(x=view.x + view.width // 2, y=view.y + view.height // 2)
+
+    def press(key):
+        other.event_simulate("MOUSEMOVE", "NOTHING", **at)
+        yield from wait(3)
+        other.event_simulate(key, "PRESS", **at)
+        other.event_simulate(key, "RELEASE", **at)
+        yield from wait(6)
+
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=32)
+    rough = bpy.context.object
+    for i, v in enumerate(rough.data.vertices):
+        v.co *= 1 + 0.02 * ((i * 7919) % 13 / 6 - 1)
+    rough.data.materials.append(bpy.data.materials.new("granite"))
+    yield from open_export(os.path.join(d, "two.bin"), bsp_effort="maximum", bsp_planar_tol=0.1)
+    yield from confirm()
+    count = len(bpy.data.objects)
+    yield from press("X")  # delete the selection: Blender asks first
+    yield from press("RET")
+    check(export_run.RUN and len(bpy.data.objects) == count, "second window: nothing can be deleted meanwhile")
+    yield from press("ESC")
+    for _ in range(100):
+        if not export_run.RUN:
+            break
+        yield
+    rep = export_bin.LAST_REPORT["result"]
+    check(not export_run.RUN and rep and "cancelled" in rep[1], f"Esc in the second window cancels: {rep}")
+    with bpy.context.temp_override(window=other):
+        bpy.ops.wm.window_close()
+    yield from wait(6)
+    bpy.data.objects.remove(rough)
+
+
 def batch(d):
     """"One file per model" in the background: every model gets its file; Esc keeps those written before."""
     yield from wait(6)
+    yield from two_windows(d)
     material = bpy.data.materials.new("granite")
     bpy.ops.mesh.primitive_cube_add()
     bpy.context.object.name = "a_box"
