@@ -2,6 +2,8 @@
 //! The reader is a port of addon/dark_bin/binreader.py. Layout and node rules: docs/research/format.md.
 //! A file is untrusted input: every offset and index is checked, nothing here may panic.
 
+pub mod mtl;
+
 use macroquad::math::{Mat4, Vec3, vec3};
 use std::collections::HashMap;
 

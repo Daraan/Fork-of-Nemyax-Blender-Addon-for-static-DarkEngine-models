@@ -2,11 +2,12 @@
 //! Keys follow Looking Glass's View.exe where that makes sense. Use: docs/dev/viewer2.md.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use macroquad::miniquad;
+use macroquad::miniquad::{self, BlendFactor, BlendState, BlendValue, Equation};
 use macroquad::prelude::*;
 use std::f32::consts::{PI, TAU};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use viewer2::mtl::Mtl;
 use viewer2::{Model, SubObject};
 
 const USAGE: &str = "\
@@ -30,6 +31,10 @@ View:
 Textures:
   --texture NAME=FILE                      use FILE for the material NAME (repeatable)
   --no-dialog                              never ask for a missing texture
+NewDark 1.29 material files (optional, not checked against the game):
+  --hwtl                                   read NAME.mtl beside each texture and draw its shader maps
+  --channel final|normal|specular|gloss|glow|height   show one input of that shading
+  --mtl-green up|down                      which way green points in a normal map (up)
 Output (the program ends afterwards):
   --shot OUT.png                           one picture of the first model
   --turntable OUT.gif|OUT.mp4              the model turning once (mp4 needs ffmpeg)
@@ -53,6 +58,7 @@ x                 joints: off / range in the file / fixed range     X  hold them
 y                 overlay: parts and joints / vhots / normals / bounds
 1 2               light harder / softer        3 4  5 6  light heading, pitch
 7                 light on / full bright       b v   background
+n  f2  f3         with --hwtl: maps on / off, next channel, green up / down in normal maps
 t                 texture list: click a row to choose a file, right click for the automatic one
 h or tab          next model                   ctrl+o  open     ctrl+w  close
 p                 screenshot beside the model  esc   quit
@@ -61,6 +67,7 @@ Drop .bin files on the window to open them.";
 const MODES: [&str; 5] = ["textured", "solid", "sub", "material", "wire"];
 const INFO: [&str; 5] = ["", "parts and joints", "vhots", "corner normals", "bounds"];
 const JOINTS: [&str; 3] = ["off", "file", "fixed"];
+const CHANNELS: [&str; 6] = ["final", "normal", "specular", "gloss", "glow", "height"];
 /// NewDark takes the first of these that exists (modders_notes); jpg is ours.
 const EXTENSIONS: [&str; 8] = ["dds", "png", "tga", "bmp", "pcx", "gif", "jpg", "jpeg"];
 const BAR: f32 = 24.0;
@@ -72,10 +79,28 @@ struct Slot {
     note: String,
 }
 
+/// A texture's NewDark material file and its maps.
+struct Shading {
+    file: PathBuf,
+    mtl: Mtl,
+    normal: Option<Texture2D>,
+    specular: Option<Texture2D>,
+    notes: Vec<String>,
+}
+
+/// The optional NewDark 1.29 shading (--hwtl): one program without and one with a depth test.
+struct Hwtl {
+    paint: Material,
+    depth: Material,
+    flat: Texture2D,
+    white: Texture2D,
+}
+
 struct Tab {
     path: PathBuf,
     model: Model,
     slots: Vec<Slot>, // one per material record
+    shading: Vec<Option<Shading>>, // one per material record, with --hwtl
     radius: f32,
 }
 
@@ -100,6 +125,9 @@ struct View {
     back: Color,
     panel: bool,
     help: bool,
+    maps: bool,
+    channel: usize,
+    green_up: bool,
 }
 
 impl Default for View {
@@ -108,7 +136,7 @@ impl Default for View {
             heading: 67.5f32.to_radians(), pitch: 0.0, bank: 0.0, offset: Vec3::ZERO, zoom: 1.0, mode: 0, info: 0,
             joints: 0, phase: -PI / 2.0, hold: None, light: (135f32.to_radians(), 45f32.to_radians()), diffuse: 0.5,
             fullbright: false, reverse: false, depth: false, cull: true, blend: true,
-            back: Color::from_rgba(187, 205, 203, 255), panel: false, help: false,
+            back: Color::from_rgba(187, 205, 203, 255), panel: false, help: false, maps: false, channel: 0, green_up: true,
         }
     }
 }
@@ -119,6 +147,7 @@ struct Job {
     textures: Vec<(String, PathBuf)>,
     dialog: bool,
     ui: bool,
+    hwtl: bool,
     shot: Option<PathBuf>,
     turntable: Option<PathBuf>,
     frames: usize,
@@ -131,20 +160,23 @@ fn stem(name: &str) -> String {
 
 /// The texture file for a material name: txt16, txt, then the model's own folder; by NewDark's extension order.
 fn find_texture(dir: &Path, name: &str) -> Option<PathBuf> {
+    folders(dir).iter().find_map(|folder| find_in(folder, name, &EXTENSIONS))
+}
+
+fn folders(dir: &Path) -> [PathBuf; 3] {
+    [dir.join("txt16"), dir.join("txt"), dir.to_path_buf()]
+}
+
+/// The file in `folder` with this base name and the first of `extensions` that exists.
+fn find_in(folder: &Path, name: &str, extensions: &[&str]) -> Option<PathBuf> {
     let want = stem(name);
-    for folder in [dir.join("txt16"), dir.join("txt"), dir.to_path_buf()] {
-        let Ok(entries) = std::fs::read_dir(&folder) else { continue };
-        let best = entries.flatten().map(|e| e.path()).filter(|p| stem(&p.to_string_lossy()) == want)
-            .filter_map(|p| {
-                let ext = p.extension()?.to_string_lossy().to_lowercase();
-                Some((EXTENSIONS.iter().position(|&e| e == ext)?, p))
-            })
-            .min();
-        if let Some((_, path)) = best {
-            return Some(path);
-        }
-    }
-    None
+    let best = std::fs::read_dir(folder).ok()?.flatten().map(|e| e.path()).filter(|p| stem(&p.to_string_lossy()) == want)
+        .filter_map(|p| {
+            let ext = p.extension()?.to_string_lossy().to_lowercase();
+            Some((extensions.iter().position(|&e| e == ext)?, p))
+        })
+        .min();
+    best.map(|(_, path)| path)
 }
 
 fn read_image(path: &Path) -> Result<image::RgbaImage, String> {
@@ -247,9 +279,52 @@ impl Tab {
         let radius = if model.radius.is_finite() && model.radius > 1e-6 { model.radius } else {
             model.verts.iter().map(|v| v.length()).filter(|l| l.is_finite()).fold(1e-3, f32::max)
         };
-        let tab = Tab { path: path.to_path_buf(), model, slots, radius };
+        let mut tab = Tab { path: path.to_path_buf(), model, slots, shading: Vec::new(), radius };
+        if job.hwtl {
+            tab.load_shading();
+        }
         tab.report();
         Ok(tab)
+    }
+
+    /// Reads NAME.mtl for every texture and loads the maps it names. Maps are looked up by base name in
+    /// the material file's folder and the model's texture folders: a path in the file is not followed.
+    fn load_shading(&mut self) {
+        let dir = self.path.parent().unwrap_or(Path::new(".")).to_path_buf();
+        self.shading = self.model.materials.iter().zip(&self.slots).map(|(mat, slot)| {
+            if mat.kind != 0 {
+                return None;
+            }
+            let beside = slot.file.as_ref().and_then(|f| find_in(f.parent()?, &mat.name, &["mtl"]));
+            let file = beside.or_else(|| folders(&dir).iter().find_map(|f| find_in(f, &mat.name, &["mtl"])))?;
+            let home = file.parent()?.to_path_buf();
+            let text = std::fs::read(&file).ok().filter(|t| t.len() < 1 << 20)?;
+            let mut include = |name: &str| {
+                let other = std::fs::read(home.join(Path::new(name).file_name()?)).ok().filter(|t| t.len() < 1 << 20)?;
+                Some(String::from_utf8_lossy(&other).into_owned())
+            };
+            let mtl = Mtl::parse(&String::from_utf8_lossy(&text), &mut include);
+            let mut notes = mtl.notes.clone();
+            let mut map = |name: &Option<String>, what: &str| {
+                let name = name.as_ref()?;
+                let last = name.rsplit(['/', '\\']).next().unwrap_or(name);
+                let found = find_in(&home, last, &EXTENSIONS).or_else(|| find_texture(&dir, last));
+                match found.as_deref().map(read_image) {
+                    Some(Ok(img)) if img.width() > 0 && img.width() <= 16384 && img.height() <= 16384 => Some(texture_from(&img)),
+                    Some(Ok(_)) => None,
+                    Some(Err(e)) => {
+                        notes.push(format!("{what} map: {e}"));
+                        None
+                    }
+                    None => {
+                        notes.push(format!("{what} map {name}: no file found"));
+                        None
+                    }
+                }
+            };
+            let (normal, specular) = (map(&mtl.normal_map, "normal"), map(&mtl.specular_map, "specular"));
+            Some(Shading { file, mtl, normal, specular, notes })
+        }).collect();
     }
 
     fn report(&self) {
@@ -258,6 +333,17 @@ impl Tab {
             self.path.display(), m.version, m.polys.len(), m.verts.len(), m.subs.len(), m.materials.len(), m.pgon_bytes, m.node_bytes, m.radius);
         for (mat, slot) in m.materials.iter().zip(&self.slots) {
             println!("  texture {} -> {} ({})", mat.name, slot.file.as_ref().map_or("-".into(), |f| f.display().to_string()), slot.note);
+        }
+        for (mat, sh) in self.model.materials.iter().zip(&self.shading).filter_map(|(m, s)| Some((m, s.as_ref()?))) {
+            let m = &sh.mtl;
+            println!("  material {} -> {}{}", mat.name, sh.file.display(), if m.shader { "" } else { " (no shader lines: drawn as usual)" });
+            println!("    normal {} (map {}), height {:?}, specular {:?}, gloss {:?} (exponent up to {:.0}), illumination {:?}, diffuse {:?}, tile {:?}",
+                m.normal, if sh.normal.is_some() { "loaded" } else { "none" }, m.height, m.specular, m.gloss, Mtl::exponent(m.gloss[0]),
+                m.illumination, m.diffuse, m.tile_factor);
+            println!("    specular map {}", if sh.specular.is_some() { "loaded" } else { "none" });
+            for n in &sh.notes {
+                println!("    note: {n}");
+            }
         }
         for w in self.warnings() {
             println!("  warning: {w}");
@@ -308,7 +394,7 @@ fn part_kind(s: &SubObject) -> String {
 }
 
 /// Paints the model and returns labels for the overlay as (screen x, screen y, text, colour).
-fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, area: (f32, f32)) -> Vec<(f32, f32, String, Color)> {
+fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, area: (f32, f32)) -> Vec<(f32, f32, String, Color)> {
     let (m, r) = (&tab.model, tab.radius);
     let eye = vec3(-1.5 * r, 0.0, 0.0);
     let aspect = area.0 / area.1;
@@ -341,6 +427,34 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, area: (f32, f32)) -> 
     let (ambient, diffuse) = if view.fullbright { (1.0, 0.0) } else { (1.0 - view.diffuse, view.diffuse) };
     let mut mesh = Mesh { vertices: Vec::new(), indices: Vec::new(), texture: None };
     let mut current: Option<usize> = None; // slot index + 1; 0 = placeholder
+    // the NewDark shading of a batch's texture, if it is on and the texture has shader lines
+    let shading = |batch: Option<usize>| {
+        let i = batch.filter(|&i| i > 0 && view.maps)? - 1;
+        Some((hwtl?, tab.shading.get(i)?.as_ref().filter(|s| s.mtl.shader)?, &m.materials[i]))
+    };
+    let emit = |mesh: &Mesh, batch: Option<usize>| {
+        if mesh.indices.is_empty() {
+            return;
+        }
+        let Some((h, sh, mat)) = shading(batch) else { return draw_mesh(mesh) };
+        let (program, t) = (if view.depth { &h.depth } else { &h.paint }, &sh.mtl);
+        // tile_factor: "negative means fewer tiles"
+        let tile = t.tile_factor.map(|f| if f < 0.0 { -1.0 / f } else if f == 0.0 { 1.0 } else { f });
+        program.set_uniform("Eye", eye);
+        program.set_uniform("Sun", sun);
+        program.set_uniform("Light", vec4(ambient, diffuse, if sh.normal.is_some() { t.normal } else { 0.0 }, if view.green_up { -1.0 } else { 1.0 }));
+        program.set_uniform("Spec", vec4(t.specular[0], t.specular[1], t.specular[2], mat.illum));
+        program.set_uniform("GlossIllum", vec4(t.gloss[0], t.gloss[1], t.illumination[0], t.illumination[1]));
+        program.set_uniform("Height", vec4(if sh.normal.is_some() { t.height[0] } else { 0.0 }, t.height[1], t.force_opaque as u8 as f32, view.channel as f32));
+        program.set_uniform("Diffuse", vec4(t.diffuse[0], t.diffuse[1], tile[0], tile[1]));
+        program.set_texture("NormalMap", sh.normal.clone().unwrap_or(h.flat.clone()));
+        program.set_texture("SpecMap", sh.specular.clone().unwrap_or(h.white.clone()));
+        gl_use_material(program);
+        draw_mesh(mesh);
+        // a program's textures are read when the batch is sent, so send it before the next one sets its own
+        unsafe { get_internal_gl() }.flush();
+        gl_use_default_material();
+    };
     let mut normals = Vec::new();
     for &(p, s) in &order {
         let (poly, x) = (&m.polys[p], &world[s]);
@@ -363,9 +477,7 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, area: (f32, f32)) -> 
             _ => Some(0),
         };
         if want != current || mesh.vertices.len() + n > 9000 || mesh.indices.len() + 3 * n > 4800 {
-            if !mesh.indices.is_empty() {
-                draw_mesh(&mesh);
-            }
+            emit(&mesh, current);
             mesh.vertices.clear();
             mesh.indices.clear();
             mesh.texture = want.map(|i| if i == 0 { checker.clone() } else { tab.slots[i - 1].texture.clone().unwrap() });
@@ -385,6 +497,7 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, area: (f32, f32)) -> 
         let lit = flat.is_none() && poly.kind & 0x18 != 0;
         let glow = material.map_or(0.0, |mt| mt.illum);
         let first = mesh.vertices.len() as u16;
+        let shaded = shading(want).is_some();
         for c in 0..n {
             let at = x.transform_point3(m.verts[poly.verts[c]]);
             let normal = poly.lights.get(c).and_then(|&l| m.lights.get(l)).map(|&l| x.transform_vector3(l).normalize_or_zero());
@@ -393,7 +506,13 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, area: (f32, f32)) -> 
                 _ => 1.0,
             };
             let uv = poly.uvs.get(c).and_then(|&u| m.uvs.get(u)).copied().unwrap_or([0.0; 2]);
-            mesh.vertices.push(macroquad::models::Vertex::new2(at, vec2(uv[0], uv[1]), Color::new(base.r * bright, base.g * bright, base.b * bright, alpha)));
+            let mut vertex = macroquad::models::Vertex::new2(at, vec2(uv[0], uv[1]), Color::new(base.r * bright, base.g * bright, base.b * bright, alpha));
+            if shaded {
+                // the program lights each pixel itself: it gets the plain colour, the corner normal and "lit"
+                vertex.color = Color::new(base.r, base.g, base.b, alpha).into();
+                vertex.normal = normal.unwrap_or(Vec3::ZERO).extend(lit as u8 as f32);
+            }
+            mesh.vertices.push(vertex);
             if let (3, Some(nm)) = (view.info, normal) {
                 normals.push((at, at + nm * 0.05 * r));
             }
@@ -411,9 +530,7 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, area: (f32, f32)) -> 
             }
         }
     }
-    if !mesh.indices.is_empty() {
-        draw_mesh(&mesh);
-    }
+    emit(&mesh, current);
 
     // overlay: always on top
     gl.flush();
@@ -511,6 +628,98 @@ fn text(s: &str, x: f32, mut y: f32, colour: Color, edge: f32) -> f32 {
     y
 }
 
+// GLSL 1.20: the oldest desktop version with dFdx / dFdy built in
+const HWTL_VERTEX: &str = "#version 120
+attribute vec3 position; attribute vec2 texcoord; attribute vec4 color0; attribute vec4 normal;
+uniform mat4 Model; uniform mat4 Projection;
+varying vec3 P; varying vec3 N; varying vec2 uv; varying vec4 tint; varying float lit;
+void main() {
+    vec4 w = Model * vec4(position, 1.0);
+    P = w.xyz; N = normal.xyz; lit = normal.w; uv = texcoord; tint = color0 / 255.0;
+    gl_Position = Projection * w;
+}";
+
+/// hwtl_variant.txt gives the formulas for strength, gloss exponent and highlight. Not in any document, so
+/// our choice: the tangent directions (from the picture's own derivatives), one parallax step, glow added to
+/// the light, and the viewer's one sun as the light.
+const HWTL_FRAGMENT: &str = "#version 120
+varying vec3 P; varying vec3 N; varying vec2 uv; varying vec4 tint; varying float lit;
+uniform sampler2D Texture; uniform sampler2D NormalMap; uniform sampler2D SpecMap;
+uniform vec3 Eye; uniform vec3 Sun;
+uniform vec4 Light;      // ambient, diffuse, normal map strength, green sign
+uniform vec4 Spec;       // intensity, factor, metal, glow of the .bin material
+uniform vec4 GlossIllum; // gloss intensity, factor, illumination intensity, factor
+uniform vec4 Height;     // scale, centre, force_opaque, channel to show
+uniform vec4 Diffuse;    // intensity, factor, tile u, tile v
+void main() {
+    vec3 n0 = normalize(N + vec3(0.0, 0.0, 1e-6)), V = normalize(Eye - P);
+    vec2 st = uv * Diffuse.zw;
+    // tangent directions: how the texture lies on the surface, from neighbouring pixels
+    vec3 dp1 = dFdx(P), dp2 = dFdy(P); vec2 du1 = dFdx(st), du2 = dFdy(st);
+    vec3 a = cross(dp2, n0), b = cross(n0, dp1);
+    vec3 T = a * du1.x + b * du2.x, B = a * du1.y + b * du2.y;
+    float scale = max(dot(T, T), dot(B, B));
+    vec3 n = n0; float h = 0.0;
+    if (scale > 0.0) {
+        T *= inversesqrt(scale); B *= inversesqrt(scale);
+        h = texture2D(NormalMap, st).a;
+        // one step along the view: 1.0 of height is one unit of the model
+        float per_unit = length(du1) / max(length(dp1), 1e-9);
+        st += vec2(dot(V, T), dot(V, B)) * (h - Height.y) * Height.x * per_unit / max(abs(dot(V, n0)), 0.3);
+        vec3 m = texture2D(NormalMap, st).xyz * 2.0 - 1.0;
+        m = normalize(mix(vec3(0.0, 0.0, 1.0), m, Light.z));
+        n = normalize(T * m.x + B * m.y * Light.w + n0 * m.z);
+    }
+    vec4 tex = texture2D(Texture, st); vec4 s = texture2D(SpecMap, st);
+    float alpha = mix(tex.a * tint.a, 1.0, Height.z);
+    vec3 albedo = Diffuse.x * mix(vec3(1.0), tex.rgb, Diffuse.y) * tint.rgb;
+    float strength = Spec.x * mix(1.0, s.r, Spec.y);
+    float gloss = GlossIllum.x * mix(1.0, s.g, GlossIllum.y);
+    float glow = GlossIllum.z * mix(1.0, s.a, GlossIllum.w);
+    float e = 2.0 / pow(clamp(1.0 - gloss, 0.01, 1.0), 4.0) - 2.0;
+    float nl = max(dot(n, Sun), 0.0);
+    float highlight = strength * (e + 8.0) / 25.1327 * pow(max(dot(n, normalize(Sun + V)), 0.0001), e) * nl * Light.y;
+    float light = mix(1.0, max(min(Light.x + Light.y * nl, 1.0), Spec.w), lit);
+    vec3 colour = albedo * (light + glow) + mix(vec3(1.0), albedo, Spec.z) * highlight * lit;
+    int channel = int(Height.w + 0.5);
+    if (channel == 1) colour = n * 0.5 + 0.5;
+    if (channel == 2) colour = vec3(strength);
+    if (channel == 3) colour = vec3(gloss);
+    if (channel == 4) colour = vec3(glow);
+    if (channel == 5) colour = vec3(h);
+    gl_FragColor = vec4(colour, alpha);
+}";
+
+fn load_hwtl() -> Option<Hwtl> {
+    let program = |depth: bool| {
+        let uniforms = ["Light", "Spec", "GlossIllum", "Height", "Diffuse"].iter().map(|n| UniformDesc::new(n, UniformType::Float4))
+            .chain(["Eye", "Sun"].iter().map(|n| UniformDesc::new(n, UniformType::Float3))).collect();
+        let blend = BlendState::new(Equation::Add, BlendFactor::Value(BlendValue::SourceAlpha), BlendFactor::OneMinusValue(BlendValue::SourceAlpha));
+        let pipeline_params = PipelineParams {
+            color_blend: Some(blend),
+            depth_test: if depth { Comparison::LessOrEqual } else { Comparison::Always },
+            depth_write: depth,
+            ..Default::default()
+        };
+        load_material(
+            ShaderSource::Glsl { vertex: HWTL_VERTEX, fragment: HWTL_FRAGMENT },
+            MaterialParams { uniforms, textures: vec!["NormalMap".into(), "SpecMap".into()], pipeline_params },
+        )
+    };
+    match (program(false), program(true)) {
+        (Ok(paint), Ok(depth)) => Some(Hwtl {
+            paint,
+            depth,
+            flat: texture_from(&image::RgbaImage::from_pixel(1, 1, image::Rgba([128, 128, 255, 255]))),
+            white: texture_from(&image::RgbaImage::from_pixel(1, 1, image::Rgba([255; 4]))),
+        }),
+        (Err(e), _) | (_, Err(e)) => {
+            eprintln!("error: --hwtl: this graphics driver rejects the shading program, drawing as usual: {e}");
+            None
+        }
+    }
+}
+
 fn parse_args() -> Result<(Job, View), String> {
     let (mut job, mut view) = (Job { dialog: true, frames: 48, ..Default::default() }, View::default());
     let mut args = std::env::args().skip(1);
@@ -556,6 +765,12 @@ fn parse_args() -> Result<(Job, View), String> {
                 let (name, file) = v.split_once('=').ok_or(format!("--texture {v}: write NAME=FILE"))?;
                 job.textures.push((name.into(), file.into()));
             }
+            "--hwtl" => {
+                job.hwtl = true;
+                view.maps = true;
+            }
+            "--channel" => view.channel = choice(value()?, &CHANNELS)?,
+            "--mtl-green" => view.green_up = choice(value()?, &["up", "down"])? == 0,
             "--no-dialog" => job.dialog = false,
             "--background" => {}
             "--ui" => job.ui = true,
@@ -678,6 +893,10 @@ async fn main() {
         if (x / 4 + y / 4) % 2 == 0 { image::Rgba([230, 40, 200, 255]) } else { image::Rgba([40, 40, 40, 255]) }
     }));
     checker.set_filter(FilterMode::Nearest);
+    let hwtl = if job.hwtl { load_hwtl() } else { None };
+    if job.hwtl && hwtl.is_none() {
+        view.maps = false;
+    }
 
     let mut tabs: Vec<Tab> = Vec::new();
     let mut messages: Vec<String> = Vec::new();
@@ -766,7 +985,7 @@ async fn main() {
                 view.zoom *= 0.707;
             }
             if pressed(KeyCode::C) {
-                view = View { mode: view.mode, info: view.info, joints: view.joints, panel: view.panel, help: view.help, ..View::default() };
+                view = View { mode: view.mode, info: view.info, joints: view.joints, panel: view.panel, help: view.help, maps: view.maps, channel: view.channel, green_up: view.green_up, ..View::default() };
             }
             if pressed(KeyCode::M) {
                 view.mode = (view.mode + 1) % MODES.len();
@@ -809,6 +1028,15 @@ async fn main() {
                 let at = list.iter().position(|&c| c == view.back).unwrap_or(0);
                 view.back = list[(at + if pressed(KeyCode::B) { 1 } else { list.len() - 1 }) % list.len()];
             }
+            if pressed(KeyCode::N) && hwtl.is_some() {
+                view.maps = !view.maps;
+            }
+            if pressed(KeyCode::F2) {
+                view.channel = (view.channel + 1) % CHANNELS.len();
+            }
+            if pressed(KeyCode::F3) {
+                view.green_up = !view.green_up;
+            }
             if pressed(KeyCode::T) {
                 view.panel = !view.panel;
             }
@@ -826,7 +1054,7 @@ async fn main() {
         clear_background(view.back);
         let mut labels = Vec::new();
         if let Some(tab) = tabs.get(active) {
-            labels = draw_model(tab, &view, &checker, (sw, sh));
+            labels = draw_model(tab, &view, &checker, hwtl.as_ref(), (sw, sh));
         }
 
         for (x, y, s, c) in &labels {
@@ -893,6 +1121,11 @@ async fn main() {
                 JOINTS[view.joints], if view.hold.is_some() { " (held)" } else { "" },
                 if view.info > 0 { format!(" | overlay: {}", INFO[view.info]) } else { String::new() },
             );
+            let state = match &hwtl {
+                Some(_) if view.maps => format!("{state} | NewDark maps on, channel {}, green {} (not checked against the game)", CHANNELS[view.channel], if view.green_up { "up" } else { "down" }),
+                Some(_) => format!("{state} | NewDark maps off"),
+                None => state,
+            };
             // upwards from the bottom edge, as many lines as it needs
             let rows = wrap(&state, edge - 16.0, 16.0).len() as f32;
             text(&state, 8.0, sh - 20.0 * rows + 10.0, if dark { SKYBLUE } else { Color::from_rgba(20, 30, 120, 255) }, edge);
@@ -902,6 +1135,7 @@ async fn main() {
                 draw_rectangle(px, BAR, panel, sh - BAR, Color::new(0.1, 0.1, 0.12, 0.88));
                 label("click: choose a file   right click: automatic", px + 8.0, BAR + 20.0, 16.0, LIGHTGRAY);
                 let dir = tab.path.parent().unwrap_or(Path::new(".")).to_path_buf();
+                let mut reload = false;
                 for i in 0..tab.slots.len() {
                     let top = BAR + 30.0 + 44.0 * i as f32;
                     let (mat, slot) = (&tab.model.materials[i], &tab.slots[i]);
@@ -920,10 +1154,15 @@ async fn main() {
                     if hover && clicked {
                         if let Some(f) = pick_texture(&mat.name, &dir) {
                             tab.slots[i] = Slot::load(Some(f));
+                            reload = true;
                         }
                     } else if hover && is_mouse_button_pressed(MouseButton::Right) {
                         tab.slots[i] = Slot::load(find_texture(&dir, &mat.name));
+                        reload = true;
                     }
+                }
+                if reload && hwtl.is_some() {
+                    tab.load_shading(); // the material file lies beside the texture
                 }
             }
         }

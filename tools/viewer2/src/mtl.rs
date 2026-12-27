@@ -1,0 +1,205 @@
+//! NewDark material files (`name.mtl` beside the texture `name.*`): the lines an object texture can have.
+//! Rules: NewDark's material-format.txt and hwtl_variant.txt, summary in docs/research/newdark-hwtl.md.
+//! A file is untrusted input: nothing here may panic, and it names no file outside the texture folders.
+
+/// What a `.mtl` says. Numbers that a line leaves out are 0, as the document says.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mtl {
+    /// `shader map normal`: RGB normal, A height
+    pub normal_map: Option<String>,
+    /// `shader map specular`: R strength, G gloss, B reflection, A glow
+    pub specular_map: Option<String>,
+    pub environment_map: Option<String>,
+    /// strength of the normal map; 0 = the map does nothing
+    pub normal: f32,
+    /// scale (1 = one game unit), centre
+    pub height: [f32; 2],
+    /// intensity, factor, metal
+    pub specular: [f32; 3],
+    /// intensity, factor
+    pub gloss: [f32; 2],
+    /// intensity, factor, incidence, blur
+    pub environment: [f32; 4],
+    /// intensity, factor
+    pub illumination: [f32; 2],
+    /// intensity, factor; 1 1 without a line
+    pub diffuse: [f32; 2],
+    pub tile_factor: [f32; 2],
+    pub force_opaque: bool,
+    /// `shader` lines seen: the texture takes the HWTL path
+    pub shader: bool,
+    /// `render_pass`, `env_map` and `illum_map`: the older material layers
+    pub layers: usize,
+    /// lines that were read but are not drawn, and problems
+    pub notes: Vec<String>,
+}
+
+impl Default for Mtl {
+    fn default() -> Mtl {
+        Mtl {
+            normal_map: None, specular_map: None, environment_map: None, normal: 0.0, height: [0.0; 2], specular: [0.0; 3],
+            gloss: [0.0; 2], environment: [0.0; 4], illumination: [0.0; 2], diffuse: [1.0; 2], tile_factor: [1.0; 2],
+            force_opaque: false, shader: false, layers: 0, notes: Vec::new(),
+        }
+    }
+}
+
+fn numbers<const N: usize>(words: &[&str]) -> [f32; N] {
+    std::array::from_fn(|i| words.get(i).and_then(|w| w.parse().ok()).filter(|v: &f32| v.is_finite()).unwrap_or(0.0))
+}
+
+impl Mtl {
+    /// `include(name)` gives the text of another file in the same folder, if there is one.
+    pub fn parse(text: &str, include: &mut dyn FnMut(&str) -> Option<String>) -> Mtl {
+        let mut m = Mtl::default();
+        m.read(text, include, 0);
+        if m.shader && m.layers > 0 {
+            m.notes.push("shader lines and material layers in one material: NewDark does not support that".into());
+        }
+        if m.normal_map.is_some() && m.normal == 0.0 {
+            m.notes.push("normal map without `shader normal`: strength 0, the map does nothing".into());
+        }
+        m
+    }
+
+    fn read(&mut self, text: &str, include: &mut dyn FnMut(&str) -> Option<String>, depth: usize) {
+        let mut on: Vec<bool> = Vec::new(); // one entry per open .ifdef: is its branch read?
+        let mut block = 0; // inside the braces of a render_pass
+        for raw in text.lines().take(10_000) {
+            // `;` comments are only in the document's examples; the importer accepts them too
+            let line = raw.split(';').next().unwrap_or("").trim();
+            if line.is_empty() || line.starts_with('#') || line.starts_with("//") {
+                continue;
+            }
+            let words: Vec<&str> = line.split_whitespace().collect();
+            let key = words[0].to_ascii_lowercase();
+            match key.as_str() {
+                ".ifdef" | ".ifndef" => {
+                    let name = words.get(1).copied().unwrap_or("");
+                    // HWTL is the mode we draw; DX6 and config variables are not set
+                    let defined = name.eq_ignore_ascii_case("HWTL");
+                    if !defined && name != "0" && !name.eq_ignore_ascii_case("DX6") {
+                        self.notes.push(format!("{line}: taken as not set"));
+                    }
+                    on.push(defined == (key == ".ifdef"));
+                    continue;
+                }
+                ".else" => {
+                    if let Some(last) = on.last_mut() {
+                        *last = !*last;
+                    }
+                    continue;
+                }
+                ".endif" => {
+                    on.pop();
+                    continue;
+                }
+                _ => {}
+            }
+            if on.contains(&false) {
+                continue;
+            }
+            if block > 0 || line.contains('{') || line.contains('}') {
+                block += line.matches('{').count();
+                block = block.saturating_sub(line.matches('}').count());
+                if key != "render_pass" {
+                    continue;
+                }
+            }
+            let rest = &words[1..];
+            match key.as_str() {
+                "shader" => {
+                    self.shader = true;
+                    let (what, args) = (rest.first().map(|w| w.to_ascii_lowercase()).unwrap_or_default(), rest.get(1..).unwrap_or(&[]));
+                    match what.as_str() {
+                        "map" => {
+                            let file = args.get(1).map(|f| f.trim_matches('"').to_string());
+                            match args.first().map(|w| w.to_ascii_lowercase()).as_deref() {
+                                Some("normal") => self.normal_map = file,
+                                Some("specular") => self.specular_map = file,
+                                Some("environment") => self.environment_map = file,
+                                _ => self.notes.push(format!("{line}: unknown map")),
+                            }
+                        }
+                        "normal" => self.normal = numbers::<1>(args)[0],
+                        "height" => self.height = numbers(args),
+                        "specular" => self.specular = numbers(args),
+                        "gloss" => self.gloss = numbers(args),
+                        "environment" => self.environment = numbers(args),
+                        "illumination" => self.illumination = numbers(args),
+                        "diffuse" => self.diffuse = numbers(args),
+                        _ => self.notes.push(format!("{line}: not drawn")),
+                    }
+                }
+                "tile_factor" => {
+                    let [u, v] = numbers::<2>(rest);
+                    self.tile_factor = [u, if rest.len() > 1 { v } else { u }];
+                }
+                "force_opaque" => self.force_opaque = true,
+                "render_pass" | "env_map" | "illum_map" => {
+                    self.layers += 1;
+                    self.notes.push(format!("{key}: material layers are read but not drawn"));
+                }
+                "include" if depth < 4 => match rest.first().and_then(|name| include(name.trim_matches('"'))) {
+                    Some(more) => self.read(&more, include, depth + 1),
+                    None => self.notes.push(format!("{line}: file not found")),
+                },
+                _ => self.notes.push(format!("{line}: not drawn")),
+            }
+        }
+        if self.environment[0] != 0.0 && depth == 0 {
+            self.notes.push("shader environment: reflections are read but not drawn".into());
+        }
+    }
+
+    /// The highlight's exponent for a gloss value: hwtl_variant.txt, `s = 2 / (1 - gloss)^4 - 2`.
+    pub fn exponent(gloss: f32) -> f32 {
+        2.0 / (1.0 - gloss).clamp(0.01, 1.0).powi(4) - 2.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn chest(name: &str) -> Mtl {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide/examples/chest/txt16");
+        Mtl::parse(&std::fs::read_to_string(dir.join(name)).unwrap(), &mut |_| None)
+    }
+
+    #[test]
+    fn reads_the_chest_materials() {
+        let (oak, iron, rune) = (chest("oak.mtl"), chest("iron.mtl"), chest("rune.mtl"));
+        assert!(oak.shader && iron.shader && rune.shader);
+        assert!(oak.normal_map.as_deref().unwrap().ends_with("oak_n") && oak.specular_map.as_deref().unwrap().ends_with("oak_s"));
+        assert_eq!((oak.specular, oak.gloss), ([0.5, 0.0, 0.0], [1.0, 1.0]));
+        assert_eq!((iron.specular, iron.gloss, iron.environment), ([0.5, 0.0, 0.8], [0.6, 0.0], [0.8, 0.0, 0.0, 1.0]));
+        assert!(iron.normal > 0.0 && iron.specular_map.is_none());
+        assert_eq!((rune.gloss, rune.illumination), ([0.3, 0.0], [1.0, 1.0]));
+        assert_eq!(oak.diffuse, [1.0, 1.0]);
+    }
+
+    #[test]
+    fn preprocessor_layers_and_include() {
+        let text = "# c\n// c\n.ifdef HWTL\nshader normal 0.5 ; half\n.else\nshader normal 9\n.endif\n.ifndef HWTL\nshader gloss 1 1\n.endif\n\
+                    .ifdef 0\nforce_opaque\n.endif\nrender_pass\n{\n texture \"x\"\n shaded\n}\ntile_factor 2\ninclude more.mtl\ninclude gone.mtl\n";
+        let m = Mtl::parse(text, &mut |name| (name == "more.mtl").then(|| "shader illumination 1\ninclude more.mtl".to_string()));
+        assert_eq!((m.normal, m.gloss, m.force_opaque, m.layers, m.tile_factor), (0.5, [0.0, 0.0], false, 1, [2.0, 2.0]));
+        assert_eq!(m.illumination, [1.0, 0.0]);
+        assert!(m.notes.iter().any(|n| n.contains("gone.mtl")) && m.notes.iter().any(|n| n.contains("layers")));
+    }
+
+    #[test]
+    fn exponent_follows_the_document() {
+        assert_eq!(Mtl::exponent(0.0), 0.0);
+        assert!((Mtl::exponent(0.5) - 30.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn hostile_text_does_not_panic() {
+        for text in ["shader", "shader map", "shader map normal", ".else\n.endif\n.endif", "}}}}\n{{{{", "tile_factor nan inf", "include", "shader height 1e99 -1e99"] {
+            let m = Mtl::parse(text, &mut |_| Some("include x".into()));
+            assert!(m.height.iter().chain(&m.tile_factor).all(|v| v.is_finite()));
+        }
+    }
+}
