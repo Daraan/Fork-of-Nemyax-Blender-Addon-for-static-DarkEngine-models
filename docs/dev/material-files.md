@@ -182,7 +182,8 @@ texture. Its maps must lie in these two folders as well. The import writes no fi
 - **Files of others:** paths are only compared with the names in `txt16` and `txt`, so nothing outside can be opened, not even
   through a link. Limits: 256 KB for a `.mtl` with all its includes, 5000 lines each, 32 includes, 4096 pixels for a map (read from its header before
   Blender loads it). What is broken gives a line in the report.
-- Blender cannot read PCX, GIF and CEL maps.
+- Blender cannot read PCX and CEL maps. GIF maps are read by `gifread.py` and packed into the `.blend`. An export
+  writes such a map as PNG. In its own folder the window asks, because the `.gif` is the same map with another extension.
 
 ### Export after an import
 
@@ -232,7 +233,7 @@ Files of others, in addition:
 | Metal and reflection with different numbers; incidence and blur of `shader environment` | Blender has one *Metallic*. The export writes 0 and 1. The report says so |
 | `shader gloss` above 0.99 as a plain number | The export stays below 1 |
 | More than four digits behind the point | The export rounds |
-| DDS, TGA, BMP, 16-bit maps | Become PNG with 8 bits |
+| DDS, TGA, BMP, GIF, 16-bit maps | Become PNG with 8 bits |
 | Maps whose size is not a power of two | The export into another folder refuses the material, as for any map. Choose a *Map size* |
 
 ## For developers
@@ -284,7 +285,7 @@ Each has a test. If you change one of these on purpose, ask the user first.
 | Export, import, export: same `.mtl` lines, same pixels | An import must not wear a model down | `test_material_import.py`, `test_cycle`, `test_chest` |
 | The `.bin` does not depend on the option *Material files (.mtl)*. It is **not** the same as before the import: vertices, lights and polygons can differ, also without the option | A material must not change the model | `test_cycle`, `test_glow_digits` |
 | An imported map that the `.blend` still links at its place is never replaced without a question. It is never baked from a missing file, or left out without a note | The file may be the only copy | `test_own_folder`, `test_check_import`, `test_missing`, `test_changed_nodes` |
-| No NumPy, no other packages | The module needs nothing else; only `tools/` uses NumPy | none: look at the imports |
+| No NumPy in `material_files.py`, and no packages that Blender does not ship | The module needs nothing else. `material_import.py` uses Blender's NumPy for GIF pixels | none: look at the imports |
 | No claim about the game without a test in the game | NewDark's text and a DromEd test already disagree once: [the order of faces](#does-the-order-of-faces-still-matter) | none |
 
 ### Change something

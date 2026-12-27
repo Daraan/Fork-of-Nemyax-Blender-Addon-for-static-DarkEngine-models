@@ -105,9 +105,10 @@ With a high tolerance, lowering *Planarity tolerance* gains more for the same by
 
 ### Progress
 
-An export from the menu runs in the background (`export_run.py`): the status bar and the report panel show the
-current build, the search's progress and the time. Other input waits, so the model cannot change under the
-export. Esc cancels, and no file is written. The file is the same as without the background.
+An export from the menu with *Automatic (BSP tree)* runs in the background (`export_run.py`): the status bar and the
+report panel show the current build, the search's progress and the time. Other input waits, so the model cannot change
+under the export. Esc cancels, and no file is written; in a batch the files written before stay, and the message names
+them. The file is the same as without the background.
 
 - The trees are built on a thread of the core (`darkbsp.start`). All Python stays on Blender's main thread: Blender
   does not support other threads. Reading the scene and writing the file therefore still block for a moment.
@@ -208,19 +209,24 @@ How this works and what is unproven: [shading.md](shading.md).
 
 ## What an export does
 
-`ExportDarkBin.execute` calls `export_bin.do_export`. For a BSP tree, `_export_tree` runs these steps:
+`ExportDarkBin.execute` runs the generator `export_bin.export_steps`, or `batch_steps` for *One file per model*. It yields
+each tree that it needs. `export_run.begin` has them built in the background; `do_export` and `do_batch` build them at once.
+For a BSP tree, `_tree_steps` does this:
 
 1. `extract_ir` turns the objects into the [IR](../model_ir.md): a root, child subobjects with joints,
    materials and faces. It remembers the Blender face behind each polygon, and refuses faces without a material.
-2. `bsp_adapter.build` sends flat buffers to the core. It gets a result and a report back.
+2. `bsp_adapter.build_steps` sends flat buffers to the core. It gets a result and a report back.
 3. Did the core report `NOT_PLANAR` or `NOT_CONVEX`? With *Repair bad faces* on, those faces are triangulated
    on a copy and the core runs again.
 4. Is the tree over a size limit? Then the [relaxed fallback](#models-that-are-too-big) runs.
 5. `bsp_encode.encode` applies the cuts to the IR. New corners get a position, UV and light normal.
 6. `writer.build_bin` makes the bytes.
-7. `binreader` reads the bytes back. The sizes in the report come from there.
+7. `write_file` writes the whole file beside the target and then puts it in its place.
+8. `binreader` reads the bytes back. The sizes in the report come from there.
 
-If a step fails, no file is written.
+Then `export_steps` copies missing textures (`textures.copy`), if *Copy textures* is on.
+
+If a step before 8 fails, no file is written, and an old file stays as it was. In a batch the next model follows.
 
 ## Joint numbers
 
@@ -244,7 +250,7 @@ the system console). The last import and the last *.mtl* export have a box each 
 
 ![Report panel for the twin doors with a warning's face selected](media/ui_report_doors.png)
 
-*Blender 5.3.1, model `twin_doors`: a warning, then an entry that is usually harmless, then the technical lines.*
+*Blender 5.3.1, model `twin_doors`: a warning, then two entries that are usually harmless, then the technical lines.*
 
 - A *Select …* button opens Edit Mode and selects the faces of that message.
 - Here it selected the lower face of the lintel, seen edge-on. The door leaves graze it when they turn.
@@ -261,6 +267,7 @@ Errors cancel the export. This is a warped and a non-convex face with *Repair ba
 | `DEGENERATE`: "N faces have no area" | Dissolve or delete them |
 | "Faces of ... have no material" | Assign a material to the faces of the named objects. Also when no face has one: the game would have no texture to show |
 | `PGON_BUDGET`, `NODE_BUDGET`: "Model too big: ... need N % of the space a .bin has" | Too big even after the fallback. Use fewer or merged faces, or split the model |
+| "Cannot write ..." | The file or folder is read-only, or another program has the file open |
 | "Nothing written: no mesh object is selected" (and the like per *Objects*) | Select the model, or set *Objects* to *Visible* |
 
 Usually harmless entries are information (icon *i*): listed after the warnings, still with their *Select* button,
@@ -268,6 +275,9 @@ and not counted as warnings in the status bar sentence. They are `T_JUNCTION`, `
 `WORK_LIMIT_REACHED`, `EPSILON_BAND` without faces, and `ORDER_RELAXED` when its self-check found no wrong pair
 (`bsp_adapter.level()`; it looks at the entry, not only its code). In the technical lines they start with `info:`.
 All others are warnings.
+
+Which textures were copied, were there already or have no picture file is information too (`textures.py`). After a batch the
+report has one entry per model, a failed one as an error, each followed by the messages of that model.
 
 | Entry | Meaning |
 |---|---|
@@ -284,6 +294,9 @@ All others are warnings.
 | File name over 15 characters | DromEd does not load the file. It is written anyway |
 | "Texture name too long: ... was cut to ..." | The .bin holds 16 characters of the texture name, extension included. Rename the image or material |
 | "... has no UV map" | The texture will not show correctly. Unwrap the object |
+| "N different images are written as texture ..." | Two pictures get one name ([Texture names](#texture-names)) |
+| "Texture ... not copied: ..." | The game cannot read the type, the name cannot be a file name, or the file could not be written. The `.bin` is written |
+| "Unsaved paint changes are not in the copy of ..." | The copy is the file on the disk. Save the image first |
 
 All codes are in [core.md 3.3](../design/core.md).
 
@@ -335,7 +348,7 @@ drawn in the wrong order". The add-on stops earlier in two cases:
 
 ![Report of a tree that only fits with the relaxed order](media/ui_relaxed.png)
 
-*Blender 5.3.1, the DTrees test tree with 849 faces, Search effort Fast.*
+*Blender 5.3.1, the DTrees test tree with 849 faces, Search effort Fast. The report goes on further down.*
 
 Measured on this tree with Search effort Fast (greedy):
 

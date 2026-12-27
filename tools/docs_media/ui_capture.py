@@ -44,7 +44,7 @@ from mathutils import Vector
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT, SCENARIO = sys.argv[sys.argv.index("--") + 1:]
 FILE, EXPORT, DARK_ENGINE = (40, 16), (100, 411), (420, 706)
-DRAW_ORDER, EXPERT, EXPORT_BIN = (1125, 376), (1070, 514), (1033, -50)  # negative: from the bottom
+DRAW_ORDER, EXPERT, EXPORT_BIN = (1125, 436), (1070, 574), (1033, -50)  # negative: from the bottom
 IMPORT, IMPORT_DARK_ENGINE, FIRST_FILE = (100, 387), (420, 698), (100, 145)
 EDIT, PREFERENCES, GET_EXTENSIONS = (89, 16), (153, 323), (65, 255)
 PREFS_MENU, INSTALL_FROM_DISK, ZIP_FILE = (1259, 52), (1133, 190), (100, 121)

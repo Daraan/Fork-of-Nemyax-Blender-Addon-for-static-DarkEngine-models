@@ -192,6 +192,7 @@ Rust, in `core/crates/darkbsp/src/`:
 | `child.rs` | Children as items in the parent's tree, swept joints |
 | `emit.rs` | Tree to nodes and polygon order. Only this file knows the traversal model |
 | `report.rs` | The build from start to end, sizes, counts, warnings |
+| `control.rs` | Progress and cancel of a build on another thread |
 | `cover.rs`, `census.rs` | Lower bound for the cuts, extra counters |
 | `model_json.rs`, `generate.rs` | Test models: JSON loader and generators |
 
@@ -199,6 +200,7 @@ Python, in `core/python/darkbsp/`:
 
 | File | Content |
 |---|---|
+| `__init__.py` | `build`, and `start` for a build in the background ([core.md 3](../design/core.md)) |
 | `_types.py` | Mesh, Options, Result |
 | `_stub.py` | Used if the native module is missing. It does not sort, and the report says so |
 
