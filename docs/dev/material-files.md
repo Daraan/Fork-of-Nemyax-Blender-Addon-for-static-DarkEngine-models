@@ -182,7 +182,8 @@ texture. Its maps must lie in these two folders as well. The import writes no fi
 - **Files of others:** paths are only compared with the names in `txt16` and `txt`, so nothing outside can be opened, not even
   through a link. Limits: 256 KB for a `.mtl` with all its includes, 5000 lines each, 32 includes, 4096 pixels for a map (read from its header before
   Blender loads it). What is broken gives a line in the report.
-- Blender cannot read PCX and CEL maps. GIF maps are read by `gifread.py` and packed into the `.blend`.
+- Blender cannot read PCX and CEL maps. GIF maps are read by `gifread.py` and packed into the `.blend`. An export
+  writes such a map as PNG. In its own folder the window asks, because the `.gif` is the same map with another extension.
 
 ### Export after an import
 
