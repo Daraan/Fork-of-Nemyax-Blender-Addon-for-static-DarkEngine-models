@@ -927,6 +927,10 @@ async fn main() {
         let ctrl = is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl);
         let shift = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
         let pressed = |k| is_key_pressed(k);
+        // the button for the NewDark maps, at the right end of the tab bar
+        let maps_label = if view.maps { "NewDark maps: on" } else { "NewDark maps: off" };
+        let maps_width = width(maps_label, 16.0) + 20.0;
+        let maps_hover = !batch && mouse_position().1 < BAR && mouse_position().0 >= sw - maps_width - 4.0;
         let down = |k| is_key_down(k) && !ctrl;
 
         if batch {
@@ -1030,7 +1034,7 @@ async fn main() {
                 let at = list.iter().position(|&c| c == view.back).unwrap_or(0);
                 view.back = list[(at + if pressed(KeyCode::B) { 1 } else { list.len() - 1 }) % list.len()];
             }
-            if pressed(KeyCode::N) {
+            if pressed(KeyCode::N) || (maps_hover && is_mouse_button_pressed(MouseButton::Left)) {
                 if hwtl.is_none() && !tried_hwtl {
                     // first use in a running window: build the program, read the material files
                     tried_hwtl = true;
@@ -1091,13 +1095,16 @@ async fn main() {
             draw_rectangle(x, 2.0, w, BAR - 2.0, if i == active { Color::from_rgba(90, 90, 110, 255) } else { Color::from_rgba(60, 60, 68, 255) });
             label(&tab.name(), x + 6.0, 17.0, 16.0, if over { ORANGE } else { WHITE });
             label("x", x + w - 16.0, 17.0, 16.0, LIGHTGRAY);
-            if clicked && my < BAR && mx >= x && mx < x + w {
+            if clicked && my < BAR && mx >= x && mx < x + w && !maps_hover {
                 if mx > x + w - 20.0 { close = Some(i) } else { active = i }
             }
             x += w + 3.0;
         }
         if chrome {
             label("ctrl+o: open   t: textures   f1: keys", x + 10.0, 17.0, 16.0, GRAY);
+            let fill = if view.maps { Color::from_rgba(40, 120, 80, 255) } else if maps_hover { Color::from_rgba(90, 90, 110, 255) } else { Color::from_rgba(60, 60, 68, 255) };
+            draw_rectangle(sw - maps_width - 4.0, 2.0, maps_width, BAR - 4.0, fill);
+            label(maps_label, sw - maps_width + 6.0, 17.0, 16.0, WHITE);
         }
         if let Some(i) = close {
             tabs.remove(i);
