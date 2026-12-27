@@ -196,6 +196,8 @@ def steps():
     # 9. the default file browser, a window of its own: the export runs and ends cleanly
     view.filebrowser_display_type = "WINDOW"
     path2 = os.path.join(d, "rock2.bin")
+    begun, real_begin = [], export_run.begin
+    export_run.begin = lambda *a: begun.append(a) or real_begin(*a)
     with bpy.context.temp_override(window=window(), area=area("VIEW_3D")):
         bpy.ops.export_scene.dark_bin('INVOKE_DEFAULT', filepath=path2)
     yield from wait(15)
@@ -211,6 +213,8 @@ def steps():
     check(os.path.exists(path2) and len(bpy.context.window_manager.windows) == 1,
           f"default file browser: exported, browser closed {os.path.exists(path2)}")
     shot("after_default_browser")
+    export_run.begin = real_begin
+    check(len(begun) == 1, "that export ran in the background")
     direct = os.path.join(d, "rock3.bin")
     bpy.ops.export_scene.dark_bin(filepath=direct)  # a script: blocking
     with open(direct, "rb") as f, open(path2, "rb") as g:

@@ -32,7 +32,9 @@ def off():
     if CHANGED or before is None or (before[0] & SPEED and not before[1] & SPEED):
         return
     # The timer bit marks the setting as ours: another script that switches the slowdown off sets SPEED
-    # alone. shortcut: one that sets exactly the same bits, or a Windows without the timer bit (before
+    # alone. Side effect: Windows also honours Blender's requests for precise timers while its window is
+    # hidden; exports took the same time with and without the bit.
+    # shortcut: a script that sets exactly the same bits, or a Windows without the timer bit (before
     # Windows 11), cannot be told apart; if that ever matters, leave the slowdown off for the session.
     for bits in (SPEED | TIMER, SPEED):
         ours = setting((before[0] | bits, before[1] & ~SPEED))
