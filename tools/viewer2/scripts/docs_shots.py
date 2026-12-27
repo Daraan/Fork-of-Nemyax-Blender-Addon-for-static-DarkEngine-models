@@ -34,6 +34,29 @@ def flat_png(path, colour):
                      + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
 
 
+def shared_joint_doors(work):
+    """The doors example with its second leaf on joint 1 too: two parts that share a joint id."""
+    folder = work / "double_doors"
+    shutil.copytree(DOORS.parent / "txt16", folder / "txt16")
+    data = bytearray(DOORS.read_bytes())
+    at = struct.unpack_from("<I", data, 70)[0] + 93 * 2 + 9  # sub-object records are 93 bytes, the joint id at 9
+    assert struct.unpack_from("<i", data, at)[0] == 2, "doors.bin changed"
+    struct.pack_into("<i", data, at, 1)
+    path = folder / "double_doors.bin"
+    path.write_bytes(data)
+    return path
+
+
+def cut_off_chest(work):
+    """The first 70 % of the chest, as a copy that stopped half way leaves it."""
+    folder = work / "cut"
+    shutil.copytree(CHEST.parent / "txt16", folder / "txt16")
+    data = CHEST.read_bytes()
+    path = folder / "chest.bin"
+    path.write_bytes(data[:len(data) * 7 // 10])
+    return path
+
+
 def pictures(work, testpkg):
     """(file name, options) of every still picture."""
     chest = view(250, -25, 0.2, "1000x700")
@@ -48,9 +71,16 @@ def pictures(work, testpkg):
         for name, model, extra in (("wrong", "zwrong", []), ("right", "zright", []), ("depth", "zwrong", ["--depth"])):
             yield f"order_{name}", [*probe, *extra, testpkg / "zbuffer_probe" / f"{model}.bin"]
 
-    yield "doors", ["--ui", "--level", "detail", "--info", "1", "--joint-pos", "0.55", *view(250, -20, 0.8, "1000x900"), DOORS]
+    shared = shared_joint_doors(work)
+    doors = view(250, -20, 0.8, "1000x640")
+    yield "highlight_part", ["--ui", "--highlight", "part=2", "--joint-pos", "0.55", *doors, DOORS]
+    yield "highlight_joint", ["--ui", "--highlight", "joint=1", "--joint-pos", "0.55", *doors, shared]
+    joints = ["--mode", "joint", "--info", "1", "--joint-pos", "0.55", *view(250, -20, 0.5, "480x400")]
+    yield "joints_own", [*joints, DOORS]
+    yield "cut_off", ["--ui", "--level", "normal", *view(250, -25, 0.4, "900x560"), cut_off_chest(work)]
+    yield "wide", ["--ui", "--hwtl", *view(250, -25, 0.2, "1500x620"), CHEST]
 
-    for mode in ("textured", "solid", "sub", "material", "wire"):
+    for mode in ("textured", "solid", "sub", "material", "wire", "joint"):
         yield f"mode_{mode}", ["--mode", mode, "--joint-pos", "0.55", *view(80, -20, 0.35, "360x300"), DOORS]
 
     small = view(250, -20, 0.5, "480x400")
@@ -100,8 +130,10 @@ def main():
         work = Path(tmp)
         for name, options in pictures(work, args.testpkg and args.testpkg.resolve()):
             viewer(out / f"viewer2_{name}.png", [*options, "--shot"])
-        viewer(out / "viewer2_doors.gif", ["--joints", "file", "--swing", "30", "--frames", "36", "--fps", "12",
-                                           *view(250, -20, 0.6, "400x320"), DOORS, "--turntable"])
+        swing = ["--joints", "file", "--swing", "30", "--frames", "36", "--fps", "12", *view(250, -20, 0.6, "400x320")]
+        viewer(out / "viewer2_doors.gif", [*swing, DOORS, "--turntable"])
+        viewer(out / "viewer2_joints_shared.gif",
+               ["--mode", "joint", "--info", "1", *swing, shared_joint_doors(work / "clip"), "--turntable"])
         if args.blender:
             frames = work / "frames"
             viewer(frames, ["--hwtl", "--frames", "90", "--tilt", "20", *view(250, -15, 0.3, "640x480"), CHEST,
