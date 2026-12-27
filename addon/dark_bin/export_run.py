@@ -2,7 +2,8 @@
 finished tree. The trees are built by darkbsp.start on a thread of the Rust core; all Python stays on
 Blender's main thread, because Blender does not support others.
 
-Input waits while it runs, so the scene cannot change under the export. Esc cancels, nothing is written.
+Input waits while it runs, in every window, so the scene cannot change under the export. Esc cancels, nothing
+is written.
 """
 
 import time
@@ -66,6 +67,11 @@ def stop(context=None):
     redraw(context)
 
 
+def cancel_job():
+    RUN["job"].cancel()
+    RUN["cancelled"] = True
+
+
 def redraw(context):
     for window in context.window_manager.windows:
         for area in window.screen.areas:
@@ -96,6 +102,10 @@ class DARKBIN_OT_export_run(bpy.types.Operator):
         RUN["timer"] = context.window_manager.event_timer_add(TICK, window=context.window)
         self.show(context)
         context.window_manager.modal_handler_add(self)
+        for other in context.window_manager.windows:  # a modal handler only holds its own window's input
+            if other != context.window:
+                with context.temp_override(window=other):
+                    bpy.ops.dark_bin.export_block('INVOKE_DEFAULT')
         return {'RUNNING_MODAL'}
 
     def modal(self, context, event):
@@ -104,12 +114,12 @@ class DARKBIN_OT_export_run(bpy.types.Operator):
         except BaseException as e:  # a bug: leave nothing running
             traceback.print_exc()
             stop(context)
-            return self.ended('ERROR', f"Export stopped by an error: {type(e).__name__}: {e}")
+            written = f". Written before: {', '.join(export_bin.WRITTEN)}" if export_bin.WRITTEN else ""
+            return self.ended('ERROR', f"Export stopped by an error: {type(e).__name__}: {e}{written}")
 
     def look(self, context, event):
         if event.type == 'ESC' and event.value == 'PRESS':
-            RUN["job"].cancel()
-            RUN["cancelled"] = True
+            cancel_job()
         elif event.type != 'TIMER':
             return {'RUNNING_MODAL'}
         if RUN["job"].done():
@@ -149,3 +159,21 @@ class DARKBIN_OT_export_run(bpy.types.Operator):
             f"Exporting {export_bin.CURRENT['name']}: {export_bin.STEPS[-1]}" + (f", search {share * 100:.0f} %" if share else "")
             + f", {time.perf_counter() - RUN['start']:.0f} s. Esc cancels")
         redraw(context)
+
+
+class DARKBIN_OT_export_block(bpy.types.Operator):
+    '''Let another window's input wait while an export runs'''
+    bl_idname = "dark_bin.export_block"
+    bl_label = "Export BIN"
+    bl_options = {'INTERNAL'}
+
+    def invoke(self, context, event):
+        context.window_manager.modal_handler_add(self)
+        return {'RUNNING_MODAL'}
+
+    def modal(self, context, event):
+        if not RUN:  # the first event after the export: it goes on to Blender
+            return {'FINISHED', 'PASS_THROUGH'}
+        if event.type == 'ESC' and event.value == 'PRESS':
+            cancel_job()
+        return {'RUNNING_MODAL'}

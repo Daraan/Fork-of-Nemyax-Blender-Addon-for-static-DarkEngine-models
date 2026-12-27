@@ -290,7 +290,7 @@ def load_map(mtl, kind, lines):
         elif max(side_lengths(file)) > mf.MAX_SIZE:
             report(lines, mtl, f"{kind} map {os.path.basename(file)} is larger than {mf.MAX_SIZE} pixels. Not loaded")
             return None
-        if img:
+        elif img:
             img.reload()  # the file may be another one than at the last import
         else:
             img = bpy.data.images.load(file)

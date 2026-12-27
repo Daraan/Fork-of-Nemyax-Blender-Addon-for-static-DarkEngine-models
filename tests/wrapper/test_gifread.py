@@ -101,6 +101,7 @@ check("5000 x 5000" in (broken(gif(5000, 5000, [0])) or ""), "too large: refused
 check("0 x 1" in (broken(gif(0, 1, [0], screen=(1, 1))) or ""), "an empty frame")
 check(broken(gif(3, 2, [0, 1])) == "the picture data ends too early", "too few pixels")
 check(broken(gif(1, 1, [], data=b"\xff" * 8)) == "bad code in the picture data", "a code that is not in the table")
+check(broken(gif(1, 1, [], data=b"\x24\x49\x92" * 300)) == "bad code in the picture data", "nothing but clear codes: given up")
 random.seed(0)
 noise = bytes(random.randrange(4) for _ in range(300 * 200))  # fills the table several times
 big = b"GIF89a" + struct.pack("<HHBBB", 300, 200, 0x81, 0, 0) + bytes(c for rgb in COLOURS for c in rgb)

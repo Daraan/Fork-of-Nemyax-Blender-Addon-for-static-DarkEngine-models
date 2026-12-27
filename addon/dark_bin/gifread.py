@@ -54,7 +54,7 @@ def _lzw(packed, min_size, count):
     clear = 1 << min_size
     start = [bytes([i]) for i in range(clear)] + [b"", b""]  # the two codes: clear and end
     table, size, old = start[:], min_size + 1, b""
-    out, bits, have, at = bytearray(), 0, 0, 0
+    out, bits, have, at, clears = bytearray(), 0, 0, 0, 0
     while len(out) < count:
         while have < size:
             if at >= len(packed):
@@ -67,6 +67,9 @@ def _lzw(packed, min_size, count):
         have -= size
         if code == clear:
             table, size, old = start[:], min_size + 1, b""
+            clears += 1
+            if clears > count + 1:  # no picture needs so many; a file of them alone would take most of a minute
+                raise Broken("bad code in the picture data")
             continue
         if code == clear + 1:
             raise Broken("the picture data ends too early")

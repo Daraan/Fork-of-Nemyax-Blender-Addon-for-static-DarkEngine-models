@@ -209,6 +209,21 @@ def test_batch():
     check(ids and named == {"warped"}, f"Select picks the faces of the right model {named}")
 
 
+def test_device_names():
+    tops = [type("Top", (), {"name": n})() for n in ("com", "Com", "nul")]
+    got = export_bin.model_file_names(tops)
+    check(got[0] == "com.bin" and got[2] == "_nul.bin" and not export_bin.DEVICES.fullmatch(got[1][:-4]),
+          f"no device names, also after numbering: {got}")
+    clear()
+    out = os.path.join(TMP, "device")
+    os.makedirs(out)
+    nul = picture(os.path.join(TMP, "dsrc"), "wood.png")
+    nul.name = "nul.png"
+    cube("box", [material("a", nul)])
+    export(os.path.join(out, "box.bin"))
+    check(("WARNING", "Texture nul.png not copied: its name cannot be a file name") in messages(), f"{messages()}")
+
+
 def test_batch_core_error():
     """A model whose tree the core cannot build does not stop the others."""
     clear()
@@ -234,6 +249,38 @@ def test_batch_core_error():
     got = sorted(os.listdir(out))
     check(not error and got == ["a.bin", "c.bin"] and "Failed: b.bin." in export_bin.LAST_REPORT["result"][1],
           f"core error in one model: {got} {export_bin.LAST_REPORT['result']} {error}")
+
+
+def test_failed_write():
+    """A .bin that cannot be written completely leaves the old file as it was, and nothing beside it."""
+    clear()
+    out = os.path.join(TMP, "full_disk")
+    os.makedirs(out)
+    cube("box", [material("plain")])
+    path = os.path.join(out, "box.bin")
+    with open(path, "wb") as f:
+        f.write(b"old model")
+
+    def full_disk(name, mode="r", *args, **kw):
+        f = open(name, mode, *args, **kw)
+        if "w" in mode:
+            def write(data):
+                type(f).write(f, data[:10])
+                raise OSError(28, "No space left on device")
+            f.write = write
+        return f
+
+    for sorting in ("none", "tree"):
+        export_bin.open = full_disk
+        try:
+            error = export(path, sorting=sorting, copy_textures=False)
+        finally:
+            del export_bin.open
+        check("Nothing written" in error and read(path) == b"old model" and os.listdir(out) == ["box.bin"],
+              f"{sorting}: disk full: {error.strip()} {os.listdir(out)}")
+    error = export(path, copy_textures=False)
+    check(not error and read(path)[:4] == b"LGMD" and os.listdir(out) == ["box.bin"],
+          f"and the next export replaces it {error} {os.listdir(out)}")
 
 
 for test in [v for k, v in sorted(globals().items()) if k.startswith("test_")]:

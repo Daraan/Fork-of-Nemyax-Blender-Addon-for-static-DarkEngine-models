@@ -51,7 +51,7 @@ def copy(file_path, materials, options):
     for name, img in pictures.items():
         stem = stems[name]
         try:
-            if not FILE_NAME.fullmatch(stem) or not stem.strip("."):
+            if not FILE_NAME.fullmatch(stem) or not stem.strip(".") or export_bin.DEVICES.fullmatch(stem):
                 raise NotCopied("its name cannot be a file name")
             found = material_import.find(where, stem, mf.IMAGE_EXTS)
             if found:
@@ -63,13 +63,13 @@ def copy(file_path, materials, options):
                 continue
             dest = os.path.join(target, stem + ext)
             os.makedirs(target, exist_ok=True)
-            with open(dest, "xb") as f:  # never over a file, also not one that has just appeared
-                try:
+            f = open(dest, "xb")  # never over a file, also not one that has just appeared
+            try:
+                with f:
                     f.write(data)
-                except OSError:
-                    f.close()
-                    os.remove(dest)
-                    raise
+            except OSError:  # also from closing, where a small file is written: half a file would stay for good
+                os.remove(dest)
+                raise
             copied.append(stem + ext)
             if img.is_dirty:
                 unsaved.append(name)
