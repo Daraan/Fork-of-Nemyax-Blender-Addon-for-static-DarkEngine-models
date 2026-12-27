@@ -20,7 +20,8 @@ View:
   --zoom F                                 1 = 90 degrees wide
   --move X,Y,Z                             move the model, in model radii (x away, y left, z up)
   --mode textured|solid|sub|material|wire|joint  what the polygons show
-  --highlight part=N|joint=N               outline sub-object N, or all that move with joint N, dim the rest
+  --highlight part=N|joint=N|slot=N        outline sub-object N, all that move with joint N, or all polygons of
+                                           material slot N, and dim the rest
   --info 0..4                              overlay: 1 parts and joints, 2 vhots, 3 normals, 4 bounds
   --joints off|file|fixed                  swing the joints
   --joint-pos T                            hold the joints at T (0..1) of their range in the file
@@ -282,6 +283,8 @@ struct Hwtl {
 enum Pick {
     Part(usize),
     Joint(i32),
+    /// the polygons of a material, by its slot number
+    Slot(u16),
 }
 
 impl Pick {
@@ -289,22 +292,25 @@ impl Pick {
         match s.split_once('=')? {
             ("part", n) => n.parse().ok().map(Pick::Part),
             ("joint", n) => n.parse().ok().map(Pick::Joint),
+            ("slot", n) => n.parse().ok().map(Pick::Slot),
             _ => None,
         }
     }
 
-    /// Whether sub-object `s` belongs to it. A fixed part has no joint.
-    fn holds(self, s: usize, sub: Option<&SubObject>) -> bool {
+    /// Whether a polygon of sub-object `s` with this slot number belongs to it. A fixed part has no joint.
+    fn holds(self, s: usize, sub: Option<&SubObject>, slot: u16) -> bool {
         match self {
             Pick::Part(p) => p == s,
             Pick::Joint(j) => sub.is_some_and(|sub| sub.kind != 0 && sub.joint == j),
+            Pick::Slot(n) => n == slot,
         }
     }
 
-    fn text(self) -> String {
+    fn text(self, model: &Model) -> String {
         match self {
             Pick::Part(p) => format!("part {p}"),
             Pick::Joint(j) => format!("joint {j}"),
+            Pick::Slot(n) => format!("slot {n}{}", model.materials.iter().find(|m| m.slot as u16 == n).map_or(String::new(), |m| format!(", {}", m.name))),
         }
     }
 }
@@ -915,7 +921,7 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, 
             (None, None) if !textured => GRAY,
             _ => WHITE,
         };
-        let marked = pick.map(|p| p.holds(s, m.subs.get(s)));
+        let marked = pick.map(|p| p.holds(s, m.subs.get(s), poly.data));
         let base = if marked == Some(false) { Color::new(base.r * 0.3, base.g * 0.3, base.b * 0.3, base.a) } else { base };
         if marked == Some(true) {
             for c in 0..n {
@@ -1087,7 +1093,7 @@ struct Ui {
     shift: bool,
     rows: Vec<(Place, Rect)>, // where the texture rows and their maps are, for dropped files
     in_field: bool,           // the click was in the rename field
-    hovered: Option<Pick>,    // the mouse is on a row of PARTS
+    hovered: Option<Pick>,    // the mouse is on a row of PARTS or TEXTURES
     clicked: Option<Pick>,
 }
 
@@ -1489,8 +1495,11 @@ fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections, 
             });
             let height = wrap(w, ui.w - 16.0, 15.0).len() as f32 * 20.0;
             if let Some(i) = missing {
-                if ui.hover(height, "Click to choose a file for this texture.") && ui.left {
-                    act = Some(Act::Texture(i, false));
+                if ui.hover(height, "Click to choose a file for this texture.") {
+                    ui.hovered = Some(Pick::Slot(m.materials[i].slot as u16));
+                    if ui.left {
+                        act = Some(Act::Texture(i, false));
+                    }
                 }
             }
             ui.row(w, 8.0, 15.0, WARN);
@@ -1585,9 +1594,20 @@ fn texture_row(ui: &mut Ui, tab: &Tab, view: &View, i: usize, rename: Option<&(u
         Some(f) => format!("{}  {about}", std::path::absolute(f).unwrap_or_else(|_| f.clone()).display()),
         None => about.into(),
     };
-    let hover = ui.hover(height, &about);
-    if hover && (ui.left || ui.right) {
-        *act = Some(Act::Texture(i, ui.right));
+    // the small picture keeps the highlight, the rest of the row chooses a file. Not the numbers below: they are tuned
+    // by eye, on the undimmed model
+    let pick = Pick::Slot(mat.slot as u16);
+    if tab.pick == Some(pick) {
+        draw_rectangle(ui.x, ui.y, ui.w, height, CHIP_ON);
+    }
+    let on_picture = ui.hot(ui.x, 47.0, height);
+    if ui.hover(height, if on_picture { "Where this material is used. Click to keep it highlighted, again to stop." } else { &about }) {
+        ui.hovered = Some(pick);
+        if on_picture && ui.left {
+            ui.clicked = Some(pick);
+        } else if ui.left || ui.right {
+            *act = Some(Act::Texture(i, ui.right));
+        }
     }
     let top = ui.y;
     if ui.shown(height) {
@@ -1922,7 +1942,7 @@ fn parse_args() -> Result<(Job, View), String> {
             }
             "--highlight" => {
                 let v = value()?;
-                job.pick = Some(Pick::parse(&v).ok_or(format!("--highlight {v}: write part=N or joint=N"))?);
+                job.pick = Some(Pick::parse(&v).ok_or(format!("--highlight {v}: write part=N, joint=N or slot=N"))?);
             }
             "--channel" => view.channel = choice(value()?, &CHANNELS)?,
             "--mtl-green" => view.green_up = choice(value()?, &["up", "down"])? == 0,
@@ -2131,11 +2151,11 @@ async fn main() {
     }
     let (mut dragging, mut upside_down) = (false, false);
     let mut level_before = 1; // the panel's level when it was hidden
-    let mut hovered: Option<Pick> = None; // last frame's PARTS row under the mouse
+    let mut hovered: Option<Pick> = None; // last frame's PARTS or TEXTURES row under the mouse
     if job.pick.is_some() {
         tabs.iter_mut().for_each(|t| t.pick = job.pick);
         if !view.panel && !view.edit {
-            sections.show(PARTS, &mut view);
+            sections.show(if matches!(job.pick, Some(Pick::Slot(_))) { TEXTURES } else { PARTS }, &mut view);
         }
     }
 
@@ -2528,7 +2548,7 @@ async fn main() {
                 if view.joints > 0 && view.hold.is_some() && badge(&mut ui, "JOINTS HELD", WARM_FILL) {
                     view.hold = None;
                 }
-                if tab.pick.is_some_and(|p| badge(&mut ui, &format!("HIGHLIGHT: {}", p.text()), WARM_FILL)) {
+                if tab.pick.is_some_and(|p| badge(&mut ui, &format!("HIGHLIGHT: {}", p.text(&tab.model)), WARM_FILL)) {
                     unpick = true;
                 }
                 if view.maps && badge(&mut ui, "NEWDARK MAPS (unchecked)", GREEN_FILL) {
@@ -2851,14 +2871,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn highlight_takes_one_part_or_all_of_a_joint() {
+    fn highlight_takes_a_part_a_joint_or_a_slot() {
         let doors = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide/examples/doors/doors.bin");
         let mut m = Model::read(&std::fs::read(doors).unwrap()).unwrap();
         m.subs[2].joint = 1; // two leaves on one joint
-        let of = |p: &str| { let p = Pick::parse(p).unwrap(); m.subs.iter().enumerate().map(|(s, sub)| p.holds(s, Some(sub))).collect::<Vec<_>>() };
+        let of = |p: &str| { let p = Pick::parse(p).unwrap(); m.subs.iter().enumerate().map(|(s, sub)| p.holds(s, Some(sub), 7)).collect::<Vec<_>>() };
         assert_eq!((of("part=2"), of("joint=1"), of("joint=-1")), (vec![false, false, true], vec![false, true, true], vec![false; 3]));
+        assert_eq!((of("slot=7"), of("slot=1")), (vec![true; 3], vec![false; 3]));
         assert!(part_colour(&m, 1, 5) == part_colour(&m, 2, 5) && part_colour(&m, 0, 5) == GRAY);
-        assert!(["part", "part=x", "polygon=1", ""].iter().all(|s| Pick::parse(s).is_none()));
+        assert!(["part", "part=x", "slot=-1", "polygon=1", ""].iter().all(|s| Pick::parse(s).is_none()));
     }
 
     #[test]
