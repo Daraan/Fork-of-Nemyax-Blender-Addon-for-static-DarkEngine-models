@@ -47,6 +47,7 @@ python tests/test_binreader.py               # reader round trip
 python tests/test_json_models.py             # writer on the raw test models
 python tests/test_bin_to_ir.py               # reader to IR to writer, damaged files
 python tests/wrapper/test_encode.py          # result encoder
+python tests/wrapper/test_gifread.py         # GIF reader, hostile files
 python tests/wrapper/test_features.py        # material switches
 python tests/wrapper/test_build_zip.py       # wheel versions in the zip
 python tests/wrapper/test_unsplit.py         # undo BSP cuts, needs the native core
@@ -62,6 +63,7 @@ python bench/models/gen_models.py --check    # simple models against their claim
 "$B53" -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_greedy.py
 "$B53" -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_operator.py
 "$B53" -b --factory-startup --python-exit-code 1 --python tests/blender/test_import.py
+"$B53" -b --factory-startup --python-exit-code 1 --python tests/blender/test_export_files.py
 "$B53" -b --factory-startup --python-exit-code 1 --python tests/blender/test_light.py
 "$B53" -b --factory-startup --python-exit-code 1 --python tests/blender/test_materials.py
 "$B53" -b --factory-startup --python-exit-code 1 --python tests/blender/test_material_ui.py

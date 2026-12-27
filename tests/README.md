@@ -105,6 +105,8 @@ $env:BLENDER_USER_RESOURCES = "$env:TEMP\dark_bin_install\4.5.18"
 | `blender/test_light.py` | light normals: Shading / material override, transforms, sorts, import round trip, sizes |
 | `blender/test_materials.py` | `.mtl` files and maps: copy and bake, file states, one texture for two materials, sources that are safe, the scene left alone |
 | `blender/test_import.py` | importer: every fixture, every option |
+| `blender/test_export_files.py` | textures copied into `txt16`; batch export, one `.bin` per model |
+| `wrapper/test_gifread.py` | GIF reader without Blender: pixels, growing code size, damaged files |
 | `blender/test_material_ui.py` | the `.mtl` dialog without a window |
 | `blender/gui_material_ui.py` | the `.mtl` dialog in a real window, with simulated clicks |
 | `blender/gui_export_dialog.py` | the `.bin` export and import dialogs, report panel and material panel in a real window, with simulated clicks |
