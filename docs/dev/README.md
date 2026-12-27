@@ -79,6 +79,8 @@ Files in `addon/dark_bin/`:
 | `full_speed.py` | Switches the Windows slowdown of background windows off during an export |
 | `bsp_adapter.py` | Calls the core. Only `export_run.py` does too, to start a build |
 | `bsp_encode.py` | Core result to node bytes |
+| `textures.py` | Copies a model's textures into `txt16` on export |
+| `gifread.py` | GIF reader, no `bpy`: Blender cannot read GIF |
 | `merge_faces.py` | Merges flat faces before the tree and folds faces after it (export option *Merge faces*) |
 | `writer.py` | IR to `.bin` bytes |
 | `material_files.py` | Experimental: NewDark `.mtl` files and maps ([page](material-files.md)) |

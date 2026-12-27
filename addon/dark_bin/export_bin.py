@@ -921,6 +921,7 @@ def done_sentence(file_path):
 
 def do_export(file_path, options):
     """export_steps at once."""
+    WRITTEN.clear()
     return bsp_adapter.drive(export_steps(file_path, options))
 
 

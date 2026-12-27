@@ -337,6 +337,33 @@ def batch(d):
           and rep and "2 of 2 models written" in rep[1], f"batch in the background: {os.listdir(out)} {rep}")
     shot("batch_done")
 
+    class Failing:  # a tree the core cannot finish: its error goes into the export steps
+        def share(self):
+            return 0.0
+
+        def done(self):
+            return True
+
+        def result(self):
+            raise ValueError("on purpose")
+
+    for f in os.listdir(out):
+        if f.endswith(".bin"):
+            os.remove(os.path.join(out, f))
+    real_start, started = export_run.start_job, []
+
+    def start_job(steps, job):  # the first model's tree fails
+        started.append(job)
+        return Failing() if len(started) == 1 else real_start(steps, job)
+
+    export_run.start_job = start_job
+    yield from run()
+    yield from finished()
+    export_run.start_job = real_start
+    rep = export_bin.LAST_REPORT["result"]
+    check([f for f in os.listdir(out) if f.endswith(".bin")] == ["b_box.bin"] and rep
+          and "1 of 2 models written" in rep[1], f"a failing tree in the background: the next model is written {rep}")
+
     for f in os.listdir(out):
         if f.endswith(".bin"):
             os.remove(os.path.join(out, f))
