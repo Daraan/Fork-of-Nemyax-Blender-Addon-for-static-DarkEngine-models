@@ -108,6 +108,7 @@ Files in `addon/dark_bin/`:
 - [Merging faces, n-gons and non-flat faces](nonplanar.md): the export option *Merge faces*, what it saves, what is
   still open
 - [Build, test, package](build-and-test.md): all commands
+- [Releases](release.md): how to cut one, what users can verify
 - [How the pictures and clips were made](docs-media.md): scripts and their limits
 
 ## What is proven and what is not

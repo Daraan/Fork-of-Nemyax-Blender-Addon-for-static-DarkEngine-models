@@ -36,6 +36,14 @@ Without the first command, `core/python/darkbsp` uses its stub. The stub does no
 
 ## Test
 
+All tests that need no Blender, as CI runs them (`.github/workflows/ci.yml`):
+
+```bash
+bash tools/release/test.sh
+```
+
+One by one:
+
 ```bash
 # Rust
 (cd core && cargo test --release -p darkbsp)
@@ -52,6 +60,7 @@ python tests/wrapper/test_features.py        # material switches
 python tests/wrapper/test_full_speed.py      # Windows slowdown off during an export, then as before
 python tests/wrapper/test_background.py      # build on a thread, progress, cancel; needs the native core
 python tests/wrapper/test_build_zip.py       # wheel versions in the zip
+python tests/wrapper/test_release.py         # release script: tag, names, sums, zip contents, licences
 python tests/wrapper/test_unsplit.py         # undo BSP cuts, needs the native core
 python tests/wrapper/test_merge.py           # merge faces before the tree, needs the native core
 "$PY311" tests/wrapper/test_determinism.py   # same model, same bytes; needs the native core
@@ -90,7 +99,8 @@ This command:
 2. builds the zip with the first Blender
 3. validates the zip with every Blender
 
-Without `--wheels` the zip contains only the stub.
+Without `--wheels` the zip contains only the stub. The zip also gets `LICENSE` and `NOTICE`. Release zips are made
+differently: see [Releases](release.md).
 
 Then install the zip and test it in each version:
 

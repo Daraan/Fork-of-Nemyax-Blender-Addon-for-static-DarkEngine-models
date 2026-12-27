@@ -43,7 +43,8 @@ What next? [Which setting for what](#which-setting-for-what) if the file is too 
 
 **[Video: install the add-on (29 s)](media/install.mp4)** (Blender 5.3.1, pointer and captions painted in)
 
-You need Blender 4.5 or newer. The BSP core in the zip is for Windows.
+You need Blender 4.5 or newer. The zip of a release on GitHub has the BSP core for Windows, Linux x64 and Macs with
+Apple Silicon. Only Windows has been tried by hand.
 
 1. If an older version is installed, remove it first.
 2. In Blender: *Edit > Preferences > Get Extensions*, open the menu in the top right corner, *Install from Disk*.
@@ -51,11 +52,37 @@ You need Blender 4.5 or newer. The BSP core in the zip is for Windows.
 
    ![The menu with Install from Disk](media/install_menu.png)
 
-3. Choose `dark_bin-0.6.0.zip` and leave *Enable on Install* on. The add-on then shows under *Installed*.
+3. Choose the zip (`dark_bin-0.6.0-<commit>.zip`) and leave *Enable on Install* on. The add-on then shows under *Installed*.
 
    ![The installed add-on](media/install_done.png)
 
 4. Check: *File > Import* and *File > Export* both list *Dark Engine Static Model (.bin)*.
+
+### Verify your download
+
+Releases are built by GitHub from the source code, not on somebody's computer. You can check that your file is one of
+them. This is optional. The commands are for Windows PowerShell, in the folder of the download. Put your file name in.
+
+**Is the file complete and unchanged?** Compare its sum with the line for it in the release's file `SHA256SUMS`:
+
+```powershell
+(Get-FileHash .\dark_bin-0.6.0-1234abc.zip -Algorithm SHA256).Hash.ToLower()
+```
+
+**Did GitHub build it, and from which commit?** This needs the [GitHub CLI](https://cli.github.com/) and, once,
+`gh auth login` with a free account:
+
+```powershell
+gh attestation verify .\dark_bin-0.6.0-1234abc.zip --repo Daraan/Fork-of-Nemyax-Blender-Addon-for-static-DarkEngine-models --signer-workflow Daraan/Fork-of-Nemyax-Blender-Addon-for-static-DarkEngine-models/.github/workflows/release.yml --source-ref refs/tags/v0.6.0
+```
+
+It must say *Verification succeeded*. Any other answer: do not use the file. To ask for one exact commit, add
+`--source-digest` with its 40 characters (the release page names it).
+
+On Linux and macOS the same `gh` command works, with `sha256sum` or `shasum -a 256` for the sum.
+
+The check says where the file comes from, not that the program is free of errors
+([what it proves](../dev/release.md#what-the-attestation-proves)).
 
 ## Import
 

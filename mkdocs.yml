@@ -33,6 +33,7 @@ nav:
       - dev/addon.md
       - dev/bsp-core.md
       - dev/build-and-test.md
+      - dev/release.md
       - dev/tools.md
       - dev/results.md
       - dev/shading.md
