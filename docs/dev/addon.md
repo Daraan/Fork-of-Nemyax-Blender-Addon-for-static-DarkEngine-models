@@ -408,6 +408,9 @@ What an import does (`import_bin.do_import`):
   files itself. GIFs are read by `gifread.py` (our own, from the GIF89a specification: the vendored
   `modules/gif2png` has no licence file or header and needs `pkg_resources`, so none of it is used). PCX stays
   unreadable: a placeholder, if there is no other file. Test: `tests/wrapper/test_gifread.py`.
+- The image of a GIF has the path `<file>.gif.png`, so that a save cannot write PNG data over the GIF, and the
+  property `dark_gif` with the real file. Paint is in the packed data after *Image > Save*, but only in the file
+  after `image.save()`; `material_import.gif_edit` looks at both, for the texture copy and a new import.
 - Faces with a colour instead of a texture keep the colour. An export writes them as textured faces.
 - Vhots are named `vhot<ID>`.
 - An object `bbox` appears only if the box in the file is not simply the box of the mesh.

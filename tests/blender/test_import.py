@@ -285,16 +285,51 @@ def test_textures():
     px = [round(v, 2) for v in img.pixels]
     check(tuple(img.size) == (2, 1) and img.packed_file is not None and not img.is_dirty
           and px[:4] == [1, 0, 0, 1] and px[7] == 0, f"only a GIF: read {tuple(img.size)} {px}")
-    check(import_bin.LAST["result"] == ("INFO", "Imported wood.bin: 1 face."), f"GIF: {import_bin.LAST['result']}")
+    check(import_bin.LAST["result"] == ("WARNING", "Imported wood.bin: 1 face. Read from GIF: wood.gif. Blender saves"
+                                        " it as .gif.png, the GIF stays as it is."), f"GIF: {import_bin.LAST['result']}")
+    check(img.filepath.endswith("wood.gif.png"), f"the image's file is not the GIF: {img.filepath}")
     load(path, clear=False)
     check(len([i for i in bpy.data.images if "wood" in i.name]) == 1, "GIF imported again: image is reused")
     blend = os.path.join(TMP, "gif.blend")
     bpy.ops.wm.save_as_mainfile(filepath=blend)
     bpy.ops.wm.open_mainfile(filepath=blend)
     img = bpy.data.images["wood.gif"]
-    check([round(v, 2) for v in img.pixels] == px and bpy.path.abspath(img.filepath).endswith("wood.gif"),
+    check([round(v, 2) for v in img.pixels] == px and bpy.path.abspath(img.filepath).endswith("wood.gif.png"),
           f"GIF after save and reopen: pixels and path kept {img.filepath}")
     check(bin_to_ir.text(export("wood4")["materials"][0][0]) == "wood.gif", "and an export writes wood.gif")
+    # saving never touches the GIF, and paint is neither lost by a new import nor by the texture copy
+    gif = os.path.join(folder, "txt16", "wood.gif")
+    with open(gif, "rb") as f:
+        original = f.read()
+
+    def copied(name):
+        os.makedirs(os.path.join(TMP, name))
+        export(os.path.join(name, "w"), copy_textures=True)
+        out = os.path.join(TMP, name, "txt16")
+        with open(os.path.join(out, os.listdir(out)[0]), "rb") as f:
+            return os.listdir(out), f.read(4)
+
+    check(copied("untouched") == (["wood.gif"], b"GIF8"), "not painted on: the GIF is copied")
+    for how in ("pack", "save"):  # what Image > Save does, and what a script does
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        load(path)
+        img = bpy.data.images["wood.gif"]
+        img.pixels.foreach_set([0.0, 0.0, 1.0, 1.0] * 2)
+        img.update()
+        getattr(img, how)()
+        for m in list(bpy.data.materials):  # an import would take this material and not read the file
+            m.name = "old"
+        load(path, clear=False)
+        check(len([i for i in bpy.data.images if "wood" in i.name]) == 1
+              and [round(v, 2) for v in img.pixels][:4] == [0, 0, 1, 1], f"{how}: a new import keeps the paint")
+        check(copied("painted_" + how) == (["wood.png"], b"\x89PNG"), f"{how}: the painted picture is copied")
+        with open(gif, "rb") as f:
+            check(f.read() == original, f"{how}: the GIF is as it was")
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    load(path)
+    check(any("is there already" in line for line in import_bin.LAST["lines"]),
+          f"a .gif.png beside the GIF is named {import_bin.LAST['lines']}")
+    os.remove(gif + ".png")
     bpy.ops.wm.read_factory_settings(use_empty=True)
     with open(os.path.join(folder, "txt16", "wood_n.gif"), "wb") as f:  # a map as GIF
         with open(os.path.join(folder, "txt16", "wood.gif"), "rb") as g:

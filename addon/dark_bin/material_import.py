@@ -248,20 +248,48 @@ def report(lines, mtl, text):
         lines.append(line)
 
 
+# image properties of an imported GIF: its file; the packed pixels as read; the time of a .gif.png that was there
+GIF, GIF_PACKED, GIF_PNG = "dark_gif", "dark_gif_packed", "dark_gif_png"
+
+
+def _png_time(path):
+    return os.path.getmtime(path) if os.path.isfile(path) else 0.0
+
+
+def gif_edit(img):
+    """Where newer pixels than the GIF's are: "packed" (Image > Save packs them), "file" (the .gif.png was
+    written, which leaves the packed pixels as they were), "": nowhere."""
+    if img.packed_file and mf.checksum(bytes(img.packed_file.data)) != img[GIF_PACKED]:
+        return "packed"
+    png = bpy.path.abspath(img.filepath)
+    return "file" if os.path.isfile(png) and _png_time(png) != img[GIF_PNG] else ""
+
+
+def gif_note(path):
+    """The report line of a GIF that was read."""
+    name = os.path.basename(path)
+    there = (f". A {name}.png is there already: it was not loaded, and saving the picture replaces it"
+             if os.path.isfile(path + ".png") else "")
+    return f"GIF {name}: Blender saves this picture as {name}.png, the GIF stays as it is{there}"
+
+
 def gif_image(path, space="sRGB"):
-    """An image of a GIF file, which Blender cannot read itself: the pixels are packed into the .blend, the
-    path stays the GIF's. Raises gifread.Broken and OSError."""
+    """An image of a GIF file, which Blender cannot read itself: the pixels are packed into the .blend. Its
+    path is the GIF's with .png added, so that no save writes PNG data over the GIF. Raises gifread.Broken
+    and OSError."""
     width, height, rgba = gifread.load(path)
     here = os.path.normcase(os.path.realpath(path))
-    img = next((i for i in bpy.data.images if i.packed_file and not i.is_dirty and not i.library and i.filepath
-                and i.colorspace_settings.name == space and tuple(i.size) == (width, height)
-                and mf.file_of(i) == here), None)
-    if img is None:
+    img = next((i for i in bpy.data.images if i.get(GIF) == here and i.packed_file and not i.library
+                and i.colorspace_settings.name == space), None)
+    if img and (img.is_dirty or gif_edit(img)):
+        return img  # painted on since the import: the work stays
+    if img is None or tuple(img.size) != (width, height):
         img = bpy.data.images.new(os.path.basename(path), width, height, alpha=True)
         img.colorspace_settings.name = space
     img.pixels.foreach_set(np.frombuffer(rgba, np.uint8).astype(np.float32) / 255)
     img.pack()
-    img.filepath_raw = path
+    img.filepath_raw = path + ".png"
+    img[GIF], img[GIF_PACKED], img[GIF_PNG] = here, mf.checksum(bytes(img.packed_file.data)), _png_time(path + ".png")
     return img
 
 
@@ -287,6 +315,7 @@ def load_map(mtl, kind, lines):
     try:
         if file.lower().endswith(".gif"):
             img = gif_image(file, "Non-Color")  # it checks the size itself
+            lines.append(gif_note(file))
         elif max(side_lengths(file)) > mf.MAX_SIZE:
             report(lines, mtl, f"{kind} map {os.path.basename(file)} is larger than {mf.MAX_SIZE} pixels. Not loaded")
             return None

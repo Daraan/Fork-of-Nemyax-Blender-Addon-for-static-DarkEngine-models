@@ -127,6 +127,7 @@ def load_img(file_path, img_name, options, lines):
     try:
         if path.lower().endswith(".gif"):
             img = material_import.gif_image(path)
+            lines.append(material_import.gif_note(path))
         else:
             img = bpy.data.images.load(path)
             if not img.size[0]:  # no error for a file that is no picture
@@ -459,6 +460,10 @@ def result(file_path, lines, objs):
         out.append(f"{len(unreadable)} texture{'s' * (len(unreadable) > 1)} Blender cannot read"
                    f" ({', '.join(unreadable)}): a placeholder is shown. Save a PNG copy beside {'it' if len(unreadable) == 1 else 'each'} and"
                    " import again")
+    gifs = list(dict.fromkeys(re.findall(r"^GIF (.+?): Blender saves", text, re.M)))
+    if gifs:
+        out.append(f"Read from GIF: {', '.join(gifs)}. Blender saves {'it' if len(gifs) == 1 else 'each'} as .gif.png,"
+                   " the GIF stays as it is")
     if partly:
         out.append(f"Not everything of {', '.join(partly)} was loaded. The report says why")
     return ("WARNING" if len(out) > 1 else "INFO"), ". ".join(out) + "."

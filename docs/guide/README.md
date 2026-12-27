@@ -66,8 +66,10 @@ You need Blender 4.5 or newer. The BSP core in the zip is for Windows.
 Put the textures into a folder `txt16` or `txt` beside the `.bin`. The importer looks for the same name with any
 extension, so `wood.png` is used for `wood.gif`. GIF files are read too (the first picture of an animated one);
 they are packed into the .blend. See-through pixels are those of the colour that the file itself marks as
-transparent. If you paint on such a picture, use *Image > Save As* with a PNG name: *Save*
-would write PNG data over the `.gif` file, which then neither the game nor the importer can read. Blender cannot read PCX files: convert those to PNG.
+transparent. Blender's file for such a picture is `wood.gif.png`, not the GIF, and the import warns you of it: nothing
+writes over your `.gif`. *Image > Save* keeps your paint in the `.blend`, *Save As* writes a file. The `.bin` export
+copies the GIF as long as you have not painted on it, and a PNG afterwards. Blender cannot read PCX files: convert those
+to PNG.
 
 ![Import options](media/import_dialog.png)
 
