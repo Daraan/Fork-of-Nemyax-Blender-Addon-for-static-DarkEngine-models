@@ -482,8 +482,13 @@ def key(cand):
             counts.get("polys_written", counts.get("polys_out", 0)), len(data or b""))
 
 
-def better(ir, plain, args, fold=None, say=None, **kw):
-    """Build the tree for the merged model too and keep the better result. plain:
+def better(ir, plain, args, *rest, **kw):
+    """better_steps at once."""
+    return bsp_adapter.drive(better_steps(ir, plain, args, *rest, **kw))
+
+
+def better_steps(ir, plain, args, fold=None, say=None, **kw):
+    """Steps for bsp_adapter.drive: build the tree for the merged model too and keep the better result. plain:
     bsp_adapter.fit(ir, *args, fold=fold). Returns ((ir, result of fit, sources or None), report
     line): the merged IR with its sources if merging won, else the arguments. The line is also in
     the chosen report ("merge"); polygon ids in a merged report are those of the model before."""
@@ -493,8 +498,8 @@ def better(ir, plain, args, fold=None, say=None, **kw):
     if small is ir:
         choice, line = (ir, plain, None), "nothing to merge"
     else:
-        cand = bsp_adapter.fit(small, *args, fold=fold,
-                               say=say and (lambda step: say(f"merged faces, {step}")))
+        cand = yield from bsp_adapter.fit_steps(small, *args, fold=fold,
+                                                say=say and (lambda step: say(f"merged faces, {step}")))
         over = over_limit(cand[0], sources) if cand[2] else []
         to_input_ids(cand[1], sources)
         if over:

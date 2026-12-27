@@ -105,11 +105,22 @@ With a high tolerance, lowering *Planarity tolerance* gains more for the same by
 
 ### Progress
 
-The export prints each build and the search's progress, every 10 % of the work limit,
-to the terminal (*Window > Toggle System Console* on Windows). Blender does not respond during a
-build, and Esc does not stop it; only closing Blender does. Before the build the cursor waits and the
-status bar says "Building the BSP tree. Blender does not respond meanwhile (large models: a minute or
-more)". The report ends with the total time of all builds.
+An export from the menu runs in the background (`export_run.py`): the status bar and the report panel show the
+current build, the search's progress and the time. Other input waits, so the model cannot change under the
+export. Esc cancels, and no file is written. The file is the same as without the background.
+
+- The trees are built on a thread of the core (`darkbsp.start`). All Python stays on Blender's main thread: Blender
+  does not support other threads. Reading the scene and writing the file therefore still block for a moment.
+- The expert option *Keep Blender responsive* switches it off for one export. `BACKGROUND = False` in
+  `export_run.py` switches it off for everybody and hides the option.
+- Without it Blender does not respond during a build, and Esc does not stop it. The status bar says so before the
+  build. Exports from a script always work like this.
+- Windows slows down a program whose window is not in front; an export then takes many times as long. Every export
+  switches that off for Blender and afterwards sets it back, also after Esc or an error (`full_speed.py`). If it was
+  off already, or somebody else changes it during the export, it stays as it is. Cost: more power on battery.
+
+Each build and every 10 % of the work limit are also printed to the terminal (*Window > Toggle System Console* on
+Windows). The report ends with the total time of all builds.
 
 ### Expert options
 
@@ -140,6 +151,7 @@ Expert options of *Automatic (BSP tree)*:
 | Planarity tolerance | 0.010 | Allowed warp: distance off the plane / face diameter. 0 is strict. Higher: fewer triangles from Repair, but a warped face can be drawn in the wrong order (see [Not quite flat faces](#not-quite-flat-faces)) |
 | Free split planes | off | Also tries planes that pass between two faces, where that avoids a cut (below) |
 | Sweep planes | 0 | Another, independent source of such planes: 1 = 13 fixed directions, 2 = also the face directions. 0 = off (below) |
+| Keep Blender responsive | on | Runs the export in the background, with progress and Esc ([Progress](#progress)). Off: Blender waits until the file is written |
 
 Free split planes and Sweep planes are independent: each adds planes that cut nothing, and *Sweep
 planes* 0 turns off only the sweep. Measured with Search effort Normal (2026-12-26), file bytes

@@ -890,6 +890,9 @@ LAST_REPORT = {"lines": [], "items": [], "face_ids": [], "relaxed": None, "textu
                "messages": [], "stats": None, "materials": []}
 LIMIT = 65535  # polygon bytes and node bytes of a .bin, each
 DETAILS = " Details: sidebar (N) > Dark BIN"  # after the status bar sentence
+STEPS = []  # what the running (or last) tree export has done so far, a line per tree build
+CURRENT = {"name": ""}  # the file that is being exported, for the progress display
+WRITTEN = []  # the files of the running (or last) export, to name them if it is cancelled
 
 
 def _set_report(report, data=None, face_ids=()):
@@ -917,15 +920,25 @@ def done_sentence(file_path):
 
 
 def do_export(file_path, options):
-    """(message, result). Fills LAST_REPORT: result and messages for the window, lines for the console."""
+    """export_steps at once."""
+    return bsp_adapter.drive(export_steps(file_path, options))
+
+
+def export_steps(file_path, options):
+    """Steps for bsp_adapter.drive; they use bpy, so only on Blender's main thread. Returns (message, result).
+    Fills LAST_REPORT: result and messages for the window, lines for the console."""
     reset_report()
+    STEPS.clear()
+    CURRENT["name"] = options.get('label') or os.path.basename(file_path)
     start = time.perf_counter()
     try:
-        msg, result = (_export_tree if options['sorting'] == 'tree' else _export_plain)(file_path, options)
+        msg, result = ((yield from _tree_steps(file_path, options)) if options['sorting'] == 'tree'
+                       else _export_plain(file_path, options))
     except OSError as e:  # the file cannot be written (read-only, open in another program, no folder)
         msg, result = (f"Cannot write {os.path.basename(file_path)}: {e.strerror or e}. Nothing written.",
                        {'CANCELLED'})
     if result == {'FINISHED'}:
+        WRITTEN.append(os.path.basename(file_path))
         long_name = name_warning(file_path)
         if long_name:  # written anyway; every sort mode
             LAST_REPORT["lines"].append("warning: " + long_name)
@@ -979,15 +992,23 @@ def model_file_names(tops):
 
 
 def do_batch(directory, options):
-    """(message, result). One .bin per model into directory; a model that fails does not stop the others."""
+    """batch_steps at once."""
+    return bsp_adapter.drive(batch_steps(directory, options))
+
+
+def batch_steps(directory, options):
+    """Steps for bsp_adapter.drive. Returns (message, result). One .bin per model into directory; a model that
+    fails does not stop the others."""
     reset_report()
+    WRITTEN.clear()
     groups, loose = split_models(get_objs_toexport(options['export_filter']))
     if not groups:
         msg = NOTHING[options['export_filter']]
         LAST_REPORT["result"] = ("ERROR", msg)
         return msg, {'CANCELLED'}
     lines, messages, face_ids, failed, replaced, warned = [], [], [], [], 0, False
-    for (top, parts), name in zip(groups, model_file_names([top for top, _ in groups])):
+    names = model_file_names([top for top, _ in groups])
+    for number, ((top, parts), name) in enumerate(zip(groups, names), 1):
         path = os.path.join(directory, name)
         existed = os.path.exists(path)
         reset_report()
@@ -995,7 +1016,8 @@ def do_batch(directory, options):
             if not any(o.data.polygons for o in parts):
                 msg, result = "it has no faces. Nothing written.", {'CANCELLED'}
             else:
-                msg, result = do_export(path, dict(options, objects=parts))
+                msg, result = yield from export_steps(
+                    path, dict(options, objects=parts, label=f"{name} ({number} of {len(groups)})"))
         except Exception as e:  # a bug or odd data in one model must not stop the others
             traceback.print_exc()
             msg, result = f"{type(e).__name__}: {e}. Nothing written.", {'CANCELLED'}
@@ -1050,8 +1072,8 @@ def _export_plain(file_path, options):
     return ("", {'FINISHED'})
 
 
-def _export_tree(file_path, options):
-    """Sort with the darkbsp core (bsp_adapter), repair bad faces if allowed, write the tree."""
+def _tree_steps(file_path, options):
+    """Steps for bsp_adapter.drive. Sort with the darkbsp core (bsp_adapter), repair bad faces if allowed, write the tree."""
     if bsp_adapter.load() is None:
         LAST_REPORT["lines"] = ["backend: darkbsp missing (extension built without the core)"]
         return ("darkbsp is missing: this build has no BSP core. Export cancelled.", {'CANCELLED'})
@@ -1065,28 +1087,29 @@ def _export_tree(file_path, options):
     if ir is None:
         return (msg, {'CANCELLED'})
     def say(step):  # one tree build, announced in the terminal (Blender's system console)
+        STEPS.append(step)
         print(f"[dark_bin] BSP tree: {step}", flush=True)
 
     def build(step):
         say(step)
-        return bsp_adapter.build(ir, *args, progress=True)
-    res, report = build(f"build 1 of up to {1 + len(bsp_adapter.RELAXED_STEPS)}")
+        return (yield from bsp_adapter.build_steps(ir, *args, progress=True))
+    res, report = yield from build(f"build 1 of up to {1 + len(bsp_adapter.RELAXED_STEPS)}")
     bad = bsp_adapter.repairable_polys(report)
     repaired = None
     if bad and options['bsp_repair']:
         tri = {face_ids[i] for i in bad}
         face_ids = []
         ir, msg = extract_ir(ir_options, face_ids, tri)
-        res, report = build(f"again, {len(tri)} bad face(s) triangulated")
+        res, report = yield from build(f"again, {len(tri)} bad face(s) triangulated")
         repaired = {
             "code": "REPAIRED", "polys": [i for i, f in enumerate(face_ids) if f in tri],
             "msg": f"triangulated {len(tri)} non-planar / non-convex face(s) on a temporary copy"}
     level = options.get('bsp_merge', merge_faces.LEVELS[0])
     fold = (merge_faces.Fold(options.get('bsp_fold_angle', merge_faces.FOLD_ANGLE))
             if level == "FOLDED" else None)
-    cand = bsp_adapter.fit(ir, *args, built=(res, report), fold=fold, say=say)
+    cand = yield from bsp_adapter.fit_steps(ir, *args, built=(res, report), fold=fold, say=say)
     if level != merge_faces.LEVELS[0]:
-        (ir, cand, _), _ = merge_faces.better(ir, cand, args, fold, say)
+        (ir, cand, _), _ = yield from merge_faces.better_steps(ir, cand, args, fold, say)
     res, report, bin_bytes, err, tried = cand
     if repaired and repaired not in report.get("warnings", ()):
         report.setdefault("warnings", []).append(repaired)

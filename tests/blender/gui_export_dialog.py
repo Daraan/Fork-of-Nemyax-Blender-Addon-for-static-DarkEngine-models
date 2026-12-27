@@ -6,8 +6,9 @@
 Use a throwaway BLENDER_USER_RESOURCES. Saves OUTDIR/gui_NN.png and prints PASS/FAIL lines; the last line is
 "gui_export_dialog: N failed", and OUTDIR/result.txt holds N (Blender itself exits 0).
 Runs: an expert option changed and the box closed ("1 changed" and its line), the box open, Reset to defaults,
-the status text during the build (screenshot taken from inside the export), the report panel after an export
-with warnings and after an import, the material panel, the import dialog, the default file browser window.
+the status text during a blocking build (screenshot taken from inside the export), the report panel after an
+export with warnings and after an import, the material panel, the import dialog, the default file browser window,
+the export in the background: same bytes, cancel, every other end, and the Windows slowdown afterwards.
 """
 
 import os
@@ -22,7 +23,7 @@ sys.path[:0] = [os.path.join(HERE, "..", "..", "addon"), os.path.join(HERE, ".."
 import dark_bin  # noqa: E402
 
 dark_bin.register()
-from dark_bin import export_bin, import_bin  # noqa: E402
+from dark_bin import export_bin, export_run, full_speed, import_bin  # noqa: E402
 
 OUT = os.path.abspath(sys.argv[sys.argv.index("--") + 1])
 os.makedirs(OUT, exist_ok=True)
@@ -124,7 +125,8 @@ def steps():
     check(op.bsp_mode == "full" and dark_bin.expert_changed(op) == [], f"Reset to defaults: {op.bsp_mode}")
     shot("expert_reset")
 
-    # 4. the status text and wait cursor before the build: screenshot from inside the export
+    # 4. the status text and wait cursor before a blocking build: screenshot from inside the export
+    op.background = False
     seen = []
     real = export_bin.do_export
 
@@ -209,6 +211,152 @@ def steps():
     check(os.path.exists(path2) and len(bpy.context.window_manager.windows) == 1,
           f"default file browser: exported, browser closed {os.path.exists(path2)}")
     shot("after_default_browser")
+    direct = os.path.join(d, "rock3.bin")
+    bpy.ops.export_scene.dark_bin(filepath=direct)  # a script: blocking
+    with open(direct, "rb") as f, open(path2, "rb") as g:
+        check(f.read() == g.read(), "in the background: the same bytes as the blocking export")
+    yield from background(d)
+
+
+def background(d):
+    """Every way out of an export in the background: nothing keeps running, the Windows slowdown is as before."""
+    view = bpy.context.preferences.view
+    view.filebrowser_display_type = "SCREEN"
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=32)  # warped: seconds of search
+    rough = bpy.context.object
+    for i, v in enumerate(rough.data.vertices):
+        v.co *= 1 + 0.02 * ((i * 7919) % 13 / 6 - 1)
+    rough.data.materials.append(bpy.data.materials.new("granite"))
+    start = full_speed.setting()
+    path = os.path.join(d, "rough.bin")
+
+    def begin(options=()):
+        yield from open_export(path, bsp_effort="maximum", bsp_planar_tol=0.1, **dict(options))
+        yield from confirm()
+        check(export_run.RUN and full_speed.setting() != start or start is None, "runs, slowdown off")
+
+    def ended(how, level):
+        for _ in range(100):
+            if not export_run.RUN:
+                break
+            yield
+        yield from wait(4)
+        rep = export_bin.LAST_REPORT["result"]
+        check(not export_run.RUN and full_speed.setting() == start, f"{how}: ended, slowdown as before {start}")
+        check(level is None or rep and rep[0] == level, f"{how}: {rep}")
+        check(not os.path.exists(path), f"{how}: no file")
+
+    yield from begin()
+    shot("background_running")
+    try:
+        bpy.ops.export_scene.dark_bin(filepath=path)
+        check(False, "a second export is refused")
+    except RuntimeError as e:
+        check("still running" in str(e), "a second export is refused")
+    event("ESC", "PRESS")
+    event("ESC", "RELEASE")
+    yield from ended("Esc", "WARNING")
+    shot("background_cancelled")
+
+    class Broken:
+        def share(self):
+            return 0.0
+
+        def done(self):
+            raise ValueError("on purpose")
+    yield from begin()
+    export_run.RUN["job"] = Broken()
+    yield from ended("error in a step", "ERROR")
+
+    if start is not None:  # somebody else switches the slowdown off meanwhile
+        yield from begin()
+        full_speed.setting((1, 0))
+        event("ESC", "PRESS")
+        event("ESC", "RELEASE")
+        while export_run.RUN:
+            yield
+        check(full_speed.setting() == (1, 0), "slowdown switched off by somebody else: stays off")
+        full_speed.setting(start)
+
+    export_run.BACKGROUND = False
+    seen, real = [], export_bin.do_export
+    export_bin.do_export = lambda *a: seen.append(full_speed.setting()) or ("refused on purpose", {'CANCELLED'})
+    yield from open_export(path)
+    yield from confirm()
+    check(len(seen) == 1 and (start is None or seen[0] != start) and full_speed.setting() == start,
+          "BACKGROUND = False: blocking export, slowdown off during it")
+    export_bin.do_export, export_run.BACKGROUND = real, True
+    event("ESC", "PRESS")  # the error popup
+    event("ESC", "RELEASE")
+    yield from wait(6)
+
+    yield from begin()
+    dark_bin.unregister()
+    yield from ended("add-on switched off", None)
+    dark_bin.register()
+
+    yield from begin()
+    bpy.ops.wm.read_homefile(use_empty=True)
+    yield from ended("another file loaded", None)
+    yield from batch(d)
+
+
+def batch(d):
+    """"One file per model" in the background: every model gets its file; Esc keeps those written before."""
+    yield from wait(6)
+    material = bpy.data.materials.new("granite")
+    bpy.ops.mesh.primitive_cube_add()
+    bpy.context.object.name = "a_box"
+    bpy.context.object.data.materials.append(material)
+    bpy.ops.mesh.primitive_cube_add(location=(5, 0, 0))
+    bpy.context.object.name = "b_box"
+    bpy.context.object.data.materials.append(material)
+    out = os.path.join(d, "batch")
+    os.makedirs(out)
+
+    def run():
+        yield from open_export(os.path.join(out, "unused.bin"), batch=True, bsp_effort="maximum", bsp_planar_tol=0.1)
+        shot("batch_dialog")
+        yield from confirm()
+
+    def finished():
+        for _ in range(600):
+            if not export_run.RUN:
+                break
+            yield
+        yield from wait(4)
+
+    yield from run()
+    yield from finished()
+    rep = export_bin.LAST_REPORT["result"]
+    check(sorted(f for f in os.listdir(out) if f.endswith(".bin")) == ["a_box.bin", "b_box.bin"]
+          and rep and "2 of 2 models written" in rep[1], f"batch in the background: {os.listdir(out)} {rep}")
+    shot("batch_done")
+
+    for f in os.listdir(out):
+        if f.endswith(".bin"):
+            os.remove(os.path.join(out, f))
+    bpy.data.objects.remove(bpy.data.objects["b_box"])
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=32, location=(5, 0, 0))
+    rough = bpy.context.object
+    rough.name = "b_rough"
+    for i, v in enumerate(rough.data.vertices):
+        v.co *= 1 + 0.02 * ((i * 7919) % 13 / 6 - 1)
+    rough.data.materials.append(material)
+    yield from run()
+    for _ in range(100):
+        if export_bin.WRITTEN and export_run.RUN:
+            break
+        yield
+    check(export_run.RUN and export_bin.CURRENT["name"] == "b_rough.bin (2 of 2)",
+          f"second model runs: {export_bin.CURRENT['name']}")
+    shot("batch_running")
+    event("ESC", "PRESS")
+    event("ESC", "RELEASE")
+    yield from finished()
+    rep = export_bin.LAST_REPORT["result"]
+    check(rep == ("WARNING", "Export cancelled. Written before: a_box.bin.")
+          and [f for f in os.listdir(out) if f.endswith(".bin")] == ["a_box.bin"], f"batch cancelled: {rep}")
 
 
 def tick(run=steps()):
@@ -226,4 +374,4 @@ def tick(run=steps()):
     bpy.ops.wm.quit_blender()
 
 
-bpy.app.timers.register(tick, first_interval=1.0)
+bpy.app.timers.register(tick, first_interval=1.0, persistent=True)

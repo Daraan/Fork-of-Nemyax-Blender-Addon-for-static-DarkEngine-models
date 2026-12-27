@@ -11,7 +11,7 @@ import bpy
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, StringProperty
 from bpy_extras.io_utils import ExportHelper, ImportHelper, path_reference_mode
 
-from . import bsp_adapter, export_bin, import_bin, material_ui, merge_faces, writer
+from . import bsp_adapter, export_bin, export_run, full_speed, import_bin, material_ui, merge_faces, writer
 
 DETAILS = export_bin.DETAILS
 
@@ -255,6 +255,12 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             ("Center", "Bounding Box center", "Bounding box center.", 'LIGHTPROBE_CUBEMAP', 2),
             ("Custom", "Object origin", "Use origin like defined in blender.", 'TRANSFORM_ORIGINS', 3)),
         default="Center")
+    ask: BoolProperty(default=False, options={'HIDDEN', 'SKIP_SAVE'})  # set by invoke: may run in the background
+    background: BoolProperty(
+        name="Keep Blender responsive",
+        default=True,
+        description="Shows the progress and lets Esc cancel the export. Off: Blender waits until the"
+                    " file is written")
     export_filter: EnumProperty(
         name="Objects",
         items=(
@@ -310,6 +316,8 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
                 labelled(box, self.properties, 'bsp_mode')
                 for prop in ('bsp_repair', 'bsp_planar_tol', 'bsp_free_planes', 'bsp_sweep_planes'):
                     box.prop(self, prop)
+                if export_run.available():
+                    box.prop(self, 'background')
             box.operator(DARKBIN_OT_reset_expert.bl_idname, icon='LOOP_BACK')
         layout.separator()
         objs = export_bin.get_objs_toexport(self.export_filter)
@@ -325,7 +333,14 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         for o in objs:
             layout.label(text=o.name)
 
+    def invoke(self, context, event):
+        self.ask = True
+        return super().invoke(context, event)
+
     def execute(self, context):
+        if export_run.RUN:  # possible from a second window or a script
+            self.report({'ERROR'}, "An export is still running. Wait for it, or cancel it with Esc")
+            return {'CANCELLED'}
         options = {
             'clear': self.clear,
             'bright': self.bright,
@@ -356,7 +371,12 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         for o in bpy.data.objects:  # Edit Mode keeps its changes apart from the mesh the export reads
             if o.mode == 'EDIT':
                 o.update_from_editmode()
+        folder = os.path.dirname(os.path.abspath(bpy.path.abspath(self.filepath)))  # batch export
+        if self.ask and self.background and self.sorting == 'tree' and export_run.available():
+            return export_run.begin(self, export_bin.batch_steps(folder, options) if self.batch
+                                    else export_bin.export_steps(self.filepath, options))
         win = None if bpy.app.background or self.sorting != 'tree' else context.window
+        full_speed.off()
         try:
             if win:  # Blender blocks during the build: say so first
                 win.cursor_modal_set('WAIT')
@@ -367,26 +387,32 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
                 except RuntimeError:  # no redraw here: the export runs anyway
                     pass
             if self.batch:
-                folder = os.path.dirname(os.path.abspath(bpy.path.abspath(self.filepath)))
                 msg, result = export_bin.do_batch(folder, options)
             else:
                 msg, result = export_bin.do_export(self.filepath, options)
         finally:
+            full_speed.restore()
             if win:
                 win.cursor_modal_restore()
                 context.workspace.status_text_set(None)
+        return self.finish(self, msg, result)
+
+    @staticmethod
+    def finish(op, msg, result):
+        """Report of a finished export, through the operator that ends it."""
         for line in export_bin.LAST_REPORT["lines"]:
             print("[dark_bin]", line)
         print("[dark_bin]", msg)
         if result == {'CANCELLED'}:
-            self.report({'ERROR'}, msg)
+            op.report({'ERROR'}, msg)
         else:
-            self.report({export_bin.LAST_REPORT["result"][0]}, msg + DETAILS)
+            op.report({export_bin.LAST_REPORT["result"][0]}, msg + DETAILS)
         return result
 
 
 EXPERT = ('clear', 'bright', 'custom_props', 'bright_faces', 'fix_zero_normals', 'bsp_merge', 'bsp_fold_angle',
-          'bsp_mode', 'bsp_repair', 'bsp_planar_tol', 'bsp_free_planes', 'bsp_sweep_planes', 'bsp_traversal')
+          'bsp_mode', 'bsp_repair', 'bsp_planar_tol', 'bsp_free_planes', 'bsp_sweep_planes', 'bsp_traversal',
+          'background')
 
 
 def expert_changed(op):
@@ -485,6 +511,9 @@ class DARKBIN_PT_report(bpy.types.Panel):
     def draw(self, context):
         rep, imp = export_bin.LAST_REPORT, import_bin.LAST
         width, scale = context.region.width, context.preferences.system.ui_scale
+        if export_run.RUN:
+            export_run.draw(self.layout, lambda line: wrapped([line], width, scale))
+            return
 
         def text(layout, line, icon='NONE'):
             col = layout.column(align=True)
@@ -564,7 +593,8 @@ def custom_switch(key):
     return get, set
 
 
-CLASSES = (ImportDarkBin, ExportDarkBin, DARKBIN_OT_reset_expert, SelectDarkBinPolys, DARKBIN_PT_report, DARKBIN_PT_material)
+CLASSES = (ImportDarkBin, ExportDarkBin, export_run.DARKBIN_OT_export_run, DARKBIN_OT_reset_expert,
+           SelectDarkBinPolys, DARKBIN_PT_report, DARKBIN_PT_material)
 
 
 def register():
@@ -589,6 +619,7 @@ def register():
 
 
 def unregister():
+    export_run.stop()
     material_ui.unregister()
     bpy.types.TOPBAR_MT_file_export.remove(menu_func_export_bin)
     bpy.types.TOPBAR_MT_file_import.remove(menu_func_import_bin)

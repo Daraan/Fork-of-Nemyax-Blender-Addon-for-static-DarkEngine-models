@@ -189,9 +189,15 @@ class Options:
     params: Mapping[str, float] = field(default_factory=dict)   # restarts, top_k, temperature, lookahead_width, lookahead_depth, free_planes, sweep_planes, cut_rule, min_part, search_reach, progress (5.3); child_order (5.4)
 
 def build(mesh: Mesh, options: Options = Options()) -> Result: ...
+def start(mesh: Mesh, options: Options = Options()) -> Job: ...   # build on a native thread; not in the stub
 def version() -> str: ...
 BACKEND: str                 # "native" | "stub"
 ```
+
+**Build in the background** (`start`): `Job.share()` is the used share of the search's work limit, 0 to 1;
+`Job.done()` says whether `Job.result()` would have to wait; `Job.result()` returns the `Result` of `build`, once.
+`Job.cancel()`, or dropping the job, ends the build soon, and `result()` then raises `RuntimeError`. The threads
+of the strategy `restarts` do not see a cancel; the add-on does not offer that strategy.
 
 **Placement and joints** (`subobj_basis`, `subobj_motion`, `subobj_range`; added 2026-12-24 for
 the child ordering of 5.4):

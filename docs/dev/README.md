@@ -75,7 +75,9 @@ Files in `addon/dark_bin/`:
 |---|---|
 | `__init__.py` | Operators and report panel |
 | `export_bin.py` | Scene to IR |
-| `bsp_adapter.py` | Calls the core; no other module does |
+| `export_run.py` | Runs the export in the background: progress, Esc |
+| `full_speed.py` | Switches the Windows slowdown of background windows off during an export |
+| `bsp_adapter.py` | Calls the core. Only `export_run.py` does too, to start a build |
 | `bsp_encode.py` | Core result to node bytes |
 | `merge_faces.py` | Merges flat faces before the tree and folds faces after it (export option *Merge faces*) |
 | `writer.py` | IR to `.bin` bytes |

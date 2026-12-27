@@ -156,6 +156,9 @@ def export_steps():
     assert not space.active_operator.show_expert
     shot("Export BIN", EXPORT_BIN, 1.0, True)
     yield from press(EXPORT_BIN)
+    while dark_bin().export_run.RUN:  # it runs in the background
+        yield
+    yield from wait()
     assert dark_bin().export_bin.LAST_REPORT["result"], "no export"
     print("[capture]", *dark_bin().export_bin.LAST_REPORT["lines"], sep="\n   ")
     shot("The status bar says what was written. The report on the right has the details", (900, 200), 4.0)

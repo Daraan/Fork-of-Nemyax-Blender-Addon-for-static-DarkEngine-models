@@ -11,7 +11,7 @@ REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 sys.path.insert(0, os.path.join(REPO, "addon"))
 sys.path.insert(0, os.path.join(REPO, "core", "python"))  # darkbsp, as test_operator: native if built, else the stub
 import dark_bin  # noqa: E402
-from dark_bin import binreader, export_bin, material_files  # noqa: E402
+from dark_bin import binreader, bsp_adapter, export_bin, material_files  # noqa: E402
 
 dark_bin.register()
 TMP = tempfile.mkdtemp(prefix="dark_bin_files_")
@@ -207,6 +207,33 @@ def test_batch():
     ids = [i for m in export_bin.LAST_REPORT["messages"] for i in m["polys"]]
     named = {export_bin.LAST_REPORT["face_ids"][i][0] for i in ids}
     check(ids and named == {"warped"}, f"Select picks the faces of the right model {named}")
+
+
+def test_batch_core_error():
+    """A model whose tree the core cannot build does not stop the others."""
+    clear()
+    out = os.path.join(TMP, "broken")
+    os.makedirs(out)
+    m = material("plain")
+    for name, at in (("a", 0), ("b", 5), ("c", 10)):
+        cube(name, [m], at=(at, 0, 0))
+    bsp = bsp_adapter.load()
+    real, calls = bsp.build, []
+
+    def build(*args):
+        calls.append(1)
+        if len(calls) == 2:
+            raise ValueError("on purpose")
+        return real(*args)
+
+    bsp.build = build
+    try:
+        error = export(os.path.join(out, "x.bin"), batch=True, sorting="tree", copy_textures=False)
+    finally:
+        bsp.build = real
+    got = sorted(os.listdir(out))
+    check(not error and got == ["a.bin", "c.bin"] and "Failed: b.bin." in export_bin.LAST_REPORT["result"][1],
+          f"core error in one model: {got} {export_bin.LAST_REPORT['result']} {error}")
 
 
 for test in [v for k, v in sorted(globals().items()) if k.startswith("test_")]:

@@ -49,6 +49,8 @@ python tests/test_bin_to_ir.py               # reader to IR to writer, damaged f
 python tests/wrapper/test_encode.py          # result encoder
 python tests/wrapper/test_gifread.py         # GIF reader, hostile files
 python tests/wrapper/test_features.py        # material switches
+python tests/wrapper/test_full_speed.py      # Windows slowdown off during an export, then as before
+python tests/wrapper/test_background.py      # build on a thread, progress, cancel; needs the native core
 python tests/wrapper/test_build_zip.py       # wheel versions in the zip
 python tests/wrapper/test_unsplit.py         # undo BSP cuts, needs the native core
 python tests/wrapper/test_merge.py           # merge faces before the tree, needs the native core

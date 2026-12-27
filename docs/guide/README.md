@@ -106,7 +106,8 @@ With the option on, the shading is kept when you export the model again. More in
 2. Check *Objects*. *Visible* writes everything you can see.
 3. Leave **Draw order** at **Automatic (BSP tree)**, the default. By our own checks it draws the faces in the right order
    from every side; only some models were looked at in DromEd.
-4. *Export BIN*.
+4. *Export BIN*. A big model takes a while: the status bar and the report show the progress. Esc cancels, and no
+   file is written.
 5. The status bar says what was written, for example "Exported crate.bin: 6 faces, 0 cuts, 1 % of the size limit".
    The details are in the report: press N in the 3D view, tab *Dark BIN*.
 
@@ -238,6 +239,8 @@ reads them too, if they lie beside the textures.
 - A `bbox` object counts for the model that it is a child of. Without a parent it belongs to none, and the report
   says so.
 - A model that fails does not stop the others. The report names each file and what was wrong with it.
+- With *Automatic (BSP tree)* the batch runs in the background like a single export. Esc stops it: the files that
+  were written before stay, and the message names them.
 
 ## Textures beside the .bin
 

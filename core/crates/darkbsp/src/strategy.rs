@@ -12,7 +12,7 @@ use std::time::Instant;
 use crate::census::{self, Census};
 use crate::conflict::Graph;
 use crate::geom::{BACK, FRONT, Geo, Poly, PolyId, V3, dist, dot, len, sub};
-use crate::{FLAG_UNTEXTURED, OwnLists, child};
+use crate::{FLAG_UNTEXTURED, OwnLists, child, control};
 
 /// Semantic tree of one subobject. `neg`/`pos` are the two sides of plane `plane` of the
 /// kernel: the plane of that input polygon, or a free plane (`Geo::add_plane`) if the id is
@@ -179,6 +179,7 @@ impl<'a> Node<'a> {
     /// cyclic polygons only). Without it every polygon plane is a candidate and nothing is
     /// peeled: the classic BSP.
     pub fn new(set: &'a [PolyId], env: &Env<'_>, stop: bool) -> Node<'a> {
+        control::check();
         let t = Instant::now();
         let graph = Graph::new(env.geo, set, env.eps, env.own_lists != OwnLists::BeforeChildrenAfter);
         let graph_seconds = t.elapsed().as_secs_f64();
@@ -1005,6 +1006,7 @@ impl Strategy for Lookahead {
                 env.geo.rollback(mark);
                 if let Some((before, total)) = self.progress {
                     let done = before + env.stats.work;
+                    control::set_share(done, total);
                     if done >= self.next_report.load(Ordering::Relaxed) {
                         let share = (done.min(total) * 10 / total.max(1)) * 10;
                         eprintln!("[darkbsp] search: {share} % of the work limit used");
