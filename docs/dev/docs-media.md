@@ -1,7 +1,7 @@
 # How the pictures and clips were made
 
 Everything was made with Blender 5.3.1 (the example models with 4.5.18) and the scripts in `tools/docs_media/`, on
-2026-12-25 and 2026-12-26. The scripts use NumPy, which Blender ships. They need no ffmpeg and no other packages.
+2026-12-25 to 2026-12-27. The scripts use NumPy, which Blender ships. They need no ffmpeg and no other packages.
 
 | Script | Makes |
 |---|---|
@@ -87,7 +87,7 @@ Then save an empty scene as `$DEMO/empty/empty.blend`, as `my_vase.blend` beside
 
 | Scenario | Start with | Height | Becomes (crop: x y width height) |
 |---|---|---|---|
-| `usage` | `my_vase.blend` | 880 | `usage.mp4`; `import_dialog.png` = 04: 984 88 296 268; `export_dialog.png` = 11: 984 88 296 526; `report.png` = 15: 0 90 1280 790 |
+| `usage` | `my_vase.blend` | 880 | `usage.mp4`; `import_dialog.png` = 04: 984 88 296 268; `export_dialog.png` = 11: 984 88 296 578; `report.png` = 15: 0 90 1280 790 |
 | `cuts`, `shading` | `my_vase.blend` | 800 | `undo_cuts.png`, `custom_normals.png` = 00: 312 190 660 430 |
 | `material` | `lantern.blend` | 800 | `material.png` = 00: 0 60 1280 712 |
 | `joint` | `doors.blend` | 800 | `joint.png` = 00: 0 60 1280 712 |
@@ -97,9 +97,9 @@ Then save an empty scene as `$DEMO/empty/empty.blend`, as `my_vase.blend` beside
 | `mtl_alpha` | `chest.blend` | 800 | `mtl_alpha.png` = 00: 883 432 386 212 |
 | `mtl_import` | `my_scene.blend` | 800 | `mtl_import.png` = 05: 250 90 1000 610; `mtl_import_oak.png` = 06: 300 110 680 615; `mtl_import_rune.png` = 07: 290 125 700 585 |
 | `export` | `plant.blend` | 880 | developer guide: `ui_export.mp4`; `ui_export_dialog.png` = 05: 0 80 1280 770 |
-| `report` | `empty.blend` | 800 | `ui_report_doors.png` = 00: 240 95 1010 620 |
+| `report` | `empty.blend` | 800 | `ui_report_doors.png` = 00: 240 95 1010 610 |
 | `error` | `empty.blend` | 800 | `ui_error.png` = 00: 200 95 1050 525 |
-| `relaxed` | `empty.blend` | 880 | `ui_relaxed.png` = 00: 240 95 1010 755 |
+| `relaxed` | `empty.blend` | 880 | `ui_relaxed.png` = 00: 240 95 1010 640 |
 
 ```bash
 capture usage "$DEMO/vase/my_vase.blend" 880
@@ -124,6 +124,7 @@ media crop "$OUT/ui/usage_04.png" docs/guide/media/import_dialog.png 984 88 296 
 | Screenshots in 4.5.18 | with `--gpu-backend vulkan` | Otherwise the picture is empty and grey. The clicks here are measured in 5.3.1 only |
 | Simulated clicks | yes | `--enable-event-simulate` and `Window.event_simulate` |
 | Screen recording | no | Blender has no recorder. The UI clip is a sequence of screenshots with a painted pointer |
+| Progress of an export | not in these clips | The export runs in the background, but these models take under a second. `ui_capture.py` waits for the end |
 | MP4 clips | yes | Blender's video output (H.264). Most Markdown viewers do not play them in the page, so the guide links them |
 | DromEd pictures | no | See the [list of missing ones](results.md#dromed-screenshots-still-missing) |
 

@@ -8,6 +8,7 @@ The add-on *Dark Engine Static Model* brings Thief / DromEd object models (`.bin
 
 Contents: [Getting started](#getting-started) · [Install](#install) · [Import](#import) · [Export](#export) ·
 [Import and export again](#import-and-export-again) · [Materials](#materials) ·
+[Many models at once](#many-models-at-once) · [Textures beside the .bin](#textures-beside-the-bin) ·
 [Texture names](#texture-names) · [Moving parts](#moving-parts) · [Vhots](#vhots) · [Examples](#examples) ·
 [If something is wrong](#if-something-is-wrong)
 
@@ -64,7 +65,8 @@ You need Blender 4.5 or newer. The BSP core in the zip is for Windows.
 
 Put the textures into a folder `txt16` or `txt` beside the `.bin`. The importer looks for the same name with any
 extension, so `wood.png` is used for `wood.gif`. GIF files are read too (the first picture of an animated one);
-they are packed into the .blend. If you paint on such a picture, use *Image > Save As* with a PNG name: *Save*
+they are packed into the .blend. See-through pixels are those of the colour that the file itself marks as
+transparent. If you paint on such a picture, use *Image > Save As* with a PNG name: *Save*
 would write PNG data over the `.gif` file, which then neither the game nor the importer can read. Blender cannot read PCX files: convert those to PNG.
 
 ![Import options](media/import_dialog.png)
@@ -160,7 +162,7 @@ Each setting trades something. What it changes, measured on the test models (Sea
 
 | You want | Setting | Gain | Cost |
 |---|---|---|---|
-| A smaller file from a big model | *Search effort* Maximum | DTrees (849 faces, the largest test model): 8 % smaller than with Normal. Thorough gives a 7 % bigger file there, because it fits the size limit with a less relaxed order ([why](../dev/addon.md#search-effort)) | DTrees: 3 min instead of 36 s. Blender does not respond meanwhile |
+| A smaller file from a big model | *Search effort* Maximum | DTrees (849 faces, the largest test model): 8 % smaller than with Normal. Thorough gives a 7 % bigger file there, because it fits the size limit with a less relaxed order ([why](../dev/addon.md#search-effort)) | DTrees: 3 min instead of 36 s. You cannot work in Blender meanwhile; Esc cancels |
 | A fast export while you work | *Search effort* Fast | DTrees: 6 s | About 5 % bigger on DTrees; small models are the same |
 | No wrong order next to slightly warped faces | *Not quite flat faces* Better order, or *Planarity tolerance* lower (0 = exact) | A rock: 156 instead of 1251 doubtful face pairs | About 11 % bigger file there; tolerance 0 splits every warped face into triangles |
 | Fewer cuts where crossing parts have a gap | *Free split planes* on | bottles in a crate: 10 % smaller, no cut at all | Build up to 2 times slower; on dense models a little bigger (DTrees +0.5 %) |
@@ -239,7 +241,8 @@ reads them too, if they lie beside the textures.
   *(replaces a file)*. Textures are never replaced. Material files are a separate export.
 - A `bbox` object counts for the model that it is a child of. Without a parent it belongs to none, and the report
   says so.
-- A model that fails does not stop the others. The report names each file and what was wrong with it.
+- A model that fails does not stop the others. An old file of that name stays as it was. The report names each file
+  and what was wrong with it.
 - With *Automatic (BSP tree)* the batch runs in the background like a single export. Esc stops it: the files that
   were written before stay, and the message names them.
 
@@ -252,7 +255,10 @@ name that the `.bin` holds (16 characters with the extension at most) and with t
   update it, delete the old copy first.
 - The game reads `dds`, `png`, `tga`, `bmp`, `pcx`, `gif` and `cel`. Other files, for example `jpg`, are not copied:
   save the image as PNG.
-- An image without a file, for example a generated or placeholder image, cannot be copied. A packed image can.
+- An image without a file, for example a generated or placeholder image, cannot be copied. A packed image can,
+  if it is a PNG, GIF, DDS or BMP.
+- The copy is the file on the disk. If you painted on the image in Blender, save it first (a GIF
+  [as PNG](#import)).
 - The report lists what was copied, what was there already and what could not be copied.
 
 ## Texture names
@@ -323,10 +329,18 @@ Each folder has the Blender file, the exported `.bin` and its textures.
 
 | Problem | What helps |
 |---|---|
-| A test grid instead of the texture | The texture is not in `txt16` or `txt`, or it is a PCX or a damaged GIF. Add a PNG and import again |
+| A test grid instead of the texture | The texture is not in `txt16` or `txt`. Put it there and import again |
+| A black texture, and "... texture Blender cannot read" | It is a PCX or a damaged file. Save a PNG copy beside it and import again |
 | "Faces of ... have no material" | Give those objects a material |
 | "... faces are not flat" or "... not convex" | Turn on *Repair bad faces* (Expert options) |
 | "Model too big" | Use fewer faces, or split the model |
+| "Cannot write ..." | The file or folder is read-only, or another program has the file open. An old file stays as it was |
+| "Texture ... not copied: the game cannot read .jpg files, save it as PNG" (or another type) | Save the image as PNG, choose that file in the *Image Texture* node and export again |
+| "Not copied, no picture file in Blender: ..." | The image has no file, or its file was moved. Put the texture into `txt16` yourself. If the mission has it already, all is well |
+| "Textures already there, not replaced: ..." | Nothing is wrong. To update a texture, delete the old copy and export again |
+| "Unsaved paint changes are not in the copy of ..." | Save the image, delete the copy in `txt16` and export again |
+| "Batch export: 5 of 6 models written ... Failed: chair_001.bin" | The other files are fine. The line "chair_001.bin ... failed: ..." in the report has the reason. Repair that model and export again |
+| "Left out, as they belong to no model: bbox" | Make the `bbox` object a child of its model |
 | Wrong faces drawn in front | Export with *Draw order: Automatic (BSP tree)* and *Mode* *Full* (Expert options; the default). *Partial* lets solid faces show through each other |
 | "... has no UV map" | Unwrap the object: *Edit Mode > U* |
 | The new object is grey after an import | Switch the 3D view to *Material Preview* |
@@ -338,4 +352,7 @@ Each folder has the Blender file, the exported `.bin` and its textures.
 
 - Only a few test models were looked at in DromEd. [What was seen](../dev/README.md#what-is-proven-and-what-is-not).
 - Imported and exported again, a model has not been tried in DromEd or in the game.
+- Files from a batch export have not been tried in DromEd or in the game.
+- GIF textures were only tested in Blender. The importer takes the see-through colour that the GIF marks. Whether the
+  game does the same, or always takes the first colour of the palette (index 0), was not checked.
 - Original game files have not been tried. The importer was tested with 441 models from fan missions.

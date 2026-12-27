@@ -32,10 +32,22 @@ python addon/dark_bin/binreader.py --roundtrip tests/fixtures/subobjects.vgs.bin
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/blender/test_light.py
 # material files (.mtl) and maps: text, names, what is kept, packed bytes, bake
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/blender/test_materials.py
+# the .mtl export dialog, called from a script
+& $B45 -b --factory-startup --python-exit-code 1 --python tests/blender/test_material_ui.py
+# textures copied into txt16; one .bin per model; a failed write keeps the old file
+& $B45 -b --factory-startup --python-exit-code 1 --python tests/blender/test_export_files.py
 # import of .mtl files, and export > import > export; `-- cycle` or `-- files` runs one half
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/blender/test_material_import.py
 # operators of the built and installed extension (needs the extension steps below first)
 & $B45 -b --python-exit-code 1 --python tests/blender/test_extension.py
+```
+
+In a real window, with simulated clicks (Blender 4.5 also needs `--gpu-backend vulkan`). Blender exits 0; the number of
+failures is in `OUTDIR/result.txt`:
+
+```powershell
+& $B53 --factory-startup --enable-event-simulate --window-geometry 60 40 1280 800 --python tests/blender/gui_export_dialog.py -- OUTDIR
+& $B53 --factory-startup --enable-event-simulate --window-geometry 60 40 1280 800 --python tests/blender/gui_material_ui.py -- OUTDIR
 ```
 
 Do not pass `--factory-startup` to `test_extension.py`: it would ignore the user preferences in
@@ -68,6 +80,9 @@ python tests/wrapper/test_unsplit.py  # native core: cut models come back bit fo
 python tests/wrapper/test_merge.py    # native core: export option "Merge faces" (hand-built cases; 19 models as they are, triangulated, subdivided)
 python tests/wrapper/test_background.py  # native core: darkbsp.start gives the same tree, progress, cancel
 python tests/wrapper/test_full_speed.py  # the Windows slowdown is off during an export, then as before
+python tests/wrapper/test_gifread.py  # GIF reader: pixels, damaged files; no core needed
+python tests/wrapper/test_build_zip.py  # wheel versions in the zip; no core needed
+& $PY311 tests/wrapper/test_determinism.py  # native core: same model, same bytes in every run
 python tests/wrapper/test_features.py # material switches (DBL, bright, TRANSP / ILLUM): DBL copies, bright type, aux values
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_operator.py   # repo add-on
 ```
@@ -107,7 +122,7 @@ $env:BLENDER_USER_RESOURCES = "$env:TEMP\dark_bin_install\4.5.18"
 | `blender/test_light.py` | light normals: Shading / material override, transforms, sorts, import round trip, sizes |
 | `blender/test_materials.py` | `.mtl` files and maps: copy and bake, file states, one texture for two materials, sources that are safe, the scene left alone |
 | `blender/test_import.py` | importer: every fixture, every option |
-| `blender/test_export_files.py` | textures copied into `txt16`; batch export, one `.bin` per model |
+| `blender/test_export_files.py` | textures copied into `txt16`; batch export, one `.bin` per model; a failed write keeps the old file |
 | `wrapper/test_gifread.py` | GIF reader without Blender: pixels, growing code size, damaged files |
 | `blender/test_material_ui.py` | the `.mtl` dialog without a window |
 | `blender/gui_material_ui.py` | the `.mtl` dialog in a real window, with simulated clicks |
@@ -124,5 +139,7 @@ $env:BLENDER_USER_RESOURCES = "$env:TEMP\dark_bin_install\4.5.18"
 | `wrapper/test_features.py` | `features*` fixtures and the IR transforms, via binreader (plain Python) |
 | `wrapper/test_merge.py` | `merge_faces.py`: what merges, corners on straight edges, the choice between the two trees, undo of cuts; folding after the tree, checked per triangle and with `order_check` (plain Python, native core) |
 | `wrapper/test_unsplit.py` | undo of BSP cuts, bit for bit (plain Python, native core) |
+| `wrapper/test_background.py` | `darkbsp.start`: same tree as `build`, progress, cancel (plain Python, native core) |
+| `wrapper/test_full_speed.py` | the Windows slowdown is off during an export, then as before (plain Python) |
 | `wrapper/test_determinism.py` | same model, same bytes in every run (plain Python, native core) |
 | `wrapper/test_operator.py` | BSP-tree export operator, report, repair, relaxed-order fallback, selection (Blender) |

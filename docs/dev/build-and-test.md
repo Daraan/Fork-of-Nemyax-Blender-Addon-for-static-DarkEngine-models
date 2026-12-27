@@ -72,6 +72,8 @@ python bench/models/gen_models.py --check    # simple models against their claim
 "$B53" -b --factory-startup --python-exit-code 1 --python tests/blender/test_material_import.py
 ```
 
+- Two tests need a window and simulated clicks: `gui_export_dialog.py` and `gui_material_ui.py`
+  ([how to run them](../../tests/README.md#in-blender-each-with-b45-and-b53)).
 - [tests/README.md](../../tests/README.md) says what each file covers and how to regenerate fixtures.
 - `python tests/models/gen_models.py` rewrites the test models. `git diff` must stay empty after it.
 

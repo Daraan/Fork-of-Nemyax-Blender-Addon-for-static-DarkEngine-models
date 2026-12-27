@@ -63,6 +63,8 @@ Everything after `extract_ir` runs without Blender, so most tests are plain Pyth
 | `tools/order_check/` | Separate order checker and `.bin` inspection scripts |
 | `tools/build_zip.py` | Builds and validates the extension zip |
 | `tools/materials/` | Experimental: write `.mtl` files from a `.blend`, build the DromEd test package |
+| `tools/nonplanar/` | Studies and reports about [merging faces](nonplanar.md) |
+| `tools/docs_site/` | [The documentation site](../../tools/docs_site/README.md) |
 | `tools/viewer/` | Pictures of `.bin` files in the original viewer, View.exe |
 | `tools/docs_media/` | Scripts for the pictures and examples of both guides |
 | `bench/` | Benchmark; simple models in `bench/models/` |
@@ -79,11 +81,12 @@ Files in `addon/dark_bin/`:
 | `full_speed.py` | Switches the Windows slowdown of background windows off during an export |
 | `bsp_adapter.py` | Calls the core. Only `export_run.py` does too, to start a build |
 | `bsp_encode.py` | Core result to node bytes |
-| `textures.py` | Copies a model's textures into `txt16` on export |
+| `textures.py` | Copies a model's textures into `txt16` on export, never over a file |
 | `gifread.py` | GIF reader, no `bpy`: Blender cannot read GIF |
 | `merge_faces.py` | Merges flat faces before the tree and folds faces after it (export option *Merge faces*) |
 | `writer.py` | IR to `.bin` bytes |
 | `material_files.py` | Experimental: NewDark `.mtl` files and maps ([page](material-files.md)) |
+| `material_import.py` | Experimental: reads `.mtl` files and maps on import, also GIF pictures |
 | `material_ui.py` | Experimental: dialog, question, progress and report of the `.mtl` export |
 | `binreader.py` | `.bin` bytes to a dict |
 | `import_bin.py` | The importer: IR to scene |

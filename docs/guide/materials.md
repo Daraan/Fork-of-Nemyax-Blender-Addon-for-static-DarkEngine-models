@@ -162,7 +162,7 @@ and those of others. The option *Material files (.mtl)* switches that off. No fi
   Blender still has their images. To end these questions, delete the images (*Outliner > Blender File > Images*).
 - The `.bin` has its own glow. If it differs from the map's, the material property `ILLUM` keeps it: change `ILLUM` for the
   `.bin` and *Emission Strength* for the `.mtl`. If you link your own nodes to *Emission Color*, *Emission Strength* counts for both.
-- Keep the maps where they are. Blender only links them, as every picture that is not packed.
+- Keep the maps where they are. Blender only links them. A map that is a GIF is packed into the `.blend` instead.
 - The nodes and pictures you once made the maps from do not come back. Keep your `.blend`.
 - "It does not say which way green points": the file is not from this add-on. If bumps look like dents, set *Convention* of the
   *Normal Map* node to *DirectX* (Blender 5).
