@@ -602,3 +602,8 @@ this).
   Done sessions archived (media, .mtl import, M, two TTLG) and their worktrees removed. Kept: H (session:70fd15ae,
   research/viewer), D (session:986a2000, addon/wrapper; compacted, for follow-up wrapper work), docs hosting
   (waits for the user's style choice), poc/background-export (13 uncommitted files, user's trial).
+- 2026-12-27, user (in session:1d959d84): background export goes in. Merged (fast-forward, 1bf40a6): export runs in
+  the background with progress and Esc; `BACKGROUND` in export_run.py or the expert option switches it off; exports
+  also switch off the Windows slowdown and restore it. All suites passed in 4.5.18 and 5.3.1 (that session's run).
+  Not tried in DromEd; guide pictures and videos predate the option. Closes D's "export cannot be cancelled".
+- 2026-12-27: D builds texture copy into txt16, GIF reading on import, batch export (user asked).
