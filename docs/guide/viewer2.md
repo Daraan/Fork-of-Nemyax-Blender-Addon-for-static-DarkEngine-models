@@ -26,11 +26,11 @@ Open a model in one of these ways:
 
 - Drag the `.bin` onto `viewer2.exe`, or right click it and use "Open with".
 - Start `viewer2.exe` and drop `.bin` files on the window. A dropped folder only gives a message.
-- Press **Open** (`ctrl+o`).
+- Press **Open** or the **+** after the last tab (`ctrl+o`).
 
 Several models open as tabs. `h` or `tab` goes to the next one. `ctrl+w` or the `x` on the tab closes one.
 
-Drag with the mouse to turn the model. Use the wheel to zoom. `F1` shows all keys.
+Drag with the mouse to turn the model: the side that faces you follows the mouse. Use the wheel to zoom. `F1` shows all keys.
 
 After a new export, press `F5`. Viewer2 reads the model, its textures and `.mtl` files again and keeps your view. If you
 have unsaved changes, it asks first.
@@ -71,17 +71,17 @@ Turn the model all the way round, also from above and below, and open its doors.
 
 The side panel has these sections: **MODEL** (name, size, how much of the engine limit is used), **VIEW** (what you can
 switch), **WARNINGS** (only if there are some), **PARTS** and **TEXTURES**. Click a header to open or close a section.
-The line at the bottom explains what is under the mouse.
+The key of a setting stands in brackets beside it. The line at the bottom explains what is under the mouse.
 
-**Panel** (`f4`) steps through three levels:
+**Panel** (`f4`) shows or hides the side panel. **Adv** (`f7`) switches the advanced content on or off:
 
-| Minimal | Normal (at start) | Detail |
+| Panel off | Panel on (at start) | Panel and Adv on |
 |---|---|---|
 | ![No panel](media/viewer2_level_minimal.png) | ![The panel](media/viewer2_level_normal.png) | ![The panel with numbers](media/viewer2_level_detail.png) |
 
-- **Minimal:** the model and the tabs. Warnings become a small button that opens the panel.
-- **Normal:** MODEL, VIEW and WARNINGS are open.
-- **Detail:** all sections are open, with numbers of the file and settings for light and background.
+- **Panel off:** the model and the tabs. Warnings become a small button that opens the panel.
+- **Panel on:** MODEL, VIEW and WARNINGS are open.
+- **Adv on:** all sections are open, with numbers of the file and settings for light and background.
 
 A setting that is not the usual one, for example *Reverse paint order*, also shows as a coloured button over the model.
 Click it to set it back.
@@ -171,9 +171,13 @@ A missing or unreadable texture is painted as a magenta checker, and the panel w
 
 - When you open a model in the window, a file dialog asks for a missing texture. The other missing ones are then also
   looked up in the folder you chose. *Cancel* ends the questions.
-- Press `t` to get to **TEXTURES**. Click a row to choose another file, or drop a picture onto the row. Right click goes
-  back to the automatic search. This changes no file. It lasts until you close the model.
-- Put the mouse on a row to see the whole path of the file in use.
+- Press `t` to get to **TEXTURES**. Click a row to choose another file, or drop a picture onto the row. While
+  you drag a file over the window, a border shows where it would go. Right click goes back to the automatic
+  search. This changes no file. It lasts until you close the model.
+- Put the mouse on a row to see where the material is used on the model, and the whole path of the file in use. Click the
+  small picture to keep the highlight, again to stop.
+
+![The iron of the chest highlighted](media/viewer2_highlight_slot.png)
 
 ## NewDark material maps (experimental)
 
@@ -186,7 +190,8 @@ game.** Use it to check that the files and maps are found and do roughly what yo
 | ![The chest without maps](media/viewer2_maps_off.png) | ![The chest with maps](media/viewer2_maps_on.png) | ![The chest showing its normals as colours](media/viewer2_maps_normal.png) |
 
 Under each texture the panel shows the `.mtl`, its maps and the values in it. Click the file name for another `.mtl`, or
-drop one onto the row. Right click the file name or a map line to go back to the automatic one. If there are unsaved
+drop one onto the row. Click a map line for another map, or drop a picture onto that line. Like a changed texture, this
+lasts until you close the model and is not written to the `.mtl`. Right click the file name or a map line to go back to the automatic one. If there are unsaved
 changes, Viewer2 asks first.
 
 ![Material rows with maps and values](media/viewer2_material.png)
@@ -196,7 +201,7 @@ changes, Viewer2 asks first.
 - **Only read, with a note:** reflections (`shader environment`), material layers (`render_pass` and others) and lines
   Viewer2 does not know.
 - **Channel** (`f2`) shows one input alone. **Green points up** (`f3`) flips the green direction of the normal map. Try it
-  if bumps look like dents. Both are in the panel at level *Detail*.
+  if bumps look like dents. Both are in the panel with *Adv* on.
 
 The exact list is on the [developer page](../dev/viewer2.md#material-files-mtl).
 
@@ -211,8 +216,9 @@ The exact list is on the [developer page](../dev/viewer2.md#material-files-mtl).
 
 ![Edit mode with the values of the chest](media/viewer2_edit.png)
 
-Nothing is written while you try things out. When there are changes, `ctrl+s` saves. It opens a box that lists the files,
-and renames as `old -> new`, and waits for your answer. For a renamed texture you choose between a new `.bin` and
+The picture shows your changes at once, but no file is written while you try things out. The bar at the bottom of the
+panel counts the changes. **Save…** (`ctrl+s`) opens a box that lists every change and the files, and waits for your
+answer. **Discard…** lists them too and, after your answer, reads the files again. For a renamed texture you choose between a new `.bin` and
 overwriting the old one. A file that is overwritten is first copied to `.bak` (`.bak1`, `.bak2`, ...). A file that somebody
 else changed in the meantime is not overwritten. Closing with unsaved changes asks first.
 
@@ -228,7 +234,7 @@ Viewer2 can write a picture or a turning clip and end. It asks no questions then
 viewer2 --heading 25 --pitch -20 --shot front.png chest.bin
 # the window with its panel, one colour per joint
 viewer2 --ui --mode joint --shot joints.png doors.bin
-# outline all parts of joint 1 (or one part: part=2), with the PARTS list
+# outline all parts of joint 1 (or one part: part=2, or one material: slot=1), with the list
 viewer2 --ui --highlight joint=1 --shot joint1.png doors.bin
 # once round, nodding 20 degrees to show top and underside
 viewer2 --tilt 20 --turntable turn.gif chest.bin
@@ -252,13 +258,14 @@ In PowerShell add `| Out-Host` to wait for the program. A `.mp4` needs ffmpeg; w
 | `g`, `space` | paint back faces too, blend see-through materials |
 | `x`, `X` | joints, hold |
 | `y` | overlay |
-| `1` `2`, `3` `4`, `5` `6`, `7` | light: harder and softer, heading, pitch, full bright |
+| `1` `2`, `3` `4`, `5` `6`, `7` | light: ambient less and more, heading, pitch, full bright |
 | `b` `v` | background colour |
 | `n`, `f2`, `f3` | NewDark maps, next channel, green up or down |
 | `t` | textures |
 | `h`, `tab` | next model |
 | `ctrl+o`, `ctrl+w` | open, close |
-| `f4`, `f5`, `f6` | panel level, read the files again, edit mode |
+| `f4`, `f7` | side panel, advanced content |
+| `f5`, `f6` | read the files again, edit mode |
 | `ctrl+s` | save |
 | `p` | screenshot beside the model; no file is overwritten |
 | `F1` | key list |

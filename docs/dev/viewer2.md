@@ -32,10 +32,12 @@ cargo test --release
 | `doors_open_a_quarter_turn` | joint posing |
 | `broken_files_do_not_panic` | damaged `.bin` files |
 | `a_cut_off_file_says_so` | a shortened `.bin` loads with a warning |
-| `highlight_takes_one_part_or_all_of_a_joint` | `--highlight`, parts that share a joint id |
+| `highlight_takes_a_part_a_joint_or_a_slot` | `--highlight`, parts that share a joint id |
 | `stacked_labels_do_not_cover_each_other` | the overlay names |
+| `dragging_moves_the_near_side_with_the_mouse` | turning by mouse, from every side |
+| `a_drag_is_seen_before_and_after_the_drop` | the OLE drop target (`drag.rs`), called as OLE does |
 | `mtl::tests` (6) | `.mtl` reading (`.ifdef`, `include`, byte order mark), writing back only what changed, hostile text, the gloss exponent |
-| `saving_keeps_backups_and_changes_only_what_was_edited` | the save plan: backups, save as, a file changed by someone else, no temporary files left |
+| `saving_keeps_backups_and_changes_only_what_was_edited` | the list of changes, where a dropped file goes, the save plan: backups, save as, a file changed by someone else, no temporary files left |
 
 ## Scripts
 
@@ -124,7 +126,7 @@ same functions by mouse.
 
 | Key | Does | View.exe |
 |---|---|---|
-| arrows, `i` `k` `j` `l` | turn | same |
+| arrows, `i` `k` `j` `l` | turn (up and down around the model's own axis; the mouse turns what faces the viewer) | same |
 | `u` `o` | bank | not on that page |
 | `w` `s`, `a` `d`, `q` `e` | move closer and away, sideways, up and down | same |
 | `+` `-` (also `z` `Z`) | zoom | same (`z` `Z` not on that page) |
@@ -138,14 +140,14 @@ same functions by mouse.
 | `x` | joints: off / range in the file / fixed range | same |
 | `X` | hold the joints where they are, or let go | new |
 | `y` | overlay: parts and joints / vhots / corner normals / bounds | same key; "parts and joints" new |
-| `1` `2`, `3` `4`, `5` `6` | light: harder / softer, heading, pitch | same |
+| `1` `2`, `3` `4`, `5` `6` | light: ambient less / more (harder / softer), heading, pitch | same |
 | `7` | light on / full bright | same |
 | `b` `v` | background colour | same |
 | `n`, `f2`, `f3` | NewDark maps on / off, next channel, green up / down | new |
 | `t` | open or close TEXTURES | new |
 | `h`, `tab` | next model | `h` same |
 | `ctrl+o`, `ctrl+w` | open, close | new |
-| `f4` | panel: minimal / normal / detail | new |
+| `f4`, `f7` | side panel on / off, advanced content (`--level minimal`, `normal`, `detail`) | new |
 | `f5` | read the shown model, textures and `.mtl` again, keeping the view (asks if there are unsaved changes) | new |
 | `f6`, `ctrl+s` | edit mode, save | new |
 | `p` | screenshot `name_view001.png` beside the model, never over an existing one | `P` writes `.pcx` |
@@ -198,6 +200,7 @@ the add-on sees a file edited by hand.
 | `src/lib.rs` | reader, size limit and model warnings, `rename_material`, joint posing, `draw_order` (the node walk) |
 | `src/mtl.rs` | `.mtl` reading (`parse`), writing back (`update`), gloss exponent |
 | `src/main.rs` | options and key texts (`USAGE`, `KEYS`), texture lookup, material loading, save plan, painting and overlays (`draw_model`), side panel and top bar, the shader (`HWTL_VERTEX`, `HWTL_FRAGMENT`), drop rules, shot and turntable |
+| `src/drag.rs` | Windows: files dragged over and dropped on the window, the wheel |
 | `build.rs` | commit id, `imm32` |
 
 ## Known limits
@@ -206,14 +209,16 @@ the add-on sees a file edited by hand.
 - `vcall` nodes (models attached by the game) are skipped.
 - No mipmaps.
 - Linux and macOS builds have not been tried by hand.
-- The place of a drop on a texture row is only known on Windows. Elsewhere a dropped picture goes to the material of the
+- The place of a drop, and that files are over the window before the drop, is only known on Windows. Elsewhere a dropped picture goes to the material of the
   same name, or to the only one without.
 - Tried in the real window with posted window messages (2026-12): tabs, keys, panel clicks, wheel scroll, renaming, the
   save box and `.bak` files, the discard question, `p`, dropped files (posted `WM_DROPFILES`), F5.
 - **Not tested:** real mouse and keyboard input and a real drag from Explorer on an unlocked screen, and display scaling
   other than that of the one machine it was tried on.
-- Dropped files on Windows bypass miniquad 0.4.11, which never reports them and panics on a folder: `drop_proc` in
-  `main.rs` takes `WM_DROPFILES` first. Look at it again when miniquad is updated.
+- `drag.rs` goes around miniquad 0.4.11 on Windows: it takes `WM_DROPFILES` first (miniquad never reports the files and
+  panics on a folder), registers an OLE drop target for the feedback while dragging, and adds up the wheel messages of a
+  frame. Look at it again when miniquad is updated.
+- A map or texture chosen by hand or dropped is for the session. Edit mode does not write it into the `.mtl`.
 
 ## Kept in step with the checker
 

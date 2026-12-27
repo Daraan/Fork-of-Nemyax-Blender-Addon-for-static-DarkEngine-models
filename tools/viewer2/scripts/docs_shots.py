@@ -74,6 +74,7 @@ def pictures(work, testpkg):
     shared = shared_joint_doors(work)
     doors = view(250, -20, 0.8, "1000x640")
     yield "highlight_part", ["--ui", "--highlight", "part=2", "--joint-pos", "0.55", *doors, DOORS]
+    yield "highlight_slot", ["--ui", "--highlight", "slot=1", *view(250, -25, 0.4, "900x560"), CHEST]
     yield "highlight_joint", ["--ui", "--highlight", "joint=1", "--joint-pos", "0.55", *doors, shared]
     joints = ["--mode", "joint", "--info", "1", "--joint-pos", "0.55", *view(250, -20, 0.5, "480x400")]
     yield "joints_own", [*joints, DOORS]

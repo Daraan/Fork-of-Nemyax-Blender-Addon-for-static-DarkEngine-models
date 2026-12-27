@@ -19,7 +19,7 @@ Open **PARTS** to see which part has which number and joint id. Hover a row or i
 ## Textures
 
 They are searched in `txt16`, then `txt`, then the model's own folder. A dialog asks for a missing one.
-Press `t` to see and change them; you can also drop a picture onto a row.
+Press `t` to see and change them; you can also drop a picture onto a row or a map.
 
 ## Help
 

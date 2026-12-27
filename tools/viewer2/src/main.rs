@@ -1044,7 +1044,9 @@ fn wrap(s: &str, room: f32, size: f32) -> Vec<String> {
     let mut lines = vec![String::new()];
     for word in s.split(' ') {
         let last = lines.last_mut().unwrap();
-        if !last.is_empty() && width(&format!("{last} {word}"), size) > room {
+        if word.is_empty() && last.trim().is_empty() {
+            last.push(' '); // spaces at the start indent
+        } else if !last.is_empty() && width(&format!("{last} {word}"), size) > room {
             lines.push(word.to_string());
         } else {
             if !last.is_empty() {
@@ -2003,6 +2005,12 @@ fn drop_target(tab: &Tab, rows: &[(Place, Rect)], at: Option<Vec2>, file: &Path,
     under.map(|(i, map)| (i, map.filter(|_| !mtl))).or_else(|| named().or_else(only).map(|i| (i, None)))
 }
 
+/// A picture or a .mtl: it goes to a texture row, anything else is opened as a model.
+fn for_a_row(f: &Path) -> bool {
+    let ext = extension(f);
+    ext == "mtl" || EXTENSIONS.contains(&ext.as_str())
+}
+
 fn extension(f: &Path) -> String {
     f.extension().unwrap_or_default().to_string_lossy().to_lowercase()
 }
@@ -2236,10 +2244,9 @@ async fn main() {
                     messages.push((format!("{} is a folder: drop .bin files", file_name(&f)), Some(get_time() + 5.0)));
                     continue;
                 }
-                let ext = extension(&f);
-                let mtl = ext == "mtl";
+                let mtl = extension(&f) == "mtl";
                 rename = None;
-                if !mtl && !EXTENSIONS.contains(&ext.as_str()) {
+                if !for_a_row(&f) {
                     open.push(f);
                     continue;
                 }
@@ -2264,7 +2271,7 @@ async fn main() {
                 }
             }
             if let Some((files, at)) = drag::hovering().filter(|_| modal.is_none()) {
-                let picture = files.first().map(|f| extension(f)).is_some_and(|e| e == "mtl" || EXTENSIONS.contains(&e.as_str()));
+                let picture = files.iter().any(|f| for_a_row(f));
                 if picture && tabs.get(active).is_some_and(|t| !t.slots.is_empty()) {
                     // no wheel while something is dragged: the list comes into view, and scrolls at the panel's ends
                     if rows.iter().all(|r| r.1.h <= 0.0) {
@@ -2709,13 +2716,17 @@ async fn main() {
         }
         // what a drop would do here
         if let Some((files, at)) = drag::hovering().filter(|_| chrome && modal.is_none()) {
-            let ext = files.first().map(|f| extension(f)).unwrap_or_default();
+            // of several files, the one that is for the side the mouse is on
+            let file = files.iter().find(|f| for_a_row(f) == (docked && at.x >= area.0)).unwrap_or(&files[0]);
+            let ext = extension(file);
             let mtl = ext == "mtl";
             let model_area = Rect::new(0.0, BAR, area.0, floor - BAR);
-            let (place, text) = if !mtl && !EXTENSIONS.contains(&ext.as_str()) {
+            let (place, text) = if ext == "bin" {
                 (Some(model_area), "Opens in a new tab".to_string())
+            } else if !for_a_row(file) {
+                (None, "Drop a .bin, a picture or a .mtl".into())
             } else if let Some(tab) = tabs.get(active) {
-                match drop_target(tab, &rows, Some(at), &files[0], mtl) {
+                match drop_target(tab, &rows, Some(at), file, mtl) {
                     Some(to) => {
                         let name = &tab.model.materials[to.0].name;
                         let what = to.1.map_or(if mtl { "Material file" } else { "Picture" }.to_string(), |k| format!("The {} map", MAPS[k]));
