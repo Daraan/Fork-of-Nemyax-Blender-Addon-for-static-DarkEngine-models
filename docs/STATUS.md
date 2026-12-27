@@ -574,7 +574,7 @@ this).
 
 - .mtl import merged (565350d). Running: media and docs refresh (branch docs/media-refresh).
 
-- Media and docs refresh merged (c02457a). Open UI wording findings from it (6): cut button labels, code words,
+- Media and docs refresh merged (c02457a). Its 6 UI wording findings are fixed and merged (4f09ec1); pictures retaken, full tests passed (33 steps). They were: cut button labels, code words,
   "errors below", raw pair message, merge hint after import, overlapping import nodes.
 
 ## Sessions
@@ -593,3 +593,12 @@ this).
 | H  | idle, session:70fd15ae-18df-4a55-9fcc-753321b3d5d1 | research/viewer (merged) | takes all View.exe work on .bin files (user, 2026-12-26); tools/viewer/check.py merged |
 | M  | module, export dialog and docs merged (e287236); M does screenshots and videos; review fixes, pictures and videos merged (1124ac6); UI/UX check in (note:c6b679c9), D does the small fixes; user decides renames, DBL/bright check boxes, no-material refusal, background export; documentation check running; session:962e3c03-35d4-4a31-b9d4-d073d8265394 | addon/materials | subtask: experimental NewDark .mtl export and map baking; no export-dialog wiring by M; then D adds a .mtl-only export (user, 2026-12-26), never overwriting .mtl silently |
 .mtl pipeline (user, 2026-12-26): 1) M reports; 2) fresh reviewer session on M's branch, not given M's conclusions; 3) M fixes; 4) merge, then D wires the .mtl-only export with the overwrite rule; 5) review of the wiring, full tests, zip; 6) docs: developer, and a separate user guide docs/guide/materials.md for .mtl with screenshots, video links, example images and marked placeholders for in-game pictures the user fills in; the main guide only links to it (user, 2026-12-26); 7) videos of how it works and the results (Blender UI and the written files; no NewDark, so no in-game pictures); 8) then (user, 2026-12-26): second code review of what changed after the first one, a medium UI and UX check of the tools (easy to use and to understand), and a documentation check (aligned, correct, good to read).
+
+- 2026-12-26, user: DTrees292.blend is theirs to share. The user takes the background export trial and the
+  DromEd checks / in-game pictures. Open: scope of the overwrite question; the go-ahead to publish.
+- 2026-12-26, user: docs site published by hand (mkdocs gh-deploy from 7d788b4, gh-pages b81f7b3). main not pushed; 5 links into
+  source files on the site give 404 until it is.
+- 2026-12-27, user: UI/UX checks stay open, the user does them (report note:c6b679c9, session:1d959d84 kept).
+  Done sessions archived (media, .mtl import, M, two TTLG) and their worktrees removed. Kept: H (session:70fd15ae,
+  research/viewer), D (session:986a2000, addon/wrapper; compacted, for follow-up wrapper work), docs hosting
+  (waits for the user's style choice), poc/background-export (13 uncommitted files, user's trial).
