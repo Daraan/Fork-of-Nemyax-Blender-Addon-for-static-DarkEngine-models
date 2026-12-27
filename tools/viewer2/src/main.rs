@@ -69,7 +69,7 @@ m                 textured / solid by polygon / by part / by material / wirefram
 g                 paint back faces too         space blend translucent materials
 x                 joints: off / range in the file / fixed range     X  hold them
 y                 overlay: parts and joints / vhots / normals / bounds
-1 2               light harder / softer        3 4  5 6  light heading, pitch
+1 2               ambient light less / more    3 4  5 6  light heading, pitch
 7                 light on / full bright       b v   background
 n  f2  f3         NewDark material files (.mtl): maps on / off, next channel, green up / down
 t                 texture list: click a row to choose a file, right click for the automatic one
@@ -1459,10 +1459,12 @@ fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections, 
             for (name, key, value, down, up, hint) in [
                 ("Light heading", "3 4", degrees(view.light.0), KeyCode::Key4, KeyCode::Key3, "Where the light comes from, around the model (keys 3 4)."),
                 ("Light pitch", "5 6", degrees(view.light.1), KeyCode::Key6, KeyCode::Key5, "How high the light stands (keys 5 6)."),
-                ("Light strength", "1 2", format!("{:.1}", view.diffuse), KeyCode::Key2, KeyCode::Key1, "Harder or softer shading (keys 1 2)."),
+                ("Ambient light", "1 2", format!("{:.1}", 1.0 - view.diffuse), KeyCode::Key1, KeyCode::Key2, "How bright the sides turned away from the light are: 0 dark, 1 as bright as the rest (keys 1 2)."),
                 ("Background", "b v", BACKGROUNDS.iter().find(|b| b.1 == view.back).map_or("custom", |b| b.0).to_string(), KeyCode::V, KeyCode::B, "The colour behind the model (keys b v)."),
             ] {
                 match ui.stepper(name, key, &value, "magenta", hint) {
+                    // the keys go round at the ends, as in View.exe; the buttons stop there
+                    step if step != 0 && up == KeyCode::Key2 => view.diffuse = (view.diffuse - 0.1 * step as f32).clamp(0.0, 1.0),
                     1 => ui.keys.push(up),
                     -1 => ui.keys.push(down),
                     _ => {}
