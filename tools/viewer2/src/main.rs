@@ -1853,7 +1853,8 @@ async fn main() {
         if batch {
             // a turntable frame: one step of the circle, joints in step so that the loop closes
             if job.turntable.is_some() {
-                let t = frame as f32 / job.frames as f32;
+                // the first two frames of a new window can be empty: they are drawn but not kept
+                let t = frame.saturating_sub(2) as f32 / job.frames as f32;
                 view.heading = heading0 + job.swing.map_or(TAU * t, |s| s * (TAU * t).sin());
                 // whole turns and a full sine: the last frame leads back into the first
                 view.pitch = pitch0 + job.tilt * (TAU * t).sin() + job.tumble * TAU * t;
@@ -2392,14 +2393,8 @@ async fn main() {
                 if frame > 2 {
                     frames.push(grab());
                 }
-                if frame == job.frames {
-                    // the two skipped ones, now that the window is ready
-                    frame = 0;
-                    if frames.len() >= job.frames {
-                        let mut all = frames.split_off(job.frames - 2);
-                        all.append(&mut frames);
-                        finish(write_turntable(out, all, job.fps), out);
-                    }
+                if frames.len() == job.frames {
+                    finish(write_turntable(out, std::mem::take(&mut frames), job.fps), out);
                 }
             }
         }
