@@ -8,7 +8,7 @@ use std::f32::consts::{PI, TAU};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use viewer2::mtl::Mtl;
-use viewer2::{Model, SubObject};
+use viewer2::{Model, SubObject, LIMIT};
 
 const USAGE: &str = "\
 viewer2 [options] MODEL.bin [MORE.bin ...]
@@ -40,8 +40,9 @@ Output (the program ends afterwards):
   --shot OUT.png                           one picture of the first model
   --turntable OUT.gif|OUT.mp4              the model turning once (mp4 needs ffmpeg)
   --frames N                               frames of the turntable (48)
-  --ui                                     with tabs, warnings and status line, as in the window
-  --panel  --keys                          with the texture list (needs --ui), the key list
+  --ui                                     with tabs, side panel and hint line, as in the window
+  --level minimal|normal|detail            how much the window shows (normal; needs --ui)
+  --panel  --keys                          with the texture list open (needs --ui), the key list
 Windows:
   --background                             open behind the other windows and leave the keyboard where it is
                                            (--shot and --turntable always do)
@@ -62,6 +63,7 @@ y                 overlay: parts and joints / vhots / normals / bounds
 n  f2  f3         NewDark material files (.mtl): maps on / off, next channel, green up / down
 t                 texture list: click a row to choose a file, right click for the automatic one
 h or tab          next model                   ctrl+o  open     ctrl+w  close
+f4                panel: minimal / normal / detail
 p                 screenshot beside the model  esc   quit
 Drop .bin files on the window to open them.";
 
@@ -70,9 +72,37 @@ const INFO: [&str; 5] = ["", "parts and joints", "vhots", "corner normals", "bou
 const JOINTS: [&str; 3] = ["off", "file", "fixed"];
 const CHANNELS: [&str; 6] = ["final", "normal", "specular", "gloss", "glow", "height"];
 /// NewDark takes the first of these that exists (modders_notes); jpg is ours.
+/// What b and v cycle through.
+const BACKGROUNDS: [(&str, Color); 6] = [
+    ("sage", rgb(187, 205, 203)), ("dark", rgb(30, 30, 34)), ("black", BLACK), ("white", WHITE), ("blue", rgb(40, 70, 120)), ("magenta", rgb(255, 0, 255)),
+];
 const EXTENSIONS: [&str; 8] = ["dds", "png", "tga", "bmp", "pcx", "gif", "jpg", "jpeg"];
+const LEVELS: [&str; 3] = ["minimal", "normal", "detail"];
 const BAR: f32 = 24.0;
-const PANEL: f32 = 420.0;
+const HINT: f32 = 22.0;
+
+const fn rgb(r: u8, g: u8, b: u8) -> Color {
+    Color::new(r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0)
+}
+// on PANEL_BG all of these are above 4.5:1
+const INK: Color = rgb(236, 236, 240);
+const DIM: Color = rgb(174, 174, 186);
+const WARN: Color = rgb(255, 170, 60);
+const ACCENT: Color = rgb(120, 205, 255);
+const PANEL_BG: Color = rgb(30, 30, 34);
+const BAR_BG: Color = rgb(40, 40, 46);
+const CHIP: Color = rgb(64, 64, 74);
+const CHIP_ON: Color = rgb(90, 90, 110);
+const RED_FILL: Color = rgb(175, 20, 20);
+const WARM_FILL: Color = rgb(150, 80, 0);
+const GREEN_FILL: Color = rgb(30, 110, 70);
+
+/// Side panel sections; the first three are open unless closed by hand.
+const MODEL: usize = 0;
+const VIEW: usize = 1;
+const WARNINGS: usize = 2;
+const PARTS: usize = 3;
+const TEXTURES: usize = 4;
 
 struct Slot {
     file: Option<PathBuf>,
@@ -124,7 +154,8 @@ struct View {
     cull: bool,
     blend: bool,
     back: Color,
-    panel: bool,
+    panel: bool, // --panel: open the texture list at start
+    level: usize,
     help: bool,
     maps: bool,
     channel: usize,
@@ -137,7 +168,7 @@ impl Default for View {
             heading: 67.5f32.to_radians(), pitch: 0.0, bank: 0.0, offset: Vec3::ZERO, zoom: 1.0, mode: 0, info: 0,
             joints: 0, phase: -PI / 2.0, hold: None, light: (135f32.to_radians(), 45f32.to_radians()), diffuse: 0.5,
             fullbright: false, reverse: false, depth: false, cull: true, blend: true,
-            back: Color::from_rgba(187, 205, 203, 255), panel: false, help: false, maps: false, channel: 0, green_up: true,
+            back: BACKGROUNDS[0].1, panel: false, level: 1, help: false, maps: false, channel: 0, green_up: true,
         }
     }
 }
@@ -407,6 +438,8 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, 
         aspect: Some(aspect),
         z_near: 0.01 * r,
         z_far: 200.0 * r,
+        // left of the side panel; None keeps the whole window as it was
+        viewport: (area.0 < screen_width()).then(|| (0, 0, area.0 as i32, area.1 as i32)),
         ..Default::default()
     };
     set_camera(&camera);
@@ -601,7 +634,7 @@ fn width(s: &str, size: f32) -> f32 {
     FONT.with(|f| measure_text(s, f.as_ref(), size as u16, 1.0).width)
 }
 
-/// `s` broken at spaces into lines that fit `room` pixels.
+/// `s` broken at spaces into lines that fit `room` pixels; a longer word is broken where it must be.
 fn wrap(s: &str, room: f32, size: f32) -> Vec<String> {
     let mut lines = vec![String::new()];
     for word in s.split(' ') {
@@ -614,19 +647,416 @@ fn wrap(s: &str, room: f32, size: f32) -> Vec<String> {
             }
             last.push_str(word);
         }
+        loop {
+            let last = lines.last_mut().unwrap();
+            if width(last, size) <= room || last.chars().count() < 2 {
+                break;
+            }
+            let mut cut = last.char_indices().last().unwrap().0;
+            while width(&last[..cut], size) > room && last[..cut].chars().count() > 1 {
+                cut -= last[..cut].chars().last().unwrap().len_utf8();
+            }
+            let rest = last.split_off(cut);
+            lines.push(rest);
+        }
     }
     lines
 }
 
-/// Text on the picture, wrapped at the window edge. Returns the y after it.
-fn text(s: &str, x: f32, mut y: f32, colour: Color, edge: f32) -> f32 {
-    for line in wrap(s, edge - x - 8.0, 16.0) {
-        // a dark copy behind keeps it readable on any background
-        label(&line, x + 1.0, y + 1.0, 16.0, Color::new(0.0, 0.0, 0.0, 0.6));
-        label(&line, x, y, 16.0, colour);
-        y += 20.0;
+/// `s`, or its start and end around "…" if it is wider than `room`.
+fn fit(s: &str, room: f32, size: f32) -> String {
+    if width(s, size) <= room {
+        return s.to_string();
     }
-    y
+    let c: Vec<char> = s.chars().collect();
+    (0..c.len()).rev().map(|k| c[..k.div_ceil(2)].iter().chain(&['…']).chain(&c[c.len() - k / 2..]).collect::<String>())
+        .find(|t| width(t, size) <= room).unwrap_or_default()
+}
+
+/// One frame's mouse, the keys its buttons ask for in the next one, and the side panel being filled.
+struct Ui {
+    mouse: Vec2,
+    left: bool,
+    right: bool,
+    hint: Option<&'static str>,
+    keys: Vec<KeyCode>,
+    x: f32,
+    w: f32,
+    y: f32,
+    top: f32,
+    bottom: f32,
+}
+
+impl Ui {
+    fn over(&self, x: f32, y: f32, w: f32, h: f32) -> bool {
+        Rect::new(x, y, w, h).contains(self.mouse)
+    }
+
+    /// A filled button. Returns (clicked, width).
+    fn chip(&mut self, x: f32, y: f32, s: &str, fill: Color, hint: Option<&'static str>) -> (bool, f32) {
+        let w = width(s, 15.0) + 14.0;
+        let hover = self.over(x, y, w, 20.0);
+        draw_rectangle(x, y, w, 20.0, fill);
+        if hover && hint.is_some() {
+            draw_rectangle(x, y, w, 20.0, Color::new(1.0, 1.0, 1.0, 0.12));
+            self.hint = hint;
+        }
+        label(s, x + 7.0, y + 15.0, 15.0, WHITE);
+        (hover && self.left, w)
+    }
+
+    /// The mouse on the panel rectangle of this size at the running y, if it is not scrolled away.
+    fn hot(&self, x: f32, w: f32, h: f32) -> bool {
+        self.mouse.y >= self.top && self.mouse.y < self.bottom && self.over(x, self.y, w, h)
+    }
+
+    fn shown(&self, h: f32) -> bool {
+        self.y + h > self.top && self.y < self.bottom
+    }
+
+    /// A highlighted row if the mouse is on it. Returns whether it is.
+    fn hover(&mut self, h: f32, hint: &'static str) -> bool {
+        let hover = self.hot(self.x, self.w, h);
+        if hover {
+            draw_rectangle(self.x, self.y, self.w, h, Color::new(1.0, 1.0, 1.0, 0.09));
+            self.hint = Some(hint);
+        }
+        hover
+    }
+
+    /// Text at `indent`, wrapped to the panel.
+    fn row(&mut self, s: &str, indent: f32, size: f32, colour: Color) {
+        for line in wrap(s, self.w - indent - 8.0, size) {
+            if self.shown(size + 5.0) {
+                label(&line, self.x + indent, self.y + size, size, colour);
+            }
+            self.y += size + 5.0;
+        }
+    }
+
+    /// A section header; returns true if it was clicked.
+    fn section(&mut self, title: &str, open: bool) -> bool {
+        self.y += 4.0;
+        let hover = self.hot(self.x, self.w, 22.0);
+        draw_rectangle(self.x, self.y, self.w, 22.0, if hover { CHIP_ON } else { BAR_BG });
+        label(&format!("{} {title}", if open { "v" } else { ">" }), self.x + 8.0, self.y + 16.0, 15.0, ACCENT);
+        if hover {
+            self.hint = Some("Click to open or close this section.");
+        }
+        self.y += 26.0;
+        hover && self.left
+    }
+
+    /// A check box row; true if clicked.
+    fn toggle(&mut self, text: &str, on: bool, hint: &'static str) -> bool {
+        let hover = self.hover(21.0, hint);
+        label(&fit(&format!("[{}] {text}", if on { "x" } else { " " }), self.w - 12.0, 15.0), self.x + 8.0, self.y + 15.0, 15.0, if on { ACCENT } else { INK });
+        self.y += 21.0;
+        hover && self.left
+    }
+
+    /// `name  < value >`; -1 or 1 if stepped. Two rows if one is too narrow.
+    fn stepper(&mut self, name: &str, value: &str, hint: &'static str) -> i32 {
+        let group = width(value, 15.0) + 44.0;
+        if width(name, 15.0) + group + 20.0 > self.w {
+            label(name, self.x + 8.0, self.y + 15.0, 15.0, INK);
+            self.y += 21.0;
+        } else {
+            label(name, self.x + 8.0, self.y + 15.0, 15.0, INK);
+        }
+        let x = (self.x + self.w - group - 6.0).max(self.x);
+        let hover = self.hot(x, group, 20.0);
+        let back = hover && self.mouse.x < x + 22.0;
+        draw_rectangle(x, self.y, group, 20.0, CHIP);
+        if hover {
+            draw_rectangle(if back { x } else { x + 22.0 }, self.y, if back { 22.0 } else { group - 22.0 }, 20.0, CHIP_ON);
+            self.hint = Some(hint);
+        }
+        label("<", x + 7.0, self.y + 15.0, 15.0, INK);
+        label(value, x + 22.0, self.y + 15.0, 15.0, ACCENT);
+        label(">", x + group - 15.0, self.y + 15.0, 15.0, INK);
+        self.y += 23.0;
+        match (hover && self.left, back) {
+            (false, _) => 0,
+            (true, true) => -1,
+            (true, false) => 1,
+        }
+    }
+}
+
+struct Sections {
+    open: [Option<bool>; 5],
+    reveal: Option<usize>, // scroll this one to the top
+    scroll: f32,
+}
+
+impl Sections {
+    fn is_open(&self, i: usize, level: usize) -> bool {
+        self.open[i].unwrap_or(i <= WARNINGS || level == 2)
+    }
+
+    fn show(&mut self, i: usize, view: &mut View) {
+        view.level = view.level.max(1);
+        self.open[i] = Some(true);
+        self.reveal = Some(i);
+    }
+
+    /// Draws the header and returns whether the content follows.
+    fn header(&mut self, ui: &mut Ui, i: usize, title: &str, level: usize, target: &mut Option<f32>) -> bool {
+        if self.reveal == Some(i) {
+            *target = Some(ui.y + self.scroll - ui.top);
+        }
+        let open = self.is_open(i, level);
+        if ui.section(title, open) {
+            self.open[i] = Some(!open);
+        }
+        open
+    }
+}
+
+fn part_motion(s: &SubObject, value: f32) -> String {
+    match s.kind {
+        0 => "does not move".into(),
+        1 => format!("turns {:.0} to {:.0}°, now {:.0}°", s.min.to_degrees(), s.max.to_degrees(), value.to_degrees()),
+        2 => format!("slides {:.2} to {:.2}, now {value:.2}", s.min, s.max),
+        k => format!("type {k}?"),
+    }
+}
+
+/// The side panel. Returns a texture row that wants another file: (material, true = search again).
+fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections) -> Option<(usize, bool)> {
+    let m = &tab.model;
+    let level = view.level;
+    let mut choose = None;
+    let mut target = None;
+    draw_rectangle(ui.x, ui.top, ui.w, ui.bottom - ui.top, PANEL_BG);
+    ui.y = ui.top - sections.scroll;
+
+    if sections.header(ui, MODEL, "MODEL", level, &mut target) {
+        ui.row(&tab.name(), 8.0, 16.0, INK);
+        let plural = |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
+        ui.row(&format!("{}, {}", plural(m.polys.len(), "polygon"), plural(m.subs.len(), "part")), 8.0, 15.0, INK);
+        let far = m.polys.iter().map(|p| p.offset).chain(m.nodes.iter().map(|n| n.offset)).max().unwrap_or(0);
+        let (top, used) = (ui.y, (far * 100).div_ceil(LIMIT));
+        if ui.hot(ui.x, ui.w, 20.0) {
+            ui.hint = Some("The game reaches polygons and nodes only up to byte 65535 of their chunk.");
+        }
+        ui.y = top;
+        ui.row(&format!("Engine limit: {used}% used"), 8.0, 15.0, if m.over_limit { WARN } else { INK });
+        if level == 2 {
+            for s in [
+                format!("name in file: {}", m.name),
+                format!("{} vertices, {}", m.verts.len(), plural(m.materials.len(), "material")),
+                format!("polygon chunk: {} bytes", m.pgon_bytes),
+                format!("node chunk: {} bytes", m.node_bytes),
+                format!("format version {}, radius {:.2}", m.version, m.radius),
+            ] {
+                ui.row(&s, 8.0, 13.0, DIM);
+            }
+        }
+    }
+
+    if sections.header(ui, VIEW, "VIEW", level, &mut target) {
+        let shows = ["Textured", "Colour per polygon", "Colour per part", "Colour per material", "Wireframe"];
+        match ui.stepper("Show", shows[view.mode], "What the polygons show (key m).") {
+            1 => ui.keys.push(KeyCode::M),
+            -1 => view.mode = (view.mode + MODES.len() - 1) % MODES.len(),
+            _ => {}
+        }
+        for (text, on, key, hint) in [
+            ("Reverse paint order", view.reverse, KeyCode::R, "Paints back to front reversed. If the picture changes, order matters in this view."),
+            ("Depth buffer", view.depth, KeyCode::Key0, "The engine has no depth buffer inside a model. On = how it would look with perfect sorting."),
+            ("Show back faces", !view.cull, KeyCode::G, "Also paints polygons that face away (key g)."),
+            ("See-through glass", view.blend, KeyCode::Space, "Blends translucent materials (key space)."),
+        ] {
+            if ui.toggle(text, on, hint) {
+                ui.keys.push(key);
+            }
+        }
+        let step = ui.stepper("Joints", ["Off", "Model's range", "Test range"][view.joints], "Off, the range stored in the model, or a fixed test range (key x).");
+        if step == 1 {
+            ui.keys.push(KeyCode::X);
+        } else if step == -1 {
+            view.joints = (view.joints + JOINTS.len() - 1) % JOINTS.len();
+            (view.phase, view.hold) = (View::default().phase, None);
+        }
+        if ui.toggle("Hold", view.hold.is_some(), "Stops the joints where they are (key X).") {
+            view.hold = if view.hold.is_some() { None } else { Some((view.phase.sin() + 1.0) / 2.0) };
+        }
+        let overlays = ["None", "Parts and joints", "Vhots", "Normals", "Bounds"];
+        match ui.stepper("Overlay", overlays[view.info], "Extra lines and names drawn over the model (key y).") {
+            1 => ui.keys.push(KeyCode::Y),
+            -1 => view.info = (view.info + INFO.len() - 1) % INFO.len(),
+            _ => {}
+        }
+        if ui.toggle("NewDark maps", view.maps, "Draws normal and specular maps from .mtl files. Not checked against the game.") {
+            ui.keys.push(KeyCode::N);
+        }
+        if level == 2 {
+            if ui.toggle("Full bright", view.fullbright, "No shading: every polygon at full brightness (key 7).") {
+                ui.keys.push(KeyCode::Key7);
+            }
+            let degrees = |a: f32| format!("{:.0}°", (a.to_degrees() * 10.0).round() / 10.0);
+            for (name, value, down, up, hint) in [
+                ("Light heading", degrees(view.light.0), KeyCode::Key4, KeyCode::Key3, "Where the light comes from, around the model (keys 3 4)."),
+                ("Light pitch", degrees(view.light.1), KeyCode::Key6, KeyCode::Key5, "How high the light stands (keys 5 6)."),
+                ("Light strength", format!("{:.1}", view.diffuse), KeyCode::Key2, KeyCode::Key1, "Harder or softer shading (keys 1 2)."),
+                ("Background", BACKGROUNDS.iter().find(|b| b.1 == view.back).map_or("custom", |b| b.0).to_string(), KeyCode::V, KeyCode::B, "The colour behind the model (keys b v)."),
+            ] {
+                match ui.stepper(name, &value, hint) {
+                    1 => ui.keys.push(up),
+                    -1 => ui.keys.push(down),
+                    _ => {}
+                }
+            }
+            if view.maps {
+                match ui.stepper("Channel", CHANNELS[view.channel], "Shows one input of the NewDark shading (key f2).") {
+                    1 => ui.keys.push(KeyCode::F2),
+                    -1 => view.channel = (view.channel + CHANNELS.len() - 1) % CHANNELS.len(),
+                    _ => {}
+                }
+                if ui.toggle("Green points up", view.green_up, "Which way green points in a normal map (key f3).") {
+                    ui.keys.push(KeyCode::F3);
+                }
+            }
+        }
+        ui.y += 3.0;
+        let (x, hit) = (ui.x + 8.0, ui.hot(ui.x, ui.w, 20.0));
+        if ui.shown(20.0) && ui.chip(x, ui.y, "Reset view", CHIP, Some("Turns, moves, zoom and paint settings back to the start (key c).")).0 && hit {
+            ui.keys.push(KeyCode::C);
+        }
+        ui.y += 23.0;
+    }
+
+    let warnings = tab.warnings();
+    if !warnings.is_empty() && sections.header(ui, WARNINGS, &format!("WARNINGS ({})", warnings.len()), level, &mut target) {
+        for w in &warnings {
+            let missing = m.materials.iter().zip(&tab.slots).position(|(mat, slot)| {
+                mat.kind == 0 && slot.texture.is_none() && *w == format!("texture {}: {}", mat.name, slot.note)
+            });
+            let height = wrap(w, ui.w - 16.0, 15.0).len() as f32 * 20.0;
+            if let Some(i) = missing {
+                if ui.hover(height, "Click to choose a file for this texture.") && ui.left {
+                    choose = Some((i, false));
+                }
+            }
+            ui.row(w, 8.0, 15.0, WARN);
+            ui.y += 4.0;
+        }
+    }
+
+    if sections.header(ui, PARTS, &format!("PARTS ({})", m.subs.len()), level, &mut target) {
+        for (s, sub) in m.subs.iter().enumerate() {
+            // bounded: a broken file may name a parent in a circle
+            let depth = std::iter::successors(sub.parent, |&p| m.subs.get(p)?.parent).take(4).count();
+            let indent = 8.0 + 10.0 * depth as f32;
+            if ui.shown(12.0) {
+                draw_rectangle(ui.x + indent, ui.y + 5.0, 9.0, 9.0, hue(s));
+            }
+            ui.row(&format!("{s} {}: {}", sub.name, part_motion(sub, joint_value(view, tab.radius, sub))), indent + 15.0, 15.0, INK);
+        }
+    }
+
+    if sections.header(ui, TEXTURES, &format!("TEXTURES ({})", tab.slots.len()), level, &mut target) {
+        for (i, (mat, slot)) in m.materials.iter().zip(&tab.slots).enumerate() {
+            let missing = mat.kind == 0 && slot.texture.is_none();
+            let file = slot.file.as_ref().map(|f| f.file_name().unwrap_or_default().to_string_lossy().into_owned());
+            let first = match (&file, &slot.texture) {
+                (Some(f), Some(_)) => format!("{f}, {}", slot.note.replace('x', "×")),
+                _ if mat.kind != 0 => format!("{}: colour", mat.name),
+                (None, _) => format!("{}: not found. Click to choose.", mat.name),
+                _ => format!("{}: {}. Click to choose.", mat.name, slot.note),
+            };
+            let mut lines = vec![(first, 15.0, if missing { WARN } else { INK })];
+            if mat.trans > 0.0 && mat.trans < 1.0 {
+                lines.push((format!("opacity {:.2}", mat.trans), 13.0, DIM));
+            }
+            if level == 2 {
+                lines.push((format!("slot {}, material {}", mat.slot, mat.name), 13.0, DIM));
+            }
+            if let Some(sh) = tab.shading.get(i).and_then(Option::as_ref).filter(|_| view.maps) {
+                let maps: Vec<&str> = [(&sh.normal, "normal"), (&sh.specular, "specular")].iter().filter(|x| x.0.is_some()).map(|x| x.1).collect();
+                let loaded = if maps.is_empty() { "no maps".to_string() } else { format!("maps: {}", maps.join(", ")) };
+                let name = sh.file.file_name().unwrap_or_default().to_string_lossy();
+                lines.push((format!("{name}{}", if sh.mtl.shader { "" } else { " (no shader lines)" }), 13.0, DIM));
+                lines.push((loaded, 13.0, DIM));
+            }
+            let height = lines.iter().map(|(s, size, _)| wrap(s, ui.w - 58.0, *size).len() as f32 * (size + 5.0)).sum::<f32>().max(40.0) + 6.0;
+            let hover = ui.hover(height, "Click to choose a file, right-click to search again.");
+            if hover && (ui.left || ui.right) {
+                choose = Some((i, ui.right));
+            }
+            let top = ui.y;
+            if ui.shown(height) {
+                match &slot.texture {
+                    Some(t) => draw_texture_ex(t, ui.x + 8.0, top + 3.0, WHITE, DrawTextureParams { dest_size: Some(vec2(36.0, 36.0)), ..Default::default() }),
+                    None => draw_rectangle(ui.x + 8.0, top + 3.0, 36.0, 36.0, if mat.kind == 1 { Color::from_hex(mat.argb & 0xFFFFFF) } else { MAGENTA }),
+                }
+            }
+            for (s, size, colour) in &lines {
+                ui.row(s, 50.0, *size, *colour);
+            }
+            ui.y = top + height;
+        }
+        ui.row("Right-click: search again", 8.0, 13.0, DIM);
+    }
+
+    let content = ui.y + sections.scroll - ui.top + 8.0;
+    sections.scroll = target.unwrap_or(sections.scroll).clamp(0.0, (content - (ui.bottom - ui.top)).max(0.0));
+    sections.reveal = None;
+    choose
+}
+
+/// Tabs on the left, buttons on the right. Returns the tab whose `x` was clicked.
+fn top_bar(ui: &mut Ui, tabs: &[Tab], active: &mut usize) -> Option<usize> {
+    let sw = screen_width();
+    draw_rectangle(0.0, 0.0, sw, BAR, BAR_BG);
+    let buttons = [
+        ("Open", "Open a .bin model (ctrl+o).", KeyCode::O),
+        ("Panel", "How much is shown: minimal, normal, detail (f4).", KeyCode::F4),
+        ("F1 Keys", "All keys (f1).", KeyCode::F1),
+    ];
+    let mut right = sw - buttons.iter().map(|b| width(b.0, 15.0) + 17.0).sum::<f32>() - 1.0;
+    let room = right - 8.0;
+    for (name, hint, key) in buttons {
+        let (hit, w) = ui.chip(right, 2.0, name, CHIP, Some(hint));
+        if hit {
+            ui.keys.push(key);
+        }
+        right += w + 3.0;
+    }
+
+    let mut widths: Vec<f32> = tabs.iter().map(|t| (width(&t.name(), 15.0) + 34.0).min(200.0)).collect();
+    let all = widths.iter().map(|w| w + 3.0).sum::<f32>() <= room;
+    let room = if all { room } else { room - 40.0 }; // for the +N chip
+    widths.iter_mut().for_each(|w| *w = w.min(room - 3.0).max(30.0));
+    // the first tab shown: as far left as leaves the active one visible
+    let mut first = 0;
+    while first < *active && widths[first..=*active].iter().map(|w| w + 3.0).sum::<f32>() > room {
+        first += 1;
+    }
+    let (mut x, mut shown, mut close) = (4.0, 0, None);
+    for (i, tab) in tabs.iter().enumerate().skip(first) {
+        let w = widths[i];
+        if shown > 0 && x + w > room + 4.0 {
+            break;
+        }
+        shown += 1;
+        draw_rectangle(x, 2.0, w, BAR - 2.0, if i == *active { CHIP_ON } else { CHIP });
+        label(&fit(&tab.name(), w - 30.0, 15.0), x + 6.0, 17.0, 15.0, if tab.model.over_limit { WARN } else { INK });
+        label("x", x + w - 16.0, 17.0, 15.0, INK);
+        if ui.over(x, 0.0, w, BAR) && ui.left {
+            if ui.mouse.x > x + w - 20.0 { close = Some(i) } else { *active = i }
+        }
+        x += w + 3.0;
+    }
+    if shown < tabs.len() {
+        let next = (first + shown) % tabs.len();
+        if ui.chip(x, 2.0, &format!("+{}", tabs.len() - shown), CHIP, Some("More models: click for the next hidden one (h or tab).")).0 {
+            *active = next;
+        }
+    }
+    close
 }
 
 // GLSL 1.20: the oldest desktop version with dFdx / dFdy built in
@@ -776,6 +1206,7 @@ fn parse_args() -> Result<(Job, View), String> {
             "--background" => {}
             "--ui" => job.ui = true,
             "--panel" => view.panel = true,
+            "--level" => view.level = choice(value()?, &LEVELS)?,
             "--keys" => view.help = true,
             "--shot" => job.shot = Some(value()?.into()),
             "--turntable" => job.turntable = Some(value()?.into()),
@@ -901,7 +1332,12 @@ async fn main() {
     }
 
     let mut tabs: Vec<Tab> = Vec::new();
-    let mut messages: Vec<String> = Vec::new();
+    // text and, for a note, when it goes away; errors stay until dismissed
+    let mut messages: Vec<(String, Option<f64>)> = Vec::new();
+    let cannot_open = |f: &Path, e: &str| {
+        let reason = e.strip_prefix(&format!("{}: ", f.display())).unwrap_or(e);
+        (format!("Could not open {}: {reason}", f.file_name().unwrap_or_default().to_string_lossy()), None)
+    };
     let mut active = 0;
     let batch = job.shot.is_some() || job.turntable.is_some();
     for f in &job.files {
@@ -912,7 +1348,7 @@ async fn main() {
                 if batch {
                     std::process::exit(1);
                 }
-                messages.push(e);
+                messages.push(cannot_open(f, &e));
             }
         }
     }
@@ -920,18 +1356,26 @@ async fn main() {
     let mut frames = Vec::new();
     let heading0 = view.heading;
     let mut shots = 0;
+    let mut sections = Sections { open: [None; 5], reveal: None, scroll: 0.0 };
+    if view.panel {
+        sections.show(TEXTURES, &mut view);
+    }
+    let mut queued: Vec<KeyCode> = Vec::new(); // what last frame's buttons asked for
+    let mut dragging = false;
 
     loop {
         let dt = get_frame_time().min(0.1);
         let (sw, sh) = (screen_width(), screen_height());
         let ctrl = is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl);
         let shift = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
-        let pressed = |k| is_key_pressed(k);
-        // the button for the NewDark maps, at the right end of the tab bar
-        let maps_label = if view.maps { "NewDark maps: on" } else { "NewDark maps: off" };
-        let maps_width = width(maps_label, 16.0) + 20.0;
-        let maps_hover = !batch && mouse_position().1 < BAR && mouse_position().0 >= sw - maps_width - 4.0;
+        let keys = std::mem::take(&mut queued);
+        let pressed = |k| is_key_pressed(k) || keys.contains(&k);
         let down = |k| is_key_down(k) && !ctrl;
+        let panel_width = (if sw < 900.0 { 260.0f32 } else { 300.0 }).min(sw * 0.45).floor();
+        let chrome = !batch || job.ui;
+        let docked = chrome && view.level > 0 && !tabs.is_empty();
+        let area = (if docked { sw - panel_width } else { sw }, sh);
+        messages.retain(|m| m.1.is_none_or(|until| get_time() < until));
 
         if batch {
             // a turntable frame: one step of the circle, joints in step so that the loop closes
@@ -942,7 +1386,7 @@ async fn main() {
             }
         } else {
             let mut open: Vec<PathBuf> = get_dropped_files().into_iter().filter_map(|f| f.path).collect();
-            if ctrl && pressed(KeyCode::O) {
+            if (ctrl && is_key_pressed(KeyCode::O)) || keys.contains(&KeyCode::O) {
                 open.extend(rfd::FileDialog::new().add_filter("Dark Engine model", &["bin"]).pick_files().unwrap_or_default());
             }
             for f in open {
@@ -951,7 +1395,7 @@ async fn main() {
                         tabs.push(t);
                         active = tabs.len() - 1;
                     }
-                    Err(e) => messages.push(e),
+                    Err(e) => messages.push(cannot_open(&f, &e)),
                 }
             }
             if ctrl && pressed(KeyCode::W) && active < tabs.len() {
@@ -972,8 +1416,11 @@ async fn main() {
                 (down(KeyCode::Q) as i32 - down(KeyCode::E) as i32) as f32,
             );
             let (mx, my) = mouse_position();
-            let in_view = my > BAR && !(view.panel && mx > sw - PANEL.min(sw * 0.55));
-            if in_view && is_mouse_button_down(MouseButton::Left) && !is_mouse_button_pressed(MouseButton::Left) {
+            let in_view = my > BAR && mx < area.0;
+            if is_mouse_button_pressed(MouseButton::Left) {
+                dragging = in_view;
+            }
+            if dragging && is_mouse_button_down(MouseButton::Left) && !is_mouse_button_pressed(MouseButton::Left) {
                 let d = mouse_delta_position();
                 view.heading -= d.x * 2.0;
                 view.pitch -= d.y * 2.0;
@@ -983,6 +1430,8 @@ async fn main() {
             let wheel = mouse_wheel().1;
             if wheel != 0.0 && in_view {
                 view.zoom *= if wheel > 0.0 { 1.1 } else { 1.0 / 1.1 };
+            } else if wheel != 0.0 && docked && mx >= area.0 {
+                sections.scroll -= 48.0 * wheel.signum(); // clamped when the panel is drawn
             }
             if pressed(KeyCode::Equal) || pressed(KeyCode::KpAdd) || (pressed(KeyCode::Z) && !shift) {
                 view.zoom *= 1.414;
@@ -991,7 +1440,7 @@ async fn main() {
                 view.zoom *= 0.707;
             }
             if pressed(KeyCode::C) {
-                view = View { mode: view.mode, info: view.info, joints: view.joints, panel: view.panel, help: view.help, maps: view.maps, channel: view.channel, green_up: view.green_up, ..View::default() };
+                view = View { mode: view.mode, info: view.info, joints: view.joints, level: view.level, help: view.help, maps: view.maps, channel: view.channel, green_up: view.green_up, ..View::default() };
             }
             if pressed(KeyCode::M) {
                 view.mode = (view.mode + 1) % MODES.len();
@@ -1030,11 +1479,10 @@ async fn main() {
                 view.fullbright = !view.fullbright;
             }
             if pressed(KeyCode::B) || pressed(KeyCode::V) {
-                let list = [start.back, Color::from_rgba(30, 30, 34, 255), BLACK, WHITE, Color::from_rgba(40, 70, 120, 255), Color::from_rgba(255, 0, 255, 255)];
-                let at = list.iter().position(|&c| c == view.back).unwrap_or(0);
-                view.back = list[(at + if pressed(KeyCode::B) { 1 } else { list.len() - 1 }) % list.len()];
+                let at = BACKGROUNDS.iter().position(|b| b.1 == view.back).unwrap_or(0);
+                view.back = BACKGROUNDS[(at + if pressed(KeyCode::B) { 1 } else { BACKGROUNDS.len() - 1 }) % BACKGROUNDS.len()].1;
             }
-            if pressed(KeyCode::N) || (maps_hover && is_mouse_button_pressed(MouseButton::Left)) {
+            if pressed(KeyCode::N) {
                 if hwtl.is_none() && !tried_hwtl {
                     // first use in a running window: build the program, read the material files
                     tried_hwtl = true;
@@ -1045,10 +1493,13 @@ async fn main() {
                             tabs.iter_mut().for_each(Tab::load_shading);
                             tabs.iter().for_each(Tab::report);
                         }
-                        None => messages.push("NewDark maps: the graphics driver rejects the shading program".into()),
+                        None => messages.push(("NewDark maps: the graphics driver rejects the shading program".into(), None)),
                     }
                 }
                 view.maps = hwtl.is_some() && !view.maps;
+                if view.maps && !tabs.is_empty() && tabs.iter().all(|t| t.shading.iter().all(Option::is_none)) {
+                    messages.push(("No .mtl files found for these textures".into(), Some(get_time() + 5.0)));
+                }
             }
             if pressed(KeyCode::F2) {
                 view.channel = (view.channel + 1) % CHANNELS.len();
@@ -1057,7 +1508,14 @@ async fn main() {
                 view.green_up = !view.green_up;
             }
             if pressed(KeyCode::T) {
-                view.panel = !view.panel;
+                if view.level > 0 && sections.is_open(TEXTURES, view.level) {
+                    sections.open[TEXTURES] = Some(false);
+                } else {
+                    sections.show(TEXTURES, &mut view);
+                }
+            }
+            if pressed(KeyCode::F4) {
+                view.level = (view.level + 1) % LEVELS.len();
             }
             if pressed(KeyCode::F1) {
                 view.help = !view.help;
@@ -1070,139 +1528,179 @@ async fn main() {
             }
         }
 
+        // the keys above may have changed what is shown
+        let docked = chrome && view.level > 0 && !tabs.is_empty();
+        let area = (if docked { sw - panel_width } else { sw }, sh);
         clear_background(view.back);
         let mut labels = Vec::new();
         if let Some(tab) = tabs.get(active) {
-            labels = draw_model(tab, &view, &checker, hwtl.as_ref(), (sw, sh));
+            labels = draw_model(tab, &view, &checker, hwtl.as_ref(), area);
         }
 
+        // names on the model, each kept inside the model's area
+        let (ceiling, floor) = if chrome { (BAR, if view.level > 0 { sh - HINT } else { sh }) } else { (0.0, sh) };
         for (x, y, s, c) in &labels {
-            label(s, *x + 6.0, *y - 6.0, 16.0, *c);
+            let s = fit(s, area.0 - 22.0, 15.0);
+            let w = width(&s, 15.0) + 22.0;
+            let left = if x + 6.0 + w > area.0 { x - 6.0 - w } else { x + 6.0 };
+            let (left, top) = (left.min(area.0 - w).max(0.0), (y - 24.0).min(floor - 20.0).max(ceiling));
+            draw_rectangle(left, top, w, 19.0, Color::new(0.08, 0.08, 0.1, 0.8));
+            draw_rectangle(left + 5.0, top + 6.0, 8.0, 8.0, *c);
+            label(&s, left + 17.0, top + 14.0, 15.0, INK);
         }
 
-        let chrome = !batch || job.ui;
-        // tabs
+        let live = !batch;
+        let mut ui = Ui {
+            mouse: if live { mouse_position().into() } else { vec2(-1.0, -1.0) },
+            left: live && is_mouse_button_pressed(MouseButton::Left),
+            right: live && is_mouse_button_pressed(MouseButton::Right),
+            hint: None,
+            keys: Vec::new(),
+            x: area.0,
+            w: panel_width,
+            y: 0.0,
+            top: BAR,
+            bottom: sh - HINT,
+        };
+        // a click while the key list is up only closes it
+        if view.help && (ui.left || ui.right) {
+            (view.help, ui.left, ui.right) = (false, false, false);
+        }
+
+        let mut y = BAR + 6.0; // under the chips and messages drawn so far
         if chrome {
-            draw_rectangle(0.0, 0.0, sw, BAR, Color::from_rgba(40, 40, 46, 255));
-        }
-        let mut x = 4.0;
-        let clicked = is_mouse_button_pressed(MouseButton::Left);
-        let (mx, my) = mouse_position();
-        let mut close = None;
-        for (i, tab) in tabs.iter().enumerate().filter(|_| chrome) {
-            let w = width(&tab.name(), 16.0) + 34.0;
-            let over = tab.model.over_limit;
-            draw_rectangle(x, 2.0, w, BAR - 2.0, if i == active { Color::from_rgba(90, 90, 110, 255) } else { Color::from_rgba(60, 60, 68, 255) });
-            label(&tab.name(), x + 6.0, 17.0, 16.0, if over { ORANGE } else { WHITE });
-            label("x", x + w - 16.0, 17.0, 16.0, LIGHTGRAY);
-            if clicked && my < BAR && mx >= x && mx < x + w && !maps_hover {
-                if mx > x + w - 20.0 { close = Some(i) } else { active = i }
+            if let Some(tab) = tabs.get(active) {
+                let warnings = tab.warnings().len();
+                let mut right = area.0;
+                if view.level == 0 && warnings > 0 {
+                    let text = format!("! {warnings} warning{}", if warnings == 1 { "" } else { "s" });
+                    right -= width(&text, 15.0) + 20.0;
+                    if ui.chip(right, y, &text, WARM_FILL, Some("Opens the panel with the warnings.")).0 {
+                        sections.show(WARNINGS, &mut view);
+                    }
+                }
+                // one chip for each setting that is not the usual one; a click sets it back
+                let reset = Some("Click to set this back.");
+                let mut x = 6.0;
+                let mut badge = |ui: &mut Ui, text: &str, fill: Color| {
+                    let w = width(text, 15.0) + 14.0;
+                    if x > 6.0 && x + w > right - 4.0 {
+                        (x, y) = (6.0, y + 24.0);
+                    }
+                    let hit = ui.chip(x, y, text, fill, reset).0;
+                    x += w + 5.0;
+                    hit
+                };
+                if view.reverse && badge(&mut ui, "REVERSED ORDER", WARM_FILL) {
+                    view.reverse = false;
+                }
+                if view.depth && badge(&mut ui, "DEPTH BUFFER", WARM_FILL) {
+                    view.depth = false;
+                }
+                if !view.cull && badge(&mut ui, "BACK FACES", WARM_FILL) {
+                    view.cull = true;
+                }
+                if !view.blend && badge(&mut ui, "NOT BLENDED", WARM_FILL) {
+                    view.blend = true;
+                }
+                if view.hold.is_some() && badge(&mut ui, "JOINTS HELD", WARM_FILL) {
+                    view.hold = None;
+                }
+                if view.maps && badge(&mut ui, "NEWDARK MAPS (unchecked)", GREEN_FILL) {
+                    view.maps = false;
+                }
+                if view.maps && view.channel > 0 && badge(&mut ui, &format!("CHANNEL: {}", CHANNELS[view.channel]), GREEN_FILL) {
+                    view.channel = 0;
+                }
+                if x > 6.0 || right < area.0 {
+                    y += 26.0;
+                }
+                if tab.model.over_limit {
+                    for line in wrap("TOO LARGE: the game cannot draw all of this model. Reduce polygons.", area.0 - 30.0, 15.0) {
+                        ui.chip(6.0, y, &line, RED_FILL, None);
+                        y += 20.0;
+                    }
+                    y += 6.0;
+                }
+                // by part, as they are drawn
+                if view.info == 2 && tab.model.subs.iter().all(|s| tab.model.vhots.iter().skip(s.vhots.0).take(s.vhots.1).next().is_none()) {
+                    ui.chip(6.0, y, "This model has no vhots", BAR_BG, None);
+                    y += 26.0;
+                }
             }
-            x += w + 3.0;
-        }
-        if chrome {
-            label("ctrl+o: open   t: textures   f1: keys", x + 10.0, 17.0, 16.0, GRAY);
-            let fill = if view.maps { Color::from_rgba(40, 120, 80, 255) } else if maps_hover { Color::from_rgba(90, 90, 110, 255) } else { Color::from_rgba(60, 60, 68, 255) };
-            draw_rectangle(sw - maps_width - 4.0, 2.0, maps_width, BAR - 4.0, fill);
-            label(maps_label, sw - maps_width + 6.0, 17.0, 16.0, WHITE);
-        }
-        if let Some(i) = close {
-            tabs.remove(i);
-            active = active.min(tabs.len().saturating_sub(1));
+            let mut dismissed = None;
+            for (i, (msg, until)) in messages.iter().enumerate().rev().take(4) {
+                let error = until.is_none();
+                let room = area.0 - if error { 50.0 } else { 26.0 };
+                let lines = wrap(msg, room, 15.0);
+                let w = lines.iter().map(|l| width(l, 15.0)).fold(0.0, f32::max) + if error { 38.0 } else { 14.0 };
+                let h = 20.0 * lines.len() as f32 + 4.0;
+                draw_rectangle(6.0, y, w, h, Color::new(0.08, 0.08, 0.1, 0.92));
+                for (n, line) in lines.iter().enumerate() {
+                    label(line, 13.0, y + 17.0 + 20.0 * n as f32, 15.0, if error { rgb(255, 120, 110) } else { INK });
+                }
+                if error && ui.chip(w - 18.0, y + 2.0, "x", CHIP, Some("Dismiss this message.")).0 {
+                    dismissed = Some(i);
+                }
+                y += h + 4.0;
+            }
+            if let Some(i) = dismissed {
+                messages.remove(i);
+            }
         }
 
-        let mut y = BAR + 20.0;
-        // the texture list takes the right side; text stays left of it
-        let panel = PANEL.min(sw * 0.55);
-        let edge = if view.panel && chrome { sw - panel } else { sw };
-        let dark = view.back.r + view.back.g + view.back.b < 1.5;
-        if let Some(tab) = tabs.get_mut(active).filter(|_| chrome) {
-            // warnings: the size limit first and loud
-            for w in tab.warnings().iter().take(8) {
-                let loud = w.starts_with("TOO LARGE");
-                if loud {
-                    let rows = wrap(w, edge - 16.0, 16.0).len() as f32;
-                    draw_rectangle(0.0, y - 16.0, edge, 20.0 * rows + 4.0, Color::from_rgba(190, 20, 20, 255));
-                }
-                y = text(w, 8.0, y, if loud { WHITE } else if dark { ORANGE } else { Color::from_rgba(150, 30, 0, 255) }, edge);
-            }
-            if view.info == 1 {
-                for (s, sub) in tab.model.subs.iter().enumerate() {
-                    let value = joint_value(&view, tab.radius, sub);
-                    let now = match sub.kind { 1 => format!(", now {:.0} deg", value.to_degrees()), 2 => format!(", now {value:.2}"), _ => String::new() };
-                    let parent = sub.parent.map_or("root".into(), |p| format!("child of {p}"));
-                    y = text(&format!("{s} {}: {parent}, {}{now}", sub.name, part_kind(sub)), 8.0, y, hue(s), edge);
-                }
-            }
-            let m = &tab.model;
-            let state = format!(
-                "{}: {} polygons, {} vertices, {} parts, polygon chunk {} of 65536 bytes | {}{}{}{}{} | joints {}{}{}",
-                m.name, m.polys.len(), m.verts.len(), m.subs.len(), m.pgon_bytes, MODES[view.mode],
-                if view.reverse { ", REVERSED ORDER" } else { "" }, if view.depth { ", DEPTH BUFFER" } else { "" },
-                if view.cull { "" } else { ", back faces shown" }, if view.blend { "" } else { ", opaque" },
-                JOINTS[view.joints], if view.hold.is_some() { " (held)" } else { "" },
-                if view.info > 0 { format!(" | overlay: {}", INFO[view.info]) } else { String::new() },
-            );
-            let state = match &hwtl {
-                Some(_) if view.maps => format!("{state} | NewDark maps on, channel {}, green {} (not checked against the game)", CHANNELS[view.channel], if view.green_up { "up" } else { "down" }),
-                Some(_) => format!("{state} | NewDark maps off"),
-                None => state,
-            };
-            // upwards from the bottom edge, as many lines as it needs
-            let rows = wrap(&state, edge - 16.0, 16.0).len() as f32;
-            text(&state, 8.0, sh - 20.0 * rows + 10.0, if dark { SKYBLUE } else { Color::from_rgba(20, 30, 120, 255) }, edge);
-
-            if view.panel {
-                let px = sw - panel;
-                draw_rectangle(px, BAR, panel, sh - BAR, Color::new(0.1, 0.1, 0.12, 0.88));
-                label("click: choose a file   right click: automatic", px + 8.0, BAR + 20.0, 16.0, LIGHTGRAY);
-                let dir = tab.path.parent().unwrap_or(Path::new(".")).to_path_buf();
-                let mut reload = false;
-                for i in 0..tab.slots.len() {
-                    let top = BAR + 30.0 + 44.0 * i as f32;
-                    let (mat, slot) = (&tab.model.materials[i], &tab.slots[i]);
-                    let hover = mx > px && my >= top && my < top + 44.0;
-                    if hover {
-                        draw_rectangle(px, top, panel, 44.0, Color::new(1.0, 1.0, 1.0, 0.08));
-                    }
-                    match &slot.texture {
-                        Some(t) => draw_texture_ex(t, px + 6.0, top + 4.0, WHITE, DrawTextureParams { dest_size: Some(vec2(36.0, 36.0)), ..Default::default() }),
-                        None => draw_rectangle(px + 6.0, top + 4.0, 36.0, 36.0, if mat.kind == 1 { Color::from_hex(mat.argb & 0xFFFFFF) } else { MAGENTA }),
-                    }
-                    let opacity = if mat.trans > 0.0 && mat.trans < 1.0 { format!(", opacity {:.2}", mat.trans) } else { String::new() };
-                    label(&format!("slot {} {}{opacity}", mat.slot, mat.name), px + 50.0, top + 18.0, 16.0, WHITE);
-                    let file = slot.file.as_ref().map_or(String::new(), |f| format!("{} ", f.file_name().unwrap_or_default().to_string_lossy()));
-                    label(&format!("{file}({})", slot.note), px + 50.0, top + 36.0, 13.0, if slot.texture.is_some() || mat.kind == 1 { LIGHTGRAY } else { ORANGE });
-                    if hover && clicked {
-                        if let Some(f) = pick_texture(&mat.name, &dir) {
-                            tab.slots[i] = Slot::load(Some(f));
-                            reload = true;
-                        }
-                    } else if hover && is_mouse_button_pressed(MouseButton::Right) {
-                        tab.slots[i] = Slot::load(find_texture(&dir, &mat.name));
-                        reload = true;
-                    }
-                }
-                if reload && hwtl.is_some() {
+        let mut choose = None;
+        if let Some(tab) = tabs.get(active).filter(|_| docked) {
+            choose = side_panel(&mut ui, tab, &mut view, &mut sections);
+        }
+        if let (Some((i, search)), Some(tab)) = (choose, tabs.get_mut(active)) {
+            let dir = tab.path.parent().unwrap_or(Path::new(".")).to_path_buf();
+            let name = &tab.model.materials[i].name;
+            let file = if search { Some(find_texture(&dir, name)) } else { pick_texture(name, &dir).map(Some) };
+            if let Some(f) = file {
+                tab.slots[i] = Slot::load(f);
+                if hwtl.is_some() {
                     tab.load_shading(); // the material file lies beside the texture
                 }
             }
         }
-        for msg in messages.iter().rev().take(4) {
-            y = text(msg, 8.0, y, RED, edge);
+
+        if chrome && tabs.is_empty() {
+            let (w, left) = (280.0f32.min(sw), (sw - 280.0f32.min(sw)) / 2.0);
+            let top = (sh / 2.0 - 60.0).max(y).min(sh - HINT - 116.0); // below the messages if there is room
+            draw_rectangle(left, top, w, 116.0, PANEL_BG);
+            let centred = |s: &str, y: f32, size: f32, colour: Color| label(s, (sw - width(s, size)) / 2.0, y, size, colour);
+            centred("Drop a .bin model here", top + 30.0, 18.0, INK);
+            centred("F1 shows all keys", top + 100.0, 14.0, DIM);
+            if ui.chip((sw - width("Open…", 15.0) - 14.0) / 2.0, top + 52.0, "Open…", CHIP, Some("Open a .bin model (ctrl+o).")).0 {
+                ui.keys.push(KeyCode::O);
+            }
         }
-        if view.help || (tabs.is_empty() && !batch) {
+
+        if chrome {
+            if let Some(i) = top_bar(&mut ui, &tabs, &mut active) {
+                tabs.remove(i);
+                active = active.min(tabs.len().saturating_sub(1));
+            }
+            if view.level > 0 {
+                draw_rectangle(0.0, sh - HINT, sw, HINT, BAR_BG);
+                let hint = ui.hint.unwrap_or("Drag to turn, wheel to zoom. Polygons paint in file order, like the game's engine.");
+                label(&fit(hint, sw - 16.0, 14.0), 8.0, sh - 7.0, 14.0, INK);
+            }
+        }
+        if view.help {
             let lines: Vec<&str> = KEYS.lines().collect();
             let widest = lines.iter().map(|l| width(l, 16.0)).fold(1.0, f32::max);
-            let size = (16.0 * ((sw - 60.0) / widest).min((sh - 120.0) / (22.0 * lines.len() as f32))).clamp(9.0, 16.0).floor();
+            let size = (16.0 * ((sw - 30.0) / widest).min((sh - 90.0) / (22.0 * lines.len() as f32))).clamp(7.0, 16.0).floor();
             let (row, wide) = (size * 1.35, widest * size / 16.0 + 28.0);
-            let (left, top) = ((sw - wide) / 2.0, (sh - row * lines.len() as f32) / 2.0);
-            draw_rectangle(left, top - 50.0, wide, row * lines.len() as f32 + 66.0, Color::new(0.1, 0.1, 0.12, 0.92));
-            label(if tabs.is_empty() { "Viewer2: drop a .bin here, or press ctrl+o" } else { "Viewer2 keys" }, left + 14.0, top - 22.0, size + 4.0, WHITE);
+            let (left, top) = ((sw - wide) / 2.0, (sh - row * lines.len() as f32) / 2.0 + 10.0);
+            draw_rectangle(left, top - 50.0, wide, row * lines.len() as f32 + 66.0, Color::new(0.1, 0.1, 0.12, 0.95));
+            label("Viewer2 keys", left + 14.0, top - 22.0, size + 4.0, WHITE);
             for (i, line) in lines.iter().enumerate() {
                 label(line, left + 14.0, top + 10.0 + row * i as f32, size, LIGHTGRAY);
             }
         }
+        queued = ui.keys;
 
         if pressed(KeyCode::P) && !batch {
             if let Some(tab) = tabs.get(active) {
@@ -1213,8 +1711,8 @@ async fn main() {
                 }
                 let out = name(shots + 1);
                 messages.push(match grab().save(&out) {
-                    Ok(()) => format!("saved {}", out.display()),
-                    Err(e) => format!("{}: {e}", out.display()),
+                    Ok(()) => (format!("Saved {}", out.file_name().unwrap_or_default().to_string_lossy()), Some(get_time() + 5.0)),
+                    Err(e) => (format!("{}: {e}", out.display()), None),
                 });
             }
         }
