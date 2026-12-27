@@ -194,8 +194,14 @@ impl Shading {
     }
 
     fn touch(&mut self) {
-        self.dirty = self.text.as_ref().is_some_and(|t| self.mtl.update(t) != self.saved.update(t));
+        self.dirty = self.text.as_ref().is_some_and(|t| self.mtl.update(t, &self.saved) != self.saved.update(t, &self.saved));
     }
+}
+
+/// NAME.mtl in `folder` for a material name. The name comes from the .bin: a path in it is not followed.
+fn mtl_beside(folder: &Path, name: &str) -> Option<PathBuf> {
+    let leaf = name.rsplit(['/', '\\', ':']).next().filter(|l| !l.is_empty() && *l != "." && *l != "..")?;
+    Some(folder.join(leaf).with_extension("mtl"))
 }
 
 /// One file that saving writes.
@@ -344,6 +350,9 @@ fn read_image(path: &Path) -> Result<image::RgbaImage, String> {
         "pcx" => {
             let mut r = pcx::Reader::from_file(path).map_err(|x| e(&x))?;
             let (w, h) = (r.width() as usize, r.height() as usize);
+            if w > 16384 || h > 16384 {
+                return Err(e(&"picture size not usable")); // before the header's size takes memory
+            }
             let mut rgba = vec![255u8; w * h * 4];
             if r.is_paletted() {
                 let mut index = vec![0u8; w * h];
@@ -464,7 +473,7 @@ impl Tab {
         let (mat, over) = (&self.model.materials[i], &self.over[i]);
         let beside = self.slots[i].file.as_ref().and_then(|f| find_in(f.parent()?, &mat.name, &["mtl"]));
         let file = over[0].clone().or(beside).or_else(|| folders(&dir).iter().find_map(|f| find_in(f, &mat.name, &["mtl"])));
-        self.shading[i] = file.filter(|_| mat.kind == 0).map(|file| {
+        let new = file.filter(|_| mat.kind == 0).map(|file| {
             let mut sh = Shading::read(file);
             let home = sh.file.parent().unwrap_or(Path::new(".")).to_path_buf();
             for (k, (name, what)) in [(sh.mtl.normal_map.clone(), "normal"), (sh.mtl.specular_map.clone(), "specular")].into_iter().enumerate() {
@@ -484,8 +493,13 @@ impl Tab {
                     None => sh.notes.extend(name.map(|name| format!("{what} map {name}: no file found"))),
                 }
             }
+            // the same file with unsaved changes in another slot: one state for all, or saving loses them
+            if let Some(other) = self.shading.iter().flatten().find(|s| s.dirty && s.file == sh.file) {
+                (sh.mtl, sh.saved, sh.text, sh.exists, sh.dirty) = (other.mtl.clone(), other.saved.clone(), other.text.clone(), other.exists, true);
+            }
             sh
         });
+        self.shading[i] = new;
     }
 
     /// Another picture for slot `i`, for this session.
@@ -499,12 +513,10 @@ impl Tab {
     fn auto_material(&mut self, i: usize) {
         let file = self.shading.get(i).and_then(Option::as_ref).map(|s| s.file.clone());
         self.over[i] = Default::default();
-        for j in 0..self.shading.len() {
-            if j == i || self.shading[j].as_ref().map(|s| &s.file) == file.as_ref() {
-                self.shading[j] = None;
-                self.load_slot(j);
-            }
-        }
+        let again: Vec<usize> = (0..self.shading.len()).filter(|&j| j == i || self.shading[j].as_ref().map(|s| &s.file) == file.as_ref()).collect();
+        // all of them first: a slot loaded while another still holds the changes would take them over
+        again.iter().for_each(|&j| self.shading[j] = None);
+        again.iter().for_each(|&j| self.load_slot(j));
     }
 
     /// Changes number `k` (see `FIELDS`) of slot `i`'s material by `delta`.
@@ -514,7 +526,7 @@ impl Tab {
             let name = &self.model.materials[i].name;
             let own = find_texture(self.path.parent().unwrap_or(Path::new(".")), name).or_else(|| self.slots[i].file.clone());
             let folder = own.as_deref().and_then(Path::parent).ok_or("No texture file to put a .mtl beside")?;
-            self.shading[i] = Some(Shading::new(folder.join(Path::new(name).with_extension("mtl"))));
+            self.shading[i] = Some(Shading::new(mtl_beside(folder, name).ok_or("This material's name is no file name")?));
         }
         let sh = self.shading[i].as_mut().unwrap();
         if sh.text.is_none() {
@@ -569,7 +581,7 @@ impl Tab {
         for (i, sh) in self.shading.iter().enumerate().filter_map(|(i, s)| Some((i, s.as_ref()?))) {
             if let (true, Some(text)) = (sh.dirty && !plan.iter().any(|w| w.path == sh.file), &sh.text) {
                 let expect = sh.exists.then(|| text.clone().into_bytes());
-                plan.push(Pending { path: sh.file.clone(), bytes: sh.mtl.update(text).into_bytes(), expect, slot: Some(i) });
+                plan.push(Pending { path: sh.file.clone(), bytes: sh.mtl.update(text, &sh.saved).into_bytes(), expect, slot: Some(i) });
             }
         }
         plan
@@ -973,7 +985,7 @@ fn close_tab(tabs: &mut Vec<Tab>, active: &mut usize, modal: &mut Option<Modal>,
         *modal = Some(Modal::Close(i));
     } else {
         tabs.remove(i);
-        *active = (*active).min(tabs.len().saturating_sub(1));
+        *active = (*active - (i < *active) as usize).min(tabs.len().saturating_sub(1));
     }
 }
 
@@ -2310,7 +2322,7 @@ async fn main() {
                 Modal::Close(i) => match ask(&mut ui, &[format!("Discard changes to {}?", names(false, i))], &["Discard".into(), "Cancel".into()]) {
                     Some(0) => {
                         tabs.remove(i);
-                        active = active.min(tabs.len().saturating_sub(1));
+                        active = (active - (i < active) as usize).min(tabs.len().saturating_sub(1));
                         modal = None;
                     }
                     Some(_) => modal = None,
@@ -2486,8 +2498,21 @@ mod tests {
         tab.rename(iron, "tin.png").unwrap();
         std::fs::write(&other, b"someone else's").unwrap();
         assert!(tab.save(&other).is_err() && tab.dirty());
+        // a second slot that loads a .mtl with unsaved changes shares them; the automatic one drops them for both
+        // (rune.mtl names no maps, so no window is needed)
+        tab.step(rune, 0, 0.1).unwrap();
+        tab.over[iron][0] = Some(dir.join("txt16/rune.mtl"));
+        tab.load_slot(iron);
+        let normal = |tab: &Tab, i: usize| { let s = tab.shading[i].as_ref().unwrap(); (s.mtl.normal, s.dirty) };
+        assert_eq!((normal(&tab, iron), normal(&tab, rune)), ((0.6, true), (0.6, true)));
+        tab.auto_material(rune);
+        assert_eq!((normal(&tab, iron), normal(&tab, rune)), ((0.5, false), (0.5, false)));
         assert_eq!(std::fs::read(&other).unwrap(), b"someone else's");
         assert!(std::fs::read_dir(&dir).unwrap().flatten().all(|f| !f.file_name().to_string_lossy().contains(".tmp")));
+        // a material name with a path in it (the .bin is untrusted) stays in the texture folder
+        for (name, want) in [("oak.png", Some("oak.mtl")), ("..\\..\\x.png", Some("x.mtl")), ("C:\\a/b.dds", Some("b.mtl")), ("C:x", Some("x.mtl")), ("a/..", None), ("", None)] {
+            assert_eq!(mtl_beside(&dir, name), want.map(|w| dir.join(w)), "{name}");
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

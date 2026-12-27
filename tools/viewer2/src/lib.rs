@@ -331,6 +331,7 @@ impl Model {
         let (mut lost_polys, mut lost_nodes) = (0, 0);
         let mut used = vec![false; m.polys.len()];
         for (mut n, refs, a, bb) in raw {
+            let before = n.before; // as stored: n.before shrinks while the lost ones are counted
             for (i, r) in refs.iter().enumerate() {
                 match poly_at.get(r) {
                     Some(&p) => {
@@ -339,7 +340,7 @@ impl Model {
                     }
                     None => {
                         lost_polys += 1;
-                        if i < n.before {
+                        if i < before {
                             n.before -= 1;
                         }
                     }
@@ -429,7 +430,7 @@ impl Model {
     /// (polygon, sub-object) in the order the engine paints them: far first.
     /// `eye[s]` is the eye in sub-object s's own posed space. `cull` drops polygons whose stored plane faces away.
     pub fn draw_order(&self, eye: &[Vec3], cull: bool) -> Vec<(usize, usize)> {
-        let mut walk = Walk { m: self, eye, cull, out: Vec::new(), budget: 64 * self.nodes.len() + 64 };
+        let mut walk = Walk { m: self, eye, cull, out: Vec::new(), budget: 64 * self.nodes.len() + 64, depth: 0 };
         if self.subs.is_empty() || eye.len() < self.subs.len() {
             if eye.is_empty() {
                 return Vec::new();
@@ -456,7 +457,12 @@ struct Walk<'a> {
     out: Vec<(usize, usize)>,
     /// node visits left: a broken file can call in circles
     budget: usize,
+    /// nested calls: a node that calls itself must not use up the stack
+    depth: usize,
 }
+
+/// Deeper than any tree the engine can reach (65535 bytes of nodes, 31 per split) nests.
+const MAX_DEPTH: usize = 2200;
 
 impl Walk<'_> {
     fn list(&mut self, polys: &[usize], sub: usize) {
@@ -469,8 +475,9 @@ impl Walk<'_> {
     }
 
     fn node(&mut self, at: Option<usize>, sub: usize) {
-        let Some(i) = at.filter(|&i| i < self.m.nodes.len() && self.budget > 0) else { return };
+        let Some(i) = at.filter(|&i| i < self.m.nodes.len() && self.budget > 0 && self.depth < MAX_DEPTH) else { return };
         self.budget -= 1;
+        self.depth += 1;
         let n = &self.m.nodes[i];
         match n.kind {
             // the sub-object's own tree is the next node
@@ -495,6 +502,7 @@ impl Walk<'_> {
             }
             _ => {} // vcall: another model attached by the game
         }
+        self.depth -= 1;
     }
 }
 
@@ -634,6 +642,64 @@ mod tests {
         assert!(turned.abs() < 1e-3, "{turned}");
         assert_eq!(m.materials[1].name, "glass.png");
         assert_eq!(m.materials[1].trans, 0.5);
+    }
+
+    /// One sub-object, `nodes` as its node chunk, one triangle.
+    fn tiny(nodes: &[u8]) -> Vec<u8> {
+        let mut f = vec![0u8; 122];
+        f[..4].copy_from_slice(b"LGMD");
+        f[4] = 4;
+        f[69] = 1;
+        let mut sub = vec![0u8; 93];
+        sub[69..73].copy_from_slice(&[255; 4]); // no child, no sibling
+        let verts = [[0f32, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]].concat().iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+        let mut poly = vec![0u8; 25];
+        poly[5] = 3;
+        poly[12..18].copy_from_slice(&[0, 0, 1, 0, 2, 0]);
+        // sections in file order; uv, vhot, light, normal and material are empty
+        let parts: [(usize, &[u8]); 4] = [(0, &sub), (4, &verts), (7, &poly), (8, nodes)];
+        let mut at = [0usize; 9];
+        for (i, part) in parts {
+            at[i] = f.len();
+            f.extend_from_slice(part);
+        }
+        for i in 0..9 {
+            let off = (i..9).find_map(|k| (at[k] > 0).then_some(at[k])).unwrap() as u32;
+            f[70 + 4 * i..74 + 4 * i].copy_from_slice(&off.to_le_bytes());
+        }
+        let size = f.len() as u32;
+        f[106..110].copy_from_slice(&size.to_le_bytes());
+        f
+    }
+
+    #[test]
+    fn a_node_that_calls_itself_ends() {
+        // sub-object node, a call node whose target is itself, then raw nodes that only raise the visit budget
+        let mut nodes = vec![SUBOBJ, 0, 0];
+        let call_at = nodes.len() as u16;
+        nodes.push(CALL);
+        nodes.extend([0u8; 16]);
+        nodes.extend([0u8, 0]); // none before
+        nodes.extend(call_at.to_le_bytes());
+        nodes.extend([0u8, 0]); // none after
+        for _ in 0..3000 {
+            nodes.push(RAW);
+            nodes.extend([0u8; 18]);
+        }
+        let m = Model::read(&tiny(&nodes)).unwrap();
+        assert_eq!((m.nodes.len(), m.nodes[1].a), (3002, Some(1)));
+        let _ = m.draw_order(&eyes(&m, vec3(3.0, 2.0, 1.0)), false);
+    }
+
+    #[test]
+    fn lost_polygons_before_a_call_leave_the_rest_after_it() {
+        // a call node: three references before (two of them to no polygon), one after
+        let mut nodes = vec![SUBOBJ, 0, 0, CALL];
+        nodes.extend([0u8; 16]);
+        nodes.extend([3u8, 0, 99, 0, 1, 0]); // 3 before, calls offset 99 (no node), 1 after
+        nodes.extend([7u8, 0, 0, 0, 9, 0, 0, 0]); // lost, polygon 0, lost | polygon 0
+        let m = Model::read(&tiny(&nodes)).unwrap();
+        assert_eq!((m.nodes[1].polys.as_slice(), m.nodes[1].before), (&[0usize, 0][..], 1));
     }
 
     #[test]

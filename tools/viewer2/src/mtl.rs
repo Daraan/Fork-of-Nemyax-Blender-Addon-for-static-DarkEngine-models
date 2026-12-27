@@ -157,11 +157,12 @@ impl Mtl {
         }
     }
 
-    /// `text` with its `shader` number lines set to this material's values. A line whose values did not
+    /// `text` with its `shader` number lines set to this material's values, where they differ from `was`
+    /// (what the file gave when it was read, includes followed). A line whose values did not
     /// change keeps its bytes, comments and unknown lines stay, a missing line is added inside the
     /// `.ifdef HWTL` block (a new one, if the file has none). Map names and other lines are not touched.
-    pub fn update(&self, text: &str) -> String {
-        let old = Mtl::parse(text, &mut |_| None);
+    pub fn update(&self, text: &str, was: &Mtl) -> String {
+        let old = was;
         let line_end = if text.contains("\r\n") { "\r\n" } else { "\n" };
         let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
         // which lines NewDark reads in HWTL mode, and where its HWTL block ends
@@ -274,10 +275,11 @@ mod tests {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide/examples/chest/txt16");
         let text = std::fs::read_to_string(dir.join("iron.mtl")).unwrap();
         let mut m = Mtl::parse(&text, &mut |_| None);
-        assert_eq!(m.update(&text), text);
+        let was = m.clone();
+        assert_eq!(m.update(&text, &was), text);
         m.gloss = [0.25, 1.0];
         m.illumination = [0.5, 0.0];
-        let new = m.update(&text);
+        let new = m.update(&text, &was);
         let again = Mtl::parse(&new, &mut |_| None);
         assert_eq!((again.gloss, again.illumination, again.specular, &again.normal_map), ([0.25, 1.0], [0.5, 0.0], m.specular, &m.normal_map));
         // the first line carries the add-on's checksum: left alone, so the add-on sees a file edited by hand
@@ -285,7 +287,13 @@ mod tests {
         assert_eq!(new.lines().count(), text.lines().count() + 1);
         assert!(new.lines().rev().nth(1).unwrap().starts_with("shader illumination 0.5 0") && new.trim_end().ends_with(".endif"));
         // a file without a block gets one; a line in a branch NewDark skips is not the one to change
-        let plain = Mtl { normal: 1.0, ..Mtl::default() }.update("force_opaque\n.ifndef HWTL\nshader normal 0.3\n.endif\n");
+        let plain = Mtl { normal: 1.0, ..Mtl::default() }.update("force_opaque\n.ifndef HWTL\nshader normal 0.3\n.endif\n", &Mtl::default());
+        // a value that an include gave is not written into the file that includes it
+        let outer = "include base.mtl\n.ifdef HWTL\nshader gloss 0.5 0\n.endif\n";
+        let read = Mtl::parse(outer, &mut |_| Some("shader normal 0.3\nshader specular 1 0 0\n".into()));
+        let mut edited = read.clone();
+        edited.gloss = [0.25, 0.0];
+        assert_eq!(edited.update(outer, &read), "include base.mtl\n.ifdef HWTL\nshader gloss 0.25 0\n.endif\n");
         assert_eq!(plain, "force_opaque\n.ifndef HWTL\nshader normal 0.3\n.endif\n.ifdef HWTL\nshader normal 1\n.endif\n");
     }
 
