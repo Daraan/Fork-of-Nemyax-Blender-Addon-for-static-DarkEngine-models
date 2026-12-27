@@ -223,7 +223,8 @@ For a BSP tree, `_tree_steps` does this:
 6. `writer.build_bin` makes the bytes.
 7. `write_file` writes the whole file beside the target and then puts it in its place.
 8. `binreader` reads the bytes back. The sizes in the report come from there.
-9. `textures.copy` copies missing textures, if *Copy textures* is on.
+
+Then `export_steps` copies missing textures (`textures.copy`), if *Copy textures* is on.
 
 If a step before 8 fails, no file is written, and an old file stays as it was. In a batch the next model follows.
 

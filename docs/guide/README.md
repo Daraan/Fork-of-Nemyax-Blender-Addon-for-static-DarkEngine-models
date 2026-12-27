@@ -336,7 +336,7 @@ Each folder has the Blender file, the exported `.bin` and its textures.
 | "Model too big" | Use fewer faces, or split the model |
 | "Cannot write ..." | The file or folder is read-only, or another program has the file open. An old file stays as it was |
 | "Texture ... not copied: the game cannot read .jpg files, save it as PNG" (or another type) | Save the image as PNG, choose that file in the *Image Texture* node and export again |
-| "Not copied, no picture file in Blender: ..." | The image has no file, or its file was moved. Put the texture into `txt16` yourself. If the mission has it already, all is well |
+| "Not copied, no picture file in Blender: ..." | The material has no image, the image has no file, or its file was moved. Put the texture into `txt16` yourself. If the mission has it already, all is well |
 | "Textures already there, not replaced: ..." | Nothing is wrong. To update a texture, delete the old copy and export again |
 | "Unsaved paint changes are not in the copy of ..." | Save the image, delete the copy in `txt16` and export again |
 | "Batch export: 5 of 6 models written ... Failed: chair_001.bin" | The other files are fine. The line "chair_001.bin ... failed: ..." in the report has the reason. Repair that model and export again |
