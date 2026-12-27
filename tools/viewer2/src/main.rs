@@ -49,6 +49,11 @@ Windows:
   --background                             open behind the other windows and leave the keyboard where it is
                                            (--shot and --turntable always do)
   --swing DEG                              turn left and right by DEG and back, not a full circle
+  --tilt DEG                               also nod up and down by DEG during the turn (shows top and underside)
+  --tumble N                               also turn N full times over the second axis (pitch)
+  --fps N                                  speed of the turntable (15)
+                                           OUT without .gif / .mp4 = a folder of PNG frames, for
+                                           tools/docs_media/encode_clip.py (mp4 by Blender, no ffmpeg)
 ";
 
 const KEYS: &str = "\
@@ -299,6 +304,9 @@ struct Job {
     turntable: Option<PathBuf>,
     frames: usize,
     swing: Option<f32>,
+    tilt: f32,
+    tumble: f32,
+    fps: f32,
 }
 
 fn stem(name: &str) -> String {
@@ -1555,7 +1563,7 @@ fn load_hwtl() -> Option<Hwtl> {
 }
 
 fn parse_args() -> Result<(Job, View), String> {
-    let (mut job, mut view) = (Job { dialog: true, frames: 48, ..Default::default() }, View::default());
+    let (mut job, mut view) = (Job { dialog: true, frames: 48, fps: 15.0, ..Default::default() }, View::default());
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut value = || args.next().ok_or(format!("{a} needs a value"));
@@ -1620,6 +1628,9 @@ fn parse_args() -> Result<(Job, View), String> {
             "--turntable" => job.turntable = Some(value()?.into()),
             "--frames" => job.frames = (number(value()?)? as usize).clamp(2, 2000),
             "--swing" => job.swing = Some(number(value()?)?.to_radians()),
+            "--tilt" => job.tilt = number(value()?)?.to_radians(),
+            "--tumble" => job.tumble = number(value()?)?.round(),
+            "--fps" => job.fps = number(value()?)?.clamp(1.0, 60.0),
             _ if a.starts_with("--") => return Err(format!("unknown option {a}")),
             _ => job.files.push(a.into()),
         }
@@ -1696,18 +1707,26 @@ fn grab() -> image::RgbaImage {
     img
 }
 
-fn write_turntable(path: &Path, frames: Vec<image::RgbaImage>) -> Result<(), String> {
+fn write_turntable(path: &Path, frames: Vec<image::RgbaImage>, fps: f32) -> Result<(), String> {
     let e = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
+    if path.extension().is_none() {
+        // numbered pictures: another tool makes the video
+        std::fs::create_dir_all(path).map_err(|x| e(&x))?;
+        for (i, f) in frames.iter().enumerate() {
+            f.save(path.join(format!("frame_{:04}.png", i + 1))).map_err(|x| e(&x))?;
+        }
+        return Ok(());
+    }
     if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("gif")) {
         let mut gif = image::codecs::gif::GifEncoder::new_with_speed(std::fs::File::create(path).map_err(|x| e(&x))?, 10);
         gif.set_repeat(image::codecs::gif::Repeat::Infinite).map_err(|x| e(&x))?;
-        let delay = image::Delay::from_numer_denom_ms(40, 1);
+        let delay = image::Delay::from_numer_denom_ms((1000.0 / fps) as u32, 1);
         return gif.encode_frames(frames.into_iter().map(|f| image::Frame::from_parts(f, 0, 0, delay))).map_err(|x| e(&x));
     }
     // any other format: ffmpeg decides by the file name
     let (w, h) = frames[0].dimensions();
     let mut ffmpeg = std::process::Command::new("ffmpeg")
-        .args(["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", &format!("{w}x{h}"), "-r", "25", "-i", "-"])
+        .args(["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", &format!("{w}x{h}"), "-r", &fps.to_string(), "-i", "-"])
         .args(["-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-pix_fmt", "yuv420p"])
         .arg(path)
         .stdin(std::process::Stdio::piped())
@@ -1796,7 +1815,7 @@ async fn main() {
     }
     let mut frame = 0usize;
     let mut frames = Vec::new();
-    let heading0 = view.heading;
+    let (heading0, pitch0) = (view.heading, view.pitch);
     let mut shots = 0;
     let mut sections = Sections { open: [None; 5], reveal: None, scroll: 0.0 };
     if view.panel || view.edit {
@@ -1836,6 +1855,8 @@ async fn main() {
             if job.turntable.is_some() {
                 let t = frame as f32 / job.frames as f32;
                 view.heading = heading0 + job.swing.map_or(TAU * t, |s| s * (TAU * t).sin());
+                // whole turns and a full sine: the last frame leads back into the first
+                view.pitch = pitch0 + job.tilt * (TAU * t).sin() + job.tumble * TAU * t;
                 view.phase = TAU * t - PI / 2.0;
             }
         } else {
@@ -2377,7 +2398,7 @@ async fn main() {
                     if frames.len() >= job.frames {
                         let mut all = frames.split_off(job.frames - 2);
                         all.append(&mut frames);
-                        finish(write_turntable(out, all), out);
+                        finish(write_turntable(out, all, job.fps), out);
                     }
                 }
             }
