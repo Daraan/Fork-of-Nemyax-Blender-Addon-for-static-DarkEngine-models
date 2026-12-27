@@ -1,0 +1,20 @@
+/* presentation shared in spirit with the DScript manual: foldable contents and sidebar groups */
+
+/* "On this page": foldable, folded by default below 1220px; on phones a closed box under the title */
+.toc-toggle { display: block; width: 100%; padding: .2rem .6rem; text-align: left; font: 700 .7rem/1.6 var(--md-text-font-family, sans-serif); color: var(--md-default-fg-color); cursor: pointer; }
+.toc-toggle:hover, .toc-toggle:focus-visible { color: var(--md-accent-fg-color); }
+.md-sidebar--secondary .md-nav--secondary > .md-nav__title { display: none; }
+.md-sidebar--secondary.folded { width: 2.4rem; }
+.md-sidebar--secondary.folded .md-sidebar__inner { padding-right: 0; }
+.md-sidebar--secondary.folded .md-nav__list { display: none; }
+.md-typeset .page-toc { display: none; }
+@media screen and (max-width: 59.984375em) { .md-typeset .page-toc { display: block; } }
+
+/* sidebar: a line between the user pages and the developer pages; Expand all button */
+.md-nav--primary > .md-nav__list > .md-nav__item:nth-child(3) { border-top: .05rem solid var(--md-default-fg-color--lighter); margin-top: .5rem; padding-top: .5rem; }
+.nav-all { display: block; margin: .8rem .6rem .3rem auto; font: 400 .65rem/1.6 var(--md-text-font-family, sans-serif); color: var(--md-default-fg-color--light); cursor: pointer; }
+.nav-all:hover, .nav-all:focus-visible { color: var(--md-accent-fg-color); }
+@media screen and (max-width: 76.234375em) { .nav-all { display: none; } }
+
+/* touch screens have no hover: keep the heading permalinks visible */
+@media (hover: none) { .md-typeset .headerlink { opacity: .6; } }
