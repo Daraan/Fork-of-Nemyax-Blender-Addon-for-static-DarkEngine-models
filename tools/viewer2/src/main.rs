@@ -115,6 +115,25 @@ const RED_FILL: Color = rgb(175, 20, 20);
 const WARM_FILL: Color = rgb(150, 80, 0);
 const GREEN_FILL: Color = rgb(30, 110, 70);
 
+/// Moves boxes up or down until none covers another, keeping them between `ceiling` and `floor` where they fit.
+fn stack(boxes: &mut [Rect], ceiling: f32, floor: f32) {
+    let mut order: Vec<usize> = (0..boxes.len()).collect();
+    order.sort_by(|&a, &b| boxes[a].y.total_cmp(&boxes[b].y));
+    for n in 0..order.len() {
+        let mine = boxes[order[n]];
+        // the first free place going down, else going up
+        let free = |down: bool| {
+            let mut r = mine;
+            while let Some(o) = order[..n].iter().map(|&i| boxes[i]).find(|o| r.x < o.right() && o.x < r.right() && r.y < o.bottom() && o.y < r.bottom()) {
+                r.y = if down { o.bottom() + 1.0 } else { o.y - r.h - 1.0 };
+            }
+            r
+        };
+        let below = free(true);
+        boxes[order[n]] = if below.bottom() <= floor { below } else { Some(free(false)).filter(|r| r.y >= ceiling).unwrap_or(below) };
+    }
+}
+
 /// Side panel sections; the first three are open unless closed by hand.
 const MODEL: usize = 0;
 const VIEW: usize = 1;
@@ -258,6 +277,8 @@ struct Tab {
     over: Vec<[Option<PathBuf>; 3]>, // chosen by hand: .mtl, normal map, specular map
     expanded: Vec<bool>, // texture rows showing their material
     radius: f32,
+    /// what the view turns around: the middle of the bounding box if that is not the origin
+    pivot: Vec3,
 }
 
 struct View {
@@ -444,9 +465,12 @@ impl Tab {
             model.verts.iter().map(|v| v.length()).filter(|l| l.is_finite()).fold(1e-3, f32::max)
         };
         let n = slots.len();
+        let middle = (model.bbox[0] + model.bbox[1]) / 2.0;
+        // under 1% of the radius is rounding: such a model turns around its origin, as in View.exe
+        let pivot = if middle.is_finite() && middle.length() > 0.01 * radius { middle } else { Vec3::ZERO };
         let mut tab = Tab {
             path: path.to_path_buf(), model, disk: data.clone(), data, slots, shading: Vec::new(),
-            over: vec![Default::default(); n], expanded: vec![false; n], radius,
+            over: vec![Default::default(); n], expanded: vec![false; n], radius, pivot,
         };
         if job.hwtl {
             tab.load_shading();
@@ -685,7 +709,8 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, 
         position: eye,
         target: Vec3::ZERO,
         up: Vec3::Z,
-        fovy: 2.0 * (1.0 / (view.zoom * aspect)).atan(),
+        // 90 degrees wide, but in a window wider than the default 1100x800 the height stays, or top and bottom are cut
+        fovy: 2.0 * ((1.0 / aspect).max(8.0 / 11.0) / view.zoom).atan(),
         aspect: Some(aspect),
         z_near: 0.01 * r,
         z_far: 200.0 * r,
@@ -697,7 +722,7 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, 
     let mut gl = unsafe { get_internal_gl() };
     gl.quad_gl.depth_test(view.depth);
 
-    let turn = Mat4::from_translation(view.offset * r) * Mat4::from_rotation_z(view.heading) * Mat4::from_rotation_y(view.pitch) * Mat4::from_rotation_x(view.bank);
+    let turn = Mat4::from_translation(view.offset * r) * Mat4::from_rotation_z(view.heading) * Mat4::from_rotation_y(view.pitch) * Mat4::from_rotation_x(view.bank) * Mat4::from_translation(-tab.pivot);
     let mut world: Vec<Mat4> = m.pose(|s| joint_value(view, r, s)).iter().map(|&x| turn * x).collect();
     if world.is_empty() {
         world.push(turn);
@@ -978,6 +1003,8 @@ enum Modal {
     Save,
     Close(usize),
     Quit,
+    /// the automatic .mtl again for this material
+    Auto(usize),
 }
 
 fn close_tab(tabs: &mut Vec<Tab>, active: &mut usize, modal: &mut Option<Modal>, i: usize) {
@@ -1058,9 +1085,11 @@ impl Ui {
     }
 
     /// `name  < value >`; -1 or 1 if stepped. Two rows if one is too narrow.
-    fn stepper(&mut self, name: &str, value: &str, hint: &'static str) -> i32 {
-        let group = width(value, 15.0) + 44.0;
-        if width(name, 15.0) + group + 20.0 > self.w {
+    /// `widest`: the longest value this one takes, so that < > stay where they are.
+    fn stepper(&mut self, name: &str, value: &str, widest: &str, hint: &'static str) -> i32 {
+        let group = width(value, 15.0).max(width(widest, 15.0)) + 44.0;
+        // with the " *" of a changed number, or the row would move when it appears
+        if width(&format!("{} *", name.trim_end_matches(" *")), 15.0) + group + 20.0 > self.w {
             label(name, self.x + 8.0, self.y + 15.0, 15.0, INK);
             self.y += 21.0;
         } else {
@@ -1090,6 +1119,7 @@ struct Sections {
     open: [Option<bool>; 5],
     reveal: Option<usize>, // scroll this one to the top
     scroll: f32,
+    textures_seen: bool, // in the last frame's panel
 }
 
 impl Sections {
@@ -1116,11 +1146,15 @@ impl Sections {
     }
 }
 
-fn part_motion(s: &SubObject, value: f32) -> String {
+fn part_motion(view: &View, radius: f32, s: &SubObject) -> String {
+    let value = joint_value(view, radius, s);
+    // the range that is in use: the file's, or the test one
+    let at = |t| joint_value(&View { joints: view.joints.max(1), hold: Some(t), ..*view }, radius, s);
+    let (min, max, test) = (at(0.0), at(1.0), if view.joints == 2 { " (test range)" } else { "" });
     match s.kind {
         0 => "does not move".into(),
-        1 => format!("turns {:.0} to {:.0}°, now {:.0}°", s.min.to_degrees(), s.max.to_degrees(), value.to_degrees()),
-        2 => format!("slides {:.2} to {:.2}, now {value:.2}", s.min, s.max),
+        1 => format!("turns {:.0} to {:.0}°, now {:.0}°{test}", min.to_degrees(), max.to_degrees(), value.to_degrees()),
+        2 => format!("slides {min:.2} to {max:.2}, now {value:.2}{test}"),
         k => format!("type {k}?"),
     }
 }
@@ -1161,7 +1195,7 @@ fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections, 
 
     if sections.header(ui, VIEW, "VIEW", level, &mut target) {
         let shows = ["Textured", "Colour per polygon", "Colour per part", "Colour per material", "Wireframe"];
-        match ui.stepper("Show", shows[view.mode], "What the polygons show (key m).") {
+        match ui.stepper("Show", shows[view.mode], "Colour per material", "What the polygons show (key m).") {
             1 => ui.keys.push(KeyCode::M),
             -1 => view.mode = (view.mode + MODES.len() - 1) % MODES.len(),
             _ => {}
@@ -1176,18 +1210,18 @@ fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections, 
                 ui.keys.push(key);
             }
         }
-        let step = ui.stepper("Joints", ["Off", "Model's range", "Test range"][view.joints], "Off, the range stored in the model, or a fixed test range (key x).");
+        let step = ui.stepper("Joints", ["Off", "Model's range", "Test range"][view.joints], "Model's range", "Off, the range stored in the model, or a fixed test range (key x).");
         if step == 1 {
             ui.keys.push(KeyCode::X);
         } else if step == -1 {
             view.joints = (view.joints + JOINTS.len() - 1) % JOINTS.len();
             (view.phase, view.hold) = (View::default().phase, None);
         }
-        if ui.toggle("Hold", view.hold.is_some(), "Stops the joints where they are (key X).") {
+        if ui.toggle("Hold", view.joints > 0 && view.hold.is_some(), "Stops the joints where they are (key X).") && view.joints > 0 {
             view.hold = if view.hold.is_some() { None } else { Some((view.phase.sin() + 1.0) / 2.0) };
         }
         let overlays = ["None", "Parts and joints", "Vhots", "Normals", "Bounds"];
-        match ui.stepper("Overlay", overlays[view.info], "Extra lines and names drawn over the model (key y).") {
+        match ui.stepper("Overlay", overlays[view.info], "Parts and joints", "Extra lines and names drawn over the model (key y).") {
             1 => ui.keys.push(KeyCode::Y),
             -1 => view.info = (view.info + INFO.len() - 1) % INFO.len(),
             _ => {}
@@ -1206,14 +1240,14 @@ fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections, 
                 ("Light strength", format!("{:.1}", view.diffuse), KeyCode::Key2, KeyCode::Key1, "Harder or softer shading (keys 1 2)."),
                 ("Background", BACKGROUNDS.iter().find(|b| b.1 == view.back).map_or("custom", |b| b.0).to_string(), KeyCode::V, KeyCode::B, "The colour behind the model (keys b v)."),
             ] {
-                match ui.stepper(name, &value, hint) {
+                match ui.stepper(name, &value, "magenta", hint) {
                     1 => ui.keys.push(up),
                     -1 => ui.keys.push(down),
                     _ => {}
                 }
             }
             if view.maps {
-                match ui.stepper("Channel", CHANNELS[view.channel], "Shows one input of the NewDark shading (key f2).") {
+                match ui.stepper("Channel", CHANNELS[view.channel], "specular", "Shows one input of the NewDark shading (key f2).") {
                     1 => ui.keys.push(KeyCode::F2),
                     -1 => view.channel = (view.channel + CHANNELS.len() - 1) % CHANNELS.len(),
                     _ => {}
@@ -1256,10 +1290,11 @@ fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections, 
             if ui.shown(12.0) {
                 draw_rectangle(ui.x + indent, ui.y + 5.0, 9.0, 9.0, hue(s));
             }
-            ui.row(&format!("{s} {}: {}", sub.name, part_motion(sub, joint_value(view, tab.radius, sub))), indent + 15.0, 15.0, INK);
+            ui.row(&format!("{s} {}: {}", sub.name, part_motion(view, tab.radius, sub)), indent + 15.0, 15.0, INK);
         }
     }
 
+    let textures = ui.y;
     if sections.header(ui, TEXTURES, &format!("TEXTURES ({})", tab.slots.len()), level, &mut target) {
         for i in 0..tab.slots.len() {
             let start = ui.y;
@@ -1270,6 +1305,7 @@ fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections, 
         ui.row("Drop a picture or .mtl onto a row. Right-click: search again", 8.0, 13.0, DIM);
     }
 
+    sections.textures_seen = textures < ui.bottom - 40.0 && ui.y > ui.top + 40.0;
     let content = ui.y + sections.scroll - ui.top + 8.0;
     sections.scroll = target.unwrap_or(sections.scroll).clamp(0.0, (content - (ui.bottom - ui.top)).max(0.0));
     sections.reveal = None;
@@ -1394,7 +1430,7 @@ fn texture_row(ui: &mut Ui, tab: &Tab, view: &View, i: usize, rename: Option<&(u
         let (mut now, mut was) = (mtl.cloned().unwrap_or_default(), sh.map_or_else(Mtl::default, |s| s.saved.clone()));
         for (k, (name, ..)) in FIELDS.iter().enumerate() {
             let (v, old) = (*field(&mut now, k), *field(&mut was, k));
-            let step = ui.stepper(&format!("{name}{}", if v != old { " *" } else { "" }), &number(v), "Click < or >: 0.05, with Shift 0.01. Shown at once, written by Save.");
+            let step = ui.stepper(&format!("{name}{}", if v != old { " *" } else { "" }), &number(v), "-0.000", "Click < or >: 0.05, with Shift 0.01. Shown at once, written by Save.");
             if step != 0 {
                 *act = Some(Act::Step(i, k, step as f32 * if ui.shift { 0.01 } else { 0.05 }));
             }
@@ -1665,22 +1701,62 @@ unsafe extern "system" {
     fn SetForegroundWindow(window: isize) -> i32;
     fn GetActiveWindow() -> isize;
     fn SetWindowPos(window: isize, after: isize, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32;
-    fn GetCursorPos(point: *mut [i32; 2]) -> i32;
-    fn ScreenToClient(window: isize, point: *mut [i32; 2]) -> i32;
+    #[cfg_attr(target_pointer_width = "32", link_name = "SetWindowLongW")]
+    fn SetWindowLongPtrW(window: isize, index: i32, value: isize) -> isize;
+    fn CallWindowProcW(proc: isize, window: isize, message: u32, wparam: usize, lparam: isize) -> isize;
+}
+#[cfg(windows)]
+#[link(name = "shell32")]
+unsafe extern "system" {
+    fn DragQueryFileW(drop: usize, file: u32, name: *mut u16, room: u32) -> u32;
+    fn DragQueryPoint(drop: usize, point: *mut [i32; 2]) -> i32;
+    fn DragFinish(drop: usize);
 }
 
-/// Where the mouse is over the window while another program drags onto it (no events arrive then).
-fn drop_position(window: isize) -> Option<Vec2> {
-    #[cfg(windows)]
-    {
-        let mut p = [0i32; 2];
-        if window != 0 && unsafe { GetCursorPos(&mut p) != 0 && ScreenToClient(window, &mut p) != 0 } {
-            return Some(vec2(p[0] as f32, p[1] as f32) / miniquad::window::dpi_scale());
+/// Files dropped on the window, each with the point it was dropped at.
+#[cfg(windows)]
+static DROPPED: std::sync::Mutex<Vec<(PathBuf, [i32; 2])>> = std::sync::Mutex::new(Vec::new());
+#[cfg(windows)]
+static WINDOW_PROC: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+/// miniquad 0.4.11 takes WM_DROPFILES but never reports the files, and panics on a folder: take it first.
+#[cfg(windows)]
+unsafe extern "system" fn drop_proc(window: isize, message: u32, wparam: usize, lparam: isize) -> isize {
+    use std::os::windows::ffi::OsStringExt;
+    if message != 0x233 {
+        return unsafe { CallWindowProcW(WINDOW_PROC.load(std::sync::atomic::Ordering::Relaxed), window, message, wparam, lparam) };
+    }
+    let mut point = [0i32; 2];
+    unsafe { DragQueryPoint(wparam, &mut point) };
+    for i in 0..unsafe { DragQueryFileW(wparam, u32::MAX, std::ptr::null_mut(), 0) } {
+        let mut name = vec![0u16; unsafe { DragQueryFileW(wparam, i, std::ptr::null_mut(), 0) } as usize + 1];
+        let n = unsafe { DragQueryFileW(wparam, i, name.as_mut_ptr(), name.len() as u32) } as usize;
+        if let Ok(mut dropped) = DROPPED.lock() {
+            dropped.push((std::ffi::OsString::from_wide(&name[..n]).into(), point));
         }
     }
+    unsafe { DragFinish(wparam) };
+    0
+}
+
+#[cfg(windows)]
+fn take_drops(window: isize) {
+    use std::sync::atomic::Ordering::Relaxed;
+    if window != 0 && WINDOW_PROC.load(Relaxed) == 0 {
+        // -4: the window procedure; drop_proc only runs from this thread's message loop, after the store
+        WINDOW_PROC.store(unsafe { SetWindowLongPtrW(window, -4, drop_proc as *const () as isize) }, Relaxed);
+    }
+}
+
+/// The files dropped since the last call, and where (None: not known).
+fn dropped_files() -> Vec<(PathBuf, Option<Vec2>)> {
+    #[cfg(windows)]
+    {
+        let taken = DROPPED.lock().map(|mut d| std::mem::take(&mut *d)).unwrap_or_default();
+        taken.into_iter().map(|(f, p)| (f, Some(vec2(p[0] as f32, p[1] as f32) / miniquad::window::dpi_scale()))).collect()
+    }
     #[cfg(not(windows))]
-    let _ = window;
-    None
+    get_dropped_files().into_iter().filter_map(|f| Some((f.path?, None))).collect()
 }
 
 /// The texture row a dropped picture or .mtl is meant for.
@@ -1781,6 +1857,7 @@ async fn main() {
             unsafe { SetWindowPos(GetActiveWindow(), 1, 0, 0, 0, 0, 0x13) };
             unsafe { SetForegroundWindow(before) };
         }
+        take_drops(window);
     }
     let (mut job, mut view) = match parse_args() {
         Ok(x) => x,
@@ -1829,7 +1906,7 @@ async fn main() {
     let mut frames = Vec::new();
     let (heading0, pitch0) = (view.heading, view.pitch);
     let mut shots = 0;
-    let mut sections = Sections { open: [None; 5], reveal: None, scroll: 0.0 };
+    let mut sections = Sections { open: [None; 5], reveal: None, scroll: 0.0, textures_seen: false };
     if view.panel || view.edit {
         sections.show(TEXTURES, &mut view);
     }
@@ -1876,6 +1953,7 @@ async fn main() {
             #[cfg(windows)]
             if window == 0 {
                 window = unsafe { GetActiveWindow() };
+                take_drops(window);
             }
             if let Some((i, name)) = &mut rename {
                 name.extend(typed.iter().filter(|c| !c.is_control()));
@@ -1911,7 +1989,11 @@ async fn main() {
             }
 
             let mut open: Vec<PathBuf> = Vec::new();
-            for f in get_dropped_files().into_iter().filter_map(|f| f.path) {
+            for (f, at) in dropped_files() {
+                if f.is_dir() {
+                    messages.push((format!("{} is a folder: drop .bin files", file_name(&f)), Some(get_time() + 5.0)));
+                    continue;
+                }
                 let ext = f.extension().unwrap_or_default().to_string_lossy().to_lowercase();
                 let mtl = ext == "mtl";
                 rename = None;
@@ -1920,7 +2002,7 @@ async fn main() {
                     continue;
                 }
                 let Some(tab) = tabs.get_mut(active).filter(|_| modal.is_none()) else { continue };
-                match drop_target(tab, &rows, drop_position(window), &f, mtl) {
+                match drop_target(tab, &rows, at, &f, mtl) {
                     Some(i) if !mtl => tab.set_texture(i, Some(f), true),
                     Some(i) if tab.shading.get(i).and_then(Option::as_ref).is_some_and(|s| s.dirty) => {
                         messages.push(("This material has unsaved changes: save them or right-click it first".into(), Some(get_time() + 5.0)));
@@ -2009,7 +2091,9 @@ async fn main() {
             }
             if pressed(KeyCode::X) {
                 if shift {
-                    view.hold = if view.hold.is_some() { None } else { Some((view.phase.sin() + 1.0) / 2.0) };
+                    if view.joints > 0 {
+                        view.hold = if view.hold.is_some() { None } else { Some((view.phase.sin() + 1.0) / 2.0) };
+                    }
                 } else {
                     view.joints = (view.joints + 1) % JOINTS.len();
                     view.phase = start.phase;
@@ -2067,7 +2151,7 @@ async fn main() {
                 view.green_up = !view.green_up;
             }
             if pressed(KeyCode::T) {
-                if view.level > 0 && sections.is_open(TEXTURES, view.level) {
+                if view.level > 0 && sections.is_open(TEXTURES, view.level) && sections.textures_seen {
                     sections.open[TEXTURES] = Some(false);
                 } else {
                     sections.show(TEXTURES, &mut view);
@@ -2086,10 +2170,15 @@ async fn main() {
                 view.help = !view.help;
             }
             if pressed(KeyCode::Escape) {
-                if !tabs.iter().any(Tab::dirty) {
+                if view.help {
+                    view.help = false;
+                } else if messages.iter().any(|m| m.1.is_none()) {
+                    messages.retain(|m| m.1.is_some());
+                } else if !tabs.iter().any(Tab::dirty) {
                     break;
+                } else {
+                    modal = Some(Modal::Quit);
                 }
-                modal = Some(Modal::Quit);
             }
             if view.joints > 0 && view.hold.is_none() {
                 view.phase += dt * PI; // one swing there and back in 2 s
@@ -2107,6 +2196,7 @@ async fn main() {
 
         // names on the model, each kept inside the model's area
         let (ceiling, floor) = if chrome { (BAR, if view.level > 0 { sh - HINT } else { sh }) } else { (0.0, sh) };
+        let mut names = Vec::new();
         for (x, y, s, c) in &labels {
             // one that fits on neither side of its point loses the details, so it can stay there
             let room = (area.0 - x - 6.0).max(x - 6.0) - 22.0;
@@ -2115,9 +2205,14 @@ async fn main() {
             let w = width(&s, 15.0) + 22.0;
             let left = if x + 6.0 + w > area.0 { x - 6.0 - w } else { x + 6.0 };
             let (left, top) = (left.min(area.0 - w).max(0.0), (y - 24.0).min(floor - 20.0).max(ceiling));
-            draw_rectangle(left, top, w, 19.0, Color::new(0.08, 0.08, 0.1, 0.8));
-            draw_rectangle(left + 5.0, top + 6.0, 8.0, 8.0, *c);
-            label(&s, left + 17.0, top + 14.0, 15.0, INK);
+            names.push((Rect::new(left, top, w, 19.0), s, *c));
+        }
+        let mut boxes: Vec<Rect> = names.iter().map(|n| n.0).collect();
+        stack(&mut boxes, ceiling, floor);
+        for (r, (_, s, c)) in boxes.iter().zip(&names) {
+            draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.08, 0.08, 0.1, 0.8));
+            draw_rectangle(r.x + 5.0, r.y + 6.0, 8.0, 8.0, *c);
+            label(s, r.x + 17.0, r.y + 14.0, 15.0, INK);
         }
 
         let live = !batch;
@@ -2185,7 +2280,7 @@ async fn main() {
                 if !view.blend && badge(&mut ui, "NOT BLENDED", WARM_FILL) {
                     view.blend = true;
                 }
-                if view.hold.is_some() && badge(&mut ui, "JOINTS HELD", WARM_FILL) {
+                if view.joints > 0 && view.hold.is_some() && badge(&mut ui, "JOINTS HELD", WARM_FILL) {
                     view.hold = None;
                 }
                 if view.maps && badge(&mut ui, "NEWDARK MAPS (unchecked)", GREEN_FILL) {
@@ -2197,8 +2292,13 @@ async fn main() {
                 if x > 6.0 || right < area.0 {
                     y += 26.0;
                 }
-                if tab.model.over_limit {
-                    for line in wrap("TOO LARGE: the game cannot draw all of this model. Reduce polygons.", area.0 - 30.0, 15.0) {
+                let banner = if tab.model.cut {
+                    Some("FILE CUT OFF: parts of this model are missing. Export or copy it again.")
+                } else {
+                    tab.model.over_limit.then_some("TOO LARGE: the game cannot draw all of this model. Reduce polygons.")
+                };
+                if let Some(banner) = banner {
+                    for line in wrap(banner, area.0 - 30.0, 15.0) {
                         ui.chip(6.0, y, &line, RED_FILL, None);
                         y += 20.0;
                     }
@@ -2210,24 +2310,28 @@ async fn main() {
                     y += 26.0;
                 }
             }
-            let mut dismissed = None;
-            for (i, (msg, until)) in messages.iter().enumerate().rev().take(4) {
+            // only the newest error, so that they do not cover the model
+            let errors = messages.iter().filter(|m| m.1.is_none()).count();
+            let newest = messages.iter().rposition(|m| m.1.is_none());
+            let mut dismissed = false;
+            for (i, (msg, until)) in messages.iter().enumerate().rev().filter(|(i, m)| m.1.is_some() || Some(*i) == newest).take(4) {
                 let error = until.is_none();
+                let msg = if Some(i) == newest && errors > 1 { format!("{msg} (and {} more)", errors - 1) } else { msg.clone() };
                 let room = area.0 - if error { 50.0 } else { 26.0 };
-                let lines = wrap(msg, room, 15.0);
+                let lines = wrap(&msg, room, 15.0);
                 let w = lines.iter().map(|l| width(l, 15.0)).fold(0.0, f32::max) + if error { 38.0 } else { 14.0 };
                 let h = 20.0 * lines.len() as f32 + 4.0;
                 draw_rectangle(6.0, y, w, h, Color::new(0.08, 0.08, 0.1, 0.92));
                 for (n, line) in lines.iter().enumerate() {
                     label(line, 13.0, y + 17.0 + 20.0 * n as f32, 15.0, if error { rgb(255, 120, 110) } else { INK });
                 }
-                if error && ui.chip(w - 18.0, y + 2.0, "x", CHIP, Some("Dismiss this message.")).0 {
-                    dismissed = Some(i);
+                if error && ui.chip(w - 18.0, y + 2.0, "x", CHIP, Some("Dismiss all error messages (esc).")).0 {
+                    dismissed = true;
                 }
                 y += h + 4.0;
             }
-            if let Some(i) = dismissed {
-                messages.remove(i);
+            if dismissed {
+                messages.retain(|m| m.1.is_some());
             }
         }
 
@@ -2251,6 +2355,7 @@ async fn main() {
                         tab.set_texture(i, f, !search);
                     }
                 }
+                Act::Material(i, true) | Act::Map(i, _, true) if busy_material(tab, i) => modal = Some(Modal::Auto(i)),
                 Act::Material(i, true) | Act::Map(i, _, true) => tab.auto_material(i),
                 Act::Material(i, false) | Act::Map(i, _, false) if busy_material(tab, i) => {
                     messages.push((unsaved.into(), Some(get_time() + 5.0)));
@@ -2328,6 +2433,18 @@ async fn main() {
                     Some(_) => modal = None,
                     None => {}
                 },
+                Modal::Auto(i) => {
+                    let tab = &mut tabs[active];
+                    let file = tab.shading.get(i).and_then(Option::as_ref).map_or_else(String::new, |s| file_name(&s.file));
+                    match ask(&mut ui, &[format!("Discard changes to {file}?")], &["Discard".into(), "Cancel".into()]) {
+                        Some(0) => {
+                            tab.auto_material(i);
+                            modal = None;
+                        }
+                        Some(_) => modal = None,
+                        None => {}
+                    }
+                }
                 Modal::Quit => match ask(&mut ui, &[format!("Discard changes to {}?", names(true, 0))], &["Discard".into(), "Cancel".into()]) {
                     Some(0) => break,
                     Some(_) => modal = None,
@@ -2338,12 +2455,18 @@ async fn main() {
                     let plan = tab.save_plan(&tab.path.clone());
                     let mut lines = vec!["These files will be written:".to_string()];
                     let mut buttons = Vec::new();
+                    let old = Model::read(&tab.disk).map_or_else(|_| Vec::new(), |m| m.materials);
                     for w in &plan {
                         let keeps = format!("keeps {}", file_name(&free_name(&w.path, ".bak")));
                         if w.slot.is_none() {
                             lines.push(format!("the model: as a new file, or over {} ({keeps})", file_name(&w.path)));
                             buttons.push("Save model as…".to_string());
                             buttons.push(format!("Overwrite {} ({keeps})", file_name(&w.path)));
+                            for (i, (old, new)) in old.iter().zip(&tab.model.materials).enumerate() {
+                                if tab.renamed(i) {
+                                    lines.push(format!("    {} -> {}", old.name, new.name));
+                                }
+                            }
                         } else if w.path.exists() {
                             lines.push(format!("Write {} ({keeps})", w.path.display()));
                         } else {
@@ -2430,6 +2553,17 @@ async fn main() {
 mod tests {
     use super::*;
 
+    #[test]
+    fn stacked_labels_do_not_cover_each_other() {
+        let mut boxes = [Rect::new(0.0, 80.0, 50.0, 19.0); 4];
+        boxes[3].x = 200.0; // far to the side: stays
+        stack(&mut boxes, 0.0, 100.0);
+        assert_eq!(boxes[3].y, 80.0);
+        for (i, a) in boxes.iter().enumerate() {
+            assert!(a.y >= 0.0 && a.bottom() <= 100.0 && boxes[i + 1..].iter().all(|b| a.x >= b.right() || b.x >= a.right() || a.y >= b.bottom() || b.y >= a.bottom()), "{boxes:?}");
+        }
+    }
+
     /// Rename, change a .mtl, save over and save as, on a copy of the chest; no window needed.
     #[test]
     fn saving_keeps_backups_and_changes_only_what_was_edited() {
@@ -2452,7 +2586,7 @@ mod tests {
         let name_at = model.mat_off + 26 * iron;
         let mut tab = Tab {
             path: bin.clone(), model, disk: data.clone(), data: data.clone(), slots,
-            shading: (0..n).map(|_| None).collect(), over: vec![Default::default(); n], expanded: vec![false; n], radius: 1.0,
+            shading: (0..n).map(|_| None).collect(), over: vec![Default::default(); n], expanded: vec![false; n], radius: 1.0, pivot: Vec3::ZERO,
         };
         let oak_mtl = dir.join("txt16/oak.mtl");
         let oak_text = std::fs::read(&oak_mtl).unwrap();
