@@ -40,7 +40,9 @@ Output (the program ends afterwards):
   --shot OUT.png                           one picture of the first model
   --turntable OUT.gif|OUT.mp4              the model turning once (mp4 needs ffmpeg)
   --frames N                               frames of the turntable (48)
+  -V, --version                            print the version and the commit it was built from
   --ui                                     with tabs, side panel and hint line, as in the window
+  --edit                                   edit mode: rename textures, change .mtl numbers (key F6)
   --level minimal|normal|detail            how much the window shows (normal; needs --ui)
   --panel  --keys                          with the texture list open (needs --ui), the key list
 Windows:
@@ -64,6 +66,7 @@ n  f2  f3         NewDark material files (.mtl): maps on / off, next channel, gr
 t                 texture list: click a row to choose a file, right click for the automatic one
 h or tab          next model                   ctrl+o  open     ctrl+w  close
 f4                panel: minimal / normal / detail
+f6                edit mode (rename textures, .mtl numbers)  ctrl+s  save
 p                 screenshot beside the model  esc   quit
 Drop .bin files on the window to open them.";
 
@@ -78,6 +81,16 @@ const BACKGROUNDS: [(&str, Color); 6] = [
 ];
 const EXTENSIONS: [&str; 8] = ["dds", "png", "tga", "bmp", "pcx", "gif", "jpg", "jpeg"];
 const LEVELS: [&str; 3] = ["minimal", "normal", "detail"];
+const VERSION: &str = concat!("viewer2 ", env!("CARGO_PKG_VERSION"), " (", env!("VIEWER2_COMMIT"), ")");
+/// A .mtl file or include of this size is not read.
+const MTL_LIMIT: usize = 1 << 20;
+const TOO_BIG: &str = "not read, 1 MB or more";
+/// The numbers edit mode can change, with their ranges, in the order of `field`.
+const FIELDS: [(&str, f32, f32); 12] = [
+    ("normal", 0.0, 1.0), ("specular", 0.0, 1.0), ("specular factor", 0.0, 1.0), ("metal", 0.0, 1.0), ("gloss", 0.0, 1.0),
+    ("gloss factor", 0.0, 1.0), ("illumination", 0.0, 1.0), ("illum. factor", 0.0, 1.0), ("diffuse", 0.0, 2.0),
+    ("diffuse factor", 0.0, 1.0), ("height scale", -1.0, 1.0), ("height centre", 0.0, 1.0),
+];
 const BAR: f32 = 24.0;
 const HINT: f32 = 22.0;
 
@@ -108,15 +121,112 @@ struct Slot {
     file: Option<PathBuf>,
     texture: Option<Texture2D>,
     note: String,
+    replaced: bool, // by hand, for this session
 }
 
 /// A texture's NewDark material file and its maps.
 struct Shading {
     file: PathBuf,
+    text: Option<String>, // as on disk, "" for a file not there yet; None: cannot be edited
+    exists: bool,
     mtl: Mtl,
-    normal: Option<Texture2D>,
-    specular: Option<Texture2D>,
+    saved: Mtl, // as the file says
+    dirty: bool, // saving would change the file
+    maps: [Option<(Texture2D, PathBuf)>; 2], // normal, specular
+    relief: bool, // the normal map carries a height in its alpha
     notes: Vec<String>,
+}
+
+fn field(m: &mut Mtl, k: usize) -> &mut f32 {
+    match k {
+        0 => &mut m.normal,
+        1..=3 => &mut m.specular[k - 1],
+        4 | 5 => &mut m.gloss[k - 4],
+        6 | 7 => &mut m.illumination[k - 6],
+        8 | 9 => &mut m.diffuse[k - 8],
+        _ => &mut m.height[k - 10],
+    }
+}
+
+fn number(v: f32) -> String {
+    format!("{}", (v * 1000.0).round() / 1000.0)
+}
+
+impl Shading {
+    /// The file alone; the maps are loaded separately.
+    fn read(file: PathBuf) -> Shading {
+        let home = file.parent().unwrap_or(Path::new(".")).to_path_buf();
+        let mut big = Vec::new();
+        let data = std::fs::read(&file);
+        let (mut mtl, text, notes) = match data {
+            Ok(data) if data.len() < MTL_LIMIT => {
+                let mut include = |name: &str| {
+                    let other = std::fs::read(home.join(Path::new(name).file_name()?)).ok()?;
+                    if other.len() >= MTL_LIMIT {
+                        big.push(format!("include {name}: {TOO_BIG}"));
+                        return None;
+                    }
+                    Some(String::from_utf8_lossy(&other).into_owned())
+                };
+                let mtl = Mtl::parse(&String::from_utf8_lossy(&data), &mut include);
+                // writing back keeps the bytes only of a file that is UTF-8
+                let text = String::from_utf8(data).ok();
+                let notes = if text.is_none() { vec!["not UTF-8: cannot be edited".to_string()] } else { Vec::new() };
+                (mtl, text, notes)
+            }
+            Ok(_) => (Mtl::default(), None, vec![TOO_BIG.to_string()]),
+            Err(e) => (Mtl::default(), None, vec![format!("cannot read: {e}")]),
+        };
+        mtl.notes.extend(big);
+        let notes = mtl.notes.iter().cloned().chain(notes).collect();
+        Shading { file, text, exists: true, saved: mtl.clone(), mtl, dirty: false, maps: [None, None], relief: false, notes }
+    }
+
+    /// A material file that only saving will create.
+    fn new(file: PathBuf) -> Shading {
+        let (mtl, saved) = (Mtl::default(), Mtl::default());
+        Shading { file, text: Some(String::new()), exists: false, mtl, saved, dirty: false, maps: [None, None], relief: false, notes: Vec::new() }
+    }
+
+    fn touch(&mut self) {
+        self.dirty = self.text.as_ref().is_some_and(|t| self.mtl.update(t) != self.saved.update(t));
+    }
+}
+
+/// One file that saving writes.
+struct Pending {
+    path: PathBuf,
+    bytes: Vec<u8>,
+    expect: Option<Vec<u8>>, // what must still be there
+    slot: Option<usize>,     // None: the model
+}
+
+/// `path` + suffix, then suffix1, suffix2...: the first that does not exist.
+fn free_name(path: &Path, suffix: &str) -> PathBuf {
+    let with = |n: usize| PathBuf::from(format!("{}{suffix}{}", path.display(), if n == 0 { String::new() } else { n.to_string() }));
+    (0..).map(with).find(|p| !p.exists()).unwrap()
+}
+
+/// Writes through a temporary file beside the target; an existing target is copied to .bak first.
+fn apply(w: &Pending) -> Result<(), String> {
+    let e = |x: std::io::Error| format!("{}: {x}", w.path.display());
+    if let Some(expect) = &w.expect {
+        if &std::fs::read(&w.path).map_err(e)? != expect {
+            return Err(format!("{}: changed on disk since it was read; not written", w.path.display()));
+        }
+    }
+    let new_file = |path: &Path, bytes: &[u8]| std::fs::File::create_new(path).and_then(|mut f| {
+        f.write_all(bytes)?;
+        f.sync_all()
+    });
+    if w.path.exists() {
+        new_file(&free_name(&w.path, ".bak"), &std::fs::read(&w.path).map_err(e)?).map_err(e)?;
+    }
+    let temp = free_name(&w.path, ".tmp");
+    new_file(&temp, &w.bytes).and_then(|()| std::fs::rename(&temp, &w.path)).map_err(|x| {
+        let _ = std::fs::remove_file(&temp);
+        e(x)
+    })
 }
 
 /// The optional NewDark 1.29 shading (--hwtl): one program without and one with a depth test.
@@ -130,8 +240,12 @@ struct Hwtl {
 struct Tab {
     path: PathBuf,
     model: Model,
+    data: Vec<u8>, // the file's bytes, with the renames of edit mode
+    disk: Vec<u8>, // the file's bytes as read or last saved
     slots: Vec<Slot>, // one per material record
     shading: Vec<Option<Shading>>, // one per material record, with --hwtl
+    over: Vec<[Option<PathBuf>; 3]>, // chosen by hand: .mtl, normal map, specular map
+    expanded: Vec<bool>, // texture rows showing their material
     radius: f32,
 }
 
@@ -158,6 +272,7 @@ struct View {
     level: usize,
     help: bool,
     maps: bool,
+    edit: bool,
     channel: usize,
     green_up: bool,
 }
@@ -168,7 +283,7 @@ impl Default for View {
             heading: 67.5f32.to_radians(), pitch: 0.0, bank: 0.0, offset: Vec3::ZERO, zoom: 1.0, mode: 0, info: 0,
             joints: 0, phase: -PI / 2.0, hold: None, light: (135f32.to_radians(), 45f32.to_radians()), diffuse: 0.5,
             fullbright: false, reverse: false, depth: false, cull: true, blend: true,
-            back: BACKGROUNDS[0].1, panel: false, level: 1, help: false, maps: false, channel: 0, green_up: true,
+            back: BACKGROUNDS[0].1, panel: false, level: 1, help: false, maps: false, edit: false, channel: 0, green_up: true,
         }
     }
 }
@@ -256,13 +371,13 @@ fn texture_from(img: &image::RgbaImage) -> Texture2D {
 
 impl Slot {
     fn load(file: Option<PathBuf>) -> Slot {
-        let Some(path) = file else { return Slot { file: None, texture: None, note: "no file found".into() } };
+        let Some(path) = file else { return Slot { file: None, texture: None, note: "no file found".into(), replaced: false } };
         match read_image(&path) {
             Ok(img) if img.width() > 0 && img.width() <= 16384 && img.height() > 0 && img.height() <= 16384 => {
-                Slot { note: format!("{}x{}", img.width(), img.height()), texture: Some(texture_from(&img)), file: Some(path) }
+                Slot { note: format!("{}x{}", img.width(), img.height()), texture: Some(texture_from(&img)), file: Some(path), replaced: false }
             }
-            Ok(_) => Slot { file: Some(path), texture: None, note: "picture size not usable".into() },
-            Err(e) => Slot { file: Some(path), texture: None, note: format!("cannot read: {e}") },
+            Ok(_) => Slot { file: Some(path), texture: None, note: "picture size not usable".into(), replaced: false },
+            Err(e) => Slot { file: Some(path), texture: None, note: format!("cannot read: {e}"), replaced: false },
         }
     }
 }
@@ -282,7 +397,7 @@ impl Tab {
         let dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
         let mut slots: Vec<Slot> = model.materials.iter().map(|m| {
             if m.kind != 0 {
-                return Slot { file: None, texture: None, note: "colour".into() };
+                return Slot { file: None, texture: None, note: "colour".into(), replaced: false };
             }
             let given = job.textures.iter().find(|(n, _)| stem(n) == stem(&m.name)).map(|(_, f)| f.clone());
             Slot::load(given.or_else(|| find_texture(&dir, &m.name)))
@@ -311,7 +426,11 @@ impl Tab {
         let radius = if model.radius.is_finite() && model.radius > 1e-6 { model.radius } else {
             model.verts.iter().map(|v| v.length()).filter(|l| l.is_finite()).fold(1e-3, f32::max)
         };
-        let mut tab = Tab { path: path.to_path_buf(), model, slots, shading: Vec::new(), radius };
+        let n = slots.len();
+        let mut tab = Tab {
+            path: path.to_path_buf(), model, disk: data.clone(), data, slots, shading: Vec::new(),
+            over: vec![Default::default(); n], expanded: vec![false; n], radius,
+        };
         if job.hwtl {
             tab.load_shading();
         }
@@ -322,41 +441,148 @@ impl Tab {
     /// Reads NAME.mtl for every texture and loads the maps it names. Maps are looked up by base name in
     /// the material file's folder and the model's texture folders: a path in the file is not followed.
     fn load_shading(&mut self) {
+        self.shading.resize_with(self.slots.len(), || None);
+        for i in 0..self.slots.len() {
+            self.load_slot(i);
+        }
+    }
+
+    /// Slot `i` again; a material with unsaved changes stays as it is.
+    fn load_slot(&mut self, i: usize) {
+        if i >= self.shading.len() || self.shading[i].as_ref().is_some_and(|s| s.dirty) {
+            return;
+        }
         let dir = self.path.parent().unwrap_or(Path::new(".")).to_path_buf();
-        self.shading = self.model.materials.iter().zip(&self.slots).map(|(mat, slot)| {
-            if mat.kind != 0 {
-                return None;
-            }
-            let beside = slot.file.as_ref().and_then(|f| find_in(f.parent()?, &mat.name, &["mtl"]));
-            let file = beside.or_else(|| folders(&dir).iter().find_map(|f| find_in(f, &mat.name, &["mtl"])))?;
-            let home = file.parent()?.to_path_buf();
-            let text = std::fs::read(&file).ok().filter(|t| t.len() < 1 << 20)?;
-            let mut include = |name: &str| {
-                let other = std::fs::read(home.join(Path::new(name).file_name()?)).ok().filter(|t| t.len() < 1 << 20)?;
-                Some(String::from_utf8_lossy(&other).into_owned())
-            };
-            let mtl = Mtl::parse(&String::from_utf8_lossy(&text), &mut include);
-            let mut notes = mtl.notes.clone();
-            let mut map = |name: &Option<String>, what: &str| {
-                let name = name.as_ref()?;
-                let last = name.rsplit(['/', '\\']).next().unwrap_or(name);
-                let found = find_in(&home, last, &EXTENSIONS).or_else(|| find_texture(&dir, last));
-                match found.as_deref().map(read_image) {
-                    Some(Ok(img)) if img.width() > 0 && img.width() <= 16384 && img.height() <= 16384 => Some(texture_from(&img)),
-                    Some(Ok(_)) => None,
-                    Some(Err(e)) => {
-                        notes.push(format!("{what} map: {e}"));
-                        None
+        let (mat, over) = (&self.model.materials[i], &self.over[i]);
+        let beside = self.slots[i].file.as_ref().and_then(|f| find_in(f.parent()?, &mat.name, &["mtl"]));
+        let file = over[0].clone().or(beside).or_else(|| folders(&dir).iter().find_map(|f| find_in(f, &mat.name, &["mtl"])));
+        self.shading[i] = file.filter(|_| mat.kind == 0).map(|file| {
+            let mut sh = Shading::read(file);
+            let home = sh.file.parent().unwrap_or(Path::new(".")).to_path_buf();
+            for (k, (name, what)) in [(sh.mtl.normal_map.clone(), "normal"), (sh.mtl.specular_map.clone(), "specular")].into_iter().enumerate() {
+                let found = over[k + 1].clone().or_else(|| {
+                    let last = name.as_ref()?.rsplit(['/', '\\']).next()?;
+                    find_in(&home, last, &EXTENSIONS).or_else(|| find_texture(&dir, last))
+                });
+                match found.as_ref().map(|f| read_image(f)) {
+                    Some(Ok(img)) if img.width() > 0 && img.width() <= 16384 && img.height() <= 16384 => {
+                        if k == 0 {
+                            sh.relief = img.pixels().any(|p| p[3] != 255);
+                        }
+                        sh.maps[k] = found.map(|f| (texture_from(&img), f));
                     }
-                    None => {
-                        notes.push(format!("{what} map {name}: no file found"));
-                        None
+                    Some(Ok(_)) => {}
+                    Some(Err(e)) => sh.notes.push(format!("{what} map: {e}")),
+                    None => sh.notes.extend(name.map(|name| format!("{what} map {name}: no file found"))),
+                }
+            }
+            sh
+        });
+    }
+
+    /// Another picture for slot `i`, for this session.
+    fn set_texture(&mut self, i: usize, file: Option<PathBuf>, replaced: bool) {
+        self.slots[i] = Slot::load(file);
+        self.slots[i].replaced = replaced;
+        self.load_slot(i);
+    }
+
+    /// The automatic material file (and maps) again; unsaved changes of it are gone.
+    fn auto_material(&mut self, i: usize) {
+        let file = self.shading.get(i).and_then(Option::as_ref).map(|s| s.file.clone());
+        self.over[i] = Default::default();
+        for j in 0..self.shading.len() {
+            if j == i || self.shading[j].as_ref().map(|s| &s.file) == file.as_ref() {
+                self.shading[j] = None;
+                self.load_slot(j);
+            }
+        }
+    }
+
+    /// Changes number `k` (see `FIELDS`) of slot `i`'s material by `delta`.
+    fn step(&mut self, i: usize, k: usize, delta: f32) -> Result<(), String> {
+        if self.shading[i].is_none() {
+            // beside the model's own texture, if it has one: a picture chosen by hand may lie anywhere
+            let name = &self.model.materials[i].name;
+            let own = find_texture(self.path.parent().unwrap_or(Path::new(".")), name).or_else(|| self.slots[i].file.clone());
+            let folder = own.as_deref().and_then(Path::parent).ok_or("No texture file to put a .mtl beside")?;
+            self.shading[i] = Some(Shading::new(folder.join(Path::new(name).with_extension("mtl"))));
+        }
+        let sh = self.shading[i].as_mut().unwrap();
+        if sh.text.is_none() {
+            return Err(format!("{} cannot be edited", sh.file.display()));
+        }
+        let (_, low, high) = FIELDS[k];
+        let v = field(&mut sh.mtl, k);
+        // a value the file has outside the range stays reachable
+        *v = ((*v + delta) * 1000.0).round().clamp(low.min(*v) * 1000.0, high.max(*v) * 1000.0) / 1000.0;
+        sh.mtl.shader = true;
+        sh.touch();
+        let (file, mtl) = (sh.file.clone(), sh.mtl.clone());
+        // textures that share the file change together
+        for other in self.shading.iter_mut().flatten().filter(|s| s.file == file && s.text.is_some()) {
+            other.mtl = mtl.clone();
+            other.touch();
+        }
+        Ok(())
+    }
+
+    fn renamed(&self, i: usize) -> bool {
+        let at = self.model.mat_off + 26 * i;
+        self.data.get(at..at + 16) != self.disk.get(at..at + 16)
+    }
+
+    /// Renames material `i` in the in-memory copy of the file. The caller looks the texture up again.
+    fn rename(&mut self, i: usize, name: &str) -> Result<(), String> {
+        if self.shading.get(i).and_then(Option::as_ref).is_some_and(|s| s.dirty) {
+            return Err("save or right-click away the .mtl changes of this texture first".into());
+        }
+        let data = Model::rename_material(&self.data, i, name)?;
+        self.model = Model::read(&data)?;
+        self.data = data;
+        self.over[i] = Default::default();
+        if let Some(sh) = self.shading.get_mut(i) {
+            *sh = None;
+        }
+        Ok(())
+    }
+
+    fn dirty(&self) -> bool {
+        self.data != self.disk || self.shading.iter().flatten().any(|s| s.dirty)
+    }
+
+    /// What saving writes, the model (if changed) to `bin_to`.
+    fn save_plan(&self, bin_to: &Path) -> Vec<Pending> {
+        let mut plan = Vec::new();
+        if self.data != self.disk {
+            let expect = (bin_to == self.path).then(|| self.disk.clone());
+            plan.push(Pending { path: bin_to.to_path_buf(), bytes: self.data.clone(), expect, slot: None });
+        }
+        for (i, sh) in self.shading.iter().enumerate().filter_map(|(i, s)| Some((i, s.as_ref()?))) {
+            if let (true, Some(text)) = (sh.dirty && !plan.iter().any(|w| w.path == sh.file), &sh.text) {
+                let expect = sh.exists.then(|| text.clone().into_bytes());
+                plan.push(Pending { path: sh.file.clone(), bytes: sh.mtl.update(text).into_bytes(), expect, slot: Some(i) });
+            }
+        }
+        plan
+    }
+
+    /// Writes the plan; stops at the first error, and what is not written stays unsaved.
+    fn save(&mut self, bin_to: &Path) -> Result<(), String> {
+        for w in self.save_plan(bin_to) {
+            apply(&w)?;
+            println!("wrote {}", w.path.display());
+            match w.slot {
+                None => (self.path, self.disk) = (w.path, w.bytes),
+                Some(_) => {
+                    let text = String::from_utf8_lossy(&w.bytes).into_owned();
+                    for sh in self.shading.iter_mut().flatten().filter(|s| s.file == w.path) {
+                        (sh.text, sh.saved, sh.exists, sh.dirty) = (Some(text.clone()), sh.mtl.clone(), true, false);
                     }
                 }
-            };
-            let (normal, specular) = (map(&mtl.normal_map, "normal"), map(&mtl.specular_map, "specular"));
-            Some(Shading { file, mtl, normal, specular, notes })
-        }).collect();
+            }
+        }
+        Ok(())
     }
 
     fn report(&self) {
@@ -368,11 +594,11 @@ impl Tab {
         }
         for (mat, sh) in self.model.materials.iter().zip(&self.shading).filter_map(|(m, s)| Some((m, s.as_ref()?))) {
             let m = &sh.mtl;
-            println!("  material {} -> {}{}", mat.name, sh.file.display(), if m.shader { "" } else { " (no shader lines: drawn as usual)" });
+            println!("  material {} -> {}{}", mat.name, sh.file.display(), if m.draws() { "" } else { " (no shader lines: drawn as usual)" });
             println!("    normal {} (map {}), height {:?}, specular {:?}, gloss {:?} (exponent up to {:.0}), illumination {:?}, diffuse {:?}, tile {:?}",
-                m.normal, if sh.normal.is_some() { "loaded" } else { "none" }, m.height, m.specular, m.gloss, Mtl::exponent(m.gloss[0]),
+                m.normal, if sh.maps[0].is_some() { "loaded" } else { "none" }, m.height, m.specular, m.gloss, Mtl::exponent(m.gloss[0]),
                 m.illumination, m.diffuse, m.tile_factor);
-            println!("    specular map {}", if sh.specular.is_some() { "loaded" } else { "none" });
+            println!("    specular map {}", if sh.maps[1].is_some() { "loaded" } else { "none" });
             for n in &sh.notes {
                 println!("    note: {n}");
             }
@@ -387,6 +613,11 @@ impl Tab {
         for (mat, slot) in self.model.materials.iter().zip(&self.slots) {
             if mat.kind == 0 && slot.texture.is_none() {
                 out.push(format!("texture {}: {}", mat.name, slot.note));
+            }
+        }
+        for sh in self.shading.iter().flatten() {
+            for n in sh.notes.iter().filter(|n| n.ends_with(TOO_BIG)) {
+                out.push(format!("{}: {n}", sh.file.file_name().unwrap_or_default().to_string_lossy()));
             }
         }
         let known: Vec<u16> = self.model.materials.iter().map(|m| m.slot as u16).collect();
@@ -464,7 +695,7 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, 
     // the NewDark shading of a batch's texture, if it is on and the texture has shader lines
     let shading = |batch: Option<usize>| {
         let i = batch.filter(|&i| i > 0 && view.maps)? - 1;
-        Some((hwtl?, tab.shading.get(i)?.as_ref().filter(|s| s.mtl.shader)?, &m.materials[i]))
+        Some((hwtl?, tab.shading.get(i)?.as_ref().filter(|s| s.mtl.draws())?, &m.materials[i]))
     };
     let emit = |mesh: &Mesh, batch: Option<usize>| {
         if mesh.indices.is_empty() {
@@ -476,13 +707,14 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, 
         let tile = t.tile_factor.map(|f| if f < 0.0 { -1.0 / f } else if f == 0.0 { 1.0 } else { f });
         program.set_uniform("Eye", eye);
         program.set_uniform("Sun", sun);
-        program.set_uniform("Light", vec4(ambient, diffuse, if sh.normal.is_some() { t.normal } else { 0.0 }, if view.green_up { -1.0 } else { 1.0 }));
+        program.set_uniform("Light", vec4(ambient, diffuse, if sh.maps[0].is_some() { t.normal } else { 0.0 }, if view.green_up { -1.0 } else { 1.0 }));
         program.set_uniform("Spec", vec4(t.specular[0], t.specular[1], t.specular[2], mat.illum));
         program.set_uniform("GlossIllum", vec4(t.gloss[0], t.gloss[1], t.illumination[0], t.illumination[1]));
-        program.set_uniform("Height", vec4(if sh.normal.is_some() { t.height[0] } else { 0.0 }, t.height[1], t.force_opaque as u8 as f32, view.channel as f32));
+        program.set_uniform("Height", vec4(if sh.maps[0].is_some() && sh.relief { t.height[0] } else { 0.0 }, t.height[1], t.force_opaque as u8 as f32, view.channel as f32));
         program.set_uniform("Diffuse", vec4(t.diffuse[0], t.diffuse[1], tile[0], tile[1]));
-        program.set_texture("NormalMap", sh.normal.clone().unwrap_or(h.flat.clone()));
-        program.set_texture("SpecMap", sh.specular.clone().unwrap_or(h.white.clone()));
+        let map = |k: usize, none: &Texture2D| sh.maps[k].as_ref().map_or_else(|| none.clone(), |m| m.0.clone());
+        program.set_texture("NormalMap", map(0, &h.flat));
+        program.set_texture("SpecMap", map(1, &h.white));
         gl_use_material(program);
         draw_mesh(mesh);
         // a program's textures are read when the batch is sent, so send it before the next one sets its own
@@ -685,6 +917,56 @@ struct Ui {
     y: f32,
     top: f32,
     bottom: f32,
+    shift: bool,
+    rows: Vec<(usize, Rect)>, // where the texture rows are, for dropped files
+    in_field: bool,           // the click was in the rename field
+}
+
+/// What a click in the texture section asks for; `true` = back to the automatic one.
+enum Act {
+    Texture(usize, bool),
+    Material(usize, bool),
+    Map(usize, usize, bool),
+    Expand(usize),
+    Rename(usize),
+    Step(usize, usize, f32),
+}
+
+/// A box in the middle that waits for an answer. Returns the button clicked.
+fn ask(ui: &mut Ui, lines: &[String], buttons: &[String]) -> Option<usize> {
+    let (sw, sh) = (screen_width(), screen_height());
+    let w = 520.0f32.min(sw - 8.0);
+    let lines: Vec<String> = lines.iter().flat_map(|l| wrap(l, w - 24.0, 15.0)).collect();
+    let h = 20.0 * lines.len() as f32 + 25.0 * buttons.len() as f32 + 24.0;
+    let (left, top) = ((sw - w) / 2.0, ((sh - h) / 2.0).max(0.0));
+    draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.0, 0.0, 0.0, 0.4));
+    draw_rectangle(left, top, w, h, PANEL_BG);
+    for (n, line) in lines.iter().enumerate() {
+        label(line, left + 12.0, top + 24.0 + 20.0 * n as f32, 15.0, INK);
+    }
+    let mut hit = None;
+    for (n, b) in buttons.iter().enumerate() {
+        let y = top + 20.0 * lines.len() as f32 + 18.0 + 25.0 * n as f32;
+        if ui.chip(left + 12.0, y, &fit(b, w - 40.0, 15.0), CHIP, Some("Esc cancels.")).0 {
+            hit = Some(n);
+        }
+    }
+    hit
+}
+
+enum Modal {
+    Save,
+    Close(usize),
+    Quit,
+}
+
+fn close_tab(tabs: &mut Vec<Tab>, active: &mut usize, modal: &mut Option<Modal>, i: usize) {
+    if tabs[i].dirty() {
+        *modal = Some(Modal::Close(i));
+    } else {
+        tabs.remove(i);
+        *active = (*active).min(tabs.len().saturating_sub(1));
+    }
 }
 
 impl Ui {
@@ -823,11 +1105,11 @@ fn part_motion(s: &SubObject, value: f32) -> String {
     }
 }
 
-/// The side panel. Returns a texture row that wants another file: (material, true = search again).
-fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections) -> Option<(usize, bool)> {
+/// The side panel. Returns what a click in the texture section asks for.
+fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections, rename: Option<&(usize, String)>) -> Option<Act> {
     let m = &tab.model;
     let level = view.level;
-    let mut choose = None;
+    let mut act = None;
     let mut target = None;
     draw_rectangle(ui.x, ui.top, ui.w, ui.bottom - ui.top, PANEL_BG);
     ui.y = ui.top - sections.scroll;
@@ -853,6 +1135,7 @@ fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections) 
             ] {
                 ui.row(&s, 8.0, 13.0, DIM);
             }
+            ui.row(VERSION, 8.0, 13.0, DIM);
         }
     }
 
@@ -937,7 +1220,7 @@ fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections) 
             let height = wrap(w, ui.w - 16.0, 15.0).len() as f32 * 20.0;
             if let Some(i) = missing {
                 if ui.hover(height, "Click to choose a file for this texture.") && ui.left {
-                    choose = Some((i, false));
+                    act = Some(Act::Texture(i, false));
                 }
             }
             ui.row(w, 8.0, 15.0, WARN);
@@ -958,67 +1241,186 @@ fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections) 
     }
 
     if sections.header(ui, TEXTURES, &format!("TEXTURES ({})", tab.slots.len()), level, &mut target) {
-        for (i, (mat, slot)) in m.materials.iter().zip(&tab.slots).enumerate() {
-            let missing = mat.kind == 0 && slot.texture.is_none();
-            let file = slot.file.as_ref().map(|f| f.file_name().unwrap_or_default().to_string_lossy().into_owned());
-            let first = match (&file, &slot.texture) {
-                (Some(f), Some(_)) => format!("{f}, {}", slot.note.replace('x', "×")),
-                _ if mat.kind != 0 => format!("{}: colour", mat.name),
-                (None, _) => format!("{}: not found. Click to choose.", mat.name),
-                _ => format!("{}: {}. Click to choose.", mat.name, slot.note),
-            };
-            let mut lines = vec![(first, 15.0, if missing { WARN } else { INK })];
-            if mat.trans > 0.0 && mat.trans < 1.0 {
-                lines.push((format!("opacity {:.2}", mat.trans), 13.0, DIM));
-            }
-            if level == 2 {
-                lines.push((format!("slot {}, material {}", mat.slot, mat.name), 13.0, DIM));
-            }
-            if let Some(sh) = tab.shading.get(i).and_then(Option::as_ref).filter(|_| view.maps) {
-                let maps: Vec<&str> = [(&sh.normal, "normal"), (&sh.specular, "specular")].iter().filter(|x| x.0.is_some()).map(|x| x.1).collect();
-                let loaded = if maps.is_empty() { "no maps".to_string() } else { format!("maps: {}", maps.join(", ")) };
-                let name = sh.file.file_name().unwrap_or_default().to_string_lossy();
-                lines.push((format!("{name}{}", if sh.mtl.shader { "" } else { " (no shader lines)" }), 13.0, DIM));
-                lines.push((loaded, 13.0, DIM));
-            }
-            let height = lines.iter().map(|(s, size, _)| wrap(s, ui.w - 58.0, *size).len() as f32 * (size + 5.0)).sum::<f32>().max(40.0) + 6.0;
-            let hover = ui.hover(height, "Click to choose a file, right-click to search again.");
-            if hover && (ui.left || ui.right) {
-                choose = Some((i, ui.right));
-            }
-            let top = ui.y;
-            if ui.shown(height) {
-                match &slot.texture {
-                    Some(t) => draw_texture_ex(t, ui.x + 8.0, top + 3.0, WHITE, DrawTextureParams { dest_size: Some(vec2(36.0, 36.0)), ..Default::default() }),
-                    None => draw_rectangle(ui.x + 8.0, top + 3.0, 36.0, 36.0, if mat.kind == 1 { Color::from_hex(mat.argb & 0xFFFFFF) } else { MAGENTA }),
-                }
-            }
-            for (s, size, colour) in &lines {
-                ui.row(s, 50.0, *size, *colour);
-            }
-            ui.y = top + height;
+        for i in 0..tab.slots.len() {
+            let start = ui.y;
+            texture_row(ui, tab, view, i, rename, &mut act);
+            ui.rows.push((i, Rect::new(ui.x, start.max(ui.top), ui.w, (ui.y.min(ui.bottom) - start.max(ui.top)).max(0.0))));
+            ui.y += 6.0;
         }
-        ui.row("Right-click: search again", 8.0, 13.0, DIM);
+        ui.row("Drop a picture or .mtl onto a row. Right-click: search again", 8.0, 13.0, DIM);
     }
 
     let content = ui.y + sections.scroll - ui.top + 8.0;
     sections.scroll = target.unwrap_or(sections.scroll).clamp(0.0, (content - (ui.bottom - ui.top)).max(0.0));
     sections.reveal = None;
-    choose
+    act
+}
+
+fn file_name(p: &Path) -> String {
+    p.file_name().unwrap_or_default().to_string_lossy().into_owned()
+}
+
+/// A line that a click or right click turns into `act(true if right)`.
+fn pick_line(ui: &mut Ui, s: &str, indent: f32, colour: Color, hint: &'static str, act: &mut Option<Act>, what: impl Fn(bool) -> Act) {
+    let height = wrap(s, ui.w - indent - 8.0, 13.0).len() as f32 * 18.0;
+    if ui.hover(height, hint) && (ui.left || ui.right) {
+        *act = Some(what(ui.right));
+    }
+    ui.row(s, indent, 13.0, colour);
+}
+
+fn texture_row(ui: &mut Ui, tab: &Tab, view: &View, i: usize, rename: Option<&(usize, String)>, act: &mut Option<Act>) {
+    let (mat, slot) = (&tab.model.materials[i], &tab.slots[i]);
+    let missing = mat.kind == 0 && slot.texture.is_none();
+    let first = match (&slot.file, &slot.texture) {
+        (Some(f), Some(_)) => format!("{}, {}", file_name(f), slot.note.replace('x', "×")),
+        _ if mat.kind != 0 => format!("{}: colour", mat.name),
+        (None, _) => format!("{}: not found. Click to choose.", mat.name),
+        _ => format!("{}: {}. Click to choose.", mat.name, slot.note),
+    };
+    let first = format!("{first}{}", if slot.replaced { " (replaced)" } else { "" });
+    let mut lines = vec![(first, 15.0, if missing { WARN } else { INK })];
+    if mat.trans > 0.0 && mat.trans < 1.0 {
+        lines.push((format!("opacity {:.2}", mat.trans), 13.0, DIM));
+    }
+    let renamed = tab.renamed(i);
+    if view.level == 2 || view.edit || renamed {
+        let mark = if renamed { " *" } else { "" };
+        lines.push((format!("slot {}, material {}{mark}", mat.slot, mat.name), 13.0, if renamed { WARN } else { DIM }));
+    }
+    let height = lines.iter().map(|(s, size, _)| wrap(s, ui.w - 58.0, *size).len() as f32 * (size + 5.0)).sum::<f32>().max(40.0) + 4.0;
+    let hover = ui.hover(height, "Click to choose a picture, right-click to search again.");
+    if hover && (ui.left || ui.right) {
+        *act = Some(Act::Texture(i, ui.right));
+    }
+    let top = ui.y;
+    if ui.shown(height) {
+        match &slot.texture {
+            Some(t) => draw_texture_ex(t, ui.x + 8.0, top + 3.0, WHITE, DrawTextureParams { dest_size: Some(vec2(36.0, 36.0)), ..Default::default() }),
+            None => draw_rectangle(ui.x + 8.0, top + 3.0, 36.0, 36.0, if mat.kind == 1 { Color::from_hex(mat.argb & 0xFFFFFF) } else { MAGENTA }),
+        }
+    }
+    for (s, size, colour) in &lines {
+        ui.row(s, 50.0, *size, *colour);
+    }
+    ui.y = top + height;
+
+    if view.edit {
+        if let Some((_, typed)) = rename.filter(|r| r.0 == i) {
+            let (x, w) = (ui.x + 50.0, ui.w - 56.0);
+            ui.in_field = ui.left && ui.hot(x, w, 22.0);
+            draw_rectangle(x, ui.y, w, 22.0, BLACK);
+            draw_rectangle_lines(x, ui.y, w, 22.0, 2.0, ACCENT);
+            label(&fit(&format!("{typed}_"), w - 8.0, 15.0), x + 4.0, ui.y + 16.0, 15.0, INK);
+            ui.y += 24.0;
+            ui.row("Enter: rename. Esc: cancel.", 50.0, 13.0, DIM);
+        } else {
+            let hit = ui.hot(ui.x + 50.0, ui.w - 50.0, 20.0);
+            if ui.shown(20.0) && ui.chip(ui.x + 50.0, ui.y, "Rename…", CHIP, Some("A new name for this material, at most 16 characters.")).0 && hit {
+                *act = Some(Act::Rename(i));
+            }
+            ui.y += 23.0;
+        }
+    }
+
+    if !view.maps || mat.kind != 0 {
+        if view.edit && mat.kind == 0 {
+            ui.row("NewDark maps are off (key n): no .mtl editing", 8.0, 13.0, DIM);
+        }
+        return;
+    }
+    let sh = tab.shading.get(i).and_then(Option::as_ref);
+    let open = tab.expanded[i] || view.level == 2;
+    let replaced = |k: usize| if tab.over[i][k].is_some() { " (replaced)" } else { "" };
+    let name = sh.map_or("no .mtl".to_string(), |s| {
+        let mark = if s.dirty { " *" } else { "" };
+        let new = if s.exists { "" } else { " (new)" };
+        format!("{}{mark}{new}{}{}", file_name(&s.file), replaced(0), if s.mtl.draws() { "" } else { " (no shader lines)" })
+    });
+    // the marker opens and closes the row, the name picks another file
+    if ui.hot(ui.x, 24.0, 18.0) {
+        ui.hint = Some("Show or hide the material.");
+        if ui.left {
+            *act = Some(Act::Expand(i));
+        }
+    }
+    if ui.shown(18.0) {
+        label(if open { "v" } else { ">" }, ui.x + 10.0, ui.y + 13.0, 15.0, ACCENT);
+    }
+    let (x, w) = (ui.x, ui.w);
+    (ui.x, ui.w) = (x + 24.0, w - 24.0);
+    pick_line(ui, &name, 0.0, INK, "Click: another .mtl for this session. Right-click: the automatic one.", act, |auto| Act::Material(i, auto));
+    (ui.x, ui.w) = (x, w);
+    if !open {
+        return;
+    }
+    let mtl = sh.map(|s| &s.mtl);
+    if let Some(s) = sh {
+        for (k, (what, named)) in [("normal", &s.mtl.normal_map), ("specular", &s.mtl.specular_map)].into_iter().enumerate() {
+            let (text, colour) = match (&s.maps[k], named) {
+                (Some((_, f)), _) => (format!("{what} map: {}{}", file_name(f), replaced(k + 1)), INK),
+                (None, Some(n)) => (format!("{what} map {n}: not found"), WARN),
+                (None, None) => (format!("{what} map: none"), DIM),
+            };
+            let top = ui.y;
+            if let Some((t, _)) = s.maps[k].as_ref().filter(|_| ui.shown(24.0)) {
+                draw_texture_ex(t, ui.x + 24.0, top + 1.0, WHITE, DrawTextureParams { dest_size: Some(vec2(22.0, 22.0)), ..Default::default() });
+            }
+            pick_line(ui, &text, 52.0, colour, "Click: another picture for this session. Right-click: the automatic one.", act, |auto| Act::Map(i, k, auto));
+            ui.y = ui.y.max(top + 25.0);
+        }
+    }
+    if view.edit && sh.is_none_or(|s| s.text.is_some()) && slot.file.is_some() {
+        let (mut now, mut was) = (mtl.cloned().unwrap_or_default(), sh.map_or_else(Mtl::default, |s| s.saved.clone()));
+        for (k, (name, ..)) in FIELDS.iter().enumerate() {
+            let (v, old) = (*field(&mut now, k), *field(&mut was, k));
+            let step = ui.stepper(&format!("{name}{}", if v != old { " *" } else { "" }), &number(v), "Click < or >: 0.05, with Shift 0.01. Shown at once, written by Save.");
+            if step != 0 {
+                *act = Some(Act::Step(i, k, step as f32 * if ui.shift { 0.01 } else { 0.05 }));
+            }
+        }
+    } else if let Some(m) = mtl {
+        let d = Mtl::default();
+        let list = |v: &[f32]| v.iter().map(|&v| number(v)).collect::<Vec<_>>().join(" ");
+        for (key, new, usual) in [
+            ("normal", std::slice::from_ref(&m.normal), std::slice::from_ref(&d.normal)), ("specular", &m.specular[..], &d.specular[..]),
+            ("gloss", &m.gloss, &d.gloss), ("illumination", &m.illumination, &d.illumination), ("diffuse", &m.diffuse, &d.diffuse),
+            ("height", &m.height, &d.height), ("tile", &m.tile_factor, &d.tile_factor),
+        ] {
+            if new != usual {
+                let exponent = match Mtl::exponent(m.gloss[0]) {
+                    _ if key != "gloss" => String::new(),
+                    e if e > 10_000.0 => " (exponent over 10000)".into(),
+                    e => format!(" (exponent {e:.0})"),
+                };
+                ui.row(&format!("{key} {}{exponent}", list(new)), 24.0, 13.0, INK);
+            }
+        }
+        if m.force_opaque {
+            ui.row("force_opaque", 24.0, 13.0, INK);
+        }
+    }
+    for note in sh.iter().flat_map(|s| &s.notes) {
+        ui.row(note, 24.0, 13.0, DIM);
+    }
 }
 
 /// Tabs on the left, buttons on the right. Returns the tab whose `x` was clicked.
-fn top_bar(ui: &mut Ui, tabs: &[Tab], active: &mut usize) -> Option<usize> {
+fn top_bar(ui: &mut Ui, tabs: &[Tab], active: &mut usize, edit: bool) -> Option<usize> {
     let sw = screen_width();
     draw_rectangle(0.0, 0.0, sw, BAR, BAR_BG);
-    let buttons = [
+    let mut buttons = vec![
+        (if edit { "[x] Edit" } else { "[ ] Edit" }, "Edit mode: rename textures and change .mtl numbers (f6).", KeyCode::F6),
         ("Open", "Open a .bin model (ctrl+o).", KeyCode::O),
         ("Panel", "How much is shown: minimal, normal, detail (f4).", KeyCode::F4),
         ("F1 Keys", "All keys (f1).", KeyCode::F1),
     ];
+    if tabs.get(*active).is_some_and(Tab::dirty) {
+        buttons.insert(0, ("Save…", "Unsaved changes: choose what to write (ctrl+s).", KeyCode::S));
+    }
     let mut right = sw - buttons.iter().map(|b| width(b.0, 15.0) + 17.0).sum::<f32>() - 1.0;
     let room = right - 8.0;
-    for (name, hint, key) in buttons {
+    for &(name, hint, key) in &buttons {
         let (hit, w) = ui.chip(right, 2.0, name, CHIP, Some(hint));
         if hit {
             ui.keys.push(key);
@@ -1026,7 +1428,8 @@ fn top_bar(ui: &mut Ui, tabs: &[Tab], active: &mut usize) -> Option<usize> {
         right += w + 3.0;
     }
 
-    let mut widths: Vec<f32> = tabs.iter().map(|t| (width(&t.name(), 15.0) + 34.0).min(200.0)).collect();
+    let names: Vec<String> = tabs.iter().map(|t| format!("{}{}", t.name(), if t.dirty() { "*" } else { "" })).collect();
+    let mut widths: Vec<f32> = names.iter().map(|n| (width(n, 15.0) + 34.0).min(200.0)).collect();
     let all = widths.iter().map(|w| w + 3.0).sum::<f32>() <= room;
     let room = if all { room } else { room - 40.0 }; // for the +N chip
     widths.iter_mut().for_each(|w| *w = w.min(room - 3.0).max(30.0));
@@ -1043,7 +1446,7 @@ fn top_bar(ui: &mut Ui, tabs: &[Tab], active: &mut usize) -> Option<usize> {
         }
         shown += 1;
         draw_rectangle(x, 2.0, w, BAR - 2.0, if i == *active { CHIP_ON } else { CHIP });
-        label(&fit(&tab.name(), w - 30.0, 15.0), x + 6.0, 17.0, 15.0, if tab.model.over_limit { WARN } else { INK });
+        label(&fit(&names[i], w - 30.0, 15.0), x + 6.0, 17.0, 15.0, if tab.model.over_limit { WARN } else { INK });
         label("x", x + w - 16.0, 17.0, 15.0, INK);
         if ui.over(x, 0.0, w, BAR) && ui.left {
             if ui.mouse.x > x + w - 20.0 { close = Some(i) } else { *active = i }
@@ -1098,7 +1501,7 @@ void main() {
         float per_unit = length(du1) / max(length(dp1), 1e-9);
         st += vec2(dot(V, T), dot(V, B)) * (h - Height.y) * Height.x * per_unit / max(abs(dot(V, n0)), 0.3);
         vec3 m = texture2D(NormalMap, st).xyz * 2.0 - 1.0;
-        m = normalize(mix(vec3(0.0, 0.0, 1.0), m, Light.z));
+        m = normalize(mix(vec3(0.0, 0.0, 1.0), normalize(m), Light.z));
         n = normalize(T * m.x + B * m.y * Light.w + n0 * m.z);
     }
     vec4 tex = texture2D(Texture, st); vec4 s = texture2D(SpecMap, st);
@@ -1164,6 +1567,11 @@ fn parse_args() -> Result<(Job, View), String> {
         let choice = |s: String, names: &[&str]| names.iter().position(|&n| n == s).ok_or(format!("{a}: {s} is not one of {}", names.join(", ")));
         match a.as_str() {
             "-h" | "--help" | "/?" => return Err(String::new()),
+            "-V" | "--version" => {
+                println!("{VERSION}");
+                std::process::exit(0)
+            }
+            "--edit" => view.edit = true,
             "--heading" => view.heading = number(value()?)?.to_radians(),
             "--pitch" => view.pitch = number(value()?)?.to_radians(),
             "--bank" => view.bank = number(value()?)?.to_radians(),
@@ -1234,6 +1642,36 @@ unsafe extern "system" {
     fn SetForegroundWindow(window: isize) -> i32;
     fn GetActiveWindow() -> isize;
     fn SetWindowPos(window: isize, after: isize, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32;
+    fn GetCursorPos(point: *mut [i32; 2]) -> i32;
+    fn ScreenToClient(window: isize, point: *mut [i32; 2]) -> i32;
+}
+
+/// Where the mouse is over the window while another program drags onto it (no events arrive then).
+fn drop_position(window: isize) -> Option<Vec2> {
+    #[cfg(windows)]
+    {
+        let mut p = [0i32; 2];
+        if window != 0 && unsafe { GetCursorPos(&mut p) != 0 && ScreenToClient(window, &mut p) != 0 } {
+            return Some(vec2(p[0] as f32, p[1] as f32) / miniquad::window::dpi_scale());
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = window;
+    None
+}
+
+/// The texture row a dropped picture or .mtl is meant for.
+fn drop_target(tab: &Tab, rows: &[(usize, Rect)], at: Option<Vec2>, file: &Path, mtl: bool) -> Option<usize> {
+    let usable = |i: &usize| tab.model.materials[*i].kind == 0;
+    let under = at.and_then(|p| rows.iter().find(|r| r.1.contains(p))).map(|r| r.0).filter(usable);
+    let named = || (0..tab.slots.len()).filter(usable).find(|&i| stem(&tab.model.materials[i].name) == stem(&file_name(file)));
+    let only = || {
+        let mut lacking = (0..tab.slots.len()).filter(usable).filter(|&i| {
+            if mtl { tab.shading.get(i).is_none_or(Option::is_none) } else { tab.slots[i].texture.is_none() }
+        });
+        lacking.next().filter(|_| lacking.next().is_none())
+    };
+    under.or_else(named).or_else(only)
 }
 
 fn window_conf() -> Conf {
@@ -1300,6 +1738,10 @@ fn finish(result: Result<(), String>, what: &Path) -> ! {
 async fn main() {
     // a windowed program has no console of its own: use the caller's, so that messages show
     #[cfg(windows)]
+    let mut window = unsafe { GetActiveWindow() };
+    #[cfg(not(windows))]
+    let window = 0;
+    #[cfg(windows)]
     {
         unsafe { AttachConsole(u32::MAX) };
         let before = BEFORE.load(std::sync::atomic::Ordering::Relaxed);
@@ -1357,10 +1799,16 @@ async fn main() {
     let heading0 = view.heading;
     let mut shots = 0;
     let mut sections = Sections { open: [None; 5], reveal: None, scroll: 0.0 };
-    if view.panel {
+    if view.panel || view.edit {
         sections.show(TEXTURES, &mut view);
     }
     let mut queued: Vec<KeyCode> = Vec::new(); // what last frame's buttons asked for
+    let mut rows: Vec<(usize, Rect)> = Vec::new(); // last frame's texture rows
+    let mut modal: Option<Modal> = None;
+    let mut rename: Option<(usize, String)> = None;
+    if !batch {
+        prevent_quit(); // the title bar's close button asks too
+    }
     let mut dragging = false;
 
     loop {
@@ -1369,8 +1817,14 @@ async fn main() {
         let ctrl = is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl);
         let shift = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
         let keys = std::mem::take(&mut queued);
-        let pressed = |k| is_key_pressed(k) || keys.contains(&k);
-        let down = |k| is_key_down(k) && !ctrl;
+        // a question or the rename field takes the keyboard
+        let busy = modal.is_some() || rename.is_some();
+        let pressed = |k| !busy && (is_key_pressed(k) || keys.contains(&k));
+        let down = |k| !busy && is_key_down(k) && !ctrl;
+        let mut typed = Vec::new();
+        while let Some(c) = get_char_pressed() {
+            typed.push(c);
+        }
         let panel_width = (if sw < 900.0 { 260.0f32 } else { 300.0 }).min(sw * 0.45).floor();
         let chrome = !batch || job.ui;
         let docked = chrome && view.level > 0 && !tabs.is_empty();
@@ -1385,9 +1839,80 @@ async fn main() {
                 view.phase = TAU * t - PI / 2.0;
             }
         } else {
-            let mut open: Vec<PathBuf> = get_dropped_files().into_iter().filter_map(|f| f.path).collect();
-            if (ctrl && is_key_pressed(KeyCode::O)) || keys.contains(&KeyCode::O) {
+            #[cfg(windows)]
+            if window == 0 {
+                window = unsafe { GetActiveWindow() };
+            }
+            if let Some((i, name)) = &mut rename {
+                name.extend(typed.iter().filter(|c| !c.is_control()));
+                if is_key_pressed(KeyCode::Backspace) {
+                    name.pop();
+                }
+                if is_key_pressed(KeyCode::Escape) {
+                    rename = None;
+                } else if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) {
+                    let (i, name) = (*i, name.clone());
+                    if let Some(tab) = tabs.get_mut(active) {
+                        match tab.rename(i, &name) {
+                            Ok(()) => {
+                                let dir = tab.path.parent().unwrap_or(Path::new(".")).to_path_buf();
+                                let file = (tab.model.materials[i].kind == 0).then(|| find_texture(&dir, &name)).flatten();
+                                if tab.model.materials[i].kind == 0 {
+                                    tab.set_texture(i, file, false);
+                                }
+                                rename = None;
+                            }
+                            Err(e) => messages.push((format!("Not renamed: {e}"), None)),
+                        }
+                    }
+                }
+            } else if modal.is_some() && is_key_pressed(KeyCode::Escape) {
+                modal = None;
+            }
+            if is_quit_requested() {
+                if !tabs.iter().any(Tab::dirty) {
+                    break;
+                }
+                (modal, rename) = (Some(Modal::Quit), None);
+            }
+
+            let mut open: Vec<PathBuf> = Vec::new();
+            for f in get_dropped_files().into_iter().filter_map(|f| f.path) {
+                let ext = f.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+                let mtl = ext == "mtl";
+                rename = None;
+                if !mtl && !EXTENSIONS.contains(&ext.as_str()) {
+                    open.push(f);
+                    continue;
+                }
+                let Some(tab) = tabs.get_mut(active).filter(|_| modal.is_none()) else { continue };
+                match drop_target(tab, &rows, drop_position(window), &f, mtl) {
+                    Some(i) if !mtl => tab.set_texture(i, Some(f), true),
+                    Some(i) if tab.shading.get(i).and_then(Option::as_ref).is_some_and(|s| s.dirty) => {
+                        messages.push(("This material has unsaved changes: save them or right-click it first".into(), Some(get_time() + 5.0)));
+                    }
+                    Some(i) => {
+                        tab.over[i][0] = Some(f);
+                        tab.load_slot(i);
+                        tab.expanded[i] = true;
+                        if !view.maps && !queued.contains(&KeyCode::N) {
+                            queued.push(KeyCode::N); // else there is nothing to see
+                        }
+                    }
+                    None => {
+                        let what = if mtl { ".mtl" } else { "picture" };
+                        messages.push((format!("Drop the {what} onto a texture row"), Some(get_time() + 5.0)));
+                    }
+                }
+            }
+            if !busy && ((ctrl && is_key_pressed(KeyCode::O)) || keys.contains(&KeyCode::O)) {
                 open.extend(rfd::FileDialog::new().add_filter("Dark Engine model", &["bin"]).pick_files().unwrap_or_default());
+            }
+            if !busy && ((ctrl && is_key_pressed(KeyCode::S)) || keys.contains(&KeyCode::S)) && tabs.get(active).is_some_and(Tab::dirty) {
+                modal = Some(Modal::Save);
+            }
+            if modal.is_some() {
+                open.clear();
             }
             for f in open {
                 match Tab::open(&f, &job) {
@@ -1399,8 +1924,8 @@ async fn main() {
                 }
             }
             if ctrl && pressed(KeyCode::W) && active < tabs.len() {
-                tabs.remove(active);
-                active = active.min(tabs.len().saturating_sub(1));
+                let shown = active;
+                close_tab(&mut tabs, &mut active, &mut modal, shown);
             }
             if (pressed(KeyCode::H) || pressed(KeyCode::Tab)) && !tabs.is_empty() {
                 active = (active + 1) % tabs.len();
@@ -1416,7 +1941,7 @@ async fn main() {
                 (down(KeyCode::Q) as i32 - down(KeyCode::E) as i32) as f32,
             );
             let (mx, my) = mouse_position();
-            let in_view = my > BAR && mx < area.0;
+            let in_view = !busy && my > BAR && mx < area.0;
             if is_mouse_button_pressed(MouseButton::Left) {
                 dragging = in_view;
             }
@@ -1430,7 +1955,7 @@ async fn main() {
             let wheel = mouse_wheel().1;
             if wheel != 0.0 && in_view {
                 view.zoom *= if wheel > 0.0 { 1.1 } else { 1.0 / 1.1 };
-            } else if wheel != 0.0 && docked && mx >= area.0 {
+            } else if wheel != 0.0 && docked && modal.is_none() && mx >= area.0 {
                 sections.scroll -= 48.0 * wheel.signum(); // clamped when the panel is drawn
             }
             if pressed(KeyCode::Equal) || pressed(KeyCode::KpAdd) || (pressed(KeyCode::Z) && !shift) {
@@ -1440,7 +1965,7 @@ async fn main() {
                 view.zoom *= 0.707;
             }
             if pressed(KeyCode::C) {
-                view = View { mode: view.mode, info: view.info, joints: view.joints, level: view.level, help: view.help, maps: view.maps, channel: view.channel, green_up: view.green_up, ..View::default() };
+                view = View { mode: view.mode, info: view.info, joints: view.joints, level: view.level, edit: view.edit, help: view.help, maps: view.maps, channel: view.channel, green_up: view.green_up, ..View::default() };
             }
             if pressed(KeyCode::M) {
                 view.mode = (view.mode + 1) % MODES.len();
@@ -1514,6 +2039,12 @@ async fn main() {
                     sections.show(TEXTURES, &mut view);
                 }
             }
+            if pressed(KeyCode::F6) {
+                view.edit = !view.edit;
+                if view.edit {
+                    sections.show(TEXTURES, &mut view);
+                }
+            }
             if pressed(KeyCode::F4) {
                 view.level = (view.level + 1) % LEVELS.len();
             }
@@ -1521,7 +2052,10 @@ async fn main() {
                 view.help = !view.help;
             }
             if pressed(KeyCode::Escape) {
-                break;
+                if !tabs.iter().any(Tab::dirty) {
+                    break;
+                }
+                modal = Some(Modal::Quit);
             }
             if view.joints > 0 && view.hold.is_none() {
                 view.phase += dt * PI; // one swing there and back in 2 s
@@ -1561,7 +2095,15 @@ async fn main() {
             y: 0.0,
             top: BAR,
             bottom: sh - HINT,
+            shift,
+            rows: Vec::new(),
+            in_field: false,
         };
+        // while a question is up, only its own buttons get the mouse
+        let real = (ui.mouse, ui.left);
+        if modal.is_some() {
+            (ui.mouse, ui.left, ui.right) = (vec2(-1.0, -1.0), false, false);
+        }
         // a click while the key list is up only closes it
         if view.help && (ui.left || ui.right) {
             (view.help, ui.left, ui.right) = (false, false, false);
@@ -1591,6 +2133,9 @@ async fn main() {
                     x += w + 5.0;
                     hit
                 };
+                if view.edit && badge(&mut ui, "EDIT MODE", RED_FILL) {
+                    view.edit = false;
+                }
                 if view.reverse && badge(&mut ui, "REVERSED ORDER", WARM_FILL) {
                     view.reverse = false;
                 }
@@ -1649,18 +2194,50 @@ async fn main() {
             }
         }
 
-        let mut choose = None;
+        let mut act = None;
         if let Some(tab) = tabs.get(active).filter(|_| docked) {
-            choose = side_panel(&mut ui, tab, &mut view, &mut sections);
+            act = side_panel(&mut ui, tab, &mut view, &mut sections, rename.as_ref());
         }
-        if let (Some((i, search)), Some(tab)) = (choose, tabs.get_mut(active)) {
+        rows = std::mem::take(&mut ui.rows);
+        if ui.left && !ui.in_field {
+            rename = None;
+        }
+        if let (Some(act), Some(tab)) = (act, tabs.get_mut(active)) {
             let dir = tab.path.parent().unwrap_or(Path::new(".")).to_path_buf();
-            let name = &tab.model.materials[i].name;
-            let file = if search { Some(find_texture(&dir, name)) } else { pick_texture(name, &dir).map(Some) };
-            if let Some(f) = file {
-                tab.slots[i] = Slot::load(f);
-                if hwtl.is_some() {
-                    tab.load_shading(); // the material file lies beside the texture
+            let busy_material = |tab: &Tab, i: usize| tab.shading.get(i).and_then(Option::as_ref).is_some_and(|s| s.dirty);
+            let unsaved = "This material has unsaved changes: save them or right-click it first";
+            match act {
+                Act::Texture(i, search) => {
+                    let name = &tab.model.materials[i].name;
+                    let file = if search { Some(find_texture(&dir, name)) } else { pick_texture(name, &dir).map(Some) };
+                    if let Some(f) = file {
+                        tab.set_texture(i, f, !search);
+                    }
+                }
+                Act::Material(i, true) | Act::Map(i, _, true) => tab.auto_material(i),
+                Act::Material(i, false) | Act::Map(i, _, false) if busy_material(tab, i) => {
+                    messages.push((unsaved.into(), Some(get_time() + 5.0)));
+                }
+                Act::Material(i, false) => {
+                    let near = tab.slots[i].file.as_ref().and_then(|f| f.parent()).unwrap_or(&dir);
+                    if let Some(f) = rfd::FileDialog::new().set_directory(near).add_filter("Material", &["mtl"]).pick_file() {
+                        tab.over[i][0] = Some(f);
+                        tab.load_slot(i);
+                        tab.expanded[i] = true;
+                    }
+                }
+                Act::Map(i, k, false) => {
+                    if let Some(f) = pick_texture(&tab.model.materials[i].name, &dir) {
+                        tab.over[i][k + 1] = Some(f);
+                        tab.load_slot(i);
+                    }
+                }
+                Act::Expand(i) => tab.expanded[i] = !tab.expanded[i],
+                Act::Rename(i) => rename = Some((i, tab.model.materials[i].name.clone())),
+                Act::Step(i, k, delta) => {
+                    if let Err(e) = tab.step(i, k, delta) {
+                        messages.push((e, None));
+                    }
                 }
             }
         }
@@ -1678,9 +2255,12 @@ async fn main() {
         }
 
         if chrome {
-            if let Some(i) = top_bar(&mut ui, &tabs, &mut active) {
-                tabs.remove(i);
-                active = active.min(tabs.len().saturating_sub(1));
+            let shown = active;
+            if let Some(i) = top_bar(&mut ui, &tabs, &mut active, view.edit) {
+                close_tab(&mut tabs, &mut active, &mut modal, i);
+            }
+            if active != shown {
+                rename = None;
             }
             if view.level > 0 {
                 draw_rectangle(0.0, sh - HINT, sw, HINT, BAR_BG);
@@ -1688,8 +2268,72 @@ async fn main() {
                 label(&fit(hint, sw - 16.0, 14.0), 8.0, sh - 7.0, 14.0, INK);
             }
         }
+        if let Some(question) = &modal {
+            (ui.mouse, ui.left) = real;
+            let names = |all: bool, one: usize| -> String {
+                tabs.iter().enumerate().filter(|(i, t)| if all { t.dirty() } else { *i == one }).map(|(_, t)| t.name()).collect::<Vec<_>>().join(", ")
+            };
+            match *question {
+                Modal::Close(i) => match ask(&mut ui, &[format!("Discard changes to {}?", names(false, i))], &["Discard".into(), "Cancel".into()]) {
+                    Some(0) => {
+                        tabs.remove(i);
+                        active = active.min(tabs.len().saturating_sub(1));
+                        modal = None;
+                    }
+                    Some(_) => modal = None,
+                    None => {}
+                },
+                Modal::Quit => match ask(&mut ui, &[format!("Discard changes to {}?", names(true, 0))], &["Discard".into(), "Cancel".into()]) {
+                    Some(0) => break,
+                    Some(_) => modal = None,
+                    None => {}
+                },
+                Modal::Save => {
+                    let tab = &mut tabs[active];
+                    let plan = tab.save_plan(&tab.path.clone());
+                    let mut lines = vec!["These files will be written:".to_string()];
+                    let mut buttons = Vec::new();
+                    for w in &plan {
+                        let keeps = format!("keeps {}", file_name(&free_name(&w.path, ".bak")));
+                        if w.slot.is_none() {
+                            lines.push(format!("the model: as a new file, or over {} ({keeps})", file_name(&w.path)));
+                            buttons.push("Save model as…".to_string());
+                            buttons.push(format!("Overwrite {} ({keeps})", file_name(&w.path)));
+                        } else if w.path.exists() {
+                            lines.push(format!("Write {} ({keeps})", w.path.display()));
+                        } else {
+                            lines.push(format!("Create {}", w.path.display()));
+                        }
+                    }
+                    let model = !buttons.is_empty();
+                    if !model {
+                        buttons.push("Write".into());
+                    }
+                    buttons.push("Cancel".into());
+                    if let Some(n) = ask(&mut ui, &lines, &buttons) {
+                        let to = if n + 1 == buttons.len() {
+                            modal = None;
+                            None
+                        } else if model && n == 0 {
+                            let dir = tab.path.parent().unwrap_or(Path::new("."));
+                            let name = format!("{}_edit.bin", tab.path.file_stem().unwrap_or_default().to_string_lossy());
+                            rfd::FileDialog::new().set_directory(dir).set_file_name(name).add_filter("Dark Engine model", &["bin"]).save_file()
+                        } else {
+                            Some(tab.path.clone())
+                        };
+                        if let Some(to) = to {
+                            match tab.save(&to) {
+                                Ok(()) => messages.push(("Saved".into(), Some(get_time() + 5.0))),
+                                Err(e) => messages.push((format!("Not saved: {e}"), None)),
+                            }
+                            modal = None;
+                        }
+                    }
+                }
+            }
+        }
         if view.help {
-            let lines: Vec<&str> = KEYS.lines().collect();
+            let lines: Vec<&str> = KEYS.lines().chain([VERSION]).collect();
             let widest = lines.iter().map(|l| width(l, 16.0)).fold(1.0, f32::max);
             let size = (16.0 * ((sw - 30.0) / widest).min((sh - 90.0) / (22.0 * lines.len() as f32))).clamp(7.0, 16.0).floor();
             let (row, wide) = (size * 1.35, widest * size / 16.0 + 28.0);
@@ -1700,7 +2344,7 @@ async fn main() {
                 label(line, left + 14.0, top + 10.0 + row * i as f32, size, LIGHTGRAY);
             }
         }
-        queued = ui.keys;
+        queued.extend(ui.keys);
 
         if pressed(KeyCode::P) && !batch {
             if let Some(tab) = tabs.get(active) {
@@ -1740,5 +2384,83 @@ async fn main() {
         }
 
         next_frame().await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Rename, change a .mtl, save over and save as, on a copy of the chest; no window needed.
+    #[test]
+    fn saving_keeps_backups_and_changes_only_what_was_edited() {
+        let chest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide/examples/chest");
+        let dir = std::env::temp_dir().join(format!("viewer2_save_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("txt16")).unwrap();
+        for f in std::fs::read_dir(chest.join("txt16")).unwrap().flatten() {
+            std::fs::copy(f.path(), dir.join("txt16").join(f.file_name())).unwrap();
+        }
+        let bin = dir.join("chest.bin");
+        std::fs::copy(chest.join("chest.bin"), &bin).unwrap();
+        let data = std::fs::read(&bin).unwrap();
+        let model = Model::read(&data).unwrap();
+        let n = model.materials.len();
+        let slots = model.materials.iter()
+            .map(|m| Slot { file: Some(dir.join("txt16").join(&m.name)), texture: None, note: String::new(), replaced: false }).collect();
+        let at = |name: &str| model.materials.iter().position(|m| m.name == name).unwrap();
+        let (oak, iron, rune) = (at("oak.png"), at("iron.png"), at("rune.png"));
+        let name_at = model.mat_off + 26 * iron;
+        let mut tab = Tab {
+            path: bin.clone(), model, disk: data.clone(), data: data.clone(), slots,
+            shading: (0..n).map(|_| None).collect(), over: vec![Default::default(); n], expanded: vec![false; n], radius: 1.0,
+        };
+        let oak_mtl = dir.join("txt16/oak.mtl");
+        let oak_text = std::fs::read(&oak_mtl).unwrap();
+        tab.shading[oak] = Some(Shading::read(oak_mtl.clone()));
+        assert!(!tab.dirty() && tab.save_plan(&bin).is_empty());
+        // there and back is no change
+        tab.step(oak, 4, -0.05).unwrap();
+        tab.step(oak, 4, 0.05).unwrap();
+        assert!(!tab.dirty());
+
+        assert!(tab.rename(iron, "oak.png").is_err() && tab.data == data);
+        tab.rename(iron, "steel.png").unwrap();
+        tab.step(oak, 4, -0.25).unwrap();
+        std::fs::remove_file(dir.join("txt16/rune.mtl")).unwrap();
+        tab.step(rune, 0, 0.5).unwrap(); // a new one
+        assert!(tab.renamed(iron) && !tab.renamed(oak));
+        let plan = tab.save_plan(&bin);
+        assert_eq!(plan.iter().map(|w| w.slot.is_none()).collect::<Vec<_>>(), [true, false, false]);
+        assert_eq!(std::fs::read(&bin).unwrap(), data, "a plan writes nothing");
+
+        tab.save(&bin).unwrap();
+        assert!(!tab.dirty());
+        let new = std::fs::read(&bin).unwrap();
+        assert!(new.len() == data.len() && new != data);
+        assert!((0..data.len()).all(|i| data[i] == new[i] || (name_at..name_at + 16).contains(&i)));
+        assert_eq!(std::fs::read(dir.join("chest.bin.bak")).unwrap(), data);
+        assert_eq!(std::fs::read(dir.join("txt16/oak.mtl.bak")).unwrap(), oak_text);
+        assert_eq!(Shading::read(oak_mtl).mtl.gloss, [0.75, 1.0]);
+        assert_eq!(Shading::read(dir.join("txt16/rune.mtl")).mtl.normal, 0.5);
+        assert!(!dir.join("txt16/rune.mtl.bak").exists());
+
+        // a second overwrite keeps the first backup
+        tab.rename(iron, "brass.png").unwrap();
+        tab.save(&bin).unwrap();
+        assert_eq!((std::fs::read(dir.join("chest.bin.bak")).unwrap(), std::fs::read(dir.join("chest.bin.bak1")).unwrap()), (data.clone(), new));
+        // save as leaves the old file alone and goes on with the new one
+        let before = std::fs::read(&bin).unwrap();
+        tab.rename(iron, "iron.png").unwrap();
+        let other = dir.join("chest_edit.bin");
+        tab.save(&other).unwrap();
+        assert_eq!((std::fs::read(&bin).unwrap(), std::fs::read(&other).unwrap(), &tab.path), (before, data, &other));
+        // a file changed by someone else is not overwritten
+        tab.rename(iron, "tin.png").unwrap();
+        std::fs::write(&other, b"someone else's").unwrap();
+        assert!(tab.save(&other).is_err() && tab.dirty());
+        assert_eq!(std::fs::read(&other).unwrap(), b"someone else's");
+        assert!(std::fs::read_dir(&dir).unwrap().flatten().all(|f| !f.file_name().to_string_lossy().contains(".tmp")));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
