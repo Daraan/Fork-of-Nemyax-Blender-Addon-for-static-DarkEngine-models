@@ -39,6 +39,7 @@ nav:
       - dev/nonplanar.md
       - dev/material-files.md
       - dev/viewer.md
+      - dev/viewer2.md
       - dev/docs-media.md
   - Design and research:
       - Core design: design/core.md

@@ -35,7 +35,10 @@ Output (the program ends afterwards):
   --turntable OUT.gif|OUT.mp4              the model turning once (mp4 needs ffmpeg)
   --frames N                               frames of the turntable (48)
   --ui                                     with tabs, warnings and status line, as in the window
-  --panel  --keys                          with the texture list, the key list (need --ui)
+  --panel  --keys                          with the texture list (needs --ui), the key list
+Windows:
+  --background                             open behind the other windows and leave the keyboard where it is
+                                           (--shot and --turntable always do)
   --swing DEG                              turn left and right by DEG and back, not a full circle
 ";
 
@@ -518,6 +521,7 @@ fn parse_args() -> Result<(Job, View), String> {
                 job.textures.push((name.into(), file.into()));
             }
             "--no-dialog" => job.dialog = false,
+            "--background" => {}
             "--ui" => job.ui = true,
             "--panel" => view.panel = true,
             "--keys" => view.help = true,
@@ -538,8 +542,24 @@ fn parse_args() -> Result<(Job, View), String> {
     Ok((job, view))
 }
 
+/// The window that had the keyboard before ours opened; 0 if we may keep it.
+static BEFORE: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+#[cfg(windows)]
+unsafe extern "system" {
+    fn AttachConsole(process: u32) -> i32;
+    fn GetForegroundWindow() -> isize;
+    fn SetForegroundWindow(window: isize) -> i32;
+    fn GetActiveWindow() -> isize;
+    fn SetWindowPos(window: isize, after: isize, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32;
+}
+
 fn window_conf() -> Conf {
     let args: Vec<String> = std::env::args().collect();
+    // a script run must not take the keyboard from whoever is typing
+    #[cfg(windows)]
+    if args.iter().any(|a| ["--shot", "--turntable", "--background"].contains(&a.as_str())) {
+        BEFORE.store(unsafe { GetForegroundWindow() }, std::sync::atomic::Ordering::Relaxed);
+    }
     let size = args.iter().position(|a| a == "--size").and_then(|i| args.get(i + 1))
         .and_then(|s| s.split_once('x')).and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
     let (window_width, window_height) = size.unwrap_or((1100, 800));
@@ -598,10 +618,13 @@ async fn main() {
     // a windowed program has no console of its own: use the caller's, so that messages show
     #[cfg(windows)]
     {
-        unsafe extern "system" {
-            fn AttachConsole(process: u32) -> i32;
-        }
         unsafe { AttachConsole(u32::MAX) };
+        let before = BEFORE.load(std::sync::atomic::Ordering::Relaxed);
+        if before != 0 {
+            // behind all other windows (1 = bottom; flags: keep size and place, do not activate), keyboard back
+            unsafe { SetWindowPos(GetActiveWindow(), 1, 0, 0, 0, 0, 0x13) };
+            unsafe { SetForegroundWindow(before) };
+        }
     }
     let (job, mut view) = match parse_args() {
         Ok(x) => x,
