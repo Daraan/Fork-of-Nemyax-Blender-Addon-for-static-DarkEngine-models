@@ -2,6 +2,7 @@
 
 - a link to a folder under guide/examples/ downloads that example as a zip
 - a link to a file that is not on the site (outside docs/, or excluded) goes to the repository
+- the user guide is one file on GitHub and several pages on the site (PARTS)
 - lists written the GitHub way (sublists indented 2 or 3 spaces, no blank line before a list) are
   re-indented, because the Markdown parser of MkDocs wants 4 spaces and a blank line
 """
@@ -14,6 +15,7 @@ import zipfile
 from pathlib import Path
 
 from mkdocs.structure.files import File
+from pymdownx.slugs import slugify
 
 ITEM = re.compile(r"( *)([-*+]|\d+[.)])( +)")
 FENCE = re.compile(r" *(```|~~~)")
@@ -66,6 +68,56 @@ def github_lists(markdown):
 LINK = re.compile(r"(\]\()([^)\s#]+)(#[^)\s]*)?(\))")
 
 
+GUIDE = "guide/README.md"
+# "##" headings of the guide that get a page of their own; all others stay on GUIDE
+PARTS = {
+    "guide/export-import.md": ("Export and import", ["Import", "Export", "Import and export again",
+                                                     "Many models at once"]),
+    "guide/materials-textures.md": ("Materials", ["Materials", "Textures beside the .bin", "Texture names"]),
+    "guide/extras.md": ("Moving parts, examples, help", ["Moving parts", "Vhots", "Examples", "If something is wrong", "Not checked yet"]),
+}
+ANCHOR = re.compile(r"(\]\()([^)\s#]*)(#[^)\s]+)(\))")
+slug = slugify(case="lower")
+moved = {}  # heading anchor -> page of the guide that has it
+
+
+def split_guide(markdown):
+    pages = {page: [f"# {title}"] for page, (title, _) in PARTS.items()}
+    pages[GUIDE] = []
+    home = {heading: page for page, (_, headings) in PARTS.items() for heading in headings}
+    page, found = GUIDE, set()
+    moved.clear()
+    # shortcut: splits at every line starting with "## ", also inside a code block; the guide has none there
+    for part in re.split(r"(?m)^(?=## )", markdown):
+        if part.startswith("## "):
+            heading = part[3:part.index("\n")].strip()
+            found.add(heading)
+            page = home.get(heading, GUIDE)
+        pages[page].append(part.rstrip())
+        for title in re.findall(r"(?m)^##+ (.+?) *$", part):
+            moved["#" + slug(title, "-")] = page
+    if set(home) - found:
+        raise ValueError(f"PARTS names headings that the guide does not have: {sorted(set(home) - found)}")
+    return {page: "\n\n".join(parts) + "\n" for page, parts in pages.items()}
+
+
+def point_at_parts(markdown, source):
+    """Links to a heading of the guide follow it to its page."""
+    base = posixpath.dirname(source)
+
+    def rewrite(m):
+        target = posixpath.normpath(posixpath.join(base, m[2])) if m[2] else source
+        if target != GUIDE and target not in PARTS:
+            return m[0]
+        page = moved.get(m[3])
+        if not page or ":" in m[2]:
+            return m[0]  # unknown anchor: --strict reports it
+        link = "" if page == source else posixpath.relpath(page, base or ".")
+        return f"{m[1]}{link}{m[3]}{m[4]}"
+
+    return ANCHOR.sub(rewrite, markdown)
+
+
 def on_config(config):
     if not config.repo_url:  # local preview; the workflow sets REPO_URL
         url = subprocess.run(["git", "remote", "get-url", "origin"], capture_output=True,
@@ -84,6 +136,10 @@ def on_files(files, config):
                     z.write(path, path.relative_to(examples).as_posix())
         files.append(File.generated(config, f"guide/examples/{folder.name}.zip",
                                     content=buffer.getvalue()))
+    guide = files.get_file_from_path(GUIDE)
+    files.remove(guide)
+    for page, text in split_guide(Path(config.docs_dir, GUIDE).read_text(encoding="utf-8")).items():
+        files.append(File.generated(config, page, content=text))
     return files
 
 
@@ -106,4 +162,4 @@ def on_page_markdown(markdown, page, config, files):
         kind = "tree" if on_disk.is_dir() else "blob"
         return f"{m[1]}{config.repo_url}/{kind}/main/{path}{m[3] or ''}{m[4]}"
 
-    return LINK.sub(rewrite, github_lists(markdown))
+    return point_at_parts(LINK.sub(rewrite, github_lists(markdown)), page.file.src_uri)

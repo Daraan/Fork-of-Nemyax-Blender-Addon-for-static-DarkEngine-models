@@ -4,6 +4,7 @@ site_description: Blender add-on that imports and exports Thief / DromEd object 
 site_url: !ENV [SITE_URL, ""]
 repo_url: !ENV [REPO_URL, ""]
 edit_uri: ""
+repo_name: GitHub
 docs_dir: docs
 strict: true
 
@@ -11,8 +12,9 @@ theme:
   name: material
   font: false  # no requests to Google Fonts from the published site
   features:
-    - navigation.sections
-    - navigation.indexes
+    - navigation.footer
+    - toc.follow
+    - search.highlight
     - navigation.top
     - content.code.copy
   palette:
@@ -26,38 +28,44 @@ theme:
 nav:
   - Home: index.md
   - User guide:
-      - guide/README.md
-      - Material files: guide/materials.md
-      - Viewer2: guide/viewer2.md
+      - Getting started: guide/README.md
+      - Export and import: guide/export-import.md
+      - Materials and textures: guide/materials-textures.md
+      - Bumps and glow (.mtl files): guide/materials.md
+      - Moving parts, examples, help: guide/extras.md
+      - Viewer2 model viewer: guide/viewer2.md
   - Developers:
-      - dev/README.md
-      - dev/addon.md
-      - dev/bsp-core.md
-      - dev/build-and-test.md
-      - dev/release.md
-      - dev/tools.md
-      - dev/results.md
-      - dev/shading.md
-      - dev/nonplanar.md
-      - dev/material-files.md
-      - dev/viewer.md
-      - dev/viewer2.md
-      - dev/docs-media.md
+      - How it works: dev/README.md
+      - Add-on reference: dev/addon.md
+      - BSP core: dev/bsp-core.md
+      - Build, test, package: dev/build-and-test.md
+      - Releases: dev/release.md
+      - Helper tools: dev/tools.md
+      - Results side by side: dev/results.md
+      - Shading: dev/shading.md
+      - Merging and non-flat faces: dev/nonplanar.md
+      - Material file export: dev/material-files.md
+      - Checking with View.exe: dev/viewer.md
+      - Checking with Viewer2: dev/viewer2.md
+      - Pictures and clips: dev/docs-media.md
   - Design and research:
       - Core design: design/core.md
-      - format_structs.md
-      - model_ir.md
-      - research/format.md
-      - research/algorithms.md
-      - research/nonplanar.md
-      - research/nonplanar-view.md
-      - research/viewer.md
-      - research/newdark-hwtl.md
+      - .bin record structures: format_structs.md
+      - Intermediate model: model_ir.md
+      - .bin format research: research/format.md
+      - BSP algorithms: research/algorithms.md
+      - Non-flat faces research: research/nonplanar.md
+      - Non-flat faces in View.exe: research/nonplanar-view.md
+      - View.exe analysis: research/viewer.md
+      - NewDark 1.29 graphics: research/newdark-hwtl.md
 
 exclude_docs: |
   /STATUS.md
   /PLAN.md
   /plans/
+
+extra_css: [assets/site.css]
+extra_javascript: [assets/toc.js, assets/nav.js]
 
 markdown_extensions:
   - tables
