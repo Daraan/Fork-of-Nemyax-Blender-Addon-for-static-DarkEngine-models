@@ -607,3 +607,7 @@ this).
   also switch off the Windows slowdown and restore it. All suites passed in 4.5.18 and 5.3.1 (that session's run).
   Not tried in DromEd; guide pictures and videos predate the option. Closes D's "export cannot be cancelled".
 - 2026-12-27: D builds texture copy into txt16, GIF reading on import, batch export (user asked).
+- 2026-12-27: D's work merged (28aa38c): "Copy textures" into txt16 (on by default, never replaces), GIF read on import
+  (own decoder), "One file per model" batch export, merged with the background export. Full suite, zip and installed-zip
+  tests pass in 4.5.18 and 5.3.1. Window tests: D ran gui_export_dialog only. Not tried in DromEd. Stale:
+  docs/guide/media/export_dialog.png, ui_capture click positions below "Objects".
