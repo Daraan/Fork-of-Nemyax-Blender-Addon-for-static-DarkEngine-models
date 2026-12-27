@@ -1463,12 +1463,12 @@ fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections, 
                 }
             }
             if view.maps {
-                match ui.stepper("Channel", "f2", CHANNELS[view.channel], "specular", "Shows one input of the NewDark shading (key f2).") {
+                match ui.stepper("Channel", "F2", CHANNELS[view.channel], "specular", "Shows one input of the NewDark shading (key f2).") {
                     1 => ui.keys.push(KeyCode::F2),
                     -1 => view.channel = (view.channel + CHANNELS.len() - 1) % CHANNELS.len(),
                     _ => {}
                 }
-                if ui.toggle("Green points up", "f3", view.green_up, "Which way green points in a normal map (key f3).") {
+                if ui.toggle("Green points up", "F3", view.green_up, "Which way green points in a normal map (key f3).") {
                     ui.keys.push(KeyCode::F3);
                 }
             }
@@ -1708,23 +1708,27 @@ const OPEN: &str = "Open a .bin model (ctrl+o).";
 fn top_bar(ui: &mut Ui, tabs: &[Tab], active: &mut usize, view: &View) -> Option<usize> {
     let sw = screen_width();
     draw_rectangle(0.0, 0.0, sw, BAR, BAR_BG);
+    // (text, key, hint, what a click presses); the keys are written where the tabs keep enough room
+    let on = |on: bool, name: &str| format!("[{}] {name}", if on { "x" } else { " " });
     let mut buttons = vec![
-        (if view.edit { "[x] Edit" } else { "[ ] Edit" }, "Edit mode: rename textures and change .mtl numbers (f6).", KeyCode::F6),
-        (if view.level == 2 { "[x] Adv" } else { "[ ] Adv" }, "Advanced: more numbers and settings in the panel (f7).", KeyCode::F7),
-        (if view.level > 0 { "[x] Panel" } else { "[ ] Panel" }, "Shows or hides the side panel (f4).", KeyCode::F4),
-        ("F1 Keys", "All keys (f1).", KeyCode::F1),
+        (on(view.edit, "Edit"), "F6", "Edit mode: rename textures and change .mtl numbers (f6).", KeyCode::F6),
+        (on(view.level > 0, "Panel"), "F4", "Shows or hides the side panel (f4).", KeyCode::F4),
+        (on(view.level == 2, "Adv"), "F7", "Advanced: more numbers and settings in the panel (f7).", KeyCode::F7),
+        ("Keys".into(), "F1", "All keys (f1).", KeyCode::F1),
     ];
     if sw >= 700.0 {
-        buttons.insert(0, ("Open", OPEN, KeyCode::O)); // in a narrow window the + of the tabs is enough
+        buttons.insert(0, ("Open".into(), "ctrl+o", OPEN, KeyCode::O)); // in a narrow window the + of the tabs is enough
     }
     // the panel has its own, at the bottom
     if view.level == 0 && tabs.get(*active).is_some_and(Tab::dirty) {
-        buttons.insert(0, ("Save…", "Unsaved changes: choose what to write (ctrl+s).", KeyCode::S));
+        buttons.insert(0, ("Save…".into(), "ctrl+s", "Unsaved changes: choose what to write (ctrl+s).", KeyCode::S));
     }
-    let mut right = sw - buttons.iter().map(|b| width(b.0, 15.0) + 17.0).sum::<f32>() - 1.0;
+    let buttons: Vec<_> = buttons.into_iter()
+        .map(|(name, key, hint, code)| (if sw >= 1000.0 || code == KeyCode::F1 { format!("{name} ({key})") } else { name }, hint, code)).collect();
+    let mut right = sw - buttons.iter().map(|b| width(&b.0, 15.0) + 17.0).sum::<f32>() - 1.0;
     let room = right - 8.0 - 26.0; // the + after the last tab
-    for &(name, hint, key) in &buttons {
-        let (hit, w) = ui.chip(right, 2.0, name, CHIP, Some(hint));
+    for (name, hint, key) in buttons {
+        let (hit, w) = ui.chip(right, 2.0, &name, CHIP, Some(hint));
         if hit {
             ui.keys.push(key);
         }
