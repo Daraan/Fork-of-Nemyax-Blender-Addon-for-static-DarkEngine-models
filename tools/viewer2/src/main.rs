@@ -2096,6 +2096,9 @@ async fn main() {
         // names on the model, each kept inside the model's area
         let (ceiling, floor) = if chrome { (BAR, if view.level > 0 { sh - HINT } else { sh }) } else { (0.0, sh) };
         for (x, y, s, c) in &labels {
+            // one that fits on neither side of its point loses the details, so it can stay there
+            let room = (area.0 - x - 6.0).max(x - 6.0) - 22.0;
+            let s = s.split_once(" (").filter(|_| width(s, 15.0) > room).map_or(s.as_str(), |(name, _)| name);
             let s = fit(s, area.0 - 22.0, 15.0);
             let w = width(&s, 15.0) + 22.0;
             let left = if x + 6.0 + w > area.0 { x - 6.0 - w } else { x + 6.0 };
@@ -2285,9 +2288,17 @@ async fn main() {
                 rename = None;
             }
             if view.level > 0 {
-                draw_rectangle(0.0, sh - HINT, sw, HINT, BAR_BG);
-                let hint = ui.hint.unwrap_or("Drag to turn, wheel to zoom. Polygons paint in file order, like the game's engine.");
-                label(&fit(hint, sw - 16.0, 14.0), 8.0, sh - 7.0, 14.0, INK);
+                let mut hint = ui.hint.unwrap_or("Drag to turn, wheel to zoom. Polygons paint in file order, like the game's engine.");
+                if ui.hint.is_none() && width(hint, 14.0) > sw - 16.0 {
+                    hint = "Drag to turn, wheel to zoom.";
+                }
+                // a long hint in a narrow window takes more lines, upwards over the model and panel
+                let lines = wrap(hint, sw - 16.0, 14.0);
+                let top = sh - HINT - 17.0 * (lines.len() - 1) as f32;
+                draw_rectangle(0.0, top, sw, sh - top, BAR_BG);
+                for (n, line) in lines.iter().enumerate() {
+                    label(line, 8.0, top + 15.0 + 17.0 * n as f32, 14.0, INK);
+                }
             }
         }
         if let Some(question) = &modal {
