@@ -1057,6 +1057,20 @@ def reset_report():
                        stats=None, materials=[])
 
 
+def write_file(file_path, data):
+    """The whole file or nothing: written beside the target, then put in its place. A write that fails
+    leaves an old file as it was."""
+    target = os.path.realpath(file_path)  # through a link, not over it
+    tmp = target + ".dark_bin_tmp"
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, target)
+    finally:
+        if os.path.isfile(tmp):
+            os.remove(tmp)
+
+
 def _export_plain(file_path, options):
     ir, msg = extract_ir(options)
     if ir is None:
@@ -1067,8 +1081,7 @@ def _export_plain(file_path, options):
         _set_report({})
         return (f"Model too big ({e}). Nothing written. Reduce the faces (Decimate, lower Subdivision"
                 " level), split the model, or use Draw order: Automatic (BSP tree).", {'CANCELLED'})
-    with open(file_path, 'wb') as f:
-        f.write(bin_bytes)
+    write_file(file_path, bin_bytes)
     _set_report({}, bin_bytes)
     return ("", {'FINISHED'})
 
@@ -1139,8 +1152,7 @@ def _tree_steps(file_path, options):
         if tried and confirmed:
             msg += " A relaxed drawing order did not fit either."
     else:
-        with open(file_path, 'wb') as f:
-            f.write(bin_bytes)
+        write_file(file_path, bin_bytes)
         _set_report(report, bin_bytes, face_ids)
         LAST_REPORT["relaxed"] = bsp_adapter.relaxed_line(report)
         if LAST_REPORT["relaxed"]:
