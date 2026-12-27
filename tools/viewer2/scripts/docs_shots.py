@@ -1,0 +1,118 @@
+"""Make every Viewer2 picture and clip of the documentation again (background runs only, no window takes focus).
+
+Usage: python tools/viewer2/scripts/docs_shots.py --viewer2 PATH/viewer2.exe --out docs/guide/media [--testpkg DIR] [--blender PATH/blender.exe]
+
+--testpkg is the unzipped test package (it has zbuffer_probe/); without it the sorting-order pictures are skipped.
+--blender encodes the chest turntable as viewer2_chest.mp4; without it that clip is skipped.
+"""
+import argparse
+import shutil
+import struct
+import subprocess
+import tempfile
+import zlib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+EXAMPLES = ROOT / "docs/guide/examples"
+CHEST = EXAMPLES / "chest/chest.bin"
+DOORS = EXAMPLES / "doors/doors.bin"
+LANTERN = EXAMPLES / "lantern/lantern.bin"
+VASE = EXAMPLES / "vase/vase.bin"
+
+
+def view(heading, pitch, away, size):
+    return ["--heading", str(heading), "--pitch", str(pitch), "--move", f"{away},0,0", "--size", size]
+
+
+def flat_png(path, colour):
+    """A 64x64 one-colour texture: the probe models come without textures."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    raw = (b"\0" + bytes(colour) * 64) * 64
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 64, 64, 8, 2, 0, 0, 0))
+                     + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+def pictures(work, testpkg):
+    """(file name, options) of every still picture."""
+    chest = view(250, -25, 0.2, "1000x700")
+    yield "hero", ["--ui", "--hwtl", *chest, CHEST]
+
+    if testpkg:
+        textures = []
+        for name, colour in (("red", (200, 30, 30)), ("blue", (30, 60, 200)), ("blueglass", (60, 140, 255))):
+            flat_png(work / f"{name}.png", colour)
+            textures += ["--texture", f"{name}={work / f'{name}.png'}"]
+        probe = ["--ui", "--level", "minimal", *view(250, 0, 0.3, "440x320"), *textures]
+        for name, model, extra in (("wrong", "zwrong", []), ("right", "zright", []), ("depth", "zwrong", ["--depth"])):
+            yield f"order_{name}", [*probe, *extra, testpkg / "zbuffer_probe" / f"{model}.bin"]
+
+    yield "doors", ["--ui", "--level", "detail", "--info", "1", "--joint-pos", "0.55", *view(250, -20, 0.8, "1000x900"), DOORS]
+
+    for mode in ("textured", "solid", "sub", "material", "wire"):
+        yield f"mode_{mode}", ["--mode", mode, "--joint-pos", "0.55", *view(80, -20, 0.35, "360x300"), DOORS]
+
+    small = view(250, -20, 0.5, "480x400")
+    yield "overlay_parts", ["--info", "1", "--joint-pos", "0.55", *small, DOORS]
+    yield "overlay_vhots", ["--info", "2", *view(30, -15, 0.3, "480x400"), LANTERN]
+    yield "overlay_normals", ["--info", "3", *view(30, -15, 0.3, "480x400"), VASE]
+    yield "overlay_bounds", ["--info", "4", *view(30, -15, 1.0, "480x400"), VASE]
+
+    # the chest without one of its textures
+    lacking = work / "chest"
+    shutil.copytree(EXAMPLES / "chest/txt16", lacking / "txt16")
+    shutil.copy(CHEST, lacking)
+    for f in (lacking / "txt16").glob("rune*"):
+        f.unlink()
+    textures = ["--ui", "--panel", *view(250, -25, 0.4, "1000x700")]
+    yield "textures_missing", [*textures, lacking / "chest.bin"]
+    yield "textures_found", [*textures, CHEST]
+
+    close = view(250, -25, -0.1, "440x360")
+    yield "maps_off", [*close, CHEST]
+    yield "maps_on", ["--hwtl", *close, CHEST]
+    yield "maps_normal", ["--hwtl", "--channel", "normal", *close, CHEST]
+    yield "material", ["--ui", "--hwtl", "--level", "detail", "--panel", *view(250, -25, 0.4, "1000x800"), CHEST]
+    yield "edit", ["--ui", "--hwtl", "--level", "detail", "--edit", *view(250, -25, 0.4, "1000x800"), CHEST]
+
+    for level in ("minimal", "normal", "detail"):
+        yield f"level_{level}", ["--ui", "--level", level, *view(250, -25, 0.5, "640x560"), CHEST]
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--viewer2", required=True, type=Path)
+    ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--testpkg", type=Path)
+    ap.add_argument("--blender", type=Path)
+    args = ap.parse_args()
+    exe, out = args.viewer2.resolve(), args.out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+
+    def viewer(target, options):
+        run = subprocess.run([exe, *options, target], capture_output=True, timeout=300)
+        if run.returncode:
+            raise SystemExit(f"{target.name}: {run.stderr.decode(errors='replace')}")
+        print(target.name)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        for name, options in pictures(work, args.testpkg and args.testpkg.resolve()):
+            viewer(out / f"viewer2_{name}.png", [*options, "--shot"])
+        viewer(out / "viewer2_doors.gif", ["--joints", "file", "--swing", "30", "--frames", "36", "--fps", "12",
+                                           *view(250, -20, 0.6, "400x320"), DOORS, "--turntable"])
+        if args.blender:
+            frames = work / "frames"
+            viewer(frames, ["--hwtl", "--frames", "90", "--tilt", "20", *view(250, -15, 0.3, "640x480"), CHEST,
+                            "--turntable"])
+            subprocess.run([args.blender, "-b", "--factory-startup", "--python-exit-code", "1", "--python",
+                            ROOT / "tools/docs_media/encode_clip.py", "--", frames, out / "viewer2_chest.mp4", "15"],
+                           check=True, capture_output=True, timeout=600)
+            print("viewer2_chest.mp4")
+    if not args.testpkg:
+        print("skipped: viewer2_order_*.png (no --testpkg)")
+
+
+if __name__ == "__main__":
+    main()

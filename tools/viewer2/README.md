@@ -12,12 +12,14 @@ buffer, so sorting mistakes show. It is not NewDark: check the model in DromEd t
 ## Textures
 
 They are searched in `txt16`, then `txt`, then the model's own folder. A dialog asks for a missing one.
-Press `t` to see and change them.
+Press `t` to see and change them; you can also drop a picture onto a row.
 
 ## Help
 
-`F1` shows the keys. `viewer2 --help` lists the command-line options (screenshots, turntable).
-Full page: <https://github.com/Daraan/Fork-of-Nemyax-Blender-Addon-for-static-DarkEngine-models/blob/main/docs/dev/viewer2.md>
+- `F1` shows the keys.
+- `viewer2 --help` lists the command-line options (screenshots, turntable).
+- `viewer2 --version` prints the version and the commit it was built from.
+- Guide with pictures: <https://github.com/Daraan/Fork-of-Nemyax-Blender-Addon-for-static-DarkEngine-models/blob/main/docs/guide/viewer2.md>
 
 ## License
 

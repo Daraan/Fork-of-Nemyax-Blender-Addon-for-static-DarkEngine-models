@@ -4,6 +4,8 @@ Viewer2 (`tools/viewer2`, Rust) is our new version of [View.exe](viewer.md). It 
 (versions 3 and 4) and paints them in file order with no depth buffer, so sorting mistakes show. It is **not**
 View.exe and **not** NewDark: a picture proves nothing about the game. Write "seen in Viewer2".
 
+This page is for developers and agents. What the window offers, with pictures: [user guide](../guide/viewer2.md).
+
 ## Build
 
 ```bash
@@ -11,35 +13,105 @@ cd tools/viewer2
 cargo build --release
 ```
 
-The result is `target/release/viewer2.exe`. It needs Rust 1.85 or newer. `build.rs` is for the Windows GNU
-toolchain without an installed MinGW: it supplies a missing system library (`imm32`).
+The result is `target/release/viewer2.exe`. It needs Rust 1.85 or newer. `build.rs` puts the commit into the program
+(`SOURCE_COMMIT` if set, else git's HEAD, with `-dirty` for local changes) and, for the Windows GNU toolchain without
+an installed MinGW, supplies a missing system library (`imm32`).
 
-## Start
+## Tests
 
-- Command line: `viewer2 MODEL.bin`
-- Drag one or more `.bin` files onto `viewer2.exe`, or use "Open with" in Explorer.
-- Drop files on the open window, or press `ctrl+o`.
+```bash
+cd tools/viewer2
+cargo test --release
+```
 
-Several models open as tabs. `h` or `tab` goes to the next one, `ctrl+w` closes one.
+| Test | Guards |
+|---|---|
+| `reads_every_fixture_as_the_header_says` | the reader, on every file in `tests/fixtures` |
+| `same_order_as_order_check` | the draw order does not drift from `tools/order_check` ([below](#kept-in-step-with-the-checker)) |
+| `renaming_a_material_changes_only_its_name` | edit mode touches the 16 name bytes and nothing else |
+| `doors_open_a_quarter_turn` | joint posing |
+| `broken_files_do_not_panic` | damaged `.bin` files |
+| `mtl::tests` (6) | `.mtl` reading (`.ifdef`, `include`, byte order mark), writing back only what changed, hostile text, the gloss exponent |
+| `saving_keeps_backups_and_changes_only_what_was_edited` | the save plan: backups, save as, a file changed by someone else, no temporary files left |
 
-## Textures
+## Scripts
 
-For each texture material, Viewer2 searches for a file with the material's name. Case and the extension of the
-material name do not matter: `wood.png` also finds `WOOD.dds`.
+In `tools/viewer2/scripts/`. Each one opens windows behind the others.
 
-1. Folders, in this order: `txt16`, `txt`, the model's own folder. The first two are inside the model's folder.
-2. In one folder, the first of: `dds`, `png`, `tga`, `bmp`, `pcx`, `gif`, `jpg`, `jpeg`.
+| Script | Does |
+|---|---|
+| `ui_states.py --viewer2 EXE --out DIR` | pictures of the UI states, to compare before and after a UI change |
+| `hwtl_check.py --viewer2 EXE --out DIR` | functional check of `--hwtl` on the example chest, PASS / FAIL, exit code 1 on failure |
+| `compare_viewexe.py --viewer View.exe --viewer2 EXE --out sheet.png --views="25,20 205,-40" MODEL.bin` | pixel comparison with View.exe from the same camera (Windows) |
+| `docs_shots.py --viewer2 EXE --out docs/guide/media [--testpkg DIR] [--blender EXE]` | every picture and clip of the [user guide](../guide/viewer2.md) |
 
-- **Dialog.** If a file is not found, a file dialog asks for it. After you choose one, the other missing textures
-  are also searched in that folder. Cancel ends the questions for this model.
-- **Panel.** `t` lists all materials with slot, file and size. Click a row to choose a file. Right click goes back
-  to the automatic search.
-- A texture that is missing or cannot be read is drawn as a magenta checker pattern.
+`docs_shots.py --testpkg` wants the unzipped test package `dark_bin_testpkg_2026-12-24_v7.zip` (not in the repository;
+ask the maintainer) for the wrong / right order pictures.
+
+## Command line
+
+`viewer2 [options] MODEL.bin [MORE.bin ...]`. `viewer2 --help` lists all options, `viewer2 --version` prints version
+and commit. `--shot` and `--turntable` write their output and end. They never open a dialog, use the first model only,
+and their window opens behind the others (Windows), as with `--background`.
+
+```bash
+# one picture from a fixed side
+viewer2 --heading 25 --pitch -20 --shot front.png PATH/MODEL.bin
+# the whole window, with panel and warnings
+viewer2 --ui --level detail --shot window.png PATH/MODEL.bin
+# one colour per polygon
+viewer2 --mode solid --shot solid.png PATH/MODEL.bin
+# joints held at the end of their range (0 = start, 1 = end)
+viewer2 --joint-pos 1 --shot open.png PATH/MODEL.bin
+# counter-check: the wrong order on purpose
+viewer2 --heading 25 --pitch -20 --reverse --shot reversed.png PATH/MODEL.bin
+# NewDark maps, one channel
+viewer2 --hwtl --channel normal --shot normals.png PATH/MODEL.bin
+# a texture by hand
+viewer2 --texture wood=PATH/oak.png --shot wood.png PATH/MODEL.bin
+```
+
+### Turntable
+
+```bash
+# a GIF, once round; joints only move with --joints
+viewer2 --size 600x450 --frames 48 --fps 12 --joints file --turntable turn.gif PATH/MODEL.bin
+# left and right by 30 degrees, nodding 20 degrees to show top and underside
+viewer2 --swing 30 --tilt 20 --turntable nod.gif PATH/MODEL.bin
+```
+
+| Option | Meaning | Without it |
+|---|---|---|
+| `--frames N` | frames | 48 |
+| `--fps N` | speed, 1 to 60 | 15 |
+| `--swing DEG` | left and right and back instead of a full circle | full circle |
+| `--tilt DEG` | also nod up and down | no |
+| `--tumble N` | also N full turns over the second axis | no |
+
+Two ways to an `.mp4`:
+
+```bash
+# 1. with ffmpeg in PATH
+viewer2 --turntable turn.mp4 PATH/MODEL.bin
+# 2. without ffmpeg: a name without extension gets numbered PNG frames, Blender makes the video
+viewer2 --frames 90 --turntable frames PATH/MODEL.bin
+blender -b --factory-startup --python-exit-code 1 --python tools/docs_media/encode_clip.py -- frames turn.mp4 15
+```
+
+`encode_clip.py` has its own frame rate (12 if not given); `--fps` does not reach it.
+
+### Notes
+
+- A shell may not wait for the program. In PowerShell add `| Out-Host`, in `cmd` use `start /wait`.
+- Exit code 1: a model did not load or the output was not written. 2: wrong options.
+- A missing texture does not change the exit code. Read the `texture` and `warning` lines of the output.
+- `--level`, `--panel` need `--ui` to show in the picture. `--edit --ui` shows edit mode; nothing is saved.
+- `--no-dialog` stops the texture questions in the window.
 
 ## Keys
 
-Drag with the mouse to turn, and use the wheel to zoom. `F1` shows the keys in the window.
-"Same" and "new" compare with the keys on the [View.exe page](viewer.md#keys).
+"Same" and "new" compare with the keys on the [View.exe page](viewer.md#keys). The panel and the top bar offer the
+same functions by mouse.
 
 | Key | Does | View.exe |
 |---|---|---|
@@ -60,59 +132,14 @@ Drag with the mouse to turn, and use the wheel to zoom. `F1` shows the keys in t
 | `1` `2`, `3` `4`, `5` `6` | light: harder / softer, heading, pitch | same |
 | `7` | light on / full bright | same |
 | `b` `v` | background colour | same |
-| `t` | texture panel | new |
+| `n`, `f2`, `f3` | NewDark maps on / off, next channel, green up / down | new |
+| `t` | open or close TEXTURES | new |
 | `h`, `tab` | next model | `h` same |
 | `ctrl+o`, `ctrl+w` | open, close | new |
-| `p` | screenshot `name_view001.png` beside the model; numbers restart with each run | `P` writes `.pcx` |
-| `F1`, `esc` | key list, quit | not on that page |
-
-## Overlay
-
-`y` steps through:
-
-1. **Parts and joints**: axes per part (the joint axis is red), and a list with parent, type, range and the
-   current value.
-2. **Vhots**: their places and numbers.
-3. **Corner normals**, as short lines.
-4. **Bounds**: bounding box and radius sphere.
-
-## Warnings
-
-Warnings show at the top of the window and are printed in the console.
-
-- `TOO LARGE FOR THE DARK ENGINE`: polygons or nodes start after byte 65535 of their chunk. The engine cannot
-  reach them; Viewer2 shows such polygons last, so out of order.
-- A missing or unreadable texture, with its material name.
-- Textured polygons that name a slot without a material record. View.exe crashes on them.
-- Polygons that are in no node. The engine never draws them; Viewer2 draws them last.
-- Broken parts of a file, such as a reference that points at nothing.
-
-## For scripts and agents
-
-`--shot` and `--turntable` write a file and end. They never open a dialog, but a window still shows for a short
-time. `viewer2 --help` lists all options.
-
-```bash
-# one picture from a fixed side
-viewer2 --heading 25 --pitch -20 --shot front.png PATH/MODEL.bin
-# single polygons in solid colours
-viewer2 --mode solid --shot solid.png PATH/MODEL.bin
-# joints held at the end of their range (0 = start, 1 = end)
-viewer2 --joint-pos 1 --shot open.png PATH/MODEL.bin
-# turning once; .mp4 instead of .gif needs ffmpeg in PATH
-viewer2 --size 600x450 --frames 48 --turntable turn.gif PATH/MODEL.bin
-# counter-check: the wrong order on purpose
-viewer2 --heading 25 --pitch -20 --reverse --shot reversed.png PATH/MODEL.bin
-```
-
-- A shell may not wait for the program. In PowerShell add `| Out-Host`, in `cmd` use `start /wait`.
-- Exit code 1: a model did not load or the output was not written. 2: wrong options.
-- A missing texture does not change the exit code. Read the `texture` and `warning` lines of the output.
-- `--shot` and `--turntable` use the first model only.
-- `--texture NAME=FILE` sets a texture without a dialog; `--no-dialog` stops the questions in the window.
-- `--swing DEG` turns left and right instead of a full circle. `--ui` adds tabs, warnings and status line to the
-  output; `--panel` needs it. `--keys` adds the key list.
-- Joints move in a turntable only with `--joints file` or `--joints fixed`.
+| `f4` | panel: minimal / normal / detail | new |
+| `f6`, `ctrl+s` | edit mode, save | new |
+| `p` | screenshot `name_view001.png` beside the model, never over an existing one | `P` writes `.pcx` |
+| `F1`, `esc` | key list, quit (asks if there are unsaved changes) | not on that page |
 
 ## Differences from View.exe
 
@@ -124,11 +151,55 @@ viewer2 --heading 25 --pitch -20 --reverse --shot reversed.png PATH/MODEL.bin
 
 When the two viewers disagree, View.exe is the reference. When View.exe and DromEd disagree, DromEd wins.
 
-## Limits, not done
+## Material files (.mtl)
+
+What NewDark does with these lines: [research](../research/newdark-hwtl.md). Writing them from Blender:
+[material files](material-files.md). With `--hwtl` or key `n`, Viewer2 looks for `name.mtl` beside the texture in use,
+then in `txt16`, `txt` and the model's folder. Maps are looked up by base name in the folder of the `.mtl` and the
+texture folders: a path in the file is not followed. Files of 1 MB or more are not read.
+
+| In the file | Viewer2 |
+|---|---|
+| `shader map normal`, `shader map specular` | drawn (normal: RGB, height in alpha; specular: strength, gloss, -, glow) |
+| `shader normal`, `height`, `specular`, `gloss`, `illumination`, `diffuse` | drawn |
+| `tile_factor`, `force_opaque` | drawn |
+| `.ifdef HWTL` / `.ifndef` / `.else` / `.endif`, `include` | followed (HWTL set, DX6 and variables not; include 4 deep) |
+| `shader environment`, its map | read, reported, not drawn |
+| `render_pass`, `env_map`, `illum_map` | counted and reported, not drawn |
+| other lines | reported as not drawn |
+
+The formulas for strength, gloss exponent and highlight come from NewDark's `hwtl_variant.txt`. These are **our own
+guesses**, not from any document:
+
+- tangent directions from the picture's screen derivatives,
+- one parallax step for the height,
+- glow added to the light,
+- the viewer's one sun as the only light,
+- green in a normal map points up (switch: `f3`, `--mtl-green down`).
+
+Edit mode writes a `.mtl` back line by line: only changed `shader` numbers are rewritten, a missing line goes into the
+`.ifdef HWTL` block, and a file that is not UTF-8 cannot be edited. The first line with the add-on's checksum stays, so
+the add-on sees a file edited by hand.
+
+## Code map
+
+| File | Holds |
+|---|---|
+| `src/lib.rs` | reader, size limit and model warnings, `rename_material`, joint posing, `draw_order` (the node walk) |
+| `src/mtl.rs` | `.mtl` reading (`parse`), writing back (`update`), gloss exponent |
+| `src/main.rs` | options and key texts (`USAGE`, `KEYS`), texture lookup, material loading, save plan, painting and overlays (`draw_model`), side panel and top bar, the shader (`HWTL_VERTEX`, `HWTL_FRAGMENT`), drop rules, shot and turntable |
+| `build.rs` | commit id, `imm32` |
+
+## Known limits
 
 - Palette index 0 of `pcx` and `gif` textures is not made transparent as a colour key.
 - `vcall` nodes (models attached by the game) are skipped.
-- Phase 2, the NewDark hardware-renderer material maps, is not built.
+- No mipmaps.
+- Linux and macOS builds have not been tried by hand.
+- The place of a drop on a texture row is only known on Windows. Elsewhere a dropped picture goes to the material of the
+  same name, or to the only one without.
+- **Not tested by anyone yet** (they need a mouse or keyboard, so no `--shot` reaches them): clicks in the panel and on
+  the tabs, dropped files, the file dialogs, typing a new texture name, the save box, the `p` screenshot.
 
 ## Kept in step with the checker
 

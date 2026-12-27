@@ -28,6 +28,7 @@ nav:
   - User guide:
       - guide/README.md
       - Material files: guide/materials.md
+      - Viewer2: guide/viewer2.md
   - Developers:
       - dev/README.md
       - dev/addon.md

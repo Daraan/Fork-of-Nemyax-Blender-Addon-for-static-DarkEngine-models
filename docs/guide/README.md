@@ -254,6 +254,8 @@ that set those properties by hand keep working. Unticking a box removes its prop
 If one texture is used with different settings, for example lit and unlit, the import gives you one material for each.
 All of them keep the texture's name on export.
 
+To check a model without DromEd, see [Viewer2](viewer2.md).
+
 Normal and specular maps for NewDark 1.29 (`.mtl` files, experimental): see [Material files](materials.md). The import
 reads them too, if they lie beside the textures.
 
