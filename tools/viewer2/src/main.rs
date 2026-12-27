@@ -469,12 +469,46 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, area: (f32, f32)) -> 
     labels
 }
 
-fn text(s: &str, x: f32, y: f32, colour: Color) {
-    // a dark copy behind keeps it readable on any background
-    // a long line shrinks to stay inside a small window
-    let size = (18.0 * (screen_width() - x - 4.0) / measure_text(s, None, 18, 1.0).width.max(1.0)).clamp(11.0, 18.0);
-    draw_text(s, x + 1.0, y + 1.0, size, Color::new(0.0, 0.0, 0.0, 0.6));
-    draw_text(s, x, y, size, colour);
+thread_local! {
+    /// A monospace font of the system: sharper than the built-in bitmap one. None: built-in.
+    static FONT: Option<Font> = ["C:/Windows/Fonts/consola.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", "/System/Library/Fonts/Monaco.ttf"]
+        .iter().find_map(|f| load_ttf_font_from_bytes(&std::fs::read(f).ok()?).ok());
+}
+
+fn label(s: &str, x: f32, y: f32, size: f32, color: Color) {
+    FONT.with(|f| draw_text_ex(s, x, y, TextParams { font: f.as_ref(), font_size: size as u16, color, ..Default::default() }));
+}
+
+fn width(s: &str, size: f32) -> f32 {
+    FONT.with(|f| measure_text(s, f.as_ref(), size as u16, 1.0).width)
+}
+
+/// `s` broken at spaces into lines that fit `room` pixels.
+fn wrap(s: &str, room: f32, size: f32) -> Vec<String> {
+    let mut lines = vec![String::new()];
+    for word in s.split(' ') {
+        let last = lines.last_mut().unwrap();
+        if !last.is_empty() && width(&format!("{last} {word}"), size) > room {
+            lines.push(word.to_string());
+        } else {
+            if !last.is_empty() {
+                last.push(' ');
+            }
+            last.push_str(word);
+        }
+    }
+    lines
+}
+
+/// Text on the picture, wrapped at the window edge. Returns the y after it.
+fn text(s: &str, x: f32, mut y: f32, colour: Color, edge: f32) -> f32 {
+    for line in wrap(s, edge - x - 8.0, 16.0) {
+        // a dark copy behind keeps it readable on any background
+        label(&line, x + 1.0, y + 1.0, 16.0, Color::new(0.0, 0.0, 0.0, 0.6));
+        label(&line, x, y, 16.0, colour);
+        y += 20.0;
+    }
+    y
 }
 
 fn parse_args() -> Result<(Job, View), String> {
@@ -713,7 +747,7 @@ async fn main() {
                 (down(KeyCode::Q) as i32 - down(KeyCode::E) as i32) as f32,
             );
             let (mx, my) = mouse_position();
-            let in_view = my > BAR && !(view.panel && mx > sw - PANEL);
+            let in_view = my > BAR && !(view.panel && mx > sw - PANEL.min(sw * 0.55));
             if in_view && is_mouse_button_down(MouseButton::Left) && !is_mouse_button_pressed(MouseButton::Left) {
                 let d = mouse_delta_position();
                 view.heading -= d.x * 2.0;
@@ -796,7 +830,7 @@ async fn main() {
         }
 
         for (x, y, s, c) in &labels {
-            text(s, *x + 6.0, *y - 6.0, *c);
+            label(s, *x + 6.0, *y - 6.0, 16.0, *c);
         }
 
         let chrome = !batch || job.ui;
@@ -809,18 +843,18 @@ async fn main() {
         let (mx, my) = mouse_position();
         let mut close = None;
         for (i, tab) in tabs.iter().enumerate().filter(|_| chrome) {
-            let w = measure_text(&tab.name(), None, 18, 1.0).width + 34.0;
+            let w = width(&tab.name(), 16.0) + 34.0;
             let over = tab.model.over_limit;
             draw_rectangle(x, 2.0, w, BAR - 2.0, if i == active { Color::from_rgba(90, 90, 110, 255) } else { Color::from_rgba(60, 60, 68, 255) });
-            draw_text(&tab.name(), x + 6.0, 18.0, 18.0, if over { ORANGE } else { WHITE });
-            draw_text("x", x + w - 16.0, 17.0, 18.0, LIGHTGRAY);
+            label(&tab.name(), x + 6.0, 17.0, 16.0, if over { ORANGE } else { WHITE });
+            label("x", x + w - 16.0, 17.0, 16.0, LIGHTGRAY);
             if clicked && my < BAR && mx >= x && mx < x + w {
                 if mx > x + w - 20.0 { close = Some(i) } else { active = i }
             }
             x += w + 3.0;
         }
         if chrome {
-            draw_text("ctrl+o: open   t: textures   f1: keys", x + 10.0, 18.0, 18.0, GRAY);
+            label("ctrl+o: open   t: textures   f1: keys", x + 10.0, 17.0, 16.0, GRAY);
         }
         if let Some(i) = close {
             tabs.remove(i);
@@ -828,24 +862,26 @@ async fn main() {
         }
 
         let mut y = BAR + 20.0;
+        // the texture list takes the right side; text stays left of it
+        let panel = PANEL.min(sw * 0.55);
+        let edge = if view.panel && chrome { sw - panel } else { sw };
         let dark = view.back.r + view.back.g + view.back.b < 1.5;
         if let Some(tab) = tabs.get_mut(active).filter(|_| chrome) {
             // warnings: the size limit first and loud
             for w in tab.warnings().iter().take(8) {
                 let loud = w.starts_with("TOO LARGE");
                 if loud {
-                    draw_rectangle(0.0, y - 16.0, sw, 24.0, Color::from_rgba(190, 20, 20, 255));
+                    let rows = wrap(w, edge - 16.0, 16.0).len() as f32;
+                    draw_rectangle(0.0, y - 16.0, edge, 20.0 * rows + 4.0, Color::from_rgba(190, 20, 20, 255));
                 }
-                text(w, 8.0, y, if loud { WHITE } else if dark { ORANGE } else { Color::from_rgba(150, 30, 0, 255) });
-                y += 22.0;
+                y = text(w, 8.0, y, if loud { WHITE } else if dark { ORANGE } else { Color::from_rgba(150, 30, 0, 255) }, edge);
             }
             if view.info == 1 {
                 for (s, sub) in tab.model.subs.iter().enumerate() {
                     let value = joint_value(&view, tab.radius, sub);
                     let now = match sub.kind { 1 => format!(", now {:.0} deg", value.to_degrees()), 2 => format!(", now {value:.2}"), _ => String::new() };
                     let parent = sub.parent.map_or("root".into(), |p| format!("child of {p}"));
-                    text(&format!("{s} {}: {parent}, {}{now}", sub.name, part_kind(sub)), 8.0, y, hue(s));
-                    y += 20.0;
+                    y = text(&format!("{s} {}: {parent}, {}{now}", sub.name, part_kind(sub)), 8.0, y, hue(s), edge);
                 }
             }
             let m = &tab.model;
@@ -857,28 +893,30 @@ async fn main() {
                 JOINTS[view.joints], if view.hold.is_some() { " (held)" } else { "" },
                 if view.info > 0 { format!(" | overlay: {}", INFO[view.info]) } else { String::new() },
             );
-            text(&state, 8.0, sh - 10.0, if dark { SKYBLUE } else { Color::from_rgba(20, 30, 120, 255) });
+            // upwards from the bottom edge, as many lines as it needs
+            let rows = wrap(&state, edge - 16.0, 16.0).len() as f32;
+            text(&state, 8.0, sh - 20.0 * rows + 10.0, if dark { SKYBLUE } else { Color::from_rgba(20, 30, 120, 255) }, edge);
 
             if view.panel {
-                let px = sw - PANEL;
-                draw_rectangle(px, BAR, PANEL, sh - BAR, Color::new(0.1, 0.1, 0.12, 0.88));
-                draw_text("Textures: click = choose a file, right click = automatic", px + 8.0, BAR + 20.0, 16.0, LIGHTGRAY);
+                let px = sw - panel;
+                draw_rectangle(px, BAR, panel, sh - BAR, Color::new(0.1, 0.1, 0.12, 0.88));
+                label("click: choose a file   right click: automatic", px + 8.0, BAR + 20.0, 16.0, LIGHTGRAY);
                 let dir = tab.path.parent().unwrap_or(Path::new(".")).to_path_buf();
                 for i in 0..tab.slots.len() {
                     let top = BAR + 30.0 + 44.0 * i as f32;
                     let (mat, slot) = (&tab.model.materials[i], &tab.slots[i]);
                     let hover = mx > px && my >= top && my < top + 44.0;
                     if hover {
-                        draw_rectangle(px, top, PANEL, 44.0, Color::new(1.0, 1.0, 1.0, 0.08));
+                        draw_rectangle(px, top, panel, 44.0, Color::new(1.0, 1.0, 1.0, 0.08));
                     }
                     match &slot.texture {
                         Some(t) => draw_texture_ex(t, px + 6.0, top + 4.0, WHITE, DrawTextureParams { dest_size: Some(vec2(36.0, 36.0)), ..Default::default() }),
                         None => draw_rectangle(px + 6.0, top + 4.0, 36.0, 36.0, if mat.kind == 1 { Color::from_hex(mat.argb & 0xFFFFFF) } else { MAGENTA }),
                     }
                     let opacity = if mat.trans > 0.0 && mat.trans < 1.0 { format!(", opacity {:.2}", mat.trans) } else { String::new() };
-                    draw_text(&format!("slot {} {}{opacity}", mat.slot, mat.name), px + 50.0, top + 18.0, 18.0, WHITE);
+                    label(&format!("slot {} {}{opacity}", mat.slot, mat.name), px + 50.0, top + 18.0, 16.0, WHITE);
                     let file = slot.file.as_ref().map_or(String::new(), |f| format!("{} ", f.file_name().unwrap_or_default().to_string_lossy()));
-                    draw_text(&format!("{file}({})", slot.note), px + 50.0, top + 36.0, 15.0, if slot.texture.is_some() || mat.kind == 1 { LIGHTGRAY } else { ORANGE });
+                    label(&format!("{file}({})", slot.note), px + 50.0, top + 36.0, 13.0, if slot.texture.is_some() || mat.kind == 1 { LIGHTGRAY } else { ORANGE });
                     if hover && clicked {
                         if let Some(f) = pick_texture(&mat.name, &dir) {
                             tab.slots[i] = Slot::load(Some(f));
@@ -890,16 +928,18 @@ async fn main() {
             }
         }
         for msg in messages.iter().rev().take(4) {
-            text(msg, 8.0, y, RED);
-            y += 22.0;
+            y = text(msg, 8.0, y, RED, edge);
         }
         if view.help || (tabs.is_empty() && !batch) {
             let lines: Vec<&str> = KEYS.lines().collect();
-            let top = (sh - 20.0 * lines.len() as f32) / 2.0;
-            draw_rectangle(30.0, top - 50.0, 800.0, 20.0 * lines.len() as f32 + 70.0, Color::new(0.1, 0.1, 0.12, 0.9));
-            draw_text(if tabs.is_empty() { "Viewer2: drop a .bin here, or press ctrl+o" } else { "Viewer2 keys" }, 44.0, top - 22.0, 24.0, WHITE);
+            let widest = lines.iter().map(|l| width(l, 16.0)).fold(1.0, f32::max);
+            let size = (16.0 * ((sw - 60.0) / widest).min((sh - 120.0) / (22.0 * lines.len() as f32))).clamp(9.0, 16.0).floor();
+            let (row, wide) = (size * 1.35, widest * size / 16.0 + 28.0);
+            let (left, top) = ((sw - wide) / 2.0, (sh - row * lines.len() as f32) / 2.0);
+            draw_rectangle(left, top - 50.0, wide, row * lines.len() as f32 + 66.0, Color::new(0.1, 0.1, 0.12, 0.92));
+            label(if tabs.is_empty() { "Viewer2: drop a .bin here, or press ctrl+o" } else { "Viewer2 keys" }, left + 14.0, top - 22.0, size + 4.0, WHITE);
             for (i, line) in lines.iter().enumerate() {
-                draw_text(line, 44.0, top + 12.0 + 20.0 * i as f32, 17.0, LIGHTGRAY);
+                label(line, left + 14.0, top + 10.0 + row * i as f32, size, LIGHTGRAY);
             }
         }
 
