@@ -21,6 +21,11 @@ class NotCopied(Exception):
 def source(img):
     """(bytes, extension) of the picture as the game would read it."""
     path = bpy.path.abspath(img.filepath, library=img.library) if img.filepath else ""
+    gif = img.get(material_import.GIF)
+    if gif and img.packed_file and os.path.normcase(os.path.realpath(path)) == os.path.normcase(gif + ".png"):
+        edit = material_import.gif_edit(img)  # an imported GIF: its own file, unless it was painted on
+        if edit != "file":
+            path = gif if not edit and os.path.isfile(gif) else ""  # "": the packed pixels
     if os.path.isfile(path):
         ext = os.path.splitext(path)[1].lower()
         if ext not in mf.IMAGE_EXTS:
