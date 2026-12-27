@@ -13,6 +13,7 @@
 - The zip is built with the first --blender and validated with every --blender
   (`blender --command extension validate`). Each Blender runs with its own throwaway
   BLENDER_USER_RESOURCES, so the real Blender config is never touched.
+- LICENSE and NOTICE of the repository go into the zip.
 Stdlib only. Exit code 0 only if the build and every validation pass.
 """
 
@@ -30,6 +31,7 @@ import zipfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCE = os.path.join(REPO, "addon", "dark_bin")
+LICENSE_FILES = ("LICENSE", "NOTICE")
 PLATFORMS = [(r"win_amd64", "windows-x64"), (r"(manylinux|linux).*_x86_64", "linux-x64"),
              (r"macosx.*_arm64", "macos-arm64"), (r"macosx.*_x86_64", "macos-x64")]
 
@@ -126,6 +128,8 @@ def main(argv):
     tmp = tempfile.mkdtemp(prefix="dark_bin_zip_")
     stage = os.path.join(tmp, "dark_bin")
     shutil.copytree(SOURCE, stage, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "wheels"))
+    for name in LICENSE_FILES:  # the zip is released on its own, under the GPL
+        shutil.copy(os.path.join(REPO, name), stage)
     wheel_dir = os.path.join(stage, "wheels")
     os.makedirs(wheel_dir)
 
@@ -171,6 +175,10 @@ def main(argv):
     bad = [b for i, b in enumerate(a.blender)
            if run(b, ["--command", "extension", "validate", zip_path], os.path.join(users, str(i)))]
     shutil.rmtree(tmp, ignore_errors=True)
+    with zipfile.ZipFile(zip_path) as z:
+        missing = [n for n in LICENSE_FILES if n not in z.namelist()]
+    if missing:
+        raise SystemExit(f"{zip_path} lacks {', '.join(missing)}")
     print(f"built {zip_path}\n  {kind}")
     if bad:
         print("validation FAILED with: " + ", ".join(bad))

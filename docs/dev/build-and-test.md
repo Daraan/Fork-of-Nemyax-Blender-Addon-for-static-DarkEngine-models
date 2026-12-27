@@ -118,3 +118,25 @@ Zips built before commit `8974bda` (2026-12-25) do not have this hash. All of th
 ```
 
 In a fresh profile Blender also prints an error about the folder `blender_org`. It does no harm.
+
+## Release
+
+`.github/workflows/release.yml` builds and tests on every push and pull request to `main`, and when started by hand.
+It runs `tools/ci.sh`, which you can run too:
+
+```bash
+bash tools/ci.sh "$B45" "$B53" "$(cygpath -m "$TEMP")/dark_bin_ci"
+```
+
+It does not run the two window tests. Run them yourself before a release.
+
+To make a release:
+
+1. Raise `version` in `addon/dark_bin/blender_manifest.toml`.
+2. Merge to `main` and wait for the workflow.
+3. Under *Releases* on GitHub, check the draft `v<version>` and publish it.
+
+Each build of `main` puts its zip into the draft of the current version. A published release is never changed: if the
+version was not raised, the run succeeds with a warning, and the zip is only the run's artifact.
+
+The Blender and Rust versions are written in the workflow. Change them there.
