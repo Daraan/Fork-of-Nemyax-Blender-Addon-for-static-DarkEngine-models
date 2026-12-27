@@ -152,6 +152,76 @@ impl Mtl {
         }
     }
 
+    /// `text` with its `shader` number lines set to this material's values. A line whose values did not
+    /// change keeps its bytes, comments and unknown lines stay, a missing line is added inside the
+    /// `.ifdef HWTL` block (a new one, if the file has none). Map names and other lines are not touched.
+    pub fn update(&self, text: &str) -> String {
+        let old = Mtl::parse(text, &mut |_| None);
+        let line_end = if text.contains("\r\n") { "\r\n" } else { "\n" };
+        let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+        // which lines NewDark reads in HWTL mode, and where its HWTL block ends
+        let (mut on, mut read, mut block_end) = (Vec::new(), Vec::new(), None);
+        for (i, line) in lines.iter().enumerate() {
+            let words: Vec<String> = line.split(';').next().unwrap_or("").split_whitespace().map(str::to_ascii_lowercase).collect();
+            match words.first().map(String::as_str) {
+                Some(".ifdef") | Some(".ifndef") => on.push((words.get(1).is_some_and(|w| w == "hwtl")) == (words[0] == ".ifdef")),
+                Some(".else") => {
+                    if let Some(last) = on.last_mut() {
+                        *last = !*last;
+                    }
+                }
+                Some(".endif") => {
+                    if on == [true] && block_end.is_none() {
+                        block_end = Some(i);
+                    }
+                    on.pop();
+                }
+                _ => {}
+            }
+            read.push(!on.contains(&false));
+        }
+        let values: [(&str, &[f32], &[f32]); 7] = [
+            ("normal", std::slice::from_ref(&self.normal), std::slice::from_ref(&old.normal)),
+            ("height", &self.height, &old.height),
+            ("specular", &self.specular, &old.specular),
+            ("gloss", &self.gloss, &old.gloss),
+            ("environment", &self.environment, &old.environment),
+            ("illumination", &self.illumination, &old.illumination),
+            ("diffuse", &self.diffuse, &old.diffuse),
+        ];
+        let mut added = Vec::new();
+        for (key, new, was) in values {
+            if new == was {
+                continue;
+            }
+            let wanted = format!("shader {key} {}", new.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(" "));
+            let is_line = |l: &String| {
+                let mut w = l.split_whitespace();
+                w.next().is_some_and(|a| a.eq_ignore_ascii_case("shader")) && w.next().is_some_and(|b| b.eq_ignore_ascii_case(key))
+            };
+            // the last one counts when a file sets a value twice
+            match (0..lines.len()).rev().find(|&i| read[i] && is_line(&lines[i])) {
+                Some(i) => {
+                    let indent: String = lines[i].chars().take_while(|c| c.is_whitespace()).collect();
+                    lines[i] = indent + &wanted;
+                }
+                None => added.push(wanted),
+            }
+        }
+        match block_end {
+            _ if added.is_empty() => {}
+            Some(i) => {
+                lines.splice(i..i, added);
+            }
+            None => {
+                lines.push(".ifdef HWTL".into());
+                lines.extend(added);
+                lines.push(".endif".into());
+            }
+        }
+        lines.join(line_end) + if text.ends_with('\n') || text.is_empty() { line_end } else { "" }
+    }
+
     /// The highlight's exponent for a gloss value: hwtl_variant.txt, `s = 2 / (1 - gloss)^4 - 2`.
     pub fn exponent(gloss: f32) -> f32 {
         2.0 / (1.0 - gloss).clamp(0.01, 1.0).powi(4) - 2.0
@@ -187,6 +257,26 @@ mod tests {
         assert_eq!((m.normal, m.gloss, m.force_opaque, m.layers, m.tile_factor), (0.5, [0.0, 0.0], false, 1, [2.0, 2.0]));
         assert_eq!(m.illumination, [1.0, 0.0]);
         assert!(m.notes.iter().any(|n| n.contains("gone.mtl")) && m.notes.iter().any(|n| n.contains("layers")));
+    }
+
+    #[test]
+    fn update_changes_only_what_changed() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide/examples/chest/txt16");
+        let text = std::fs::read_to_string(dir.join("iron.mtl")).unwrap();
+        let mut m = Mtl::parse(&text, &mut |_| None);
+        assert_eq!(m.update(&text), text);
+        m.gloss = [0.25, 1.0];
+        m.illumination = [0.5, 0.0];
+        let new = m.update(&text);
+        let again = Mtl::parse(&new, &mut |_| None);
+        assert_eq!((again.gloss, again.illumination, again.specular, &again.normal_map), ([0.25, 1.0], [0.5, 0.0], m.specular, &m.normal_map));
+        // the first line carries the add-on's checksum: left alone, so the add-on sees a file edited by hand
+        assert_eq!(new.lines().next(), text.lines().next());
+        assert_eq!(new.lines().count(), text.lines().count() + 1);
+        assert!(new.lines().rev().nth(1).unwrap().starts_with("shader illumination 0.5 0") && new.trim_end().ends_with(".endif"));
+        // a file without a block gets one; a line in a branch NewDark skips is not the one to change
+        let plain = Mtl { normal: 1.0, ..Mtl::default() }.update("force_opaque\n.ifndef HWTL\nshader normal 0.3\n.endif\n");
+        assert_eq!(plain, "force_opaque\n.ifndef HWTL\nshader normal 0.3\n.endif\n.ifdef HWTL\nshader normal 1\n.endif\n");
     }
 
     #[test]

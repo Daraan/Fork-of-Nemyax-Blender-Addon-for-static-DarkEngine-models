@@ -84,6 +84,8 @@ pub struct Model {
     pub lights: Vec<Vec3>,
     pub polys: Vec<Polygon>,
     pub nodes: Vec<Node>,
+    /// where the material records start in the file, for `rename_material`
+    pub mat_off: usize,
     /// polygons no node lists: the engine never draws them
     pub unreferenced: Vec<usize>,
     pub pgon_bytes: usize,
@@ -152,6 +154,7 @@ impl Model {
         for i in 0..9 {
             off.push(b.u32(70 + 4 * i)? as usize);
         }
+        m.mat_off = off[1];
         let mod_size = b.u32(106)? as usize;
         // some v4 files end the header after amat_size (BSP.exe); read what fits before the first section
         let v4 = version >= 4 && off[0].min(data.len()) >= 122;
@@ -378,6 +381,30 @@ impl Model {
         Ok(m)
     }
 
+    /// The file with material `index` renamed: its 16 name bytes are replaced, every other byte stays.
+    /// The name is the texture's file name as the game looks it up (the extension is ignored there).
+    pub fn rename_material(data: &[u8], index: usize, name: &str) -> Result<Vec<u8>, String> {
+        let m = Model::read(data)?;
+        if index >= m.materials.len() {
+            return Err(format!("the file has no material {index}"));
+        }
+        if name.is_empty() || name.len() > 16 {
+            return Err("a texture name has 1 to 16 characters, the extension included".into());
+        }
+        if !name.bytes().all(|c| c.is_ascii_graphic() && !b"\\/:*?\"<>|".contains(&c)) {
+            return Err("a texture name is plain ASCII without spaces and without \\ / : * ? \" < > |".into());
+        }
+        if m.materials.iter().enumerate().any(|(i, other)| i != index && other.name.eq_ignore_ascii_case(name)) {
+            return Err(format!("another material of this model is already called {name}"));
+        }
+        let at = m.mat_off + 26 * index;
+        let mut out = data.to_vec();
+        let field = out.get_mut(at..at + 16).ok_or("the material record lies outside the file")?;
+        field.fill(0);
+        field[..name.len()].copy_from_slice(name.as_bytes());
+        Ok(out)
+    }
+
     /// Each sub-object's matrix into model space, with `value(sub)` as its joint value.
     pub fn pose(&self, value: impl Fn(&SubObject) -> f32) -> Vec<Mat4> {
         let own: Vec<Mat4> = self.subs.iter().map(|s| {
@@ -577,6 +604,23 @@ mod tests {
             compared += 1;
         }
         assert!(compared > 30, "{compared}");
+    }
+
+    #[test]
+    fn renaming_a_material_changes_only_its_name() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide/examples/doors/doors.bin");
+        let data = std::fs::read(path).unwrap();
+        let new = Model::rename_material(&data, 1, "pane_glass16.dds").unwrap();
+        let differ: Vec<usize> = (0..data.len()).filter(|&i| data[i] != new[i]).collect();
+        let at = Model::read(&data).unwrap().mat_off + 26;
+        assert!(new.len() == data.len() && !differ.is_empty() && differ.iter().all(|i| (at..at + 16).contains(i)));
+        let m = Model::read(&new).unwrap();
+        assert_eq!((m.materials[0].name.as_str(), m.materials[1].name.as_str(), m.materials[1].trans), ("wood.png", "pane_glass16.dds", 0.5));
+        assert_eq!(Model::rename_material(&new, 1, "glass.png").unwrap(), data);
+        for bad in ["", "seventeen_chars_x", "a b.png", "a/b.png", "wood.png", "WOOD.PNG", "gl\u{e4}s.png"] {
+            assert!(Model::rename_material(&data, 1, bad).is_err(), "{bad}");
+        }
+        assert!(Model::rename_material(&data, 2, "x.png").is_err());
     }
 
     #[test]
