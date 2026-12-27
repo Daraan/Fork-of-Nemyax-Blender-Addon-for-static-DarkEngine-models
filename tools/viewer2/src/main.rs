@@ -2,7 +2,9 @@
 //! Keys follow Looking Glass's View.exe where that makes sense. Use: docs/dev/viewer2.md.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use macroquad::miniquad::{self, BlendFactor, BlendState, BlendValue, Equation};
+mod drag;
+
+use macroquad::miniquad::{BlendFactor, BlendState, BlendValue, Equation};
 use macroquad::prelude::*;
 use std::f32::consts::{PI, TAU};
 use std::io::Write;
@@ -71,11 +73,11 @@ y                 overlay: parts and joints / vhots / normals / bounds
 n  f2  f3         NewDark material files (.mtl): maps on / off, next channel, green up / down
 t                 texture list: click a row to choose a file, right click for the automatic one
 h or tab          next model                   ctrl+o  open     ctrl+w  close
-f4                panel: minimal / normal / detail
+f4  f7            side panel on / off, advanced: more numbers and settings in it
 f5                read the shown model, its textures and .mtl files from disk again
-f6                edit mode (rename textures, .mtl numbers)  ctrl+s  save
+f6                edit mode (rename textures, .mtl numbers)  ctrl+s  save, after a question
 p                 screenshot beside the model  esc   quit
-Drop .bin files on the window to open them.";
+Drop .bin files on the window to open them, pictures and .mtl files on a texture row to try them.";
 
 const MODES: [&str; 6] = ["textured", "solid", "sub", "material", "wire", "joint"];
 const INFO: [&str; 5] = ["", "parts and joints", "vhots", "corner normals", "bounds"];
@@ -212,6 +214,12 @@ impl Shading {
     fn new(file: PathBuf) -> Shading {
         let (mtl, saved) = (Mtl::default(), Mtl::default());
         Shading { file, text: Some(String::new()), exists: false, mtl, saved, dirty: false, maps: [None, None], relief: false, notes: Vec::new() }
+    }
+
+    fn changes(&self) -> Vec<String> {
+        let (mut now, mut was) = (self.mtl.clone(), self.saved.clone());
+        let numbers = FIELDS.iter().enumerate().map(|(k, f)| (f.0, *field(&mut was, k), *field(&mut now, k)));
+        numbers.filter(|(_, was, now)| was != now).map(|(name, was, now)| format!("{name} {} -> {}", number(was), number(now))).collect()
     }
 
     fn touch(&mut self) {
@@ -351,6 +359,25 @@ struct View {
     edit: bool,
     channel: usize,
     green_up: bool,
+}
+
+impl View {
+    /// Turns what is seen, whatever side faces the viewer: `side` around the model's own upright axis, `tip` towards
+    /// the viewer's top or bottom.
+    fn drag(&mut self, side: f32, tip: f32) {
+        let m = Mat3::from_rotation_y(tip) * self.turned() * Mat3::from_rotation_z(side);
+        self.pitch = (-m.x_axis.z).clamp(-1.0, 1.0).asin();
+        // looking along the axis, heading and bank turn the same way: all of it is heading
+        (self.heading, self.bank) = if m.x_axis.z.abs() > 0.99999 {
+            ((-m.y_axis.x).atan2(m.y_axis.y), 0.0)
+        } else {
+            (m.x_axis.y.atan2(m.x_axis.x), m.y_axis.z.atan2(m.z_axis.z))
+        };
+    }
+
+    fn turned(&self) -> Mat3 {
+        Mat3::from_rotation_z(self.heading) * Mat3::from_rotation_y(self.pitch) * Mat3::from_rotation_x(self.bank)
+    }
 }
 
 impl Default for View {
@@ -653,6 +680,27 @@ impl Tab {
             tab.load_slot(i);
         }
         Ok(tab)
+    }
+
+    /// What was changed and not saved, one line each.
+    fn changes(&self) -> Vec<String> {
+        let mut seen: Vec<&Path> = Vec::new();
+        let mut list = self.renames();
+        for sh in self.shading.iter().flatten().filter(|s| s.dirty) {
+            if !seen.contains(&sh.file.as_path()) {
+                seen.push(&sh.file);
+                list.extend(sh.changes().into_iter().map(|c| format!("{}: {c}", file_name(&sh.file))));
+            }
+        }
+        list
+    }
+
+    fn renames(&self) -> Vec<String> {
+        let name = |data: &[u8], i: usize| {
+            let at = self.model.mat_off + 26 * i;
+            String::from_utf8_lossy(data.get(at..at + 16).unwrap_or_default()).trim_end_matches('\0').to_string()
+        };
+        (0..self.model.materials.len()).filter(|&i| self.renamed(i)).map(|i| format!("{} -> {}", name(&self.disk, i), name(&self.data, i))).collect()
     }
 
     fn dirty(&self) -> bool {
@@ -1037,7 +1085,7 @@ struct Ui {
     top: f32,
     bottom: f32,
     shift: bool,
-    rows: Vec<(usize, Rect)>, // where the texture rows are, for dropped files
+    rows: Vec<(Place, Rect)>, // where the texture rows and their maps are, for dropped files
     in_field: bool,           // the click was in the rename field
     hovered: Option<Pick>,    // the mouse is on a row of PARTS
     clicked: Option<Pick>,
@@ -1051,13 +1099,25 @@ enum Act {
     Expand(usize),
     Rename(usize),
     Step(usize, usize, f32),
+    Discard,
+}
+
+fn indented(lines: Vec<String>) -> Vec<String> {
+    lines.into_iter().map(|l| format!("    {l}")).collect()
 }
 
 /// A box in the middle that waits for an answer. Returns the button clicked.
 fn ask(ui: &mut Ui, lines: &[String], buttons: &[String]) -> Option<usize> {
     let (sw, sh) = (screen_width(), screen_height());
     let w = 520.0f32.min(sw - 8.0);
-    let lines: Vec<String> = lines.iter().flat_map(|l| wrap(l, w - 24.0, 15.0)).collect();
+    let mut lines: Vec<String> = lines.iter().flat_map(|l| wrap(l, w - 24.0, 15.0)).collect();
+    // the buttons must stay in the window
+    let room = (((sh - 24.0 - 25.0 * buttons.len() as f32) / 20.0) as usize).max(2);
+    if lines.len() > room {
+        let more = lines.len() - room + 1;
+        lines.truncate(room - 1);
+        lines.push(format!("... and {more} more lines"));
+    }
     let h = 20.0 * lines.len() as f32 + 25.0 * buttons.len() as f32 + 24.0;
     let (left, top) = ((sw - w) / 2.0, ((sh - h) / 2.0).max(0.0));
     draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.0, 0.0, 0.0, 0.4));
@@ -1128,6 +1188,12 @@ impl Ui {
         self.mouse.y >= self.top && self.mouse.y < self.bottom && self.over(x, self.y, w, h)
     }
 
+    /// Files can be dropped here: from `start` to the running y, as far as it is not scrolled away.
+    fn place(&mut self, what: Place, start: f32) {
+        let top = start.max(self.top);
+        self.rows.push((what, Rect::new(self.x, top, self.w, (self.y.min(self.bottom) - top).max(0.0))));
+    }
+
     fn shown(&self, h: f32) -> bool {
         self.y + h > self.top && self.y < self.bottom
     }
@@ -1153,11 +1219,15 @@ impl Ui {
     }
 
     /// A section header; returns true if it was clicked.
-    fn section(&mut self, title: &str, open: bool) -> bool {
+    fn section(&mut self, title: &str, key: &str, open: bool) -> bool {
         self.y += 4.0;
         let hover = self.hot(self.x, self.w, 22.0);
         draw_rectangle(self.x, self.y, self.w, 22.0, if hover { CHIP_ON } else { BAR_BG });
-        label(&format!("{} {title}", if open { "v" } else { ">" }), self.x + 8.0, self.y + 16.0, 15.0, ACCENT);
+        let text = format!("{} {title}", if open { "v" } else { ">" });
+        label(&text, self.x + 8.0, self.y + 16.0, 15.0, ACCENT);
+        if !key.is_empty() {
+            label(&format!("({key})"), self.x + self.w - 8.0 - width(&format!("({key})"), 15.0), self.y + 16.0, 15.0, DIM);
+        }
         if hover {
             self.hint = Some("Click to open or close this section.".into());
         }
@@ -1166,23 +1236,35 @@ impl Ui {
     }
 
     /// A check box row; true if clicked.
-    fn toggle(&mut self, text: &str, on: bool, hint: &'static str) -> bool {
+    fn toggle(&mut self, text: &str, key: &str, on: bool, hint: &'static str) -> bool {
         let hover = self.hover(21.0, hint);
-        label(&fit(&format!("[{}] {text}", if on { "x" } else { " " }), self.w - 12.0, 15.0), self.x + 8.0, self.y + 15.0, 15.0, if on { ACCENT } else { INK });
+        let text = fit(&format!("[{}] {text}", if on { "x" } else { " " }), self.w - 12.0, 15.0);
+        label(&text, self.x + 8.0, self.y + 15.0, 15.0, if on { ACCENT } else { INK });
+        self.key(key, &text, self.w - 6.0);
         self.y += 21.0;
         hover && self.left
     }
 
+    /// `(key)` after a name in this row, if it ends before `end`.
+    fn key(&self, key: &str, after: &str, end: f32) {
+        let (x, text) = (8.0 + width(after, 15.0) + 8.0, format!("({key})"));
+        if !key.is_empty() && x + width(&text, 15.0) <= end {
+            label(&text, self.x + x, self.y + 15.0, 15.0, DIM);
+        }
+    }
+
     /// `name  < value >`; -1 or 1 if stepped. Two rows if one is too narrow.
     /// `widest`: the longest value this one takes, so that < > stay where they are.
-    fn stepper(&mut self, name: &str, value: &str, widest: &str, hint: &'static str) -> i32 {
+    fn stepper(&mut self, name: &str, key: &str, value: &str, widest: &str, hint: &'static str) -> i32 {
         let group = width(value, 15.0).max(width(widest, 15.0)) + 44.0;
         // with the " *" of a changed number, or the row would move when it appears
         if width(&format!("{} *", name.trim_end_matches(" *")), 15.0) + group + 20.0 > self.w {
             label(name, self.x + 8.0, self.y + 15.0, 15.0, INK);
+            self.key(key, name, self.w - 6.0);
             self.y += 21.0;
         } else {
             label(name, self.x + 8.0, self.y + 15.0, 15.0, INK);
+            self.key(key, name, self.w - group - 12.0);
         }
         let x = (self.x + self.w - group - 6.0).max(self.x);
         let hover = self.hot(x, group, 20.0);
@@ -1228,7 +1310,7 @@ impl Sections {
             *target = Some(ui.y + self.scroll - ui.top);
         }
         let open = self.is_open(i, level);
-        if ui.section(title, open) {
+        if ui.section(title, if i == TEXTURES { "t" } else { "" }, open) {
             self.open[i] = Some(!open);
         }
         open
@@ -1295,6 +1377,12 @@ fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections, 
     let mut target = None;
     draw_rectangle(ui.x, ui.top, ui.w, ui.bottom - ui.top, PANEL_BG);
     ui.y = ui.top - sections.scroll;
+    // the changes and their buttons stay at the bottom, whatever is scrolled
+    let (end, changes) = (ui.bottom, tab.changes());
+    let footer = view.edit || tab.dirty();
+    if footer {
+        ui.bottom -= 54.0;
+    }
 
     if sections.header(ui, MODEL, "MODEL", level, &mut target) {
         ui.row(&tab.name(), 8.0, 16.0, INK);
@@ -1323,71 +1411,71 @@ fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections, 
 
     if sections.header(ui, VIEW, "VIEW", level, &mut target) {
         let shows = ["Textured", "Colour per polygon", "Colour per part", "Colour per material", "Wireframe", "Colour per joint"];
-        match ui.stepper("Show", shows[view.mode], "Colour per material", "What the polygons show (key m).") {
+        match ui.stepper("Show", "m", shows[view.mode], "Colour per material", "What the polygons show (key m).") {
             1 => ui.keys.push(KeyCode::M),
             -1 => view.mode = (view.mode + MODES.len() - 1) % MODES.len(),
             _ => {}
         }
-        for (text, on, key, hint) in [
-            ("Reverse paint order", view.reverse, KeyCode::R, "Paints back to front reversed. If the picture changes, order matters in this view."),
-            ("Depth buffer", view.depth, KeyCode::Key0, "The engine has no depth buffer inside a model. On = how it would look with perfect sorting."),
-            ("Show back faces", !view.cull, KeyCode::G, "Also paints polygons that face away (key g)."),
-            ("See-through glass", view.blend, KeyCode::Space, "Blends translucent materials (key space)."),
+        for (text, name, on, key, hint) in [
+            ("Reverse paint order", "r", view.reverse, KeyCode::R, "Paints back to front reversed. If the picture changes, order matters in this view."),
+            ("Depth buffer", "0", view.depth, KeyCode::Key0, "The engine has no depth buffer inside a model. On = how it would look with perfect sorting."),
+            ("Show back faces", "g", !view.cull, KeyCode::G, "Also paints polygons that face away (key g)."),
+            ("See-through glass", "space", view.blend, KeyCode::Space, "Blends translucent materials (key space)."),
         ] {
-            if ui.toggle(text, on, hint) {
+            if ui.toggle(text, name, on, hint) {
                 ui.keys.push(key);
             }
         }
-        let step = ui.stepper("Joints", ["Off", "Model's range", "Test range"][view.joints], "Model's range", "Off, the range stored in the model, or a fixed test range (key x).");
+        let step = ui.stepper("Joints", "x", ["Off", "Model's range", "Test range"][view.joints], "Model's range", "Off, the range stored in the model, or a fixed test range (key x).");
         if step == 1 {
             ui.keys.push(KeyCode::X);
         } else if step == -1 {
             view.joints = (view.joints + JOINTS.len() - 1) % JOINTS.len();
             (view.phase, view.hold) = (View::default().phase, None);
         }
-        if ui.toggle("Hold", view.joints > 0 && view.hold.is_some(), "Stops the joints where they are (key X).") && view.joints > 0 {
+        if ui.toggle("Hold", "X", view.joints > 0 && view.hold.is_some(), "Stops the joints where they are (key X).") && view.joints > 0 {
             view.hold = if view.hold.is_some() { None } else { Some((view.phase.sin() + 1.0) / 2.0) };
         }
         let overlays = ["None", "Parts and joints", "Vhots", "Normals", "Bounds"];
-        match ui.stepper("Overlay", overlays[view.info], "Parts and joints", "Extra lines and names drawn over the model (key y).") {
+        match ui.stepper("Overlay", "y", overlays[view.info], "Parts and joints", "Extra lines and names drawn over the model (key y).") {
             1 => ui.keys.push(KeyCode::Y),
             -1 => view.info = (view.info + INFO.len() - 1) % INFO.len(),
             _ => {}
         }
-        if ui.toggle("NewDark maps", view.maps, "Draws normal and specular maps from .mtl files. Not checked against the game.") {
+        if ui.toggle("NewDark maps", "n", view.maps, "Draws normal and specular maps from .mtl files. Not checked against the game.") {
             ui.keys.push(KeyCode::N);
         }
         if level == 2 {
-            if ui.toggle("Full bright", view.fullbright, "No shading: every polygon at full brightness (key 7).") {
+            if ui.toggle("Full bright", "7", view.fullbright, "No shading: every polygon at full brightness (key 7).") {
                 ui.keys.push(KeyCode::Key7);
             }
             let degrees = |a: f32| format!("{:.0}°", (a.to_degrees() * 10.0).round() / 10.0);
-            for (name, value, down, up, hint) in [
-                ("Light heading", degrees(view.light.0), KeyCode::Key4, KeyCode::Key3, "Where the light comes from, around the model (keys 3 4)."),
-                ("Light pitch", degrees(view.light.1), KeyCode::Key6, KeyCode::Key5, "How high the light stands (keys 5 6)."),
-                ("Light strength", format!("{:.1}", view.diffuse), KeyCode::Key2, KeyCode::Key1, "Harder or softer shading (keys 1 2)."),
-                ("Background", BACKGROUNDS.iter().find(|b| b.1 == view.back).map_or("custom", |b| b.0).to_string(), KeyCode::V, KeyCode::B, "The colour behind the model (keys b v)."),
+            for (name, key, value, down, up, hint) in [
+                ("Light heading", "3 4", degrees(view.light.0), KeyCode::Key4, KeyCode::Key3, "Where the light comes from, around the model (keys 3 4)."),
+                ("Light pitch", "5 6", degrees(view.light.1), KeyCode::Key6, KeyCode::Key5, "How high the light stands (keys 5 6)."),
+                ("Light strength", "1 2", format!("{:.1}", view.diffuse), KeyCode::Key2, KeyCode::Key1, "Harder or softer shading (keys 1 2)."),
+                ("Background", "b v", BACKGROUNDS.iter().find(|b| b.1 == view.back).map_or("custom", |b| b.0).to_string(), KeyCode::V, KeyCode::B, "The colour behind the model (keys b v)."),
             ] {
-                match ui.stepper(name, &value, "magenta", hint) {
+                match ui.stepper(name, key, &value, "magenta", hint) {
                     1 => ui.keys.push(up),
                     -1 => ui.keys.push(down),
                     _ => {}
                 }
             }
             if view.maps {
-                match ui.stepper("Channel", CHANNELS[view.channel], "specular", "Shows one input of the NewDark shading (key f2).") {
+                match ui.stepper("Channel", "f2", CHANNELS[view.channel], "specular", "Shows one input of the NewDark shading (key f2).") {
                     1 => ui.keys.push(KeyCode::F2),
                     -1 => view.channel = (view.channel + CHANNELS.len() - 1) % CHANNELS.len(),
                     _ => {}
                 }
-                if ui.toggle("Green points up", view.green_up, "Which way green points in a normal map (key f3).") {
+                if ui.toggle("Green points up", "f3", view.green_up, "Which way green points in a normal map (key f3).") {
                     ui.keys.push(KeyCode::F3);
                 }
             }
         }
         ui.y += 3.0;
         let (x, hit) = (ui.x + 8.0, ui.hot(ui.x, ui.w, 20.0));
-        if ui.shown(20.0) && ui.chip(x, ui.y, "Reset view", CHIP, Some("Turns, moves, zoom and paint settings back to the start (key c).")).0 && hit {
+        if ui.shown(20.0) && ui.chip(x, ui.y, "Reset view (c)", CHIP, Some("Turns, moves, zoom and paint settings back to the start (key c).")).0 && hit {
             ui.keys.push(KeyCode::C);
         }
         ui.y += 23.0;
@@ -1421,10 +1509,10 @@ fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections, 
         for i in 0..tab.slots.len() {
             let start = ui.y;
             texture_row(ui, tab, view, i, rename, &mut act);
-            ui.rows.push((i, Rect::new(ui.x, start.max(ui.top), ui.w, (ui.y.min(ui.bottom) - start.max(ui.top)).max(0.0))));
+            ui.place((i, None), start);
             ui.y += 6.0;
         }
-        ui.row("Drop a picture or .mtl onto a row. Right-click: search again", 8.0, 13.0, DIM);
+        ui.row("Drop a picture onto a texture or a map, a .mtl onto its texture. Right-click: search again", 8.0, 13.0, DIM);
     }
 
     // the header alone, at the edge, is not "seen": a row has to show
@@ -1432,6 +1520,29 @@ fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections, 
     let content = ui.y + sections.scroll - ui.top + 8.0;
     sections.scroll = target.unwrap_or(sections.scroll).clamp(0.0, (content - (ui.bottom - ui.top)).max(0.0));
     sections.reveal = None;
+
+    if footer {
+        let y = ui.bottom;
+        draw_rectangle(ui.x, y, ui.w, end - y, BAR_BG);
+        draw_line(ui.x, y, ui.x + ui.w, y, 2.0, if tab.dirty() { WARN } else { CHIP });
+        let (text, colour) = match changes.len() {
+            _ if !tab.dirty() => ("No changes yet".to_string(), DIM),
+            1 => ("1 change, not written yet".to_string(), WARN),
+            n => (format!("{n} changes, not written yet"), WARN),
+        };
+        label(&fit(&text, ui.w - 14.0, 15.0), ui.x + 8.0, y + 19.0, 15.0, colour);
+        if tab.dirty() {
+            let (save, w) = ui.chip(ui.x + 8.0, y + 28.0, "Save… (ctrl+s)", GREEN_FILL, Some("Lists the changes and asks before it writes."));
+            if save {
+                ui.keys.push(KeyCode::S);
+            }
+            if ui.chip(ui.x + 14.0 + w, y + 28.0, "Discard…", CHIP, Some("Lists the changes and asks before it drops them.")).0 {
+                act = Some(Act::Discard);
+            }
+        } else {
+            label("Save…  Discard…", ui.x + 15.0, y + 43.0, 15.0, DIM);
+        }
+    }
     act
 }
 
@@ -1493,7 +1604,7 @@ fn texture_row(ui: &mut Ui, tab: &Tab, view: &View, i: usize, rename: Option<&(u
     if view.edit {
         if let Some((_, typed)) = rename.filter(|r| r.0 == i) {
             let (x, w) = (ui.x + 50.0, ui.w - 56.0);
-            ui.in_field = ui.left && ui.hot(x, w, 22.0);
+            ui.in_field |= ui.left && ui.hot(x, w, 22.0);
             draw_rectangle(x, ui.y, w, 22.0, BLACK);
             draw_rectangle_lines(x, ui.y, w, 22.0, 2.0, ACCENT);
             label(&fit(&format!("{typed}_"), w - 8.0, 15.0), x + 4.0, ui.y + 16.0, 15.0, INK);
@@ -1541,7 +1652,7 @@ fn texture_row(ui: &mut Ui, tab: &Tab, view: &View, i: usize, rename: Option<&(u
     }
     let mtl = sh.map(|s| &s.mtl);
     if let Some(s) = sh {
-        for (k, (what, named)) in [("normal", &s.mtl.normal_map), ("specular", &s.mtl.specular_map)].into_iter().enumerate() {
+        for (k, (what, named)) in MAPS.into_iter().zip([&s.mtl.normal_map, &s.mtl.specular_map]).enumerate() {
             let (text, colour) = match (&s.maps[k], named) {
                 (Some((_, f)), _) => (format!("{what} map: {}{}", file_name(f), replaced(k + 1)), INK),
                 (None, Some(n)) => (format!("{what} map {n}: not found"), WARN),
@@ -1553,13 +1664,14 @@ fn texture_row(ui: &mut Ui, tab: &Tab, view: &View, i: usize, rename: Option<&(u
             }
             pick_line(ui, &text, 52.0, colour, "Click: another picture for this session. Right-click: the automatic one.", act, |auto| Act::Map(i, k, auto));
             ui.y = ui.y.max(top + 25.0);
+            ui.place((i, Some(k)), top);
         }
     }
     if view.edit && sh.is_none_or(|s| s.text.is_some()) && slot.file.is_some() {
         let (mut now, mut was) = (mtl.cloned().unwrap_or_default(), sh.map_or_else(Mtl::default, |s| s.saved.clone()));
         for (k, (name, ..)) in FIELDS.iter().enumerate() {
             let (v, old) = (*field(&mut now, k), *field(&mut was, k));
-            let step = ui.stepper(&format!("{name}{}", if v != old { " *" } else { "" }), &number(v), "-0.000", "Click < or >: 0.05, with Shift 0.01. Shown at once, written by Save.");
+            let step = ui.stepper(&format!("{name}{}", if v != old { " *" } else { "" }), "", &number(v), "-0.000", "Click < or >: 0.05, with Shift 0.01. Shown at once, written by Save.");
             if step != 0 {
                 *act = Some(Act::Step(i, k, step as f32 * if ui.shift { 0.01 } else { 0.05 }));
             }
@@ -1590,21 +1702,27 @@ fn texture_row(ui: &mut Ui, tab: &Tab, view: &View, i: usize, rename: Option<&(u
     }
 }
 
+const OPEN: &str = "Open a .bin model (ctrl+o).";
+
 /// Tabs on the left, buttons on the right. Returns the tab whose `x` was clicked.
-fn top_bar(ui: &mut Ui, tabs: &[Tab], active: &mut usize, edit: bool) -> Option<usize> {
+fn top_bar(ui: &mut Ui, tabs: &[Tab], active: &mut usize, view: &View) -> Option<usize> {
     let sw = screen_width();
     draw_rectangle(0.0, 0.0, sw, BAR, BAR_BG);
     let mut buttons = vec![
-        (if edit { "[x] Edit" } else { "[ ] Edit" }, "Edit mode: rename textures and change .mtl numbers (f6).", KeyCode::F6),
-        ("Open", "Open a .bin model (ctrl+o).", KeyCode::O),
-        ("Panel", "How much is shown: minimal, normal, detail (f4).", KeyCode::F4),
+        (if view.edit { "[x] Edit" } else { "[ ] Edit" }, "Edit mode: rename textures and change .mtl numbers (f6).", KeyCode::F6),
+        (if view.level == 2 { "[x] Adv" } else { "[ ] Adv" }, "Advanced: more numbers and settings in the panel (f7).", KeyCode::F7),
+        (if view.level > 0 { "[x] Panel" } else { "[ ] Panel" }, "Shows or hides the side panel (f4).", KeyCode::F4),
         ("F1 Keys", "All keys (f1).", KeyCode::F1),
     ];
-    if tabs.get(*active).is_some_and(Tab::dirty) {
+    if sw >= 700.0 {
+        buttons.insert(0, ("Open", OPEN, KeyCode::O)); // in a narrow window the + of the tabs is enough
+    }
+    // the panel has its own, at the bottom
+    if view.level == 0 && tabs.get(*active).is_some_and(Tab::dirty) {
         buttons.insert(0, ("Save…", "Unsaved changes: choose what to write (ctrl+s).", KeyCode::S));
     }
     let mut right = sw - buttons.iter().map(|b| width(b.0, 15.0) + 17.0).sum::<f32>() - 1.0;
-    let room = right - 8.0;
+    let room = right - 8.0 - 26.0; // the + after the last tab
     for &(name, hint, key) in &buttons {
         let (hit, w) = ui.chip(right, 2.0, name, CHIP, Some(hint));
         if hit {
@@ -1616,7 +1734,7 @@ fn top_bar(ui: &mut Ui, tabs: &[Tab], active: &mut usize, edit: bool) -> Option<
     let names: Vec<String> = tabs.iter().map(|t| format!("{}{}", t.name(), if t.dirty() { "*" } else { "" })).collect();
     let mut widths: Vec<f32> = names.iter().map(|n| (width(n, 15.0) + 34.0).min(200.0)).collect();
     let all = widths.iter().map(|w| w + 3.0).sum::<f32>() <= room;
-    let room = if all { room } else { room - 40.0 }; // for the +N chip
+    let room = if all { room } else { room - 76.0 }; // for the "N more" chip
     widths.iter_mut().for_each(|w| *w = w.min(room - 3.0).max(30.0));
     // the first tab shown: as far left as leaves the active one visible
     let mut first = 0;
@@ -1640,9 +1758,14 @@ fn top_bar(ui: &mut Ui, tabs: &[Tab], active: &mut usize, edit: bool) -> Option<
     }
     if shown < tabs.len() {
         let next = (first + shown) % tabs.len();
-        if ui.chip(x, 2.0, &format!("+{}", tabs.len() - shown), CHIP, Some("More models: click for the next hidden one (h or tab).")).0 {
+        let (hit, w) = ui.chip(x, 2.0, &format!("{} more", tabs.len() - shown), CHIP, Some("More models: click for the next hidden one (h or tab)."));
+        if hit {
             *active = next;
         }
+        x += w + 3.0;
+    }
+    if ui.chip(x, 2.0, "+", CHIP, Some(OPEN)).0 {
+        ui.keys.push(KeyCode::O);
     }
     close
 }
@@ -1834,68 +1957,16 @@ unsafe extern "system" {
     fn SetForegroundWindow(window: isize) -> i32;
     fn GetActiveWindow() -> isize;
     fn SetWindowPos(window: isize, after: isize, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32;
-    #[cfg_attr(target_pointer_width = "32", link_name = "SetWindowLongW")]
-    fn SetWindowLongPtrW(window: isize, index: i32, value: isize) -> isize;
-    fn CallWindowProcW(proc: isize, window: isize, message: u32, wparam: usize, lparam: isize) -> isize;
 }
-#[cfg(windows)]
-#[link(name = "shell32")]
-unsafe extern "system" {
-    fn DragQueryFileW(drop: usize, file: u32, name: *mut u16, room: u32) -> u32;
-    fn DragQueryPoint(drop: usize, point: *mut [i32; 2]) -> i32;
-    fn DragFinish(drop: usize);
-}
+/// A place in the texture list: the material, and which of its maps (None: its picture or .mtl).
+type Place = (usize, Option<usize>);
+const MAPS: [&str; 2] = ["normal", "specular"];
 
-/// Files dropped on the window, each with the point it was dropped at.
-#[cfg(windows)]
-static DROPPED: std::sync::Mutex<Vec<(PathBuf, [i32; 2])>> = std::sync::Mutex::new(Vec::new());
-#[cfg(windows)]
-static WINDOW_PROC: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
-
-/// miniquad 0.4.11 takes WM_DROPFILES but never reports the files, and panics on a folder: take it first.
-#[cfg(windows)]
-unsafe extern "system" fn drop_proc(window: isize, message: u32, wparam: usize, lparam: isize) -> isize {
-    use std::os::windows::ffi::OsStringExt;
-    if message != 0x233 {
-        return unsafe { CallWindowProcW(WINDOW_PROC.load(std::sync::atomic::Ordering::Relaxed), window, message, wparam, lparam) };
-    }
-    let mut point = [0i32; 2];
-    unsafe { DragQueryPoint(wparam, &mut point) };
-    for i in 0..unsafe { DragQueryFileW(wparam, u32::MAX, std::ptr::null_mut(), 0) } {
-        let mut name = vec![0u16; unsafe { DragQueryFileW(wparam, i, std::ptr::null_mut(), 0) } as usize + 1];
-        let n = unsafe { DragQueryFileW(wparam, i, name.as_mut_ptr(), name.len() as u32) } as usize;
-        if let Ok(mut dropped) = DROPPED.lock() {
-            dropped.push((std::ffi::OsString::from_wide(&name[..n]).into(), point));
-        }
-    }
-    unsafe { DragFinish(wparam) };
-    0
-}
-
-#[cfg(windows)]
-fn take_drops(window: isize) {
-    use std::sync::atomic::Ordering::Relaxed;
-    if window != 0 && WINDOW_PROC.load(Relaxed) == 0 {
-        // -4: the window procedure; drop_proc only runs from this thread's message loop, after the store
-        WINDOW_PROC.store(unsafe { SetWindowLongPtrW(window, -4, drop_proc as *const () as isize) }, Relaxed);
-    }
-}
-
-/// The files dropped since the last call, and where (None: not known).
-fn dropped_files() -> Vec<(PathBuf, Option<Vec2>)> {
-    #[cfg(windows)]
-    {
-        let taken = DROPPED.lock().map(|mut d| std::mem::take(&mut *d)).unwrap_or_default();
-        taken.into_iter().map(|(f, p)| (f, Some(vec2(p[0] as f32, p[1] as f32) / miniquad::window::dpi_scale()))).collect()
-    }
-    #[cfg(not(windows))]
-    get_dropped_files().into_iter().filter_map(|f| Some((f.path?, None))).collect()
-}
-
-/// The texture row a dropped picture or .mtl is meant for.
-fn drop_target(tab: &Tab, rows: &[(usize, Rect)], at: Option<Vec2>, file: &Path, mtl: bool) -> Option<usize> {
+/// Where a dropped picture or .mtl goes.
+fn drop_target(tab: &Tab, rows: &[(Place, Rect)], at: Option<Vec2>, file: &Path, mtl: bool) -> Option<Place> {
     let usable = |i: &usize| tab.model.materials[*i].kind == 0;
-    let under = at.and_then(|p| rows.iter().find(|r| r.1.contains(p))).map(|r| r.0).filter(usable);
+    // the maps' lines come before the row they are in
+    let under = at.and_then(|p| rows.iter().find(|r| r.1.contains(p))).map(|r| r.0).filter(|p| usable(&p.0));
     let named = || (0..tab.slots.len()).filter(usable).find(|&i| stem(&tab.model.materials[i].name) == stem(&file_name(file)));
     let only = || {
         let mut lacking = (0..tab.slots.len()).filter(usable).filter(|&i| {
@@ -1903,7 +1974,11 @@ fn drop_target(tab: &Tab, rows: &[(usize, Rect)], at: Option<Vec2>, file: &Path,
         });
         lacking.next().filter(|_| lacking.next().is_none())
     };
-    under.or_else(named).or_else(only)
+    under.map(|(i, map)| (i, map.filter(|_| !mtl))).or_else(|| named().or_else(only).map(|i| (i, None)))
+}
+
+fn extension(f: &Path) -> String {
+    f.extension().unwrap_or_default().to_string_lossy().to_lowercase()
 }
 
 fn window_conf() -> Conf {
@@ -1990,7 +2065,7 @@ async fn main() {
             unsafe { SetWindowPos(GetActiveWindow(), 1, 0, 0, 0, 0, 0x13) };
             unsafe { SetForegroundWindow(before) };
         }
-        take_drops(window);
+        drag::listen(window);
     }
     let (mut job, mut view) = match parse_args() {
         Ok(x) => x,
@@ -2044,13 +2119,14 @@ async fn main() {
         sections.show(TEXTURES, &mut view);
     }
     let mut queued: Vec<KeyCode> = Vec::new(); // what last frame's buttons asked for
-    let mut rows: Vec<(usize, Rect)> = Vec::new(); // last frame's texture rows
+    let mut rows: Vec<(Place, Rect)> = Vec::new(); // last frame's texture rows
     let mut modal: Option<Modal> = None;
     let mut rename: Option<(usize, String)> = None;
     if !batch {
         prevent_quit(); // the title bar's close button asks too
     }
-    let mut dragging = false;
+    let (mut dragging, mut upside_down) = (false, false);
+    let mut level_before = 1; // the panel's level when it was hidden
     let mut hovered: Option<Pick> = None; // last frame's PARTS row under the mouse
     if job.pick.is_some() {
         tabs.iter_mut().for_each(|t| t.pick = job.pick);
@@ -2093,7 +2169,7 @@ async fn main() {
             #[cfg(windows)]
             if window == 0 {
                 window = unsafe { GetActiveWindow() };
-                take_drops(window);
+                drag::listen(window);
             }
             if let Some((i, name)) = &mut rename {
                 name.extend(typed.iter().filter(|c| !c.is_control()));
@@ -2129,12 +2205,12 @@ async fn main() {
             }
 
             let mut open: Vec<PathBuf> = Vec::new();
-            for (f, at) in dropped_files() {
+            for (f, at) in drag::dropped() {
                 if f.is_dir() {
                     messages.push((format!("{} is a folder: drop .bin files", file_name(&f)), Some(get_time() + 5.0)));
                     continue;
                 }
-                let ext = f.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+                let ext = extension(&f);
                 let mtl = ext == "mtl";
                 rename = None;
                 if !mtl && !EXTENSIONS.contains(&ext.as_str()) {
@@ -2143,12 +2219,12 @@ async fn main() {
                 }
                 let Some(tab) = tabs.get_mut(active).filter(|_| modal.is_none()) else { continue };
                 match drop_target(tab, &rows, at, &f, mtl) {
-                    Some(i) if !mtl => tab.set_texture(i, Some(f), true),
-                    Some(i) if tab.shading.get(i).and_then(Option::as_ref).is_some_and(|s| s.dirty) => {
+                    Some((i, None)) if !mtl => tab.set_texture(i, Some(f), true),
+                    Some((i, _)) if tab.shading.get(i).and_then(Option::as_ref).is_some_and(|s| s.dirty) => {
                         messages.push(("This material has unsaved changes: save them or right-click it first".into(), Some(get_time() + 5.0)));
                     }
-                    Some(i) => {
-                        tab.over[i][0] = Some(f);
+                    Some((i, map)) => {
+                        tab.over[i][map.map_or(0, |k| k + 1)] = Some(f);
                         tab.load_slot(i);
                         tab.expanded[i] = true;
                         if !view.maps && !queued.contains(&KeyCode::N) {
@@ -2158,6 +2234,17 @@ async fn main() {
                     None => {
                         let what = if mtl { ".mtl" } else { "picture" };
                         messages.push((format!("Drop the {what} onto a texture row"), Some(get_time() + 5.0)));
+                    }
+                }
+            }
+            if let Some((files, at)) = drag::hovering().filter(|_| modal.is_none()) {
+                let picture = files.first().map(|f| extension(f)).is_some_and(|e| e == "mtl" || EXTENSIONS.contains(&e.as_str()));
+                if picture && tabs.get(active).is_some_and(|t| !t.slots.is_empty()) {
+                    // no wheel while something is dragged: the list comes into view, and scrolls at the panel's ends
+                    if rows.iter().all(|r| r.1.h <= 0.0) {
+                        sections.show(TEXTURES, &mut view);
+                    } else if docked && at.x >= area.0 {
+                        sections.scroll += 400.0 * dt * ((at.y > sh - HINT - 40.0) as i32 - (at.y < BAR + 40.0) as i32) as f32;
                     }
                 }
             }
@@ -2207,19 +2294,19 @@ async fn main() {
             let in_view = !busy && my > BAR && mx < area.0;
             if is_mouse_button_pressed(MouseButton::Left) {
                 dragging = in_view;
+                upside_down = view.turned().z_axis.z < 0.0; // kept while dragging, or it would shake at the pole
             }
             if dragging && is_mouse_button_down(MouseButton::Left) && !is_mouse_button_pressed(MouseButton::Left) {
                 let d = mouse_delta_position();
-                view.heading -= d.x * 2.0;
-                view.pitch -= d.y * 2.0;
+                view.drag(if upside_down { d.x } else { -d.x } * 2.0, d.y * 2.0);
             } else {
                 mouse_delta_position(); // keep the delta fresh
             }
-            let wheel = mouse_wheel().1;
+            let wheel = drag::wheel();
             if wheel != 0.0 && in_view {
-                view.zoom *= if wheel > 0.0 { 1.1 } else { 1.0 / 1.1 };
+                view.zoom *= 1.1f32.powf(wheel);
             } else if wheel != 0.0 && docked && modal.is_none() && mx >= area.0 {
-                sections.scroll -= 48.0 * wheel.signum(); // clamped when the panel is drawn
+                sections.scroll -= 48.0 * wheel; // clamped when the panel is drawn
             }
             if pressed(KeyCode::Equal) || pressed(KeyCode::KpAdd) || (pressed(KeyCode::Z) && !shift) {
                 view.zoom *= 1.414;
@@ -2311,7 +2398,11 @@ async fn main() {
                 }
             }
             if pressed(KeyCode::F4) {
-                view.level = (view.level + 1) % LEVELS.len();
+                // on and off, coming back as it was
+                (view.level, level_before) = if view.level > 0 { (0, view.level) } else { (level_before, level_before) };
+            }
+            if pressed(KeyCode::F7) {
+                view.level = if view.level == 2 { 1 } else { 2 };
             }
             if pressed(KeyCode::F1) {
                 view.help = !view.help;
@@ -2490,7 +2581,16 @@ async fn main() {
 
         let mut act = None;
         if let Some(tab) = tabs.get(active).filter(|_| docked) {
+            let (scroll, bottom) = (sections.scroll, ui.bottom);
             act = side_panel(&mut ui, tab, &mut view, &mut sections, rename.as_ref());
+            if sections.scroll != scroll {
+                // scrolled past an end, or to a section: again at the right place, or the panel jumps for one frame
+                let clicks = (ui.left, ui.right);
+                (ui.left, ui.right, ui.bottom, ui.hint, ui.hovered) = (false, false, bottom, None, None);
+                ui.rows.clear();
+                side_panel(&mut ui, tab, &mut view, &mut sections, rename.as_ref());
+                (ui.left, ui.right) = clicks;
+            }
         }
         rows = std::mem::take(&mut ui.rows);
         hovered = ui.hovered;
@@ -2536,6 +2636,7 @@ async fn main() {
                         tab.load_slot(i);
                     }
                 }
+                Act::Discard => modal = Some(Modal::Reload),
                 Act::Expand(i) => tab.expanded[i] = !tab.expanded[i],
                 Act::Rename(i) => rename = Some((i, tab.model.materials[i].name.clone())),
                 Act::Step(i, k, delta) => {
@@ -2560,14 +2661,14 @@ async fn main() {
 
         if chrome {
             let shown = active;
-            if let Some(i) = top_bar(&mut ui, &tabs, &mut active, view.edit) {
+            if let Some(i) = top_bar(&mut ui, &tabs, &mut active, &view) {
                 close_tab(&mut tabs, &mut active, &mut modal, i);
             }
             if active != shown {
                 rename = None;
             }
             if view.level > 0 {
-                let mut hint = ui.hint.as_deref().unwrap_or("Drag to turn, wheel to zoom, F5 reloads. Polygons paint in file order, like the game's engine.");
+                let mut hint = ui.hint.as_deref().unwrap_or("Drag to turn, wheel to zoom, F5 reloads. Polygons paint in file order, without a depth buffer.");
                 if ui.hint.is_none() && width(hint, 14.0) > sw - 16.0 {
                     hint = "Drag to turn, wheel to zoom, F5 reloads.";
                 }
@@ -2579,6 +2680,33 @@ async fn main() {
                     label(line, 8.0, top + 15.0 + 17.0 * n as f32, 14.0, INK);
                 }
             }
+        }
+        // what a drop would do here
+        if let Some((files, at)) = drag::hovering().filter(|_| chrome && modal.is_none()) {
+            let ext = files.first().map(|f| extension(f)).unwrap_or_default();
+            let mtl = ext == "mtl";
+            let model_area = Rect::new(0.0, BAR, area.0, floor - BAR);
+            let (place, text) = if !mtl && !EXTENSIONS.contains(&ext.as_str()) {
+                (Some(model_area), "Opens in a new tab".to_string())
+            } else if let Some(tab) = tabs.get(active) {
+                match drop_target(tab, &rows, Some(at), &files[0], mtl) {
+                    Some(to) => {
+                        let name = &tab.model.materials[to.0].name;
+                        let what = to.1.map_or(if mtl { "Material file" } else { "Picture" }.to_string(), |k| format!("The {} map", MAPS[k]));
+                        (rows.iter().find(|r| r.0 == to).map(|r| r.1).filter(|r| r.h > 0.0), format!("{what} of {name}"))
+                    }
+                    None => (None, "Drop it onto a texture row".into()),
+                }
+            } else {
+                (None, "Open a model first".into())
+            };
+            if let Some(r) = place {
+                draw_rectangle(r.x, r.y, r.w, r.h, Color::new(ACCENT.r, ACCENT.g, ACCENT.b, 0.12));
+                draw_rectangle_lines(r.x, r.y, r.w, r.h, 6.0, ACCENT); // half of the line is inside
+            }
+            let w = width(&text, 15.0) + 14.0;
+            let (x, y) = ((at.x + 18.0).min(sw - w).max(0.0), (at.y + 22.0).min(sh - 22.0));
+            ui.chip(x, y, &text, GREEN_FILL, None);
         }
         if let Some(question) = &modal {
             (ui.mouse, ui.left) = real;
@@ -2607,7 +2735,7 @@ async fn main() {
                         None => {}
                     }
                 }
-                Modal::Reload => match ask(&mut ui, &[format!("Discard changes to {} and read it again?", names(false, active))], &["Discard".into(), "Cancel".into()]) {
+                Modal::Reload => match ask(&mut ui, &[vec![format!("Discard these changes? {} is read again from disk.", names(false, active))], indented(tabs[active].changes())].concat(), &["Discard".into(), "Cancel".into()]) {
                     Some(0) => {
                         messages.push(reload(&mut tabs[active], &job));
                         modal = None;
@@ -2625,23 +2753,18 @@ async fn main() {
                     let plan = tab.save_plan(&tab.path.clone());
                     let mut lines = vec!["These files will be written:".to_string()];
                     let mut buttons = Vec::new();
-                    let old = Model::read(&tab.disk).map_or_else(|_| Vec::new(), |m| m.materials);
                     for w in &plan {
                         let keeps = format!("keeps {}", file_name(&free_name(&w.path, ".bak")));
                         if w.slot.is_none() {
                             lines.push(format!("the model: as a new file, or over {} ({keeps})", file_name(&w.path)));
                             buttons.push("Save model as…".to_string());
                             buttons.push(format!("Overwrite {} ({keeps})", file_name(&w.path)));
-                            for (i, (old, new)) in old.iter().zip(&tab.model.materials).enumerate() {
-                                if tab.renamed(i) {
-                                    lines.push(format!("    {} -> {}", old.name, new.name));
-                                }
-                            }
-                        } else if w.path.exists() {
-                            lines.push(format!("Write {} ({keeps})", w.path.display()));
-                        } else {
-                            lines.push(format!("Create {}", w.path.display()));
+                            lines.extend(indented(tab.renames()));
+                            continue;
                         }
+                        lines.push(if w.path.exists() { format!("Write {} ({keeps})", w.path.display()) } else { format!("Create {}", w.path.display()) });
+                        let numbers = w.slot.and_then(|i| tab.shading[i].as_ref()).map_or_else(Vec::new, Shading::changes);
+                        lines.extend(indented(numbers));
                     }
                     let model = !buttons.is_empty();
                     if !model {
@@ -2735,6 +2858,25 @@ mod tests {
     }
 
     #[test]
+    fn dragging_moves_the_near_side_with_the_mouse() {
+        for (heading, pitch, bank) in [(1.2, 0.0, 0.0), (3.1, 0.0, 0.0), (-1.5, 0.4, 2.0), (0.3, PI / 2.0, 0.0), (2.0, -PI / 2.0, 0.7)] {
+            let start = View { heading, pitch, bank, ..View::default() };
+            // the angles found give the turn asked for
+            for (side, tip) in [(0.0, 0.0), (0.2, 0.0), (0.0, -0.3), (0.5, PI / 2.0)] {
+                let want = Mat3::from_rotation_y(tip) * start.turned() * Mat3::from_rotation_z(side);
+                let mut view = View { ..start };
+                view.drag(side, tip);
+                assert!(view.turned().abs_diff_eq(want, 0.01), "{heading} {pitch} {bank}: {side} {tip}");
+            }
+            // the point nearest to the viewer (at -x) goes down when dragged down, from every side
+            let near = start.turned().transpose() * -Vec3::X;
+            let mut view = View { ..start };
+            view.drag(0.0, -0.1);
+            assert!((view.turned() * near).z < -0.09, "{heading} {pitch} {bank}");
+        }
+    }
+
+    #[test]
     fn stacked_labels_do_not_cover_each_other() {
         let mut boxes = [Rect::new(0.0, 80.0, 50.0, 19.0); 4];
         boxes[3].x = 200.0; // far to the side: stays
@@ -2784,6 +2926,12 @@ mod tests {
         std::fs::remove_file(dir.join("txt16/rune.mtl")).unwrap();
         tab.step(rune, 0, 0.5).unwrap(); // a new one
         assert!(tab.renamed(iron) && !tab.renamed(oak));
+        assert_eq!(tab.changes(), ["iron.png -> steel.png", &format!("oak.mtl: {} 1 -> 0.75", FIELDS[4].0), &format!("rune.mtl: {} 0 -> 0.5", FIELDS[0].0)]);
+        // a picture dropped on a map's line is for the map, elsewhere in the row for the texture; a .mtl always for the row
+        let rows = [((oak, Some(1)), Rect::new(0.0, 20.0, 9.0, 9.0)), ((oak, None), Rect::new(0.0, 0.0, 9.0, 40.0))];
+        let to = |y: f32, file: &str| drop_target(&tab, &rows, Some(vec2(1.0, y)), Path::new(file), file.ends_with("mtl"));
+        assert_eq!((to(25.0, "a.png"), to(5.0, "a.png"), to(25.0, "a.mtl")), (Some((oak, Some(1))), Some((oak, None)), Some((oak, None))));
+        assert_eq!(to(90.0, "rune.png"), Some((rune, None)));
         let plan = tab.save_plan(&bin);
         assert_eq!(plan.iter().map(|w| w.slot.is_none()).collect::<Vec<_>>(), [true, false, false]);
         assert_eq!(std::fs::read(&bin).unwrap(), data, "a plan writes nothing");
