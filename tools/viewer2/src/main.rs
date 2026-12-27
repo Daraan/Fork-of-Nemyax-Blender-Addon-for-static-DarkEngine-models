@@ -44,7 +44,7 @@ Windows:
 
 const KEYS: &str = "\
 arrows, i k j l   turn (or drag the mouse)     u o   bank
-w s  a d  q e     move away, sideways, up      z Z + -  zoom (or the wheel)
+w s  a d  q e     move closer, sideways, up     z Z + -  zoom (or the wheel)
 c                 reset the view               f1    this list
 m                 textured / solid by polygon / by part / by material / wireframe
 ` or r            reverse the painting order   0     depth buffer on / off
@@ -471,8 +471,10 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, area: (f32, f32)) -> 
 
 fn text(s: &str, x: f32, y: f32, colour: Color) {
     // a dark copy behind keeps it readable on any background
-    draw_text(s, x + 1.0, y + 1.0, 18.0, Color::new(0.0, 0.0, 0.0, 0.6));
-    draw_text(s, x, y, 18.0, colour);
+    // a long line shrinks to stay inside a small window
+    let size = (18.0 * (screen_width() - x - 4.0) / measure_text(s, None, 18, 1.0).width.max(1.0)).clamp(11.0, 18.0);
+    draw_text(s, x + 1.0, y + 1.0, size, Color::new(0.0, 0.0, 0.0, 0.6));
+    draw_text(s, x, y, size, colour);
 }
 
 fn parse_args() -> Result<(Job, View), String> {
@@ -706,7 +708,7 @@ async fn main() {
             view.pitch += turn * ((down(KeyCode::I) || down(KeyCode::Up)) as i32 - (down(KeyCode::K) || down(KeyCode::Down)) as i32) as f32;
             view.bank += turn * (down(KeyCode::O) as i32 - down(KeyCode::U) as i32) as f32;
             view.offset += 4.0 * dt * vec3(
-                (down(KeyCode::W) as i32 - down(KeyCode::S) as i32) as f32,
+                (down(KeyCode::S) as i32 - down(KeyCode::W) as i32) as f32, // w brings it closer, as in View.exe
                 (down(KeyCode::A) as i32 - down(KeyCode::D) as i32) as f32,
                 (down(KeyCode::Q) as i32 - down(KeyCode::E) as i32) as f32,
             );
@@ -826,6 +828,7 @@ async fn main() {
         }
 
         let mut y = BAR + 20.0;
+        let dark = view.back.r + view.back.g + view.back.b < 1.5;
         if let Some(tab) = tabs.get_mut(active).filter(|_| chrome) {
             // warnings: the size limit first and loud
             for w in tab.warnings().iter().take(8) {
@@ -833,7 +836,7 @@ async fn main() {
                 if loud {
                     draw_rectangle(0.0, y - 16.0, sw, 24.0, Color::from_rgba(190, 20, 20, 255));
                 }
-                text(w, 8.0, y, if loud { WHITE } else { Color::from_rgba(150, 30, 0, 255) });
+                text(w, 8.0, y, if loud { WHITE } else if dark { ORANGE } else { Color::from_rgba(150, 30, 0, 255) });
                 y += 22.0;
             }
             if view.info == 1 {
@@ -854,7 +857,7 @@ async fn main() {
                 JOINTS[view.joints], if view.hold.is_some() { " (held)" } else { "" },
                 if view.info > 0 { format!(" | overlay: {}", INFO[view.info]) } else { String::new() },
             );
-            text(&state, 8.0, sh - 10.0, Color::from_rgba(20, 30, 120, 255));
+            text(&state, 8.0, sh - 10.0, if dark { SKYBLUE } else { Color::from_rgba(20, 30, 120, 255) });
 
             if view.panel {
                 let px = sw - PANEL;
@@ -902,8 +905,12 @@ async fn main() {
 
         if pressed(KeyCode::P) && !batch {
             if let Some(tab) = tabs.get(active) {
-                shots += 1;
-                let out = tab.path.with_file_name(format!("{}_view{shots:03}.png", stem(&tab.name())));
+                let name = |n: usize| tab.path.with_file_name(format!("{}_view{n:03}.png", stem(&tab.name())));
+                // never over a picture of an earlier run
+                while name(shots + 1).exists() {
+                    shots += 1;
+                }
+                let out = name(shots + 1);
                 messages.push(match grab().save(&out) {
                     Ok(()) => format!("saved {}", out.display()),
                     Err(e) => format!("{}: {e}", out.display()),

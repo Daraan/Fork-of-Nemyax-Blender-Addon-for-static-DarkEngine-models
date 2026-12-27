@@ -45,7 +45,7 @@ Drag with the mouse to turn, and use the wheel to zoom. `F1` shows the keys in t
 |---|---|---|
 | arrows, `i` `k` `j` `l` | turn | same |
 | `u` `o` | bank | not on that page |
-| `w` `s`, `a` `d`, `q` `e` | move away and back, sideways, up and down | same |
+| `w` `s`, `a` `d`, `q` `e` | move closer and away, sideways, up and down | same |
 | `+` `-` (also `z` `Z`) | zoom | same (`z` `Z` not on that page) |
 | `c` | reset the view | not on that page |
 | `m` | textured / solid by polygon / by part / by material / wireframe | "by part", "by material" new |
