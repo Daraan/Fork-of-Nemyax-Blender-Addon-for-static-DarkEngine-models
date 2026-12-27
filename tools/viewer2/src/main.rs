@@ -33,6 +33,7 @@ Textures:
   --no-dialog                              never ask for a missing texture
 NewDark 1.29 material files (optional, not checked against the game):
   --hwtl                                   read NAME.mtl beside each texture and draw its shader maps
+                                           (in the window: key n, at any time)
   --channel final|normal|specular|gloss|glow|height   show one input of that shading
   --mtl-green up|down                      which way green points in a normal map (up)
 Output (the program ends afterwards):
@@ -58,7 +59,7 @@ x                 joints: off / range in the file / fixed range     X  hold them
 y                 overlay: parts and joints / vhots / normals / bounds
 1 2               light harder / softer        3 4  5 6  light heading, pitch
 7                 light on / full bright       b v   background
-n  f2  f3         with --hwtl: maps on / off, next channel, green up / down in normal maps
+n  f2  f3         NewDark material files (.mtl): maps on / off, next channel, green up / down
 t                 texture list: click a row to choose a file, right click for the automatic one
 h or tab          next model                   ctrl+o  open     ctrl+w  close
 p                 screenshot beside the model  esc   quit
@@ -877,7 +878,7 @@ async fn main() {
             unsafe { SetForegroundWindow(before) };
         }
     }
-    let (job, mut view) = match parse_args() {
+    let (mut job, mut view) = match parse_args() {
         Ok(x) => x,
         Err(e) if e.is_empty() => {
             println!("{USAGE}\nKeys:\n{KEYS}");
@@ -893,7 +894,8 @@ async fn main() {
         if (x / 4 + y / 4) % 2 == 0 { image::Rgba([230, 40, 200, 255]) } else { image::Rgba([40, 40, 40, 255]) }
     }));
     checker.set_filter(FilterMode::Nearest);
-    let hwtl = if job.hwtl { load_hwtl() } else { None };
+    let mut hwtl = if job.hwtl { load_hwtl() } else { None };
+    let mut tried_hwtl = job.hwtl;
     if job.hwtl && hwtl.is_none() {
         view.maps = false;
     }
@@ -1028,8 +1030,21 @@ async fn main() {
                 let at = list.iter().position(|&c| c == view.back).unwrap_or(0);
                 view.back = list[(at + if pressed(KeyCode::B) { 1 } else { list.len() - 1 }) % list.len()];
             }
-            if pressed(KeyCode::N) && hwtl.is_some() {
-                view.maps = !view.maps;
+            if pressed(KeyCode::N) {
+                if hwtl.is_none() && !tried_hwtl {
+                    // first use in a running window: build the program, read the material files
+                    tried_hwtl = true;
+                    hwtl = load_hwtl();
+                    match &hwtl {
+                        Some(_) => {
+                            job.hwtl = true; // models opened from now on read theirs too
+                            tabs.iter_mut().for_each(Tab::load_shading);
+                            tabs.iter().for_each(Tab::report);
+                        }
+                        None => messages.push("NewDark maps: the graphics driver rejects the shading program".into()),
+                    }
+                }
+                view.maps = hwtl.is_some() && !view.maps;
             }
             if pressed(KeyCode::F2) {
                 view.channel = (view.channel + 1) % CHANNELS.len();
