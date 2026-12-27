@@ -12,6 +12,10 @@ image_dds = { version = "0.7", default-features = false, features = ["ddsfile", 
 pcx = "0.2"
 rfd = "0.15"
 
+[dev-dependencies]
+# the test that keeps our node walk in step with the checker's
+order_check = { path = "../order_check" }
+
 [profile.release]
 opt-level = 2
 strip = true

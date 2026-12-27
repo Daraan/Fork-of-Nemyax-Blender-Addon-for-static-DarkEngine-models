@@ -517,6 +517,66 @@ mod tests {
         }
     }
 
+    /// The checker (tools/order_check) has its own node walk. Both must paint in the same order.
+    /// Files with dummy splits are left out: the checker gives those no order, we follow View.exe.
+    #[test]
+    fn same_order_as_order_check() {
+        let mut compared = 0;
+        for path in bins() {
+            let m = Model::read(&std::fs::read(&path).unwrap()).unwrap();
+            let dummy = |n: &Node| n.kind == SPLIT && n.a.is_some_and(|a| m.nodes[a].kind == SUBOBJ);
+            if m.nodes.iter().any(dummy) || !m.unreferenced.is_empty() {
+                continue;
+            }
+            let vertices: Vec<[f32; 3]> = m.verts.iter().map(|v| v.to_array()).collect();
+            let (mut loop_start, mut loop_vertex) = (vec![0u32], Vec::new());
+            for p in &m.polys {
+                loop_vertex.extend(p.verts.iter().map(|&v| v as u32));
+                loop_start.push(loop_vertex.len() as u32);
+            }
+            let poly_plane: Vec<[f32; 4]> = m.polys.iter().map(|p| [p.normal.x, p.normal.y, p.normal.z, p.d]).collect();
+            let (mut list_start, mut list) = (vec![0u32], Vec::new());
+            for n in &m.nodes {
+                list.extend(n.polys.iter().map(|&p| p as u32));
+                list_start.push(list.len() as u32);
+            }
+            let child = |c: Option<usize>| c.map_or(-1, |c| c as i32);
+            let matrix: Vec<[f32; 12]> = m.subs.iter().map(|s| {
+                let r = |i| s.xform.row(i).to_array();
+                [r(0), r(1), r(2)].concat().try_into().unwrap()
+            }).collect();
+            let theirs = order_check::Model {
+                vertices: &vertices,
+                poly_loop_start: &loop_start,
+                loop_vertex: &loop_vertex,
+                poly_plane: &poly_plane,
+                poly_translucent: &vec![true; m.polys.len()],
+                node_type: &m.nodes.iter().map(|n| n.kind).collect::<Vec<_>>(),
+                node_a: &m.nodes.iter().map(|n| if n.kind == SUBOBJ { n.sub as i32 } else { child(n.a) }).collect::<Vec<_>>(),
+                node_b: &m.nodes.iter().map(|n| child(n.b)).collect::<Vec<_>>(),
+                node_plane: &m.nodes.iter().map(|n| n.plane).collect::<Vec<_>>(),
+                node_list_start: &list_start,
+                node_list: &list,
+                node_before: &m.nodes.iter().map(|n| n.before as u32).collect::<Vec<_>>(),
+                subobj_node: &m.subs.iter().map(|s| s.node.unwrap() as u32).collect::<Vec<_>>(),
+                subobj_parent: &m.subs.iter().map(|s| child(s.parent)).collect::<Vec<_>>(),
+                subobj_matrix: &matrix,
+            };
+            let rest = m.pose(|_| 0.0);
+            for k in 0..24 {
+                // spread over the sphere, some eyes close to the model
+                let (z, phi) = (1.0 - (2 * k + 1) as f32 / 24.0, k as f32 * 2.399_963);
+                let eye = vec3((1.0 - z * z).sqrt() * phi.cos(), (1.0 - z * z).sqrt() * phi.sin(), z) * m.radius * if k % 2 == 0 { 2.5 } else { 0.6 };
+                let eyes: Vec<Vec3> = rest.iter().map(|x| x.inverse().transform_point3(eye)).collect();
+                let ours: Vec<u32> = m.draw_order(&eyes, false).iter().map(|d| d.0 as u32).collect();
+                let want = order_check::draw_order(&theirs, &order_check::Traversal::h0(), eye.to_array().map(f64::from));
+                assert_eq!(ours, want, "{path:?} eye {eye}");
+            }
+            compared += 1;
+        }
+        assert!(compared > 30, "{compared}");
+    }
+
     #[test]
     fn doors_open_a_quarter_turn() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide/examples/doors/doors.bin");

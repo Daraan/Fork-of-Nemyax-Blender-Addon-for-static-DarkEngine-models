@@ -129,3 +129,11 @@ When the two viewers disagree, View.exe is the reference. When View.exe and Drom
 - Palette index 0 of `pcx` and `gif` textures is not made transparent as a colour key.
 - `vcall` nodes (models attached by the game) are skipped.
 - Phase 2, the NewDark hardware-renderer material maps, is not built.
+
+## Kept in step with the checker
+
+`tools/order_check` has its own node walk. The test `same_order_as_order_check` (`cargo test --release` in
+`tools/viewer2`) compares both on every fixture, from 24 eye points. Files with dummy splits are left out:
+those splits only branch to child parts and store normal number 0 with d = 0. The checker gives them no order.
+Viewer2 follows View.exe: it orders the children by that plane, seen from the part that owns the normal.
+What NewDark does is open (DromEd probe `fork_a` / `fork_b`).
