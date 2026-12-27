@@ -31,6 +31,9 @@ cargo test --release
 | `renaming_a_material_changes_only_its_name` | edit mode touches the 16 name bytes and nothing else |
 | `doors_open_a_quarter_turn` | joint posing |
 | `broken_files_do_not_panic` | damaged `.bin` files |
+| `a_cut_off_file_says_so` | a shortened `.bin` loads with a warning |
+| `highlight_takes_one_part_or_all_of_a_joint` | `--highlight`, parts that share a joint id |
+| `stacked_labels_do_not_cover_each_other` | the overlay names |
 | `mtl::tests` (6) | `.mtl` reading (`.ifdef`, `include`, byte order mark), writing back only what changed, hostile text, the gloss exponent |
 | `saving_keeps_backups_and_changes_only_what_was_edited` | the save plan: backups, save as, a file changed by someone else, no temporary files left |
 
@@ -69,6 +72,10 @@ viewer2 --heading 25 --pitch -20 --reverse --shot reversed.png PATH/MODEL.bin
 viewer2 --hwtl --channel normal --shot normals.png PATH/MODEL.bin
 # a texture by hand
 viewer2 --texture wood=PATH/oak.png --shot wood.png PATH/MODEL.bin
+# which part has which joint id: one colour per joint, fixed parts grey
+viewer2 --mode joint --shot joints.png PATH/MODEL.bin
+# outline everything that moves with joint 1 (or one sub-object: part=2), with the PARTS list
+viewer2 --ui --highlight joint=1 --shot joint1.png PATH/MODEL.bin
 ```
 
 ### Turntable
@@ -105,6 +112,8 @@ blender -b --factory-startup --python-exit-code 1 --python tools/docs_media/enco
 - A shell may not wait for the program. In PowerShell add `| Out-Host`, in `cmd` use `start /wait`.
 - Exit code 1: a model did not load or the output was not written. 2: wrong options.
 - A missing texture does not change the exit code. Read the `texture` and `warning` lines of the output.
+- The start view and key `c` turn a model around the middle of its bounding box, if that is more than 1% of the radius
+  away from the origin. A window wider than the default 1100x800 keeps the picture's height and shows more at the sides.
 - `--level`, `--panel` need `--ui` to show in the picture. `--edit --ui` shows edit mode; nothing is saved.
 - `--no-dialog` stops the texture questions in the window.
 
@@ -120,7 +129,7 @@ same functions by mouse.
 | `w` `s`, `a` `d`, `q` `e` | move closer and away, sideways, up and down | same |
 | `+` `-` (also `z` `Z`) | zoom | same (`z` `Z` not on that page) |
 | `c` | reset the view | not on that page |
-| `m` | textured / solid by polygon / by part / by material / wireframe | "by part", "by material" new |
+| `m` | textured / solid by polygon / by part / by material / wireframe / by joint | "by part", "by material", "by joint" new |
 | `` ` `` | reverse the painting order | same |
 | `r` | the same as the backtick | new: in View.exe `r` changes the resolution |
 | `0` | depth buffer on / off | new |
@@ -137,9 +146,10 @@ same functions by mouse.
 | `h`, `tab` | next model | `h` same |
 | `ctrl+o`, `ctrl+w` | open, close | new |
 | `f4` | panel: minimal / normal / detail | new |
+| `f5` | read the shown model, textures and `.mtl` again, keeping the view (asks if there are unsaved changes) | new |
 | `f6`, `ctrl+s` | edit mode, save | new |
 | `p` | screenshot `name_view001.png` beside the model, never over an existing one | `P` writes `.pcx` |
-| `F1`, `esc` | key list, quit (asks if there are unsaved changes) | not on that page |
+| `F1`, `esc` | key list; `esc` closes it, then dismisses error messages, then quits (asks if there are unsaved changes) | not on that page |
 
 ## Differences from View.exe
 
@@ -198,8 +208,12 @@ the add-on sees a file edited by hand.
 - Linux and macOS builds have not been tried by hand.
 - The place of a drop on a texture row is only known on Windows. Elsewhere a dropped picture goes to the material of the
   same name, or to the only one without.
-- **Not tested by anyone yet** (they need a mouse or keyboard, so no `--shot` reaches them): clicks in the panel and on
-  the tabs, dropped files, the file dialogs, typing a new texture name, the save box, the `p` screenshot.
+- Tried in the real window with posted window messages (2026-12): tabs, keys, panel clicks, wheel scroll, renaming, the
+  save box and `.bak` files, the discard question, `p`, dropped files (posted `WM_DROPFILES`), F5.
+- **Not tested:** real mouse and keyboard input and a real drag from Explorer on an unlocked screen, and display scaling
+  other than that of the one machine it was tried on.
+- Dropped files on Windows bypass miniquad 0.4.11, which never reports them and panics on a folder: `drop_proc` in
+  `main.rs` takes `WM_DROPFILES` first. Look at it again when miniquad is updated.
 
 ## Kept in step with the checker
 
