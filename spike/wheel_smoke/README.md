@@ -17,7 +17,7 @@ Proves the packaging chain only: Rust crate, then an abi3 wheel built with matur
 
 ```powershell
 cd spike\wheel_smoke
-.\run_smoke.ps1      # exits non-zero on any failure
+.\run_smoke.ps1 -Blenders "C:\path\to\blender-4.5\blender.exe", "C:\path\to\blender-5.3\blender.exe"   # exits non-zero on any failure
 ```
 
 The same steps by hand:

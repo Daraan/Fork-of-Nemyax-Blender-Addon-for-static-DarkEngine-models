@@ -16,3 +16,13 @@ not on the site (to the repository), so pages keep their GitHub links.
 
 Material for MkDocs gets fixes only until May 2027. The pinned versions keep working after that; its authors name
 Zensical as the successor.
+
+## Publish by hand
+
+Works without GitHub Actions while Pages serves the `gh-pages` branch. It builds and pushes only the site:
+
+```sh
+REPO_URL=https://github.com/<owner>/<repo> SITE_URL=https://<owner>.github.io/<repo>/ mkdocs gh-deploy
+```
+
+Before that, look at new pictures and videos for personal paths.

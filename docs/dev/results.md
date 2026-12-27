@@ -51,8 +51,8 @@ How to read the simulations:
 | | baseline_qbsp | 786 | 29082 | 18094 | 0 | 0 |
 | | greedy | 343 | 12691 | 6958 | 0 | 0 |
 | | lookahead | 296 | 10952 | 5564 | 0 | 0 |
-| | relaxed | 192 | 7104 | 4256 | 1190 | 49 of 64 |
-| | relaxed, min part 5 % | 169 | 6253 | 3960 | 1338 | 50 of 64 |
+| | relaxed | 173 | 6401 | 3918 | 1004 | 51 of 64 |
+| | relaxed, min part 5 % | 121 | 4477 | 2814 | 1582 | 54 of 64 |
 
 - The old sort cuts faces but writes one fixed list. It cannot be right from every side.
 - *Full* usually costs a few more polygons and some node bytes.
@@ -80,7 +80,7 @@ exported relaxed on purpose.
 
 ![Foliage strict and relaxed](media/relaxed_foliage.png)
 
-*`foliage_cluster`: 343 polygons strict, 192 relaxed, 169 with min part 5 %.*
+*`foliage_cluster`: 343 polygons strict, 173 relaxed, 121 with min part 5 %.*
 
 - The script chose the eye with the most wrong pixels it found.
 - In a dense bush with one texture the errors are hard to see without the magenta.
@@ -95,7 +95,8 @@ exported relaxed on purpose.
 
 Where no order is right, the core draws [outer faces later](bsp-core.md#list-order-under-the-relaxed-rule).
 The gain is small. Wrong rays in the written files, before and after that rule (600 eyes, 64 x 64 rays each,
-from [core.md](../design/core.md)):
+from [core.md](../design/core.md)). Measured when the rule was built (2026-12-25); later changes of the core are not
+in these numbers:
 
 | Model | Seen from outside | Seen from inside the bounding box |
 |---|---|---|
@@ -123,6 +124,8 @@ Only the user can take these. For each picture:
 | `dromed_features.png` | `features` from the +y side. Is the flap still drawn over the middle card? | A new full export of `tests/models/features.json` |
 | `dromed_dtrees.png` | DTrees with the relaxed order, near and far. How visible are the errors? | A full export of DTrees. The fallback runs by itself |
 | `dromed_foliage.png` | Foliage strict next to relaxed | `foliage_cluster` greedy, relaxed0 and relaxed5 from `export_variants.py` |
+
+The zips are not in the repository; ask the maintainer.
 
 For `dromed_door_turn.png`: if `doors_f` is wrong when open and `doors_bf` is right, the engine turns the other way
 than the exporter assumes.

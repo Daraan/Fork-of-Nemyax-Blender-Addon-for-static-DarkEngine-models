@@ -31,7 +31,8 @@ bash core/build_wheel.sh                              # wheel, and the native mo
 ```
 
 Without the first command, `core/python/darkbsp` uses its stub. The stub does not sort, and the report says so.
-`test_greedy.py`, `test_unsplit.py` and `test_import.py` then fail on purpose.
+`test_greedy.py`, `test_unsplit.py`, `test_merge.py`, `test_import.py` and `test_operator.py` then fail on purpose.
+`test_determinism.py` skips.
 
 ## Test
 
@@ -47,9 +48,12 @@ python tests/test_json_models.py             # writer on the raw test models
 python tests/test_bin_to_ir.py               # reader to IR to writer, damaged files
 python tests/wrapper/test_encode.py          # result encoder
 python tests/wrapper/test_features.py        # material switches
+python tests/wrapper/test_full_speed.py      # Windows slowdown off during an export, then as before
+python tests/wrapper/test_background.py      # build on a thread, progress, cancel; needs the native core
 python tests/wrapper/test_build_zip.py       # wheel versions in the zip
 python tests/wrapper/test_unsplit.py         # undo BSP cuts, needs the native core
 python tests/wrapper/test_merge.py           # merge faces before the tree, needs the native core
+"$PY311" tests/wrapper/test_determinism.py   # same model, same bytes; needs the native core
 "$PY311" tests/wrapper/test_greedy.py        # core to .bin to checker
 "$PY311" core/tests/test_darkbsp.py          # Python API of the core
 python tools/order_check/test_roundtrip.py   # core to .bin to reader to checker
@@ -60,6 +64,10 @@ python bench/models/gen_models.py --check    # simple models against their claim
 "$B53" -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_greedy.py
 "$B53" -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_operator.py
 "$B53" -b --factory-startup --python-exit-code 1 --python tests/blender/test_import.py
+"$B53" -b --factory-startup --python-exit-code 1 --python tests/blender/test_light.py
+"$B53" -b --factory-startup --python-exit-code 1 --python tests/blender/test_materials.py
+"$B53" -b --factory-startup --python-exit-code 1 --python tests/blender/test_material_ui.py
+"$B53" -b --factory-startup --python-exit-code 1 --python tests/blender/test_material_import.py
 ```
 
 - [tests/README.md](../../tests/README.md) says what each file covers and how to regenerate fixtures.
@@ -104,3 +112,5 @@ Zips built before commit `8974bda` (2026-12-25) do not have this hash. All of th
 ```bash
 "$B53" --command extension remove dark_bin
 ```
+
+In a fresh profile Blender also prints an error about the folder `blender_org`. It does no harm.

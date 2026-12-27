@@ -36,9 +36,9 @@ Blender scene
    ▼
 IR "dark-bin-ir/1" (plain dict)          docs/model_ir.md
    │
-   ├── Sort = BSP / By vertex group / Don't sort ────────────┐   the old exporter's sorts
+   ├── Draw order = Old exporter / By vertex group / Don't sort ┐ the old exporter's sorts
    │                                                         │
-   │  Sort = "BSP tree (darkbsp)"                            │
+   │  Draw order = "Automatic (BSP tree)"                    │
    ▼                                                         │
 bsp_adapter.build()   IR → flat buffers                      │
    ▼                                                         │
@@ -75,11 +75,14 @@ Files in `addon/dark_bin/`:
 |---|---|
 | `__init__.py` | Operators and report panel |
 | `export_bin.py` | Scene to IR |
-| `bsp_adapter.py` | Calls the core; no other module does |
+| `export_run.py` | Runs the export in the background: progress, Esc |
+| `full_speed.py` | Switches the Windows slowdown of background windows off during an export |
+| `bsp_adapter.py` | Calls the core. Only `export_run.py` does too, to start a build |
 | `bsp_encode.py` | Core result to node bytes |
 | `merge_faces.py` | Merges flat faces before the tree and folds faces after it (export option *Merge faces*) |
 | `writer.py` | IR to `.bin` bytes |
 | `material_files.py` | Experimental: NewDark `.mtl` files and maps ([page](material-files.md)) |
+| `material_ui.py` | Experimental: dialog, question, progress and report of the `.mtl` export |
 | `binreader.py` | `.bin` bytes to a dict |
 | `import_bin.py` | The importer: IR to scene |
 | `bin_to_ir.py` | `binreader` dict to IR |
@@ -90,6 +93,7 @@ Files in `addon/dark_bin/`:
 
 - [The add-on](addon.md): export dialog, report, warnings, import, size limits
 - [Shading](shading.md): flat, smooth, Gouraud, Phong and how Blender shading is exported
+- [Material files](material-files.md): the experimental `.mtl` export, its rules and its Python interface
 - [The BSP core](bsp-core.md): how it orders and cuts, strategies, parameters, joints
 - [Results side by side](results.md): pictures, numbers, missing DromEd screenshots
 - [Helper tools](tools.md): checker, `.bin` inspection, benchmark

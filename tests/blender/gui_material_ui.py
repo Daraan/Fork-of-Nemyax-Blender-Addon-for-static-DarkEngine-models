@@ -7,7 +7,9 @@ Use a throwaway BLENDER_USER_RESOURCES. Saves OUTDIR/gui_NN.png and prints PASS/
 "gui_material_ui: N failed", and OUTDIR/result.txt holds N (Blender itself exits 0).
 Runs: bake into an empty folder (progress), a file that is not ours (popup, Keep), Esc in the popup, Overwrite
 with backup (clicks), Esc during the bake, another extension, a warning, two windows with a popup each, input
-during a run, an error during a run, many files (one choice for all), the report panel, a file loaded during a run.
+during a run, an error during a run, many files (one choice for all), the report panel, a file loaded during a run,
+our own export, imported to look at it (each file with its reason),
+many maps in use.
 """
 
 import os
@@ -28,7 +30,9 @@ OUT = os.path.abspath(sys.argv[sys.argv.index("--") + 1])
 os.makedirs(OUT, exist_ok=True)
 failures, shots = [], [0]
 # popup rows at ui_scale 0.62 in a 1280 x 800 window, measured on the screenshots
-BACKUP, OK = {4: (920, 462), 5: (794, 312)}, {4: (541, 549), 5: (577, 399)}  # by major version
+# one file, no line below it (the usual reason is in the header); WHY: one file with its own reason below
+BACKUP, OK = {4: (920, 462), 5: (794, 311)}, {4: (541, 549), 5: (577, 399)}  # by major version
+BACKUP_WHY, OK_WHY = {4: (920, 462), 5: (794, 286)}, {4: (541, 575), 5: (577, 399)}
 ALL_BACKUP, MANY_OK = {4: (920, 540), 5: (794, 338)}, {4: (541, 601), 5: (577, 399)}  # many files: the row for all
 
 
@@ -165,6 +169,8 @@ def steps():
     yield from wait(10)
     after = {n: os.path.getmtime(os.path.join(d, n)) for n in os.listdir(d)}
     check(not material_ui.PENDING and before == after, "Esc in the popup: plan dropped, nothing written")
+    check(material_ui.REPORT == [material_ui.CANCEL_TEXT], f"Esc in the popup: said in the panel {material_ui.REPORT}")
+    shot("popup_cancelled")  # and in the status bar
 
     # 4. Overwrite with backup
     yield from start(d, maps="BAKE")
@@ -199,8 +205,8 @@ def steps():
     yield from start(d, maps="BAKE")
     yield from confirm_browser()
     shot("other_extension")
-    yield from click(BACKUP[bpy.app.version[0]])
-    yield from click(OK[bpy.app.version[0]])
+    yield from click(BACKUP_WHY[bpy.app.version[0]])
+    yield from click(OK_WHY[bpy.app.version[0]])
     yield from until_done()
     names = sorted(os.listdir(d))
     check("Rough_s.dds.bak1" in names and "Rough_s.dds" not in names and "Rough_s.png" in names,
@@ -350,6 +356,75 @@ def steps():
     yield from until_done()
     check(running and not left and len(os.listdir(x2)) == 40,
           f"file loaded during a run: run ended, next export writes {len(os.listdir(x2))}")
+
+    # 14. our own export, imported to look at it and deleted: the popup names the reason of each file
+    clear()
+    m = many(1).data.materials[0]
+    for name, socket in (("oak.png", "Base Color"), ("shine.png", "Roughness")):
+        image = bpy.data.images.new(name, 8, 8, is_data=socket != "Base Color")
+        image.pixels.foreach_set([0.1, 0.4, 0.7, 1.0] * 64)
+        tex = m.node_tree.nodes.new("ShaderNodeTexImage")
+        tex.image = image
+        m.node_tree.links.new(tex.outputs["Color"], m.node_tree.nodes["Principled BSDF"].inputs[socket])
+    x = folder()
+    image = bpy.data.images["oak.png"]
+    image.filepath_raw, image.file_format = os.path.join(x, "oak.png"), "PNG"
+    image.save()
+    begin(x)
+    yield from until_done()
+    path = os.path.join(x, "..", "oak.bin")
+    a = next(a for a in window().screen.areas if a.type == "VIEW_3D")
+    with bpy.context.temp_override(window=window(), area=a):
+        bpy.ops.export_scene.dark_bin(filepath=path, sorting="none")
+        mine = set(bpy.data.objects)
+        bpy.ops.import_scene.dark_bin(filepath=path)
+    for o in set(bpy.data.objects) - mine:
+        bpy.data.objects.remove(o)  # Blender keeps its material, which still shows the map
+    with open(os.path.join(x, "oak.mtl"), "ab") as h:
+        h.write(b"uv_clamp\n")
+    before = read(x, "oak_s.png")
+    begin(x)
+    yield from wait(8)
+    shot("imported_maps")
+    job = next(iter(material_ui.PENDING.values()), None)
+    why = {f.name: f.why for f in material_ui.foreign(job["plan"])} if job else {}
+    check(set(why) == {"oak_s.png", "oak.mtl"} and "used by material oak.png" in why["oak_s.png"], f"a map in use and a changed .mtl: asked {why}")
+    event("MOUSEMOVE", "NOTHING", (640, 400))
+    yield from wait(3)
+    key("RET")
+    yield from until_done()
+    check(read(x, "oak_s.png") == before and not [n for n in os.listdir(x) if ".bak" in n], f"Keep: both stay {sorted(os.listdir(x))}")
+
+    # 15. many maps in use: no line for each, but the window says what overwriting does
+    clear()
+    o = many(5)
+    x = folder()
+    for i, m in enumerate(o.data.materials):
+        m.name = f"Used{i}"
+        for kind, socket in (("n", "Normal"), ("s", "Roughness")):
+            image = bpy.data.images.new(f"{m.name}_{kind}.png", 8, 8, is_data=True)
+            image.pixels.foreach_set([0.1 * i, 0.4, 0.7, 1.0] * 64)
+            image.filepath_raw, image.file_format = os.path.join(x, image.name), "PNG"
+            image.save()
+            tex = m.node_tree.nodes.new("ShaderNodeTexImage")
+            tex.image = image
+            out, bsdf = tex.outputs["Color"], m.node_tree.nodes["Principled BSDF"]
+            if kind == "n":
+                bump = m.node_tree.nodes.new("ShaderNodeNormalMap")
+                m.node_tree.links.new(out, bump.inputs["Color"])
+                out = bump.outputs[0]
+            m.node_tree.links.new(out, bsdf.inputs[socket])
+    before = {n: read(x, n) for n in os.listdir(x)}
+    begin(x, green="DOWN")
+    yield from wait(8)
+    shot("many_in_use")
+    job = next(iter(material_ui.PENDING.values()), None)
+    n = sum(f.why.startswith(mf.IN_USE) for f in material_ui.foreign(job["plan"])) if job else 0
+    event("MOUSEMOVE", "NOTHING", (640, 400))
+    yield from wait(3)
+    key("RET")
+    yield from until_done()
+    check(n == 10 and before == {n: read(x, n) for n in os.listdir(x)}, f"many maps in use, Keep: nothing changes {n}")
 
 
 def folder():

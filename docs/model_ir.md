@@ -12,8 +12,9 @@ It is a plain dict of lists, strings and numbers, so it round-trips through JSON
 dumped from Blender 4.5.18 (5.3.1 produces the identical IR).
 
 It is the test-model schema (`tests/models/README.md`, `dark-bin-test-model/1`) plus the values
-that only Blender computes. The BSP core reads and writes this shape: it may reorder and cut
-polygons, add vertices, and must keep the derived fields (`normal`, `normals`) filled.
+that only Blender computes. `bsp_adapter.py` turns this shape into flat buffers for the BSP
+core, and `bsp_encode.py` turns the core's result back into it: polygons reordered and cut, vertices
+added, the derived fields (`normal`, `normals`) filled.
 
 `addon/dark_bin/testmodel.py` (`to_ir`) builds an IR from a test model without Blender (Newell
 face normals, averaged vertex normals, bbox through the parent matrices). Its output matches the

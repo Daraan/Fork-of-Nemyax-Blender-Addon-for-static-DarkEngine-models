@@ -24,7 +24,7 @@ sys.path[:0] = [HERE, os.path.join(REPO, "addon"), os.path.join(REPO, "core", "p
 import cases  # noqa: E402
 import dark_bin  # noqa: E402
 import darkbsp  # noqa: E402
-from dark_bin import bin_to_ir, binreader, bsp_adapter, bsp_encode, testmodel, writer  # noqa: E402
+from dark_bin import bin_to_ir, binreader, bsp_adapter, bsp_encode, import_bin, testmodel, writer  # noqa: E402
 
 dark_bin.register()
 TMP = tempfile.mkdtemp()
@@ -259,12 +259,23 @@ def test_textures():
     img = bpy.data.images.get("wood.gif")
     check(img is not None and img.filepath.endswith("wood.png") and tuple(img.size) == (4, 4),
           "wood.gif in the file, wood.png beside it: the PNG is loaded")
+    check(import_bin.LAST["result"] == ("INFO", "Imported wood.bin: 1 face."), f"result: {import_bin.LAST['result']}")
+    os.rename(os.path.join(folder, "txt16"), os.path.join(folder, "gone"))
+    load(path)
+    check(import_bin.LAST["result"] == ("WARNING", "Imported wood.bin: 1 face. 1 texture not found (wood.gif). Put it"
+                                         " into a folder txt16 or txt beside the .bin and import again."),
+          f"no texture folder: said where to put it {import_bin.LAST['result']}")
+    os.rename(os.path.join(folder, "gone"), os.path.join(folder, "txt16"))
+    load(path)
     check(bin_to_ir.text(export("wood2")["materials"][0][0]) == "wood.gif", "and an export writes wood.gif again")
     load(path, clear=False)
     check(len([i for i in bpy.data.images if "wood" in i.name]) == 1, "image is reused")
     os.remove(os.path.join(folder, "txt16", "wood.png"))
     load(path)
     check(bpy.data.images["wood.gif"].source == 'GENERATED', "only a GIF: placeholder")
+    check(import_bin.LAST["result"] == ("WARNING", "Imported wood.bin: 1 face. 1 texture Blender cannot read"
+                                         " (wood.gif): a placeholder is shown. Save a PNG copy beside it and"
+                                         " import again."), f"only a GIF: said so {import_bin.LAST['result']}")
     img = bpy.data.images.new("x", 4, 4)
     img.filepath_raw, img.file_format = os.path.join(folder, "txt16", "wood.png"), 'PNG'
     img.save()
@@ -379,7 +390,7 @@ def test_settings():
 def test_examples():
     """The .bin files of the user guide: textures found, the faces of the .blend are back."""
     folder = os.path.join(REPO, "docs", "guide", "examples")
-    for name, faces, pieces, textures in (("lantern", 48, 50, 3), ("doors", 74, 78, 2), ("vase", 114, 199, 1)):
+    for name, faces, pieces, textures in (("lantern", 48, 50, 3), ("doors", 74, 78, 2), ("vase", 114, 182, 1)):
         path = os.path.join(folder, name, name + ".bin")
         for undo, want in ((True, faces), (False, pieces)):
             reset()

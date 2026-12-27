@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 import bpy
 
 from . import export_bin, writer
+from .export_bin import upstream
 
 IMAGE_EXTS = (".dds", ".png", ".tga", ".bmp", ".pcx", ".gif", ".cel")  # what the game looks for
 MAX_SIZE = 4096
@@ -56,7 +57,18 @@ FLAGS = ("alpha", "uv_clamp", "no_mipmap", "ani_rate", "ani_mode", "tile_factor"
 NEW, IDENTICAL, OURS, FOREIGN = "NEW", "IDENTICAL", "OURS", "FOREIGN"
 CHANGED = "the material was changed since the list was made"
 MARK = "dark_bin sha256 "  # + checksum of the rest of the file (PNG: of the pixels, then material and texture)
+IMPORTED = export_bin.IMPORTED
+GAMMA = 2.2  # an imported glow map in Blender: texture * map ^ 2.2, because the map holds what a picture holds, not light
+KEPT = "dark_mtl_lines"  # material property: lines of an imported .mtl without a place in Blender, "; " between them
+# material property: `shader` lines that we would write for the imported .mtl although it had none, "; " between
+# them. They stay out while they are the same. First entry "all": it had no `shader` line, so all of them or none
+ABSENT = "dark_mtl_absent"
 WRITTEN, FOR = ": written by the Blender add-on dark_bin (experimental)", " for texture "
+
+
+IN_USE, ONLY_COPY = "used by material ", "imported map, maybe the only copy"
+CHANGED_BY_HAND = "changed by hand, or not made by this add-on"
+BAKE_IT = ". Set Maps to Bake to include it"  # for inputs that Copy images cannot take
 
 
 class Unusable(Exception):
@@ -133,28 +145,45 @@ def owner(name, data):
     return (who, texture) if head == checksum(data[at:]) else None
 
 
-def state(directory, name, base, material, data=None):
+def left_out(old, new):
+    """What an .mtl has and its successor lacks, of what cannot be made again from numbers; "": nothing."""
+    old, new = ([" ".join(x.lower().split()[:3]) for x in t.decode("latin-1").splitlines()] for t in (old, new))
+    lost = [x for x in old if x.startswith("shader map ") and x not in new]
+    return ", ".join(lost) or ("shader lines" if ".ifdef hwtl" in old and ".ifdef hwtl" not in new else "")
+
+
+def state(directory, name, base, material, data=None, came_in=False, used={}):
     """(state, why it is FOREIGN or who had an OURS file written, existing files that write() has to
     replace or rename for this one). base: the texture, material: label() of the material that wants the
-    file now. Without data IDENTICAL counts as OURS."""
+    file now. Without data IDENTICAL counts as OURS. came_in: the material was imported from an .mtl, which may
+    be the only place where the lines are that it lost. used: used_files(). Without data one of these is
+    FOREIGN, because only its pixels tell whether it would change."""
     stem, ext = os.path.splitext(name.lower())
     # the game takes the first extension it finds: a wood_n.dds would hide our wood_n.png
     same = {stem + e for e in (IMAGE_EXTS if ext != ".mtl" else (ext,))}
     old = sorted(f for f in os.listdir(directory) if f.lower() in same)
     if not old:
         return NEW, "", old
+    why = used.get(place(directory, name)) if ext != ".mtl" else None
+    if why:
+        why += ". No change if the pixels are equal. Keep also keeps the .mtl"
     if [f.lower() for f in old] != [name.lower()]:
-        return FOREIGN, "the same map with another extension", old
+        return FOREIGN, why or "the same map with another extension", old
     with open(os.path.join(directory, old[0]), "rb") as f:
         there = f.read()
     if there == data:
         return IDENTICAL, "", old
+    if why and (data is None or pixels_at(there) < 0 or there[pixels_at(there):] != data[pixels_at(data):]):
+        return FOREIGN, why, old
     ours = owner(name, there)
     if ours is None:
-        return FOREIGN, "edited, or not ours", old
+        return FOREIGN, CHANGED_BY_HAND, old
     who, texture = ours
     if texture and texture.lower() != base.lower():  # somebody copied and renamed it
         return FOREIGN, f"written for texture {texture}", old
+    lost = left_out(there, data) if came_in and data and ext == ".mtl" else ""
+    if lost:
+        return FOREIGN, f"this export would leave out its {lost}", old
     return OURS, "" if who == material else f"last written for material {who}", old
 
 
@@ -272,36 +301,121 @@ def image_node(out, space, base):
     """The Image Texture node behind `out` if its pixels can be copied. Raises Unusable."""
     node = out.node
     if node.bl_idname != "ShaderNodeTexImage" or out.name != "Color" or node.mute:
-        raise Unusable("not linked straight to an image; needs BAKE")
+        raise Unusable("not linked straight to an image" + BAKE_IT)
     image = node.image
     if image is None or not image.size[0]:
         raise Unusable("its Image Texture node has no readable image")
     if node.projection != "FLAT" or image.source not in ("FILE", "GENERATED"):
-        raise Unusable("not a single image on the UV map; needs BAKE")
+        raise Unusable("not a single image on the UV map" + BAKE_IT)
     if (image.colorspace_settings.name == "sRGB") != (space == "sRGB"):
         raise Unusable(f"its image {image.name} should have Color Space {space}, it has"
                        f" {image.colorspace_settings.name}")
     if uv_key(node) != (uv_key(base) if base else ("uv", "")):
-        raise Unusable("other texture coordinates than the Base Color image; needs BAKE")
+        raise Unusable("other texture coordinates than the Base Color image" + BAKE_IT)
     return node
 
 
-def upstream(outs):
-    """All nodes behind these output sockets, whole node groups included."""
-    todo, seen = [o.node for o in outs], []
-    while todo:
-        node = todo.pop()
-        if node in seen:
-            continue
-        seen.append(node)
-        todo += [link.from_node for s in node.inputs for link in s.links]
-        if getattr(node, "node_tree", None):
-            todo += list(node.node_tree.nodes)
-    return seen
+@dataclass
+class Packed:
+    """A map that came with an .mtl, as material_import.py links it. It is copied in both modes, never
+    baked: a channel stands for scale * lerp(1, channel, factor), as in the .mtl."""
+    node: object  # Image Texture
+    channel: int = 0
+    scale: float = 1.0  # normal map: its strength
+    factor: float = 1.0
+    down: bool = False  # normal map: green points down
 
 
-def bake_notes(nodes):
-    """Why a bake on a flat square can differ from the material on the object."""
+def imported(out, kind):
+    """The node of an output socket if the importer made it, else None."""
+    node = out.node if out else None
+    return node if node and node.bl_idname == "ShaderNode" + kind and node.get(IMPORTED) and not node.mute else None
+
+
+def on_uv(node, base):
+    """An imported map lies on the same UV map as the texture. One node may name it, the other use the default."""
+    keys = {uv_key(node), uv_key(base) if base else ("uv", "")}
+    if len(keys) == 1 or {k for k, _ in keys} != {"uv"} or ("uv", "") not in keys:
+        return len(keys) == 1
+    name = max(keys)[1]
+    return all(x.name == name for o in bpy.data.objects if o.type == "MESH"
+               and any(s.material and s.material.node_tree == node.id_data for s in o.material_slots)
+               for x in o.data.uv_layers if x.active_render)
+
+
+def map_node(out, base):
+    """The Image Texture node of an imported map, None if it was changed so that its pixels do not count as they are."""
+    node = imported(out, "TexImage")
+    image = node.image if node else None
+    return node if (image and image.size[0] and image.source in ("FILE", "GENERATED") and node.projection == "FLAT"
+                    and image.colorspace_settings.name != "sRGB" and on_uv(node, base)) else None
+
+
+def multiply_add(out):
+    """(factor, summand, socket behind) of an imported Multiply Add node, (1, 0, out) without one."""
+    node = imported(out, "Math")
+    if not node or node.operation != "MULTIPLY_ADD" or node.use_clamp or source(node.inputs[1]) or source(node.inputs[2]):
+        return 1.0, 0.0, out
+    return node.inputs[1].default_value, node.inputs[2].default_value, source(node.inputs[0])
+
+
+def packed(name, out, base):
+    """Packed if this Principled input shows a channel of an imported specular map, else None."""
+    if name == "Emission Color":  # texture * channel ^ 2.2
+        mix = imported(out, "Mix")
+        colour = source(mix.inputs[6]) if mix else None
+        if (not colour or not base or getattr(colour.node, "image", None) != base.image or colour.name != "Color"
+                or (mix.data_type, mix.blend_type) != ("RGBA", "MULTIPLY") or source(mix.inputs[0])
+                or mix.inputs[0].default_value != 1.0):
+            return None
+        power = imported(source(mix.inputs[7]), "Math")
+        if not power or power.operation != "POWER" or source(power.inputs[1]) or abs(power.inputs[1].default_value - GAMMA) > 1e-4:
+            return None
+        out = source(power.inputs[0])
+    slope, start, out = multiply_add(out)
+    if name == "Roughness":
+        slope, start = -slope, 1.0 - start
+    split, channel = imported(out, "SeparateColor"), 3
+    if split and split.mode == "RGB":
+        channel, out = list(split.outputs).index(out), source(split.inputs[0])
+    node = map_node(out, base)
+    if not node or out.name != ("Alpha" if channel == 3 else "Color") or min(slope, start) < -1e-6:
+        return None
+    scale = slope + start
+    return Packed(node, channel, scale, slope / scale if scale > 1e-9 else 1.0)
+
+
+def packed_normal(out, base):
+    """Packed if the Normal input shows an imported normal map, else None."""
+    nm = imported(out, "NormalMap")
+    if not nm or nm.space != "TANGENT" or source(nm.inputs["Strength"]):
+        return None
+    down, out = points_down(out), source(nm.inputs["Color"])
+    turned = imported(out, "CombineColor")  # Blender 4.5 has no Convention
+    if turned:
+        slope, start, green = multiply_add(source(turned.inputs[1]))
+        split = imported(green, "SeparateColor")
+        if not split or (slope, start) != (-1.0, 1.0) or any(source(turned.inputs[c]) != split.outputs[c] for c in (0, 2)):
+            return None
+        down, out = not down, source(split.inputs[0])
+    node = map_node(out, base)
+    return Packed(node, scale=nm.inputs["Strength"].default_value, down=down) if node and out.name == "Color" else None
+
+
+def check_readable(outs, bake):
+    """Raises Unusable if a picture behind these sockets is gone: a bake would take Blender's pink for it, a copy
+    would leave out an imported map."""
+    for n in upstream(outs, used=True):
+        if n.bl_idname == "ShaderNodeTexImage" and not n.mute and (bake or n.get(IMPORTED)):
+            if n.image is None:
+                raise Unusable(f"the node {n.name} has no picture. Choose one, or remove the node")
+            if n.image.source in ("FILE", "GENERATED", "TILED") and not n.image.size[0]:
+                raise Unusable(f"its picture {n.image.name} cannot be read: {n.image.filepath or 'no file'}."
+                               " Put the file back, or choose another one in the Image Texture node")
+
+
+def bake_notes(nodes, base):
+    """Why a bake on a flat square can differ from the material on the object. base: the texture's node."""
     notes = []
     own = {"ShaderNodeNewGeometry", "ShaderNodeAttribute", "ShaderNodeVertexColor",
            "ShaderNodeObjectInfo", "ShaderNodeAmbientOcclusion", "ShaderNodeBevel",
@@ -315,8 +429,10 @@ def bake_notes(nodes):
     if bad:
         notes.append(f"{', '.join(bad)} depend on the object, not only on the UV map. They were"
                      " baked on a flat square and can look different on the model")
-    if len(uv_layers(nodes)) > 1:
-        notes.append(f"several UV maps are used ({', '.join(uv_layers(nodes))}). The .bin has one,"
+    names = uv_layers(nodes)
+    if len(names) > 1 or (not base or uv_key(base)[0] == "uv") and any(
+            n.bl_idname == "ShaderNodeTexImage" and uv_key(n)[0] == "uv" and not on_uv(n, base) for n in nodes):
+        notes.append("several UV maps are used" + f" ({', '.join(names)})" * (len(names) > 1) + ". The .bin has one,"
                      " and the bake treats them as the same")
     return notes
 
@@ -332,36 +448,33 @@ def place(directory, name):
     return os.path.join(os.path.normcase(os.path.realpath(directory)), os.path.splitext(name)[0].lower())
 
 
+def file_of(image):
+    """The real path of an image's file, to compare."""
+    return os.path.normcase(os.path.realpath(bpy.path.abspath(image.filepath, library=image.library)))
+
+
 def place_of(image):
     """place() of the file that an image shows, None: it has no file, or not one that the game reads."""
     if not image or image.source == "GENERATED" or image.packed_file or not image.filepath:
         return None
-    folder, name = os.path.split(os.path.realpath(bpy.path.abspath(image.filepath, library=image.library)))
+    folder, name = os.path.split(file_of(image))
     return place(folder, name) if name.lower().endswith(IMAGE_EXTS) else None
 
 
-def shown_files():
-    """{place(): [(material, image)]} of all pictures that the materials of the .blend show."""
-    found = {}
+def used_files():
+    """{place(): why our map should not just replace this file}: the pictures that the materials of the .blend show,
+    because the next run would read our map as the source, and all imported maps."""
+    users, used = {}, {place_of(i): ONLY_COPY for i in bpy.data.images if i.get(IMPORTED)}
     for m in bpy.data.materials:
         outputs = [n for n in m.node_tree.nodes if n.bl_idname == "ShaderNodeOutputMaterial"] if m.node_tree else []
-        for image in {n.image for n in upstream([s for o in outputs for s in map(source, o.inputs) if s])
-                      if getattr(n, "image", None)} if m.users else ():
-            found.setdefault(place_of(image), []).append((m.name, image.name))
-    found.pop(None, None)
-    return found
-
-
-def check_sources(m, r, directory, shown):
-    """Raises Unusable if a map of this Recipe would replace a picture that a material of the .blend shows,
-    also one that this export leaves out: the next run would read our map as the source."""
-    for name, what in zip(r.maps, r.kinds):
-        users = sorted(shown.get(place(directory, name), []), key=lambda x: (x[0] != m.name, x))
-        if users:
-            who, image = users[0]
-            image = f"its source image {image}" if who == m.name else f"{image}, the source image of material {who},"
-            raise Unusable(f"{image} is the file that the {what} map would replace."
-                           " Save it under another name or in another folder, and link that file")
+        for at in {place_of(getattr(n, "image", None)) for n in upstream(
+                [s for o in outputs for s in map(source, o.inputs) if s])} if m.users else ():
+            users.setdefault(at, []).append(m.name)
+    for at, names in users.items():
+        more = f" and {len(names) - 2} more" if len(names) > 2 else ""
+        used[at] = f"{IN_USE}{', '.join(names[:2])}{more}, which would then show the new map"
+    used.pop(None, None)
+    return used
 
 
 def linked_images(linked, normal, base, notes):
@@ -375,7 +488,7 @@ def linked_images(linked, normal, base, notes):
                 out = source(nm.inputs["Color"]) if nm.bl_idname == "ShaderNodeNormalMap" else None
                 if out is None or nm.mute or nm.space != "TANGENT" or source(nm.inputs["Strength"]):
                     raise Unusable("not a tangent space Normal Map node with an image and a fixed"
-                                   " strength; needs BAKE")
+                                   " strength" + BAKE_IT)
                 strength = nm.inputs["Strength"].default_value
             found[name] = image_node(out, "sRGB" if name == "Emission Color" else "Non-Color", base)
         except Unusable as e:
@@ -394,18 +507,38 @@ def copied_maps(inputs, normal, size, notes):
     for name, node in inputs.items():
         image = node.image
         px = planes(image)
-        old, rgb = tuple(image.size), px[:3]
-        if old != size:
-            notes.append(f"{image.name} was scaled from {old[0]} x {old[1]} to {size[0]} x {size[1]}")
-            rgb = scaled(rgb, old, size)
+        rgb = resized(px[:3], image, size, notes)
         if name == "Emission Color" and len(px) == 4 and min(px[3]) < 255:
-            notes.append(f"{image.name} has alpha. The glow ignores it. Blender shows less glow there; BAKE does too")
+            notes.append(f"{image.name} has alpha. The glow ignores it. Blender shows less glow there; Bake does too")
         got[name] = (rgb if name == "Normal" else bytes(map(max, *rgb)) if name == "Emission Color"
                      else grey(rgb))
     n = got.pop("Normal", None)
     if n and points_down(normal):
         n[1] = n[1].translate(FLIP)
     return got, n
+
+
+def resized(px, image, size, notes):
+    """The 3 or 4 planes of an image in this size."""
+    old = tuple(image.size)
+    if old == size:
+        return px
+    notes.append(f"{image.name} was scaled from {old[0]} x {old[1]} to {size[0]} x {size[1]}")
+    return scaled(px[:3], old, size) + [scaled([a] * 3, old, size)[0] for a in px[3:]]
+
+
+def whole_size(p, o):
+    return (o["size"],) * 2 if o["size"] else tuple(p.node.image.size)
+
+
+def whole_map(kind, p, o, notes):
+    """All planes of an imported map, also channels that no input uses and the height in a normal map."""
+    px = resized(planes(p.node.image), p.node.image, whole_size(p, o), notes)
+    if kind == "specular":
+        return px if len(px) == 4 else px + [b"\xff" * len(px[0])]
+    if p.down != (o["green"] == "DOWN"):
+        px[1] = px[1].translate(FLIP)
+    return px if len(px) == 4 and min(px[3]) < 255 else px[:3]
 
 
 def uv_size(m, objs):
@@ -535,30 +668,44 @@ def flag_lines(o):
     return out
 
 
-def shader_lines(base, folder, values, mapped, has_normal, strength, glow, o):
-    """The HWTL block. mapped: inputs with a channel in the specular map, written as <scale> 1.
+def kept_lines(m, lines, height):
+    """(flags, shader lines) that the importer kept in the material and that are not in `lines`.
+    height: the normal map may hold a height, so `shader height` makes sense."""
+    def word(line):
+        words = line.lower().split()
+        return words[:2] if words[0] == "shader" else words[:1]
+    have = [word(x) for x in lines] + ([] if height else [["shader", "height"]])
+    kept = [" ".join(x.split()) for x in str(m.get(KEPT, "")).split(";") if x.strip()]
+    kept = [x for x in kept if word(x) not in have]
+    return [x for x in kept if word(x)[0] != "shader"], [x for x in kept if word(x)[0] == "shader"]
+
+
+def shader_lines(stems, folder, values, mapped, strength, glow, o):
+    """The HWTL block. stems: {normal, specular: file name of the map without extension}. mapped: {input
+    with a channel in the specular map: (scale, tex_factor)}, 1 and 1 unless it was imported.
     values: {input: number} of the inputs that are not linked, written with tex_factor 0."""
     def num(v):
         return f"{v:.4f}".rstrip("0").rstrip(".")  # not :g, which writes 2e+06
     out = []
-    if has_normal:
+    if "normal" in stems:
         out += ["# green 255 = towards the " + ("top" if o["green"] == "UP" else "bottom") + " of the image",
-                f"shader map normal {folder}/{base}_n", f"shader normal {num(strength)}"]
+                f"shader map normal {folder}/{stems['normal']}", f"shader normal {num(strength)}"]
     if mapped:
-        out.append(f"shader map specular {folder}/{base}_s")
-    mapped = {k: k in mapped for k, _ in CHANNELS}
-    known = {k: mapped[k] or k in values for k, _ in CHANNELS}
-    metal = 1.0 if mapped["Metallic"] else values.get("Metallic", 0.0)
-    if known["Specular IOR Level"]:
-        scale = o["specular_scale"] * (1.0 if mapped["Specular IOR Level"] else values["Specular IOR Level"])
-        out.append(f"shader specular {num(scale)} {mapped['Specular IOR Level']:d} {num(metal)}")
-    if known["Roughness"]:
-        out.append("shader gloss 1 1" if mapped["Roughness"] else
-                   f"shader gloss {num(min(MAX_GLOSS, 1.0 - values['Roughness']))} 0")
+        out.append(f"shader map specular {folder}/{stems['specular']}")
+    known = {**{k: (v, 0.0) for k, v in values.items()}, **mapped}
+    metal, metal_factor = known.get("Metallic", (0.0, 0.0))
+    if "Specular IOR Level" in known:
+        scale, factor = known["Specular IOR Level"]
+        out.append(f"shader specular {num(o['specular_scale'] * scale)} {num(factor)} {num(metal)}")
+    if "Roughness" in mapped:
+        out.append("shader gloss {} {}".format(*map(num, mapped["Roughness"])))
+    elif "Roughness" in values:
+        out.append(f"shader gloss {num(min(MAX_GLOSS, 1.0 - values['Roughness']))} 0")
     if metal:
-        out.append(f"shader environment {num(metal)} {mapped['Metallic']:d} 0 1")
-    if mapped["Emission Color"]:  # a plain glow is already in the .bin
-        out.append(f"shader illumination {num(glow)} 1")
+        out.append(f"shader environment {num(metal)} {num(metal_factor)} 0 1")
+    if "Emission Color" in mapped:  # a plain glow is already in the .bin
+        scale, factor = mapped["Emission Color"]
+        out.append(f"shader illumination {num(glow * scale)} {num(factor)}")
     return out
 
 
@@ -594,6 +741,7 @@ class Texture:
     key: tuple = ()
     texture: str = ""  # the name in the .bin before it is cut to 16 characters
     needs: dict = None  # needs() when the list was made
+    came_in: bool = False  # the material was imported from an .mtl
 
 
 @dataclass
@@ -611,15 +759,33 @@ class Recipe:
     """What a material needs, found out without reading pixels."""
     text: str = ""
     maps: list = field(default_factory=list)  # file names
-    kinds: list = field(default_factory=list)  # normal, specular, as maps
     inputs: dict = field(default_factory=dict)  # input: Image Texture node (IMAGES) or socket (BAKE)
     normal: object = None  # the socket behind Normal
     size: tuple = ()
+    packed: dict = field(default_factory=dict)  # input: Packed, for a specular map with other sources too
+    whole: dict = field(default_factory=dict)  # normal, specular: Packed, an imported map copied as it is
 
 
-def recipe(m, base, directory, o, shown, notes):
-    """The Recipe of a material. Raises Unusable. shown: shown_files()."""
+def as_it_is(kind, image, stem, notes):
+    """A finished map in the output folder: the game reads the file, not what Blender holds. Raises Unusable."""
+    if image.is_dirty or not os.path.isfile(file_of(image)):
+        raise Unusable(f"its {kind} map {image.name} is used as it is, but the file is missing or"
+                       " older than the image in Blender. Save the image")
+    check_size(image.size, "Resize the picture")
+    notes.append(f"{image.name} is already the map {stem}: used as it is")
+
+
+def stem_in(directory, image):
+    """File name without extension if the game finds this image in the output folder, else None."""
+    where = place_of(image)
+    stem = os.path.splitext(os.path.basename(image.filepath.replace("\\", "/")))[0]
+    return stem if where and where == place(directory, stem + ".x") and re.fullmatch(r"[\w\-.]+", stem, re.ASCII) else None
+
+
+def recipe(m, base, directory, o, notes):
+    """The Recipe of a material. Raises Unusable."""
     r, flags, shader = Recipe(), flag_lines(o), []
+    flags += kept_lines(m, flags, False)[0]
     bsdf = export_bin._surface_shader(m) if o["maps"] != "FLAGS" else None
     if o["maps"] != "FLAGS" and (bsdf is None or bsdf.bl_idname != "ShaderNodeBsdfPrincipled"):
         if not flags:
@@ -630,53 +796,79 @@ def recipe(m, base, directory, o, shown, notes):
         linked = {k: s for k, s in ((k, source(bsdf.inputs[k])) for k, _ in CHANNELS) if s}
         values = {k: bsdf.inputs[k].default_value for k, _ in CHANNELS[:3] if k not in linked}
         ir = export_bin.material_ir(m, o)
-        glow = ir["emission"]
-        if glow <= 0.0:
-            linked.pop("Emission Color", None)
         r.normal = source(bsdf.inputs["Normal"])
         out = source(bsdf.inputs["Base Color"])
         tex = out.node if out and out.node.bl_idname == "ShaderNodeTexImage" and out.node.image else None
-        strength, own = 1.0, False
+        r.packed = {k: p for k, p in ((k, packed(k, s, tex)) for k, s in linked.items()) if p}
+        glow = export_bin.material_ir(m, {**o, "mtl_glow": True})["emission"]
+        if glow <= 0.0 and linked.pop("Emission Color", None):
+            r.packed.pop("Emission Color", None)
+            notes.append("Emission Color left out: Emission Strength is 0")
+        check_readable([*linked.values(), *([r.normal] if r.normal else [])], False)
+        mapped = {k: (p.scale, p.factor) for k, p in r.packed.items()}
+        if r.packed.keys() == linked.keys() and len({p.node.image for p in r.packed.values()}) == 1 and all(
+                p.channel == [k for k, _ in CHANNELS].index(k) for k, p in r.packed.items()):
+            r.whole["specular"] = next(iter(r.packed.values()))
+            r.packed = {}
+        linked = {k: s for k, s in linked.items() if k not in mapped}
+        done = packed_normal(r.normal, tex)
+        if done:
+            r.whole["normal"] = done
+        strength, stems = done.scale if done else 1.0, {}
+        for kind, p in list(r.whole.items()):
+            stem = stem_in(directory, p.node.image)
+            if stem and (kind == "specular" or p.down == (o["green"] == "DOWN")):
+                as_it_is(kind, p.node.image, stem, notes)
+                stems[kind] = stem
+                del r.whole[kind]
+            else:
+                check_size(whole_size(p, o))
         if o["maps"] == "IMAGES":
-            r.inputs, strength = linked_images(linked, r.normal, tex, notes)
+            r.inputs, own_strength = linked_images(linked, None if done else r.normal, tex, notes)
+            strength = strength if done else own_strength
             image = r.inputs["Normal"].image if "Normal" in r.inputs else None
             if image and place_of(image) == place(directory, base + "_n") and points_down(r.normal) == (o["green"] == "DOWN"):
-                # the user's own finished map. The game reads the file, not what Blender holds
-                if image.is_dirty or not os.path.isfile(bpy.path.abspath(image.filepath, library=image.library)):
-                    raise Unusable(f"its normal map {image.name} is used as it is, but the file is missing or"
-                                   " older than the image in Blender. Save the image")
-                check_size(image.size, "Resize the picture")
-                own = bool(r.inputs.pop("Normal"))
-                notes.append(f"{image.name} is already the map {base}_n: used as it is")
+                as_it_is("normal", image, base + "_n", notes)  # the user's own finished map
+                stems["normal"] = base + "_n"
+                del r.inputs["Normal"]
         else:
-            r.inputs = dict(linked, **({"Normal": r.normal} if r.normal else {}))
+            r.inputs = dict(linked, **({"Normal": r.normal} if r.normal and not done else {}))
+            check_readable(r.inputs.values(), True)
             if r.inputs and not hasattr(bpy.types.Scene, "cycles"):
-                raise Unusable("BAKE needs Cycles. Switch on the add-on Cycles Render Engine in the Preferences")
-            notes += bake_notes(upstream(r.inputs.values()))
-        if r.inputs:
+                raise Unusable("Maps: Bake needs Cycles. Switch on the add-on Cycles Render Engine in the Preferences")
+            notes += bake_notes(upstream(r.inputs.values()), tex)
+        if r.inputs or r.packed:
             if o["size"]:
                 r.size = (o["size"],) * 2
             elif o["maps"] == "IMAGES":  # both maps get the size of the largest image
-                r.size = max((tuple(n.image.size) for n in r.inputs.values()), key=lambda s: s[0] * s[1])
+                r.size = max((tuple(n.image.size) for n in (
+                    *r.inputs.values(), *(p.node for p in r.packed.values()))), key=lambda s: s[0] * s[1])
             else:
                 r.size = tuple(tex.image.size) if tex and tex.image.size[0] else (DEFAULT_SIZE,) * 2
             check_size(r.size)
-        mapped = [k for k, _ in CHANNELS if k in r.inputs]
-        r.kinds = [k for k, need in (("normal", "Normal" in r.inputs), ("specular", mapped)) if need]
-        r.maps = [f"{base}_{k[0]}.png" for k in r.kinds]
-        check_sources(m, r, directory, shown)
-        if "Normal" in r.inputs or own:
-            notes.append(f"green points {o['green'].lower()}. Which way the game needs is not tested")
+        mapped.update({k: (1.0, 1.0) for k, _ in CHANNELS if k in r.inputs})
+        kinds = [k for k, need in (("normal", "Normal" in r.inputs or "normal" in r.whole),
+                                   ("specular", mapped and "specular" not in stems)) if need]
+        r.maps = [f"{base}_{k[0]}.png" for k in kinds]
+        stems.update({k: f"{base}_{k[0]}" for k in kinds})
+        if "normal" in stems:
+            notes.append(f"Bump direction {'As in Blender' if o['green'] == 'UP' else 'Inverted'} (green points"
+                         f" {o['green'].lower()}). Which way the game needs is not tested")
             if ir.get("bright"):
                 notes.append("the material property bright writes its faces unlit: a normal map will"
                              " probably not show on them (not tested)")
-        if "Emission Color" in mapped:
-            notes.append(f"the .bin makes the whole material glow by {min(glow, 1.0):g} as well. For a glow"
+        if "Emission Color" in mapped and ir["emission"] > 0.0:
+            notes.append(f"the .bin makes the whole material glow by {min(ir['emission'], 1.0):g} as well. For a glow"
                          " only where the map has it, export the .bin without \"Use Emission\" (not tested)")
-        shader = shader_lines(base, resource_folder(directory), values, mapped, "Normal" in r.inputs or own,
-                              strength, glow, o)
+        shader, unscaled = (shader_lines(stems, resource_folder(directory), values, mapped, strength, glow, x)
+                            for x in (o, {**o, "specular_scale": 1.0}))
+        absent = str(m.get(ABSENT, "")).split("; ")
+        written = [x for x, y in zip(shader, unscaled) if y not in absent]  # the option does not change the material
+        shader = written if absent[0] != "all" or not written else shader
+        shader += kept_lines(m, shader, bool(done))[1]
     if not flags and not shader:
-        raise Nothing("no .mtl: Alpha in .mtl is Auto, and No maps (FLAGS) writes only that flag")
+        raise Nothing("no .mtl: Alpha in .mtl is Auto, and Maps: No maps writes only that setting" if o["maps"] == "FLAGS"
+                      else "no .mtl: the imported one said nothing about these inputs, and they were not changed")
     r.text = mtl_text(m, base, flags, shader)
     if not r.text.isascii():
         raise Unusable(f"the folder name {resource_folder(directory)} has letters that a .mtl cannot hold")
@@ -690,8 +882,13 @@ def map_files(m, base, r, objs, o, notes):
     if o["maps"] == "IMAGES":
         got, n = copied_maps(r.inputs, r.normal, r.size, notes)
     else:
-        got, n = baked_maps(m, r.inputs, r.size, uv_size(m, objs))
-    files = {}
+        got, n = baked_maps(m, r.inputs, r.size, uv_size(m, objs)) if r.inputs else ({}, None)
+    whole = {i: resized(planes(i), i, r.size, notes) for i in {p.node.image for p in r.packed.values()}}
+    for k, p in r.packed.items():
+        plane = whole[p.node.image][p.channel]
+        got[k] = bytes(255 - v for v in plane) if k == "Roughness" else plane
+    files = {f"{base}_{k[0]}.png": png(*whole_size(p, o), whole_map(k, p, o, notes), label(m.name), base)
+             for k, p in r.whole.items()}
     if n:
         if o["green"] == "DOWN":
             n[1] = n[1].translate(FLIP)
@@ -711,8 +908,7 @@ def image_key(image):
     """The same for two images that show the same file, as an appended wood.png.001 does."""
     if image.source != "FILE" or image.packed_file or image.is_dirty or not image.filepath:
         return "image", *key(image)
-    return ("file", os.path.normcase(os.path.realpath(bpy.path.abspath(image.filepath, library=image.library))),
-            image.colorspace_settings.name, image.alpha_mode)
+    return "file", file_of(image), image.colorspace_settings.name, image.alpha_mode
 
 
 def plain(value):
@@ -748,7 +944,7 @@ def needs(m, r, o):
     """What decides a texture's files, {what to compare: how to call it}: the .mtl lines, the size of the
     maps and what is behind each. No Blender data, it stays valid after an undo."""
     found, seen = {x.lower(): x for x in r.text.split("\n")[2:-1]}, {}
-    if r.maps:
+    if r.size:
         found[r.size] = f"maps of {r.size[0]} x {r.size[1]}"
     for k, x in r.inputs.items():
         if o["maps"] == "BAKE":
@@ -756,6 +952,9 @@ def needs(m, r, o):
         else:
             down = k == "Normal" and points_down(r.normal)
             found[k, image_key(x.image), down] = f"{k} from {x.image.name}" + " (DirectX)" * down
+    for k, p in (*r.packed.items(), *r.whole.items()):
+        found[k, image_key(p.node.image), p.channel if k in r.packed else whole_size(p, o), p.down] = (
+            f"{k} from {p.node.image.name}")
     return found
 
 
@@ -799,16 +998,16 @@ def plan(directory, materials, objs=(), per_material=None, **options):
     bases = base_names(raw[m] for m in materials)  # as one .bin with these materials has them
     names = {m: bases.get(n) or base_names([n])[n] for m, n in raw.items()}
     there = {os.path.splitext(f.lower())[0] for f in os.listdir(p.directory) if f.lower().endswith(IMAGE_EXTS)}
-    done, shown = {}, shown_files()  # base name: (Texture, needs())
+    done, used = {}, used_files()  # done: {base name: (Texture, needs())}
     for m in materials:
         base, o = names[m], {**common, **per_material.get(m.name, {})}
-        t = Texture(m.name, base, key=key(m), texture=raw[m])
+        t = Texture(m.name, base, key=key(m), texture=raw[m], came_in=bool(m.get(IMPORTED)))
         p.textures.append(t)
         p.options[t.key] = o
         try:
             if not base or re.search(r'[\\/:*?"<>|]', base):
                 raise Unusable("its texture name cannot be a file name. Use plain letters and digits")
-            r = recipe(m, base, p.directory, o, shown, t.notes)
+            r = recipe(m, base, p.directory, o, t.notes)
             maps = {os.path.splitext(f)[0].lower() for f in r.maps}
             taken = sorted(names[x] for x in names if names[x].lower() in maps)
             if taken:
@@ -826,13 +1025,13 @@ def plan(directory, materials, objs=(), per_material=None, **options):
                 t.notes = [f"the same files as for material {first.material}"]
                 continue
             text = r.text.encode("ascii")
-            t.files = [File(n, *state(p.directory, n, base, label(m.name), data), data)
+            t.files = [File(n, *state(p.directory, n, base, label(m.name), data, t.came_in, used), data)
                        for n, data in (*((n, None) for n in r.maps), (base + ".mtl", text))]
             done[base.lower()] = t, mine  # not before state(): an unreadable file is an error for each material
             for x in names:
                 if x not in materials and names[x].lower() == base.lower():
                     try:
-                        other = difference(mine, needs(x, recipe(x, base, p.directory, common, shown, []), common))
+                        other = difference(mine, needs(x, recipe(x, base, p.directory, common, []), common))
                         other = other and f"needs another .mtl: {other}"
                     except Nothing:
                         other = "gets this .mtl too"
@@ -869,20 +1068,20 @@ def make(p):
     """Fills in the maps of a Plan: a generator that yields (number done, number of materials, name of
     the next material) before each one. To cancel, stop asking: nothing was written, and Blender's data
     is as before. A material that changed or fails gets Texture.error."""
-    todo, shown = [t for t in p.textures if t.files], shown_files()
+    todo, used = [t for t in p.textures if t.files], used_files()
     for i, t in enumerate(todo):
         yield i, len(todo), t.material
         m, o, notes = bpy.data.materials.get(t.key), p.options[t.key], []
         try:
             if m is None or texture_name(m, o) != t.texture:
                 raise Unusable("the material or its texture was renamed or removed since the list was made")
-            r = recipe(m, t.base, p.directory, o, shown, [])
+            r = recipe(m, t.base, p.directory, o, [])
             if needs(m, r, o) != t.needs:
                 raise Unusable(CHANGED)
             objs = [x for x in map(bpy.data.objects.get, p.objs) if x]
             data = map_files(m, t.base, r, objs, o, notes)
             data[t.base + ".mtl"] = r.text.encode("ascii")
-            t.files = [File(n, *state(p.directory, n, t.base, label(m.name), d), d) for n, d in data.items()]
+            t.files = [File(n, *state(p.directory, n, t.base, label(m.name), d, t.came_in, used), d) for n, d in data.items()]
             t.notes += notes
         except Unusable as e:
             t.files, t.error = [], str(e)
@@ -895,7 +1094,7 @@ def make(p):
             m, o = bpy.data.materials.get(t.key), p.options[t.key]
             t.error = next((x.error for x in todo if x.base.lower() == t.base.lower()), "")  # no files to share then
             try:
-                if m is None or texture_name(m, o) != t.texture or needs(m, recipe(m, t.base, p.directory, o, shown, []), o) != t.needs:
+                if m is None or texture_name(m, o) != t.texture or needs(m, recipe(m, t.base, p.directory, o, []), o) != t.needs:
                     raise Unusable(CHANGED)
             except Unusable as e:
                 t.error = str(e)
@@ -935,7 +1134,7 @@ def write(p, backup=()):
     problems start with "error: " or "warning: "."""
     if p.error:
         return [f"error: {p.error}"]
-    lines, backup = [], {n.lower() for n in backup}
+    lines, backup, used = [], {n.lower() for n in backup}, used_files()
     for t in p.textures:
         if t.error:
             lines.append(f"error: {t.material}: {t.error}")
@@ -946,11 +1145,22 @@ def write(p, backup=()):
         if any(f.data is None for f in t.files):
             lines.append(f"error: {t.material}: its maps are not made yet, nothing written")
             continue
+        try:  # a map in use that is kept: the new .mtl would not fit it, so all files of the material stay
+            held = [(f.name, why, old) for f in t.files if place(p.directory, f.name) in used and not f.name.endswith(".mtl")
+                    and f.name.lower() not in backup
+                    for now, why, old in [state(p.directory, f.name, t.base, label(t.material), f.data, t.came_in, used)] if now == FOREIGN]
+        except OSError as e:
+            lines.append(f"error: {t.material}: nothing written: {os_error(e)}")
+            continue
+        if held:
+            lines += [f"warning: {name}: not written, kept {', '.join(old)} ({why})" for name, why, old in held]
+            lines.append(f"warning: {t.material}: nothing written, because {', '.join(name for name, *_ in held)} was kept")
+            continue
         wrote, kept = [], []
         for f in t.files:
             stem, is_mtl = os.path.splitext(f.name)[0], f.name.endswith(".mtl")
             try:
-                now, why, old = state(p.directory, f.name, t.base, label(t.material), f.data)
+                now, why, old = state(p.directory, f.name, t.base, label(t.material), f.data, t.came_in, used)
                 if now == IDENTICAL:
                     lines.append(f"{f.name}: already up to date")
                 elif now == FOREIGN and f.name.lower() not in backup:
@@ -967,7 +1177,7 @@ def write(p, backup=()):
                     lines.append(f"{f.name}: written" + (f" ({why})" if now == OURS and why else ""))
                     wrote.append(stem)
                     if is_mtl:
-                        lines += [f"warning: {f.name} now uses {', '.join(o)}, which we did not make. Its"
+                        lines += [f"warning: {f.name} now uses {', '.join(o)}, which this export did not make. Its"
                                   f" channels or its green may not be what the .mtl expects" for _, o in kept]
             except OSError as e:
                 lines.append(f"error: {f.name}: not written: {os_error(e)}")

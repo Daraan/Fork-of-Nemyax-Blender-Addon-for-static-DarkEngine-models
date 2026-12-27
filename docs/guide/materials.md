@@ -16,7 +16,8 @@ files. See [Not checked yet](#not-checked-yet).*
 
 Contents: [Quick start](#quick-start) · [What to set in Blender](#what-to-set-in-blender) ·
 [The export options](#the-export-options) · [Holes and see-through textures](#holes-and-see-through-textures) ·
-[Files already there](#files-already-there) · [Names](#names) · [In the game](#in-the-game) ·
+[Files already there](#files-already-there) · [Import them again](#import-them-again) ·
+[The full cycle](#the-full-cycle) · [Names](#names) · [In the game](#in-the-game) ·
 [Change a file by hand](#change-a-file-by-hand) · [If something is wrong](#if-something-is-wrong)
 
 ## Quick start
@@ -28,14 +29,14 @@ Try it with the [chest](examples/chest/). Copy its folder first, so that you can
 3. Go to the folder with the textures: `txt16` beside the model. The browser lists only folders, so it says *No items*
    there.
 4. Set **Maps** to **Bake**.
-5. *Write material files*. The status bar shows the progress. Esc cancels, and nothing is written.
+5. *Write material files*. The status bar shows the progress, for example "Baking oak (1/3). Esc cancels after this
+   material". Esc cancels, and nothing is written. At the end the status bar says what was written.
 6. Read the report: press N in the 3D view, tab *Dark BIN*. The `.mtl` export has its own box there.
 
 ![The export options, ready to write](media/mtl_dialog.png)
 
 This export writes no `.bin`. Export the model as before, with *Dark Engine Static Model (.bin)*. The `.bin` needs
-nothing
-special for the maps. The one exception is [glow](#glow).
+nothing special for the maps. The one exception is [glow](#glow).
 
 These are the files of the chest:
 
@@ -71,18 +72,19 @@ Use a *Principled BSDF*. The export reads these inputs:
 ### Glow
 
 The `.bin` can hold one glow value for the whole material. With a glow map you want only some places to glow. So export
-the `.bin` **without** *Use Emission*. We conclude this from the file format; it is not tested.
+the `.bin` **without** *Use Emission* (in the `.bin` export dialog, under *Expert options*). This also switches off the
+glow of all other materials of the model. We conclude this from the file format; it is not tested.
 
 ## The export options
 
 | Option | Default | What it does |
 |---|---|---|
-| Maps: *Copy images* | default | Copies pictures that are linked straight to an input, or through a *Normal Map* node. Fast. It leaves out everything else and tells you |
+| Maps: *Copy images* | yes | Copies pictures that are linked straight to an input, or through a *Normal Map* node. Fast. It leaves out everything else and tells you |
 | Maps: *Bake* | | Works with any nodes: *Bump*, *Color Ramp*, *Noise* and so on. Slower. Needs Cycles, which comes with Blender |
 | Maps: *No maps* | | Writes only the [alpha setting](#holes-and-see-through-textures) |
 | Map size | *Like the images* | The size of the maps. By default *Copy images* takes the largest linked picture, *Bake* the size of the texture, or 512 without one |
-| Normal map green | *Up (Blender)* | *Down* turns the bumps the other way round in the up-down direction. Try it if bumps look like dents in the game |
-| Use image instead of material name | on | Must be the same as in the `.bin` export. See [Names](#names) |
+| Bump direction | *As in Blender* | *Inverted* turns the bumps the other way round in the up-down direction (normal map green down). Try it if bumps look like dents in the game |
+| Texture name from image | on | Must be the same as in the `.bin` export. See [Names](#names) |
 | Materials of | *Visible* | Which objects count |
 
 **Which one for Maps?** *Bake* is right for almost everything. Take *Copy images* if you have finished maps and want
@@ -119,23 +121,85 @@ The export never replaces a file that you changed.
 |---|---|
 | None | It is written |
 | Ours, and nobody changed it | It is replaced. The report says so if it came from another material |
-| Changed by hand, not from us, or copied from another texture | The window *Write material files?* asks: **Keep** or **Overwrite with backup** |
+| Changed by hand, not made by this add-on, copied from another texture, used by a material in Blender, or an [imported map](#import-them-again) | The window *Write material files?* asks: **Keep** or **Overwrite with backup** |
 
 ![The question before a changed file is replaced](media/mtl_question.png)
 
-- *Keep* is the default.
+- *Keep* is the default. With a single file a line below says what it means: *Keep: oak.mtl is not updated.*
 - *Overwrite with backup* renames the old file to `oak.mtl.bak1` (then `.bak2` and so on) and writes the new one.
 - The first line of the window is the folder. *OK* writes the new files and those set to *Overwrite with backup*.
-  *Cancel* or Esc writes nothing at all.
+  *Cancel* or Esc writes nothing at all; the status bar says so.
+- A map that a material in Blender uses, or an imported one: *Keep* also keeps the `.mtl`, because both belong together. After
+  *Overwrite with backup* the material in Blender shows the new map. If the pixels are the same, nothing changes either way.
 - With more than 8 such files there is one choice for all of them.
 - The window also comes up if two materials [share a texture](#names) but need different files.
 - An `oak_n.dds` counts as the same map as our `oak_n.png`, because the game would take the `.dds`.
+
+## Import them again
+
+*File > Import > Dark Engine Static Model (.bin)* also reads the `.mtl` files and maps in `txt16` and `txt` beside the model, ours
+and those of others. The option *Material files (.mtl)* switches that off. No file is changed.
+
+![The chest after the import, with the report on the right](media/mtl_import.png)
+
+*The example chest, imported from `chest.bin` in Material Preview. The report names every file it used.*
+
+![The nodes that the import made for the oak](media/mtl_import_oak.png)
+
+*Oak: the normal map goes to Normal, the green channel of `oak_s.png` to Roughness.*
+
+![The nodes that the import made for the rune](media/mtl_import_rune.png)
+
+*Rune: the alpha channel of `rune_s.png` says where the texture glows.*
+
+- You get the maps on the *Principled BSDF*, and *Alpha in .mtl*. The import report names every file and what was not used.
+- Lines that Blender cannot show, such as `uv_clamp` or a height, stay in the material property `dark_mtl_lines`. The next
+  export writes them again.
+- An export copies imported maps unchanged, also with *Bake*. Into their own folder it writes only the `.mtl`.
+- If you change a picture or node of an imported material, better export to **another folder**. In the folder of the maps the
+  window [*Write material files?*](#files-already-there) asks before it replaces one.
+- You imported your own export only to look at it? You can export the original again. The window asks about the maps, because
+  Blender still has their images. To end these questions, delete the images (*Outliner > Blender File > Images*).
+- The `.bin` has its own glow. If it differs from the map's, the material property `ILLUM` keeps it: change `ILLUM` for the
+  `.bin` and *Emission Strength* for the `.mtl`. If you link your own nodes to *Emission Color*, *Emission Strength* counts for both.
+- Keep the maps where they are. Blender only links them, as every picture that is not packed.
+- The nodes and pictures you once made the maps from do not come back. Keep your `.blend`.
+- "It does not say which way green points": the file is not from this add-on. If bumps look like dents, set *Convention* of the
+  *Normal Map* node to *DirectX* (Blender 5).
+
+## The full cycle
+
+Export, import and export again, with the chest:
+
+1. Export the model twice from your `.blend`: the `.bin` ([steps](README.md#export)) and the material files
+   ([steps](#quick-start)). The textures, `.mtl` files and maps lie together in `txt16` beside the `.bin`.
+2. Import that `.bin` into an empty scene, with *Material files (.mtl)* on.
+3. Change what you like.
+4. Export the `.bin` into a **new folder**, and the material files into a folder `txt16` in it. *Copy images* is enough: it copies
+   the imported maps as they are.
+5. Copy the textures (`oak.png`, `iron.png`, `rune.png`) into the new `txt16` yourself. No export does that.
+
+If you change nothing in step 3, the maps have the same pixels and the `.mtl` files the same lines. We checked this in Blender
+with the chest, not in the game.
+
+What does **not** come back:
+
+| What | What you get |
+|---|---|
+| The pictures and nodes behind the maps (*Bump*, *Color Ramp*, *Noise* ...) | The finished maps |
+| The colour of a glow | The colour of the texture. A map holds only how strong the glow is |
+| The name of a material | The name of its texture: `oak.png`, not `oak` |
+| *Map size* and *Bump direction* | Set them again if you do not use the defaults |
+| Very small numbers | A `.mtl` keeps four digits after the point |
+
+With files that others made, more can get lost: comments, special lines, other picture formats. The report of the import names
+what it did not use. The complete list is on the [developer page](../dev/material-files.md#export-after-an-import).
 
 ## Names
 
 The game looks for a `.mtl` with the **name of the texture in the `.bin`**. That is why:
 
-- Set *Use image instead of material name* the same in both exports. On: the name of the picture in Blender. Off: the
+- Set *Texture name from image* the same in both exports. On: the name of the picture in Blender. Off: the
   name of the material. See [Texture names](README.md#texture-names).
 - The texture must be in the same folder as the `.mtl`. This export does not copy it. A note tells you if it is
   missing.
@@ -197,11 +261,18 @@ it replaces it.
 
 | The report or window says | What helps |
 |---|---|
-| "... left out: not linked straight to an image; needs BAKE" | Set *Maps* to *Bake* |
+| "... left out: not linked straight to an image. Set Maps to Bake to include it" | Set *Maps* to *Bake* |
+| After an import: "1 map not found (...)" | Copy that map into `txt16` or `txt` beside the `.bin` and import again |
+| After an import: "Not everything of ... was loaded" | The report has a line for each part, with the reason: a broken or too large file, or a map in another folder |
 | "... should have Color Space Non-Color" | Set it in the *Image Texture* node |
-| "no .mtl: Alpha in .mtl is Auto, and No maps (FLAGS) writes only that flag" | Nothing is wrong. Set *Alpha in .mtl*, or choose other *Maps* |
+| "no .mtl: Alpha in .mtl is Auto, and Maps: No maps writes only that setting" | Nothing is wrong. Set *Alpha in .mtl*, or choose other *Maps* |
 | "No maps: set Alpha in .mtl on a material (Material > Dark BIN)" | The same for all materials: nothing was written |
-| "... source image ... is the file that the normal map would replace" | Move that picture out of `txt16`, or give it another name. It can belong to another material |
+| "used by material ..., which would then show the new map" | *Keep* it if it is your own picture. Better save it under another name or outside of `txt16`, and link that file. *Overwrite with backup* if it is an old map |
+| "... nothing written, because ... was kept" | You kept a map that is in use, so its `.mtl` stays too |
+| "imported map, maybe the only copy" | *Keep* it, or *Overwrite with backup* if you want the new map |
+| "its picture ... cannot be read" | The file was moved or deleted. Put it back, or choose it again in the *Image Texture* node |
+| "this export would leave out its shader map ..." | The `.mtl` in the folder has more than your material, for example because a map was missing at the import. *Keep* it, or find the map and import again |
+| "Emission Color left out: Emission Strength is 0" | Raise *Emission Strength* if it should glow |
 | "... is used as it is, but the file is missing or older than the image in Blender" | Save the image in Blender |
 | "... has alpha. The glow ignores it" | Fine if the glow should ignore it. Else use *Bake* |
 | "the material was changed since the list was made" | Export again |
@@ -210,14 +281,14 @@ it replaces it.
 | "no texture ... in this folder" | Copy the texture there, or check the folder and the [names](#names) |
 | "the normal map is flat everywhere" | Raise *Distance* of the *Bump* node |
 | "texture ... gets the .mtl of material ..." | Two materials, one texture. Give one of them another texture name |
-| "BAKE needs Cycles" | Switch on *Cycles Render Engine* in *Preferences > Add-ons* |
+| "Maps: Bake needs Cycles" | Switch on *Cycles Render Engine* in *Preferences > Add-ons* |
 | "no Principled BSDF" | Use that shader for the material |
 
 | In the game | Check |
 |---|---|
 | Nothing changed | Is HWTL on? Is there an AnimLight or dynamic light near? Does the `.mtl` have the name of the texture? |
-| Bumps look like dents | Export again with *Normal map green: Down* |
-| The whole model glows | Export the `.bin` without *Use Emission* |
+| Bumps look like dents | Export again with *Bump direction: Inverted* |
+| The whole model glows | Export the `.bin` without *Use Emission* (*Expert options*) |
 
 ## Not checked yet
 

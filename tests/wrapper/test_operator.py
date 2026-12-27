@@ -231,7 +231,8 @@ check(result == {"FINISHED"} and calls == [{}, STEP2, STEP3]
 result, path, calls = ladder("cube_opaque", [over, over_echo, over_echo])
 note = "Relaxed order tried too (cut rule: crossing only, min part 0 % and 5 %)."
 check("CANCELLED" in result and not os.path.exists(path) and calls == [{}, STEP2, STEP3]
-      and any(note in r for r in result) and note in report()["lines"] and report()["relaxed"] is None
+      and any("relaxed drawing order did not fit either" in r for r in result) and note in report()["lines"]
+      and report()["relaxed"] is None
       and any("PGON_BUDGET" in ln for ln in report()["lines"]),
       f"still over after step 3: cancelled, relaxed rule named: {result} {report()['lines'][-2:]}")
 result, path, calls = ladder("cube_opaque", [over, over])  # strategy none: the real core echoes 0
@@ -242,12 +243,43 @@ def over_input(rep):
     over(rep)
     rep["budgets"] = dict(rep["budgets"], over_before_cuts=True)
 result, path, calls = ladder("cube_opaque", [over_input])
-check("CANCELLED" in result and calls == [{}] and any("no cut rule can help" in r for r in result)
+check("CANCELLED" in result and calls == [{}] and any("faces alone need" in r for r in result)
       and any("no cut rule can help" in ln for ln in report()["lines"]),
       f"over before any cut: not retried, said so: {calls} {report()['lines'][-1:]}")
 result, path, calls = ladder("cube_opaque", [over, relaxed(0)])
 check(result == {"FINISHED"} and "found no face pair drawn in the wrong order" in report()["relaxed"]
       and "may be drawn" not in report()["relaxed"], f"0 pairs: not worded as wrong: {report()['relaxed']}")
+check(any(ln.startswith("info: Order relaxed") for ln in report()["lines"])
+      and not any(ln.startswith("warning: Order relaxed") for ln in report()["lines"])
+      and all(m["level"] == "INFO" for m in report()["messages"] if "wrong order" in m["text"]),
+      f"0 pairs: INFO, not a warning {report()['lines'][-3:]}")
+lv, adapter = export_bin.bsp_adapter.level, export_bin.bsp_adapter
+check([lv({"code": c, "polys": [1]}, "warnings", {}) for c in ("T_JUNCTION", "SLIVER", "OFF_PLANE", "REPAIRED",
+                                                               "WORK_LIMIT_REACHED")] == ["INFO"] * 5
+      and lv({"code": "EPSILON_BAND", "polys": []}, "warnings", {}) == "INFO"
+      and lv({"code": "EPSILON_BAND", "polys": [3]}, "warnings", {}) == "WARNING"
+      and lv({"code": "ORDER_RELAXED", "pairs": 0}, "warnings", {}) == "INFO"
+      and lv({"code": "ORDER_RELAXED", "pairs": 4}, "warnings", {}) == "WARNING"
+      and lv({"code": "ORDER_RELAXED"}, "warnings", {}) == "WARNING"
+      and lv({"code": "SUBOBJECT_MOTION", "polys": []}, "warnings", {}) == "WARNING"
+      and lv({"code": "DEPTH_MODE_MISMATCH"}, "warnings", {}) == "WARNING"
+      and lv({"code": "T_JUNCTION"}, "errors", {}) == "ERROR", "levels: usually harmless entries are INFO, by the entry")
+msgs = adapter.messages({"warnings": [{"code": "SLIVER", "polys": [1], "msg": "1 fragment"},
+                                      {"code": "SUBOBJECT_ORDER", "polys": [2], "msg": "a child"}]})
+check([m["level"] for m in msgs] == ["WARNING", "INFO"] and msgs[1]["button"] == "Select thin pieces (1)",
+      f"INFO after the warnings, still with a Select button: {msgs}")
+msgs = adapter.messages({"warp_band": 1.0, "warnings": [
+    {"code": "SUBOBJECT_MOTION", "polys": [4], "subobjects": [1, 2], "names": ["@s01lever", "@s06arm"],
+     "msg": "subobject(s) [1, 2]: the joint's sweep runs into a face of the parent"},
+    {"code": "EPSILON_BAND", "polys": [5, 6], "msg": "13995 pair(s) of faces may be drawn in the wrong order,"
+     " seen from some side: warped faces were kept, and the order is right only up to their warp"},
+    {"code": "SUBOBJECT_ORDER", "polys": [], "msg": "1 pair(s) of faces in two subobjects are drawn wrong"}]})
+check([m["text"] for m in msgs] == [
+    "Subobjects @s01lever, @s06arm: the joint's sweep runs into a face of the parent",
+    "13995 face pairs may be drawn in the wrong order next to warped faces. To reduce: Not quite flat faces"
+    " > Better order", "1 pair of faces in two subobjects are drawn wrong"]
+      and [m["button"] for m in msgs[:2]] == ["Select these faces (1)", "Select these faces (2)"],
+      f"plain words: names, not numbers or codes; no (s): {msgs}")
 result, path, calls = ladder("cube_opaque", [lambda rep: rep.update(ok=False, errors=[
     {"code": "NODE_BUDGET", "polys": [], "msg": "70000/65535 bytes"}]), relaxed(2)])
 check(result == {"FINISHED"} and calls == [{}, STEP2], f"NODE_BUDGET: retried {calls}")
@@ -278,7 +310,7 @@ check("CANCELLED" in result and calls == [{}], f"encoder field overflow (not a b
 result, path, calls = ladder("cube_opaque", [None, relaxed(), relaxed()],
                              [export_bin.writer.BudgetError("over budget: node bytes")] * 3)
 check("CANCELLED" in result and not os.path.exists(path) and calls == [{}, STEP2, STEP3]
-      and any("node bytes. Relaxed order tried too" in r for r in result)
+      and any("node bytes). Nothing written" in r and "did not fit either" in r for r in result)
       and any(ln.startswith("error: WRITER") for ln in report()["lines"]),
       f"encoder over a limit on every step: cancelled {result}")
 result, path, calls = ladder("cube_opaque", [], [export_bin.bsp_adapter.bsp_encode.EncodeError("bad node")])
@@ -312,7 +344,7 @@ check(result == {"FINISHED"} and calls == [{}, STEP2, STEP3] and m and os.path.e
 # full mode is 2.6 times over the polygon budget: that build is not searched, the relaxed ones are
 check(ladder.reach == [(1.5, True), (1.5, False), (1.5, False)], f"dtrees search skipped where out of reach: {ladder.reach}")
 band = [ln for ln in report()["lines"] if "EPSILON_BAND" in ln]
-check(band and "Warped faces > More accurate" in band[0] and "Planarity tolerance" in band[0],
+check(band and "Not quite flat faces > Better order" in band[0] and "Planarity tolerance" in band[0],
       f"dtrees EPSILON_BAND names both levers: {band}")
 ORDER_CHECK = os.path.join(REPO, "tools", "order_check", "target", "release",
                            "order_check.exe" if os.name == "nt" else "order_check")
@@ -401,6 +433,11 @@ result, path = export("bent_cube", setup=False, bsp_repair=False)
 s = report()
 ids = [p for c, p in s["items"] if c == "NOT_PLANAR"]
 check("CANCELLED" in result and ids and sorted(ids[0]) == bent, f"bent cube, no repair: refused, NOT_PLANAR {ids}")
+msgs = [m for m in s["messages"] if m["polys"] == ids[0]]
+check(any(f"{len(bent)} faces are not flat. Nothing written. Turn on Expert options > Repair bad faces" in r
+          for r in result) and s["result"][0] == "ERROR"
+      and msgs and msgs[0]["button"] == f"Select faces that are not flat ({len(bent)})",
+      f"bent cube, no repair: plain message and its button {result} {msgs}")
 bpy.ops.dark_bin.select_polys(ids=",".join(map(str, ids[0])))
 bm = bmesh.from_edit_mesh(obj.data)
 selected = sorted(f.index for f in bm.faces if f.select)
@@ -442,6 +479,7 @@ def concave():
     me = bpy.data.meshes.new("L")
     me.from_pydata([(0, 0, 0), (2, 0, 0), (2, 1, 0), (1, 1, 0), (1, 2, 0), (0, 2, 0)], [],
                    [(0, 1, 2, 3, 4, 5)])
+    me.materials.append(bpy.data.materials.new("plain"))  # a model without any material is refused
     bpy.context.collection.objects.link(bpy.data.objects.new("L", me))
 
 
@@ -477,6 +515,7 @@ def degenerate():
     me = bpy.data.meshes.new("D")
     me.from_pydata([(0, 0, 0), (1, 0, 0), (1, 1, 0), (1, 1, 0), (0, 1, 0)], [],
                    [(0, 1, 2, 3), (0, 1, 2, 4)])
+    me.materials.append(bpy.data.materials.new("plain"))  # a model without any material is refused
     bpy.context.collection.objects.link(bpy.data.objects.new("D", me))
 
 
@@ -707,11 +746,12 @@ check(ir is not None and names == ["stone", "rimwood"] and rim == 6,
       f"Solidify rim material collected: {msg} {names}, {rim} rim faces")
 result, path = refused("rim")
 check(result == {"FINISHED"} and os.path.exists(path), f"Solidify rim material: written {result}")
-# a scene without any material keeps working (every face material 0, the file's default)
+# a scene without any material: refused like a partly missing one (the game would have no texture)
 load_model.clear_scene()
 plane_mesh("NoMats", [], [0, 0])
 result, path = refused("no_mats")
-check(result == {"FINISHED"} and os.path.exists(path), f"scene without materials: written {result}")
+check("CANCELLED" in result and not os.path.exists(path) and any("Faces of NoMats have no material" in r for r in result),
+      f"scene without materials: refused naming the object {result}")
 
 # 4d. "Merge faces" (merge_faces.py): off by default; flat merges what looks the same
 def tri_cube():
@@ -753,40 +793,40 @@ check(result == {"FINISHED"} and any(ln.startswith("merge (flat): ") for ln in s
       and all(i < len(s["face_ids"]) for _, p in s["items"] for i in p),
       f"dtrees_3b_lod, merge flat: {[ln for ln in s['lines'] if ln.startswith('merge')]}")
 
-# 4d2. "Warped faces" (params.warp_band, core.md 8.1): Smaller file sends nothing, so the core keeps
-# its rule 1 and the default output does not change; More accurate sends 0 to every strict build
+# 4d2. "Not quite flat faces" (params.warp_band, core.md 8.1): Smaller file sends nothing, so the core keeps
+# its rule 1 and the default output does not change; Better order sends 0 to every strict build
 # (also the merged one, with any Search effort), and the relaxed steps fall back to rule 1
 props = bpy.ops.export_scene.dark_bin.get_rna_type().properties
 check(props["sorting"].default == "tree" and props["bsp_mode"].default == "full"
       and [i.identifier for i in props["bsp_mode"].enum_items] == ["full", "partial"],
-      "dialog defaults: Sort BSP tree, Mode Full (no separate 'core default')")
+      "dialog defaults: Draw order Automatic (BSP tree), Mode Full (no separate 'core default')")
 prop = props["bsp_warp"]
 check(prop.default == "SMALL" and [i.identifier for i in prop.enum_items] == ["SMALL", "ACCURATE"],
-      "Warped faces: Smaller file by default")
+      "Not quite flat faces: Smaller file by default")
 result, path, calls = ladder("tri_cube", [], shading="FLAT", bsp_strategy="greedy")
 with open(path, "rb") as f:
     small = f.read()
 check(result == {"FINISHED"} and calls == [{}] and ladder.warp == [1.0],
-      f"Warped faces, Smaller file: no key, the core's rule 1: {calls} {ladder.warp}")
+      f"Not quite flat faces, Smaller file: no key, the core's rule 1: {calls} {ladder.warp}")
 result, path, calls = ladder("tri_cube", [], shading="FLAT", bsp_strategy="greedy", bsp_warp="ACCURATE")
 with open(path, "rb") as f:
     same = f.read() == small
 check(result == {"FINISHED"} and calls == [{"warp_band": 0.0}] and ladder.warp == [0.0] and same,
-      f"Warped faces, More accurate: 0 reaches the core; no warped face, same file: {calls} {ladder.warp} {same}")
+      f"Not quite flat faces, Better order: 0 reaches the core; no warped face, same file: {calls} {ladder.warp} {same}")
 for effort in ("fast", "normal"):
     result, path, calls = ladder("tri_cube", [], shading="FLAT", bsp_strategy="auto", bsp_effort=effort,
                                  bsp_merge="FLAT", bsp_warp="ACCURATE")
     check(result == {"FINISHED"} and written(path) == [4] * 6 and len(calls) == 2
           and all(c.get("warp_band") == 0.0 for c in calls) and ladder.warp == [0.0, 0.0],
-          f"Warped faces, More accurate with Merge faces Flat, Search effort {effort}: {calls} {ladder.warp}")
+          f"Not quite flat faces, Better order with Merge faces Flat, Search effort {effort}: {calls} {ladder.warp}")
 result, path, calls = ladder("cube_opaque", [over, relaxed(7)], bsp_strategy="greedy", bsp_warp="ACCURATE")
-fallback = [ln for ln in report()["lines"] if ln.startswith("warped faces:")]
+fallback = [ln for ln in report()["lines"] if ln.startswith("not quite flat faces:")]
 check(result == {"FINISHED"} and calls == [{"warp_band": 0.0}, STEP2] and ladder.warp == [0.0, 1.0]
       and fallback and "Smaller file rule" in fallback[0],
-      f"Warped faces, More accurate, over the size limit: relaxed step with rule 1, said so: {calls} {ladder.warp} {fallback}")
+      f"Not quite flat faces, Better order, over the size limit: relaxed step with rule 1, said so: {calls} {ladder.warp} {fallback}")
 result, path, calls = ladder("cube_opaque", [over, relaxed(7)], bsp_strategy="greedy")
-check(not any(ln.startswith("warped faces:") for ln in report()["lines"]),
-      "Warped faces, Smaller file, relaxed: no fallback line")
+check(not any(ln.startswith("not quite flat faces:") for ln in report()["lines"]),
+      "Not quite flat faces, Smaller file, relaxed: no fallback line")
 
 
 
@@ -823,6 +863,92 @@ except RuntimeError as e:
     back = {"RAISED", str(e).splitlines()[0]}
 faces = sorted(len(p.vertices) for o in bpy.data.objects if o.type == 'MESH' for p in o.data.polygons)
 check(back == {"FINISHED"} and len(faces) == len(folded), f"the folded file imports: {back}, faces {faces}")
+
+# 4c. the window texts: one result sentence; Nothing written per filter; warnings that do not stop the export
+result, path = export("cube_opaque")
+check(report()["result"] == ("INFO", "Exported cube_opaque.bin: 6 faces, 0 cuts, 1 % of the size limit."),
+      f"result sentence: {report()['result']}")
+load_model.clear_scene()
+for flt, words in (("selected", "no mesh object is selected"), ("visible", "no mesh object is visible"),
+                   ("collection", "the active collection has no mesh object"), ("all", "the file has no mesh")):
+    result, path = export("cube_opaque", setup=False, export_filter=flt)
+    check("CANCELLED" in result and any(f"Nothing written: {words}" in r for r in result)
+          and not os.path.exists(path), f"nothing to export, filter {flt}: {result}")
+bpy.ops.mesh.primitive_plane_add()
+plane = bpy.context.object
+plane.data.uv_layers.remove(plane.data.uv_layers[0])
+plane.data.materials.append(bpy.data.materials.new("a_very_long_texture"))
+result, path = export("cube_opaque", setup=False, export_filter="all", node_texture=False)
+texts = [m["text"] for m in report()["messages"]]
+check(result == {"FINISHED"} and report()["result"][0] == "WARNING" and report()["result"][1].endswith(", 2 warnings.")
+      and f"{plane.name} has no UV map: its texture will not show correctly. Unwrap it (Edit Mode > U)" in texts
+      and any(t.startswith("Texture name too long: a_very_long_texture was cut to a_very_long_text.") for t in texts),
+      f"no UV map, long texture name: warned, written {result} {report()['result']} {texts}")
+
+# 4c'. the check boxes of Material > Dark BIN are the custom properties DBL and bright
+m = plane.data.materials[0]
+check(not m.dark_dbl and not m.dark_bright and "DBL" not in m, "check boxes off by default, no property set")
+plane.data.uv_layers.new()
+m["DBL"] = 1.0  # an older file: the property set by hand
+check(m.dark_dbl, "DBL set by hand: the check box shows it")
+result, path = export("cube_opaque", setup=False, export_filter="all")
+with open(path, "rb") as f:
+    by_hand = f.read()
+m.dark_dbl = False
+check("DBL" not in m, "check box off: the property is removed")
+m.dark_dbl, m.dark_bright = True, True
+check(m["DBL"] == 1 and m["bright"] == 1, f"check boxes on: DBL and bright set {dict(m.items())}")
+del m["bright"]
+result2, path = export("cube_opaque", setup=False, export_filter="all")
+with open(path, "rb") as f:
+    by_box = f.read()
+check(result == result2 == {"FINISHED"} and by_hand == by_box, "Double-sided by check box: the same file as DBL by hand")
+del m["DBL"]
+
+# 4d. Edit Mode: changes not yet in the mesh (a vertex and the UVs moved) are exported, as after leaving it
+load_model.clear_scene()
+bpy.ops.mesh.primitive_cube_add()
+cube = bpy.context.object
+cube.data.materials.append(bpy.data.materials.new("box"))
+result, path = export("cube_opaque", setup=False, export_filter="all")
+with open(path, "rb") as f:
+    before = f.read()
+bpy.ops.object.mode_set(mode="EDIT")
+bm = bmesh.from_edit_mesh(cube.data)
+bm.verts.ensure_lookup_table()
+bm.verts[0].co.x += 0.5
+uv = bm.loops.layers.uv.active
+for face in bm.faces:
+    for loop in face.loops:
+        loop[uv].uv.x += 0.25
+bmesh.update_edit_mesh(cube.data)
+result, path = export("cube_opaque", setup=False, export_filter="all")
+with open(path, "rb") as f:
+    in_edit = f.read()
+bpy.ops.object.mode_set(mode="OBJECT")
+result2, path = export("cube_opaque", setup=False, export_filter="all")
+with open(path, "rb") as f:
+    after = f.read()
+check(result == result2 == {"FINISHED"} and in_edit == after != before,
+      f"Edit Mode: the moved vertex and UVs are exported, the same bytes as in Object Mode {result} {result2}")
+
+# 4e. Expert options: the ones that differ from their defaults, shown while the box is closed
+rna = bpy.ops.export_scene.dark_bin.get_rna_type()
+defaults = {p: rna.properties[p].default for p in dark_bin.EXPERT}
+
+
+class Op:
+    class properties:
+        bl_rna = rna
+
+
+op = Op()
+op.__dict__.update(defaults)
+check(dark_bin.expert_changed(op) == [], f"expert options at their defaults: nothing changed {dark_bin.expert_changed(op)}")
+op.bsp_mode, op.bsp_repair, op.bsp_planar_tol = "partial", False, defaults["bsp_planar_tol"] + 0.01
+check(dark_bin.expert_changed(op) == ["Mode: Partial (weaker)", "Repair bad faces: off",
+                                      f"Planarity tolerance: {op.bsp_planar_tol:g}"],
+      f"expert options changed: listed {dark_bin.expert_changed(op)}")
 
 # 5. darkbsp missing: clean refusal
 saved = sys.modules.get("darkbsp")

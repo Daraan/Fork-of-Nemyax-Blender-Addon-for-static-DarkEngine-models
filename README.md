@@ -1,16 +1,10 @@
-# Fork of Nemyax Dark Engine model importer exporter for Blender 2.80+
-Upgrade of nemyax' 0.4.20161124 version for im/exporting DarkEngine binary object files into Blender v2.80+
+# Dark Engine Static Model: import and export for Blender
 
-Original source https://sourceforge.net/p/blenderbitsbobs/wiki/Dark%20Engine%20model%20importer-exporter/
+A Blender extension that reads and writes Thief / DromEd object models (`.bin`). It needs Blender 4.5 or newer. The BSP core in the zip is for Windows.
 
----
+- **[User guide](docs/guide/README.md)**: install, import, export, examples and videos
+- [Developer guide](docs/dev/README.md): how it works, how to build and test it
 
-Besides the compatibility with Blender 2.80+ various other options for im- an export have been added.
-An old problem with joint order has been fixed end even further allows the usage of more than six moving object parts.
+What it adds to nemyax's exporter: a real BSP tree, so that faces are drawn in the right order from every side (checked with our own tools, only partly in DromEd); more than six moving parts; and an importer that joins the cut faces again.
 
-**[User guide](docs/guide/README.md)**: install, import, export, examples and a video.
-For developers: [developer guide](docs/dev/README.md).
-
-Future location of the online documentation :
-[Documentation](https://daraan.github.io/Fork-of-Nemyax-Blender-Addon-for-static-DarkEngine-models/)
-
+Based on nemyax's *Dark Engine model importer-exporter* 0.4.20161124 ([original source](https://sourceforge.net/p/blenderbitsbobs/wiki/Dark%20Engine%20model%20importer-exporter/)). The old single-file add-on `io_scene_dark_bin.py` is still in this folder for comparison.

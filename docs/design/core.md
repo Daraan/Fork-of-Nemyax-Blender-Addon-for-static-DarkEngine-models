@@ -189,9 +189,15 @@ class Options:
     params: Mapping[str, float] = field(default_factory=dict)   # restarts, top_k, temperature, lookahead_width, lookahead_depth, free_planes, sweep_planes, cut_rule, min_part, search_reach, progress (5.3); child_order (5.4)
 
 def build(mesh: Mesh, options: Options = Options()) -> Result: ...
+def start(mesh: Mesh, options: Options = Options()) -> Job: ...   # build on a native thread; not in the stub
 def version() -> str: ...
 BACKEND: str                 # "native" | "stub"
 ```
+
+**Build in the background** (`start`): `Job.share()` is the used share of the search's work limit, 0 to 1;
+`Job.done()` says whether `Job.result()` would have to wait; `Job.result()` returns the `Result` of `build`, once.
+`Job.cancel()`, or dropping the job, ends the build soon, and `result()` then raises `RuntimeError`. The threads
+of the strategy `restarts` do not see a cancel; the add-on does not offer that strategy.
 
 **Placement and joints** (`subobj_basis`, `subobj_motion`, `subobj_range`; added 2026-12-24 for
 the child ordering of 5.4):
@@ -532,6 +538,8 @@ Session D must be able to build the wrapper before the core exists.
 ---
 
 ## 4. Crate layout, tests, fuzzing
+
+The code is laid out differently today: see [the core page](../dev/bsp-core.md#where-to-look-in-the-code).
 
 ```
 core/                       cargo workspace
@@ -1523,7 +1531,7 @@ milestones. The stock-file half of M7 waits for the user's files and does not bl
 | 1 | Stock Thief 2 `.bin` files? | Can be provided later. They stay outside the repository; tools take a path. | 6.4 step 3, M7 |
 | 2 | DromEd probes? | Possible later. | 6.4 step 4 (probe list) |
 | 3 | NewDark only? | Yes. The software renderer is out of scope. `full` stays the default until the z-buffer is confirmed, then `partial`. | header, section 2, 3.2 `DEFAULT_MODE`, 5.4 |
-| 4 | Search time during export? | One to two minutes on large models is acceptable. Default 5 s stays; up to 120000 ms allowed. | 3.2, 5.3 |
+| 4 | Search time during export? | One to two minutes on large models is acceptable. Default 5 s stays; up to 120000 ms allowed. Replaced on 2026-12-26 by a counted work limit; there is no time limit by default (5.3). | 3.2, 5.3 |
 | 5 | Non-convex / non-planar faces? | Assume flat, planar, convex faces. The core only reports; the wrapper may repair cheaply, with an opt-out. | 3.4 |
 | 6 | Coplanar pre-merge? | Stays with the user in Blender. Out of the first version. | 5.3, risk 6 |
 | 7 | What to optimise? | A simple BSP, optimised for the final file size: fewest new faces from cuts first, then fewer splits, then balance. | 5.2 cost model, 5.3 objective and `greedy`, M3 to M5 |

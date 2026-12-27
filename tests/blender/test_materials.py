@@ -312,7 +312,7 @@ lines = mf.write(p)
 check(get(d, "wood.mtl") == edited and get(d, "wood_s.png") == p.textures[0].files[0].data != old_map
       and "kept wood.mtl" in lines[1] and len(lines) == 2, f".mtl edited after plan: kept, our map renewed. {lines}")
 f = one(m, d).files[-1]
-check((f.state, f.why) == ("FOREIGN", "edited, or not ours"), "hand-edited .mtl: FOREIGN")
+check((f.state, f.why) == ("FOREIGN", "changed by hand, or not made by this add-on"), "hand-edited .mtl: FOREIGN")
 put(d, "wood.mtl.bak1", b"older")
 mf.write(p, backup=["wood.mtl"])
 check(get(d, "wood.mtl.bak2") == edited and get(d, "wood.mtl.bak1") == b"older" and b"tile_factor 2" in get(d, "wood.mtl"),
@@ -336,7 +336,7 @@ check("does not use the new map wood_s" in mf.write(made(d, [m.m]))[-1], "kept .
 d = folder()
 put(d, "wood_s.png")
 lines = mf.write(made(d, [m.m]))
-check("now uses wood_s.png, which we did not make" in lines[-1] and get(d, "wood_s.png") == b"mine",
+check("now uses wood_s.png, which this export did not make" in lines[-1] and get(d, "wood_s.png") == b"mine",
       f"new .mtl with somebody else's map: warning. {lines[-1]}")
 
 # --- a file belongs to the texture, not to a material
@@ -508,7 +508,7 @@ check("shader gloss 0.5 0" in body(one(mute)), "muted link: the number counts, a
 boxed = Mat("Box", "box.png")
 boxed.image("Roughness", image("bx", [[(9,) * 3] * 4] * 4)).projection = "BOX"
 t = one(boxed)
-check([f.name for f in t.files] == ["box.mtl"] and "needs BAKE" in t.notes[0], f"box projection: left out. {t.notes}")
+check([f.name for f in t.files] == ["box.mtl"] and "Set Maps to Bake" in t.notes[0], f"box projection: left out. {t.notes}")
 
 # the folder in the .mtl, from a relative path
 d = folder("obj", "txt")
@@ -531,6 +531,11 @@ def sources(mat, n_name="brick_n.png", s_name="brick_s.png", where=None):
     return d, imgs
 
 
+def in_use(t, who):
+    """The question for a map of this texture says that material `who` uses the picture."""
+    return any(f.state == "FOREIGN" and f"used by material {who}" in f.why for f in t.files)
+
+
 for case, linked, options, ok in (
         ("normal map, green the other way", "N", {"green": "DOWN"}, False), ("roughness", "R", {}, False),
         ("roughness, BAKE", "R", {"maps": "BAKE"}, False), ("normal map, BAKE", "N", {"maps": "BAKE"}, False),
@@ -544,14 +549,19 @@ for case, linked, options, ok in (
     before = {x: get(d, x) for x in os.listdir(d)}
     for run in range(3):
         p = made(d, [brick.m], **options)
-        mf.write(p, backup=["brick_n.png", "brick_s.png", "brick.mtl"])
+        lines = mf.write(p)
         for i in (img_n, img_s):
             i.reload()
-    after = {x: get(d, x) for x in os.listdir(d) if x != "brick.mtl"}
     t = p.textures[0]
-    check(after == before and ((not t.error and "shader map normal obj/txt16/brick_n" in body(t) and "used as it is" in t.notes[0])
-                               if ok else "is the file that" in t.error),
-          f"source = output, {case}: sources untouched after 3 runs. {t.error or t.notes[0]}")
+    after = {x: get(d, x) for x in os.listdir(d) if x != "brick.mtl" or not ok}
+    check(after == before and not t.error and ("shader map normal obj/txt16/brick_n" in body(t) and "used as it is" in t.notes[0]
+                                               if ok else in_use(t, "Brick") and "nothing written, because brick_" in lines[-1]),
+          f"source = output, {case}: Keep changes nothing, 3 runs. {lines}")
+    if not ok:
+        name = "brick_n.png" if "N" in linked else "brick_s.png"
+        lines = mf.write(p, backup=[name])
+        check(get(d, name + ".bak1") == before[name] and get(d, name) == files(t)[name] and "brick.mtl: written" in lines[-1],
+              f"source = output, {case}: with backup it is replaced. {lines}")
     bpy.data.materials.remove(brick.m)
 brick = Mat("Brick", "brick.png")
 d, (img_n, img_s) = sources(brick, where=folder("sources"))
@@ -666,7 +676,7 @@ check("Cycles" in p.textures[0].error and snapshot_data() == state, f"Cycles swi
 addon_utils.enable("cycles")
 noise = Mat("Noise", "noise.png")
 noise.links.new(noise.node("TexNoise").outputs[0], noise.bsdf.inputs["Roughness"])
-check("flat square" in one(noise, maps="BAKE").notes[0] and "needs BAKE" in one(noise).notes[0],
+check("flat square" in one(noise, maps="BAKE").notes[0] and "Set Maps to Bake" in one(noise).notes[0],
       "procedural texture: BAKE notes the flat square, IMAGES leaves it out")
 glow = Mat("Imported", "glow.png").set(Emission_Strength=1.0)  # as the importer builds a plain glow
 em, conv = glow.node("Emission", Strength=0.5), glow.node("ShaderToRGB")
@@ -831,32 +841,31 @@ brick, other, plaster = Mat("Brick", "brick.png"), Mat("Brick2", "brick.png"), M
 d, (img_n, img_s) = sources(brick)
 brick.image("Roughness", img_s)
 other.image("Roughness", image("elsewhere", g4(5)))
-ts = mf.plan(d, [brick.m, other.m]).textures
-check(all("source image" in t.error and "is the file that the specular map" in t.error for t in ts)
-      and "of material Brick," in ts[1].error, f"another material on the same texture reads it: refused. {ts[1].error}")
+t = mf.plan(d, [other.m]).textures[0]
+check(in_use(t, "Brick"), f"another material on the same texture reads it: asked. {[f.why for f in t.files]}")
 brick.links.remove(brick.bsdf.inputs["Roughness"].links[0])
-check(not mf.plan(d, [other.m]).textures[0].error, "nobody shows it any more: no refusal")
+check(not in_use(mf.plan(d, [other.m]).textures[0], ""), "nobody shows it any more: not in use")
 plaster.image("Roughness", img_s)
-check("of material Plaster," in mf.plan(d, [other.m]).textures[0].error, "a material of another texture reads it: refused")
+check(in_use(mf.plan(d, [other.m]).textures[0], "Plaster"), "a material of another texture reads it: asked")
 plaster.links.remove(plaster.bsdf.inputs["Roughness"].links[0])
 img_s.colorspace_settings.name = "sRGB"
 brick.image("Roughness", img_s)
 brick.image("Metallic", image("met", g4(200)))
 t = one(brick, d)
-check("its source image brick_s.png" in t.error and "Color Space" in t.notes[0], f"left out for its Color Space: still refused. {t.error}")
+check(in_use(t, "Brick") and any("Color Space" in n for n in t.notes), f"left out for its Color Space: still asked. {t.notes}")
 img_s.colorspace_settings.name = "Non-Color"
 brick.m.use_fake_user = False
-check(not mf.plan(d, [other.m]).textures[0].error, "a material without users does not count")
+check(not in_use(mf.plan(d, [other.m]).textures[0], ""), "a material without users does not count")
 brick.m.use_fake_user = True
 if os.path.normcase("A") == "a":  # Windows
     os.rename(os.path.join(d, "brick_s.png"), os.path.join(d, "BRICK_S.PNG"))
     img_s.filepath = os.path.join(d, "BRICK_S.PNG")
-    check("its source image" in one(brick, d.upper()).error, "folder and file in upper case: the same file")
+    check(in_use(one(brick, d.upper()), "Brick"), "folder and file in upper case: the same file")
 img_s.filepath = os.path.join(d, "brick_s.jpg")
-check("its source image" not in one(brick, d).error, "a .jpg is not in the way: the game does not read it")
+check(not in_use(one(brick, d), ""), "a .jpg is not in the way: the game does not read it")
 img_s.filepath = os.path.join(d, "brick_s.png")
 img_s.pack()
-check(not one(brick, d).error, "packed into the .blend: the file is not its source")
+check(not in_use(one(brick, d), ""), "packed into the .blend: the file is not its source")
 for x in (brick, other, plaster):
     bpy.data.materials.remove(x.m)
 
@@ -867,7 +876,7 @@ nm = brick.normal_map(img_n)
 check("is already the map brick_n: used as it is" in one(brick, d).notes[0], f"finished normal map: {one(brick, d).notes[0]}")
 if hasattr(nm, "convention"):
     nm.convention = "DIRECTX"
-    check("is the file that" in one(brick, d).error and not one(brick, d, green="DOWN").error, "finished map, DirectX: only for DOWN")
+    check(in_use(one(brick, d), "Brick") and not in_use(one(brick, d, green="DOWN"), ""), "finished map, DirectX: only for DOWN")
     nm.convention = "OPENGL"
 img_n.pixels.foreach_set([0.9] * 64)
 check("Save the image" in one(brick, d).error, "painted, not saved: refused")

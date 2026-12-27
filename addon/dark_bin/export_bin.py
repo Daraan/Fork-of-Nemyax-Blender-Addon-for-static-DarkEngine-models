@@ -7,6 +7,7 @@ fixes listed in tests/fixtures/README.md. The bytes are written by the bpy-free 
 
 import os
 import re
+import time
 
 import bmesh
 import bpy
@@ -482,6 +483,15 @@ def gather_materials(objs):
     return list(ms), missing
 
 
+NOTHING = {  # no mesh object for the export filter
+    "selected": "Nothing written: no mesh object is selected. Select one, or set Objects to Visible.",
+    "visible": "Nothing written: no mesh object is visible.",
+    "collection": "Nothing written: the active collection has no mesh object. Click a collection with"
+                  " your model in the Outliner, or set Objects to Visible.",
+    "all": "Nothing written: the file has no mesh object.",
+}
+
+
 def get_objs_toexport(export_filter):
     # Also for draw layout
     if (export_filter == 'visible'):
@@ -641,6 +651,9 @@ def rate(f, c):
 ### Intermediate model
 ###
 
+IMPORTED = "dark_mtl"  # on materials, nodes and images that material_import.py made from an .mtl
+
+
 def _surface_shader(m):
     """The Principled BSDF (by name, as main), else the shader linked to the material output."""
     if m.node_tree is None:
@@ -684,8 +697,37 @@ def texture_clashes(materials, options):
             path = os.path.normcase(bpy.path.abspath(img.filepath, library=img.library))
             pictures.setdefault(texture_name(img.name), {}).setdefault(path or img.name, img.name)
     return [f"{len(imgs)} different images are written as texture {name}: {', '.join(imgs.values())}."
-            " To keep them apart, rename an image, or switch off \"Use image instead of material name\""
+            " To keep them apart, rename an image, or switch off \"Texture name from image\""
             for name, imgs in pictures.items() if len(imgs) > 1]
+
+
+def upstream(outs, used=False):
+    """All nodes behind these output sockets, whole node groups included. used: without those that change nothing,
+    behind a muted link or beside the output of a group."""
+    todo, seen = [o.node for o in outs], []
+    while todo:
+        node = todo.pop()
+        if node in seen:
+            continue
+        seen.append(node)
+        todo += [link.from_node for s in node.inputs for link in s.links if not (used and link.is_muted)]
+        if getattr(node, "node_tree", None):
+            todo += [n for n in node.node_tree.nodes if not used or n.bl_idname == "NodeGroupOutput"]
+    return seen
+
+
+def scene_warnings(objs, materials, options):
+    """What the game will show wrong although the export works: no UV map, a texture name cut at 16
+    characters (writer.encode_names)."""
+    out = [f"{o.name} has no UV map: its texture will not show correctly. Unwrap it (Edit Mode > U)"
+            for o in objs if not o.data.uv_layers]
+    for m in materials:
+        img = _base_image(m, options)
+        name = texture_name(img.name if img else m.name)
+        if len(ascii(name)) - 2 > 16:
+            out.append(f"Texture name too long: {name} was cut to {ascii(name)[1:17]}. Rename the"
+                       f" {'image' if img else 'material'} to at most 16 characters, extension included")
+    return out
 
 
 def material_ir(m, options):
@@ -719,6 +761,10 @@ def material_ir(m, options):
                 inputNode = inputNode.inputs['Shader'].links[0].from_node
             if 'Strength' in inputNode.inputs:
                 emission = inputNode.inputs['Strength'].default_value
+            elif 'ILLUM' in m and not options.get('mtl_glow') and any(  # an .mtl made this glow, the .bin has its own
+                    n.bl_idname == 'ShaderNodeMix' and n.get(IMPORTED)
+                    for n in upstream([emission_in.links[0].from_socket], used=True)):
+                emission = float(m['ILLUM'])
             else:  # 4.x: a colour (e.g. a texture) is linked; the strength is its own socket
                 emission = shaders['Emission Strength'].default_value
         else:
@@ -770,11 +816,13 @@ def extract_ir(options, face_ids=None, triangulate=()):
     darkbsp input polygon ids). triangulate: such pairs to triangulate on the temporary copy."""
     objs = get_objs_toexport(options['export_filter'])
     if not objs:
-        return None, "Nothing to export."
-    materials, no_material = gather_materials(objs)
-    if materials and no_material:  # never by the raw slot number: that is another material
+        return None, NOTHING[options['export_filter']]
+    # bbox objects only give the box (categorize_objs): no material or UV map needed
+    parts = [o for o in objs if not o.name.lower().startswith("bbox")]
+    materials, no_material = gather_materials(parts)
+    if no_material:  # never by the raw slot number: that is another material; none at all: no texture to show
         return None, ("Faces of " + ", ".join(no_material) + " have no material (empty material"
-                      " slot, or no slot). Assign a material to them. Export cancelled.")
+                      " slot, or no slot). Assign a material to them. Nothing written.")
     # categorize_objs skips objects without faces, so their children would lose their parent
     # (KeyError in prep_subs, IndexError for the root). The importer makes such objects for
     # subobjects without polygons, e.g. a pivot that only carries other parts.
@@ -782,8 +830,9 @@ def extract_ir(options, face_ids=None, triangulate=()):
     if empty:
         return None, (", ".join(empty) + " has no faces but carries other parts. A part without faces"
                       " cannot be exported yet: give it a face, or parent its children to another part."
-                      " Export cancelled.")
-    LAST_REPORT["textures"] = texture_clashes(materials, options)
+                      " Nothing written.")
+    LAST_REPORT["textures"] = texture_clashes(materials, options) + scene_warnings(
+        [o for o in parts if o.data.polygons], materials, options)
     face_src = [] if face_ids is not None else None
     root_sub, bbox = prep_subs(
         objs,
@@ -830,12 +879,14 @@ def name_warning(file_path):
     return None
 
 
-# Report of the last export, for the operator and the "Dark BIN" panel: "lines" (text),
-# "items" (code, polygon ids) to select, "face_ids" (object name, face index) per polygon id,
-# "textures" (texture_clashes).
-LAST_REPORT = {"lines": [], "items": [], "face_ids": [], "relaxed": None, "textures": []}
-
-
+# Report of the last export, for the operator and the "Dark BIN" panel: "lines" (the technical
+# record, also in the console), "items" (code, polygon ids) to select, "face_ids" (object name, face
+# index) per polygon id, "textures" (texture_clashes and scene_warnings), "result" (level, the one
+# sentence for the status bar), "messages" (plain text per problem, for the panel), "stats".
+LAST_REPORT = {"lines": [], "items": [], "face_ids": [], "relaxed": None, "textures": [], "result": None,
+               "messages": [], "stats": None}
+LIMIT = 65535  # polygon bytes and node bytes of a .bin, each
+DETAILS = " Details: sidebar (N) > Dark BIN"  # after the status bar sentence
 STEPS = []  # what the running (or last) tree export has done so far, a line per tree build
 
 
@@ -845,18 +896,58 @@ def _set_report(report, data=None, face_ids=()):
         lines=bsp_adapter.report_lines(report, summary) + ["warning: " + t for t in LAST_REPORT["textures"]],
         items=[(e.get("code", "?"), list(e.get("polys", [])))
                for kind in ("errors", "warnings") for e in report.get(kind, []) if e.get("polys")],
-        face_ids=list(face_ids))
+        face_ids=list(face_ids),
+        messages=bsp_adapter.messages(report) + [{"level": "WARNING", "text": t, "polys": []}
+                                                 for t in LAST_REPORT["textures"]])
+    if summary:
+        LAST_REPORT["stats"] = {"faces": summary["polygons"], "cuts": report.get("counts", {}).get("cuts", 0),
+                                "share": max(summary["polygon_bytes"], summary["node_bytes"] or 0) / LIMIT}
 
 
-def clear_report():
-    LAST_REPORT.update(lines=[], items=[], face_ids=[], relaxed=None, textures=[])
-    STEPS.clear()
+def done_sentence(file_path):
+    """The status bar line of a written file."""
+    st, n = LAST_REPORT["stats"], sum(m["level"] != "INFO" for m in LAST_REPORT["messages"])
+    pct = st["share"] * 100
+    return (f"Exported {os.path.basename(file_path)}: {st['faces']} face{'s' * (st['faces'] != 1)},"
+            f" {st['cuts']} cut{'s' * (st['cuts'] != 1)},"
+            f" {max(1, round(pct)) if pct else 0} % of the size limit"
+            + (f", {n} warning{'s' * (n > 1)}" if n else "") + ".")
 
 
 def do_export(file_path, options):
-    clear_report()
-    if options['sorting'] == 'tree':
-        return bsp_adapter.drive(tree_steps(file_path, options))
+    """export_steps at once."""
+    return bsp_adapter.drive(export_steps(file_path, options))
+
+
+def export_steps(file_path, options):
+    """Steps for bsp_adapter.drive; they use bpy, so only on Blender's main thread. Returns (message, result).
+    Fills LAST_REPORT: result and messages for the window, lines for the console."""
+    LAST_REPORT.update(lines=[], items=[], face_ids=[], relaxed=None, textures=[], result=None, messages=[],
+                       stats=None)
+    STEPS.clear()
+    start = time.perf_counter()
+    try:
+        msg, result = ((yield from _tree_steps(file_path, options)) if options['sorting'] == 'tree'
+                       else _export_plain(file_path, options))
+    except OSError as e:  # the file cannot be written (read-only, open in another program, no folder)
+        msg, result = (f"Cannot write {os.path.basename(file_path)}: {e.strerror or e}. Nothing written.",
+                       {'CANCELLED'})
+    if result == {'FINISHED'}:
+        long_name = name_warning(file_path)
+        if long_name:  # written anyway; every sort mode
+            LAST_REPORT["lines"].append("warning: " + long_name)
+            LAST_REPORT["messages"].append({"level": "WARNING", "text": long_name[0].upper() + long_name[1:],
+                                            "polys": []})
+        LAST_REPORT["lines"].append(f"total time: {time.perf_counter() - start:.1f} s")
+        msg = done_sentence(file_path)
+        warned = any(m["level"] != "INFO" for m in LAST_REPORT["messages"])  # not the file name's words
+        LAST_REPORT["result"] = ("WARNING" if warned else "INFO", msg)
+    else:
+        LAST_REPORT["result"] = ("ERROR", msg)
+    return msg, result
+
+
+def _export_plain(file_path, options):
     ir, msg = extract_ir(options)
     if ir is None:
         return (msg, {'CANCELLED'})
@@ -864,15 +955,16 @@ def do_export(file_path, options):
         bin_bytes = writer.build_bin(ir)
     except writer.BinLimitError as e:
         _set_report({})
-        return ("The model has too many polygons. Export cancelled. (" + str(e) + ")", {'CANCELLED'})
+        return (f"Model too big ({e}). Nothing written. Reduce the faces (Decimate, lower Subdivision"
+                " level), split the model, or use Draw order: Automatic (BSP tree).", {'CANCELLED'})
     with open(file_path, 'wb') as f:
         f.write(bin_bytes)
     _set_report({}, bin_bytes)
-    return ("File \"" + file_path + "\" written successfully.", {'FINISHED'})
+    return ("", {'FINISHED'})
 
 
-def tree_steps(file_path, options):
-    """Steps for bsp_adapter.drive; they use bpy, so only on Blender's main thread. Sort with the darkbsp core (bsp_adapter), repair bad faces if allowed, write the tree."""
+def _tree_steps(file_path, options):
+    """Steps for bsp_adapter.drive. Sort with the darkbsp core (bsp_adapter), repair bad faces if allowed, write the tree."""
     if bsp_adapter.load() is None:
         LAST_REPORT["lines"] = ["backend: darkbsp missing (extension built without the core)"]
         return ("darkbsp is missing: this build has no BSP core. Export cancelled.", {'CANCELLED'})
@@ -912,7 +1004,7 @@ def tree_steps(file_path, options):
     res, report, bin_bytes, err, tried = cand
     if repaired and repaired not in report.get("warnings", ()):
         report.setdefault("warnings", []).append(repaired)
-    note = ""
+    note, confirmed = "", False
     if tried:
         rule = ("cut rule: crossing only, min part "
                 + " and ".join(f"{s['min_part'] * 100:g} %" for s in tried))
@@ -925,19 +1017,30 @@ def tree_steps(file_path, options):
     if not report.get("ok"):
         _set_report(report, face_ids=face_ids)
         first = (report.get("errors") or [{"code": "NOT_OK", "msg": ""}])[0]
-        msg = f"BSP build failed: {first.get('code')} {first.get('msg', '')}. Export cancelled.{note}"
+        msg = bsp_adapter.failure(first, report, options['bsp_repair'])
+        if tried and confirmed:
+            msg += " A relaxed drawing order did not fit either."
     elif err is not None:
         report.setdefault("errors", []).append({"code": "WRITER", "polys": [], "msg": str(err)})
         _set_report(report, face_ids=face_ids)
-        msg = f"Export cancelled: {err}" + (f".{note}" if note else "")
+        msg = (f"Model too big ({err}). Nothing written. Reduce the faces (Decimate, lower Subdivision level)"
+               " or split the model." if isinstance(err, writer.BudgetError) else
+               f"The .bin could not be written ({err}). Nothing written.")
+        if tried and confirmed:
+            msg += " A relaxed drawing order did not fit either."
     else:
         with open(file_path, 'wb') as f:
             f.write(bin_bytes)
         _set_report(report, bin_bytes, face_ids)
         LAST_REPORT["relaxed"] = bsp_adapter.relaxed_line(report)
         if LAST_REPORT["relaxed"]:
-            LAST_REPORT["lines"].append("warning: " + LAST_REPORT["relaxed"])
-        return ("File \"" + file_path + "\" written successfully.", {'FINISHED'})
+            LAST_REPORT["lines"].append(("info: " if bsp_adapter.relaxed_clean(report) else "warning: ")
+                                        + LAST_REPORT["relaxed"])
+            # the panel hides "warning: " lines and shows messages; without ORDER_RELAXED none says it
+            if not any(w.get("code") == "ORDER_RELAXED" for w in report.get("warnings", [])):
+                LAST_REPORT["messages"].append({"level": "WARNING", "polys": [],
+                                                "text": bsp_adapter.relaxed_plain(report)})
+        return ("", {'FINISHED'})
     if note:
         LAST_REPORT["lines"].append(note.strip())
     return (msg, {'CANCELLED'})
