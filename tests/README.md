@@ -19,6 +19,7 @@ python tests/test_binreader.py       # every fixture round-trips through the rea
 python tests/test_json_models.py     # raw JSON models -> IR -> writer: structure == fixtures
 python tests/test_bin_to_ir.py       # fixtures -> reader -> IR -> writer: same polygons; damaged files
 python tests/wrapper/test_release.py # release script (tools/release/release.py); needs cargo
+cargo test --release --locked -p newdark-mtl --manifest-path core/Cargo.toml   # .mtl rules, also Viewer2's
 python addon/dark_bin/binreader.py --roundtrip tests/fixtures/subobjects.vgs.bin   # one summary
 ```
 
@@ -39,6 +40,8 @@ python addon/dark_bin/binreader.py --roundtrip tests/fixtures/subobjects.vgs.bin
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/blender/test_export_files.py
 # import of .mtl files, and export > import > export; `-- cycle` or `-- files` runs one half
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/blender/test_material_import.py
+# .mtl builder: text, controls, files, exports, preview; needs the native core (bash core/build_wheel.sh)
+& $B45 -b --factory-startup --python-exit-code 1 --python tests/blender/test_material_builder.py
 # operators of the built and installed extension (needs the extension steps below first)
 & $B45 -b --python-exit-code 1 --python tests/blender/test_extension.py
 ```
@@ -49,6 +52,7 @@ failures is in `OUTDIR/result.txt`:
 ```powershell
 & $B53 --factory-startup --enable-event-simulate --window-geometry 60 40 1280 800 --python tests/blender/gui_export_dialog.py -- OUTDIR
 & $B53 --factory-startup --enable-event-simulate --window-geometry 60 40 1280 800 --python tests/blender/gui_material_ui.py -- OUTDIR
+& $B53 --factory-startup --enable-event-simulate --window-geometry 60 40 1280 800 --python tests/blender/gui_material_builder.py -- OUTDIR
 ```
 
 Do not pass `--factory-startup` to `test_extension.py`: it would ignore the user preferences in
@@ -82,6 +86,7 @@ python tests/wrapper/test_merge.py    # native core: export option "Merge faces"
 python tests/wrapper/test_background.py  # native core: darkbsp.start gives the same tree, progress, cancel
 python tests/wrapper/test_full_speed.py  # the Windows slowdown is off during an export, then as before
 python tests/wrapper/test_gifread.py  # GIF reader: pixels, damaged files; no core needed
+python tests/wrapper/test_mtl.py      # native core: darkbsp.mtl (names, numbers, callbacks, errors)
 python tests/wrapper/test_build_zip.py  # wheel versions in the zip; no core needed
 & $PY311 tests/wrapper/test_determinism.py  # native core: same model, same bytes in every run
 python tests/wrapper/test_features.py # material switches (DBL, bright, TRANSP / ILLUM): DBL copies, bright type, aux values
@@ -127,6 +132,9 @@ $env:BLENDER_USER_RESOURCES = "$env:TEMP\dark_bin_install\4.5.18"
 | `wrapper/test_gifread.py` | GIF reader without Blender: pixels, growing code size, damaged files |
 | `blender/test_material_ui.py` | the `.mtl` dialog without a window |
 | `blender/gui_material_ui.py` | the `.mtl` dialog in a real window, with simulated clicks |
+| `blender/test_material_builder.py` | the `.mtl` builder without a window: text and controls, undo, files and backups, built files stay safe, exports, preview (native core) |
+| `blender/gui_material_builder.py` | the builder's panel in a real window: one undo per slider drag, small pictures, add menu, typing followed, mirror ball, speed |
+| `wrapper/test_mtl.py` | `darkbsp.mtl`: the way from Python to the Rust rules (plain Python, native core) |
 | `blender/gui_export_dialog.py` | the `.bin` export and import dialogs, report panel and material panel in a real window, with simulated clicks; the export in the background and every way it can end |
 | `blender/test_extension.py` | operator smoke test of the installed extension |
 | `fixtures/` | `.bin` fixtures, `expected.txt`, IR dumps, the minimally fixed main exporter |

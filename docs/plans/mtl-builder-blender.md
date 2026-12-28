@@ -77,7 +77,7 @@ an imported material its own `.mtl`. A `.mtl` dropped on Blender opens for the a
 
 The controls are RNA properties made from the shared table, with `get`/`set` on the text: real sliders with names,
 ranges and tooltips, and nothing to keep in step. Tried in 4.5.18 and 5.3.1: nested groups on a Text, set, undo, redo.
-Unknown lines and values that are no number show as the raw line, editable. Lines past 500 are for the Text Editor.
+Unknown lines and values that are no number show as the raw line, editable. Lines past 400 are for the Text Editor.
 Everything Viewer2's panel does is there: nested `render_pass` lines with their own add list, moving layers, *Split by
 renderer*, clearing optional values, conditions, problems of the whole file.
 

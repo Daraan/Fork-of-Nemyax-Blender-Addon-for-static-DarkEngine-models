@@ -3,8 +3,10 @@
 NewDark 1.29 can draw normal and specular maps. They are named in a text file `wood.mtl` beside the texture
 `wood.png` ([research](../research/newdark-hwtl.md)). The module `addon/dark_bin/material_files.py` writes such files
 from Blender materials. `addon/dark_bin/material_import.py` reads them back when a `.bin` is imported ([Import](#import)).
+A user can also build the `.mtl` of a material by hand ([Material builder](#material-builder)).
 
-**Nothing here was tried in the game.** The `.bin` export does not use the module; the `.mtl` export is separate.
+**Nothing here was tried in the game.** The `.mtl` export is separate from the `.bin` export; the `.bin` export writes
+only the `.mtl` files that were built by hand ([The .bin export](#the-bin-export)).
 How to use it is in the [user guide](../guide/materials.md). This page is the reference, and for people and agents who
 change the code: start at [For developers](#for-developers).
 
@@ -105,7 +107,8 @@ Other options (`--set NAME=VALUE`; the full list is `OPTIONS` in the module):
 
 ## Files that are already there
 
-You may edit an `.mtl` by hand. Such a file is never replaced unless you name it. Every file we write carries a
+You may edit an `.mtl` by hand. Such a file is never replaced unless you name it, or a material's text was opened from
+it ([Material builder](#header-and-file-states)). Every file we write carries a
 checksum and the texture name: in the first two lines of a `.mtl`, in a text chunk of a PNG.
 
 | State | Meaning | `write()` |
@@ -113,7 +116,8 @@ checksum and the texture name: in the first two lines of a `.mtl`, in a text chu
 | `NEW` | not there | writes |
 | `IDENTICAL` | the same bytes | leaves it |
 | `OURS` | we wrote it for this texture and nobody changed it | replaces it |
-| `FOREIGN` | edited by hand, from somebody else, written for another texture, the same map with another extension, a picture that a material in Blender uses, or see [Export after an import](#export-after-an-import) | keeps it. If named in `backup`: renames it to `.bak1`, `.bak2` … and writes the new one |
+| `OPENED` | the `.mtl` without our header that the material's text was opened from, unchanged since | renames it to `.bak1` … and writes the new one |
+| `FOREIGN` | edited by hand, from somebody else, built from another text, written for another texture, the same map with another extension, a picture that a material in Blender uses, or see [Export after an import](#export-after-an-import) | keeps it. If named in `backup`: renames it to `.bak1`, `.bak2` … and writes the new one |
 
 - The decision is per file. A hand-tuned `.mtl` stays while its maps are renewed. If the kept `.mtl` does not name a
   new map, a warning says so. The other way round too: a new `.mtl` that uses a map we did not make.
@@ -237,6 +241,107 @@ Files of others, in addition:
 | DDS, TGA, BMP, GIF, 16-bit maps | Become PNG with 8 bits |
 | Maps whose size is not a power of two | The export into another folder refuses the material, as for any map. Choose a *Map size* |
 
+## Material builder
+
+*Material Properties > Dark BIN > Material file (.mtl)*, and the same panel in the Shader Editor's sidebar, tab
+*Dark BIN*. It edits the `.mtl` itself, as [Viewer2's builder](viewer2.md#material-builder) does. Design and reasons:
+[plan](../plans/mtl-builder-blender.md); where the two differ, the code counts.
+
+| Module | Job |
+|---|---|
+| `core/crates/newdark-mtl` | The rules, no window: `matdoc.rs` (table of parameters, lines, edits, checks, presets) and `mtl.rs` (what a renderer reads). Viewer2 uses the same crate |
+| `core/crates/darkbsp-py/src/mtl.rs` | `darkbsp._native.mtl`: table and reading as JSON, edits as text in, text out |
+| `core/python/darkbsp/mtl.py` | `darkbsp.mtl`: `TABLE`, `read()` and the edits. Raises `ImportError` without the native core |
+| `addon/dark_bin/material_text.py` | The text of a material: header, open, save, pictures, its recipe for the export, the `.bin` hook. No UI |
+| `addon/dark_bin/material_builder.py` | Properties made from the table, panel, operators, file drop, small pictures |
+| `addon/dark_bin/material_preview.py` | The nodes that show the text in the viewport |
+
+Without the core the panel says so, and the text can still be edited in the Text Editor. An export of a material with
+a text is then an error.
+
+### Who owns the .mtl
+
+`Material.dark_mtl_text` points to a Text data-block.
+
+- **No text:** the exporters write the `.mtl` from the nodes, as described above.
+- **With a text:** the text is written as it is. The nodes only give the maps that it names (`<texture>_n`,
+  `<texture>_s`). The flag options (`alpha`, `uv_clamp` ...) do not reach it, and *Alpha in .mtl* is grey. If a
+  normal map is made, the comment that names the green direction is rewritten to fit it.
+- Materials with the same texture: the one with a text counts, and the others get a note.
+- Unlinking the text goes back to the nodes. Two materials can share a text.
+
+### Header and file states
+
+A file written from a text starts with the checksum line of every `.mtl` we write, and a second line with `BUILT`
+instead of `WRITTEN`: `# <material>: built by hand in the Blender add-on dark_bin (experimental) for texture <base>`.
+The text holds no header: it is taken off on opening and put on when writing. A file must be UTF-8, at most 256 KB and
+2000 lines. A byte order mark is dropped; CRLF becomes LF in the text and CRLF again in the file.
+
+`known` is the checksum of the file that the text was opened from or saved to, and of the files written from it in this
+session (`WROTE`, because an undo takes back the stored checksum but not the file). The states are those of
+[Files that are already there](#files-that-are-already-there):
+
+- A file without our header that is in `known` is `OPENED`: replaced without a question, and kept as `.bak1`.
+- A built file that is not in `known` is `FOREIGN` ("built by hand from another .mtl text"): for an export from nodes, from
+  another text, or after the text was unlinked or deleted.
+- A built file that is in `known` is `OURS`.
+
+### Custom properties
+
+| On | Name | Meaning |
+|---|---|---|
+| Text | `dark_mtl_file` | The file it was opened from or saved to. No `Text.filepath`: the Text Editor's own Save would write without a backup |
+| Text | `dark_mtl_disk` | Checksum of that file when it was last read or written |
+| Text | `dark_mtl_crlf` | Its line ends are CRLF |
+| Text | `dark_mtl_pictures` | `{name in the .mtl, lower case: path}` of chosen pictures that are not beside the `.mtl` yet. They are copied there when it is written, never over a file |
+| Text | `dark_mtl` | Registered group: `part` (the tab) and `l0` to `l399`, the controls of the lines |
+| Material | `dark_mtl_text` | The text that owns the `.mtl` |
+| Material | `dark_mtl_preview` | The preview is on |
+| Material | `dark_mtl_file` | Set by the importer: the `.mtl` it was imported with. The panel offers it. Not the property of the same name on a text |
+| Node, node group, image | `dark_mtl_preview_of` | Of the preview. Nodes: `True`. Our Material Output: the name of the output that was active before. Group: its version. Image (also one that the user had loaded): the file's time last seen |
+| Our Material Output | `built`, `no_nodes` | What the nodes were made for; the material had *Use Nodes* off |
+
+### The controls
+
+- `make_classes()` turns the table into properties at `register()`: `p<n>_<k>` is argument `k` of parameter `n`,
+  `c<n>` a colour field for `r g b`, `raw` a whole line.
+- They store no value. `get` reads a word of the text, `set` writes it through `darkbsp.mtl`, so typing in the Text
+  Editor and the controls cannot disagree. A control finds its line number in `path_from_id()` (`dark_mtl.l12`).
+- A `set` that would write the same number changes no byte. A line that is unknown, or has a word where a number
+  belongs, shows as raw text.
+- The first 400 lines have controls (`ROWS`). Over 2000 lines the panel shows none.
+- *Save* writes without a file dialog only if the name of the text's file is the texture's name (`saved_as`).
+- The panel takes the texture's name from the Base Color image (`SAME_IMAGE`), as *Texture name from image* on. With
+  that option off, the texture name is the material's, so an export writes `<material>.mtl`. Maps that the text
+  names after the image are then not made from the nodes, and a warning says so.
+- Folder of the `.mtl` (`home()`): where the text was opened or saved, else the folder of the Base Color image.
+  Without either, files are "not checked".
+
+### Preview
+
+*Show in viewport* (`material_preview.py`):
+
+- It adds marked nodes in a frame: image nodes, one group (*NewDark HWTL* for `shader` lines, else *NewDark layers*)
+  and a Material Output of its own, which becomes the active one. The user's nodes and links stay. Off removes all of
+  it and gives the old output back its place. A user output with a target of its own still wins in that engine, and the
+  panel says so.
+- The tab *Without HWTL* shows what the older renderers read; the other tabs show HWTL.
+- A changed number only sets a socket. The nodes are built again if the group, the clamp or a picture changes, also
+  when a map file was written again.
+- `sync()` runs when the text is given to a material, after each edit by the panel, after a tab change and on the
+  switch. A timer (`tick()`, every 0.5 s, not in background mode, not during an export or a render) follows typing and
+  new maps. `sync()` writes only what differs, so an idle timer makes Blender evaluate nothing.
+- The exporters look past it: `_surface_shader()` follows the output that was active before, and `used_files()` does
+  not count the preview's images as users of a file.
+
+### The .bin export
+
+With *Built .mtl files* (`mtl_files`, expert, on) `export_steps()` calls `material_text.write_beside()`. For materials
+with a text it writes the `.mtl` into `txt16` beside the `.bin` (made if missing), with the maps that are missing there
+and can be copied. It never bakes and never replaces a map. A map that would need a bake for one of its channels is not
+made at all, and the report says so each time. A `FOREIGN` `.mtl` stays, with a warning; an `OPENED` one is replaced
+with a backup. Without a text nothing happens. From a script, pass `mtl_files` to `export_bin.do_export`.
+
 ## For developers
 
 ### How it fits together
@@ -257,7 +362,7 @@ includes materials that only share the files of another one.
 
 | File | Job |
 |---|---|
-| `addon/dark_bin/material_files.py` | All the logic. No operator, no `bpy.ops` but the bake, no dialog text |
+| `addon/dark_bin/material_files.py` | The export from nodes, file states, writing. `recipe()` hands a material with a text to `material_text`. No operator, no `bpy.ops` but the bake, no dialog text |
 | `addon/dark_bin/material_import.py` | `load()` reads a `.mtl`, `apply()` builds the nodes. `packed()` and `packed_normal()` in `material_files.py` read them back: change both together |
 | `addon/dark_bin/material_ui.py` | The export dialog, the question before a file is replaced, progress, report |
 | `tools/materials/write_mtl.py` | Command line for it |
@@ -266,6 +371,10 @@ includes materials that only share the files of another one.
 | `tests/blender/test_material_import.py` | Import, and the full cycle export, import, export |
 | `tests/blender/test_material_ui.py`, `gui_material_ui.py` | Tests of the dialog, without and with a window |
 | `tools/docs_media/make_examples.py`, `mtl_pictures.py` | The chest of the user guide and its pictures |
+| `tests/wrapper/test_mtl.py` | `darkbsp.mtl`, plain Python |
+| `tests/blender/test_material_builder.py`, `gui_material_builder.py` | The builder, without and with a window |
+
+The builder's modules are listed under [Material builder](#material-builder).
 
 ### Rules that must not break
 
@@ -286,8 +395,13 @@ Each has a test. If you change one of these on purpose, ask the user first.
 | Export, import, export: same `.mtl` lines, same pixels | An import must not wear a model down | `test_material_import.py`, `test_cycle`, `test_chest` |
 | The `.bin` does not depend on the option *Material files (.mtl)*. It is **not** the same as before the import: vertices, lights and polygons can differ, also without the option | A material must not change the model | `test_cycle`, `test_glow_digits` |
 | An imported map that the `.blend` still links at its place is never replaced without a question. It is never baked from a missing file, or left out without a note | The file may be the only copy | `test_own_folder`, `test_check_import`, `test_missing`, `test_changed_nodes` |
-| No NumPy in `material_files.py`, and no packages that Blender does not ship | The module needs nothing else. `material_import.py` uses Blender's NumPy for GIF pixels | none: look at the imports |
+| No NumPy in `material_files.py`, and no packages that Blender does not ship | The module needs nothing else. `material_import.py` (GIF pixels) and `material_builder.py` (small pictures) use Blender's NumPy | none: look at the imports |
 | No claim about the game without a test in the game | NewDark's text and a DromEd test already disagree once: [the order of faces](#does-the-order-of-faces-still-matter) | none |
+| A built file is not replaced by an export from nodes or from another text without a question | It was made by hand | `test_material_builder.py`: "the export asks", "kept" |
+| An edit changes only its line; the same value changes no byte | Comments and unknown lines belong to the user | "the same value changes no byte"; Rust: `text_keeps_every_byte_and_an_edit_changes_only_its_line` |
+| The `.bin` and the export plan are the same with the preview on, and off leaves the nodes as they were | A preview must not change the model | ".bin, .mtl plan and values are equal with the preview on", "off leaves the nodes as they were" |
+| The `.bin` export makes no half map and replaces no map | The next export would take it for finished | "no half map, said each time", "a map that is there stays" |
+| Drawing the panel adds no data to the `.blend` | Blender does not allow it in `draw()` | `gui_material_builder.py`: "and no image stays in the file" |
 
 ### Change something
 
@@ -298,6 +412,8 @@ Each has a test. If you change one of these on purpose, ask the user first.
 | A third map, for example height | `recipe()` (names in `r.maps`, `lies_at`, `taken` in `plan()`), `map_files()`, `shader_lines()` |
 | A map with another ending than `_n` and `_s` | The same places; search for `"_n"` and `"_s"` |
 | The wording of a note or error | The module, then "If something is wrong" in the [user guide](../guide/materials.md#if-something-is-wrong) |
+| A parameter of a `.mtl` | An entry in `PARAMS` (`core/crates/newdark-mtl/src/matdoc.rs`): Viewer2 and Blender both get its controls, add list and checks. Then build the wheel again. The controls are named by position (`p25_0`): find them by the key, as `row()` in `test_material_builder.py` does. If Blender's preview is to show it: `wanted()` and `SHOWN` |
+| A new type of argument | Also `check` in `matdoc.rs`, `Builder::arguments` in Viewer2, `kind()` in `darkbsp-py/src/mtl.rs`, `control()` in `material_builder.py`, the set of kinds in `test_mtl.py`, and `pictures()` in `material_text.py` if it names a file |
 
 `needs()` compares two materials with one texture by the `.mtl` text, the size, and the images or the `signature()` of
 the nodes behind the maps. If a new option changes a map but none of these, add it there.
@@ -316,6 +432,14 @@ the nodes behind the maps. If a new option changes a map but none of these, add 
 - A bake in another Blender version can differ in some bytes. Then the state is `OURS`, not `IDENTICAL`.
 - A bake writes to the image of the *active* node of the material copy, and needs `temp_override` with the scene.
 - Blender 5 has *Convention* on the Normal Map node; 4.5 does not (`points_down()`).
+- Drawing a panel must not add data. So a timer reads the small pictures (`make_thumbs()`): it loads an image, copies
+  its pixels and removes it.
+- Blender's own previews multiply by alpha, and a specular map's alpha is often 0. The builder makes its own.
+- An undo can leave a reference to a Text dead. Keep its name and look it up (`WROTE`, `written()`).
+- The button of `template_ID` calls an operator's `description()` without our properties: read them with `getattr`.
+- Blender does not keep the strings of a dynamic menu (`ITEMS`).
+- A timer that raises is gone for the session (`tick()`).
+- A picked picture name has at most 60 letters: it is the key of a custom property, and Blender's limit is 63.
 
 ### Test it
 
@@ -323,6 +447,15 @@ the nodes behind the maps. If a new option changes a map but none of these, add 
 "$B45" -b --factory-startup --python-exit-code 1 --python tests/blender/test_materials.py
 "$B53" -b --factory-startup --python-exit-code 1 --python tests/blender/test_materials.py
 # the same for tests/blender/test_material_import.py; `-- cycle`, `changed`, `text` or `files` runs one part
+# the builder: tests/blender/test_material_builder.py (needs the native core, bash core/build_wheel.sh)
+
+# the builder's rules, without Blender
+(cd core && cargo test --release --locked -p newdark-mtl)
+python tests/wrapper/test_mtl.py
+
+# the builder's panel in a real window; OUTDIR/result.txt holds the number of failures; 4.5 also needs --gpu-backend vulkan
+"$B53" --factory-startup --enable-event-simulate --window-geometry 60 40 1280 800 \
+    --python tests/blender/gui_material_builder.py -- OUTDIR
 ```
 
 - Set `B45`, `B53` and `BLENDER_USER_RESOURCES` as in [Build and test](build-and-test.md#what-you-need). Run both
@@ -373,6 +506,8 @@ lines = mf.write(p, backup={"wood.mtl"}) # report lines
 - **Errors:** the three functions return text for everything a user can get wrong: folder, options, missing Cycles, a
   failed bake, a full disk. Lines of `write()` start with `error: ` or `warning: ` if there is a problem.
 - `write()` looks at the folder again. A file edited since `plan()` is kept.
+- A popup asks only about `FOREIGN` files. `OPENED` is written with its backup.
+- A material with a text is planned from the text, if the add-on is registered (`dark_mtl_text`).
 - To leave out a file that is `OURS`, remove it from `t.files` before `write()`.
 - Pass the export's `node_texture` value, or the names do not match.
 - A second material with the same needs has no files, no error, and a note. Notes that start with `warning: ` belong in

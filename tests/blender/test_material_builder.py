@@ -165,7 +165,8 @@ check(text.as_string() == "tile_factor 2\n", "and removed")
 
 # --- undo ---------------------------------------------------------------------------------------
 bpy.ops.ed.undo_push(message="a")
-bpy.data.texts["oak.mtl"].dark_mtl.l0.p1_0 = 5
+i, p, c = row(bpy.data.texts["oak.mtl"], "tile_factor")
+setattr(c, f"p{p}_0", 5)
 bpy.ops.ed.undo_push(message="b")
 bpy.ops.ed.undo()
 check(bpy.data.texts["oak.mtl"].as_string() == "tile_factor 2\n", "undo gives the text back")
@@ -178,12 +179,13 @@ write(path, foreign)
 check(op("mtl_open", filepath=path) == {'FINISHED'} and mt.of(m).as_string() == "# mine\nshader gloss 0.5 0\n// é\n", "open: LF inside")
 text = mt.of(m)
 check(mt.home(m, text) == d and not mt.file_changed(text), "the text knows its file")
-text.dark_mtl.l1.p25_0 = 0.75
+i, p, c = row(text, "shader gloss")
+setattr(c, f"p{p}_0", 0.75)
 check(op("mtl_save", filepath=path) == {'FINISHED'}, "save")
 now = read(path)
 check(b"\r\n" in now and b"\n" not in now.replace(b"\r\n", b"") and header_free(now) == text.as_string(), "CRLF and é stay")
 check(read(path + ".bak1") == foreign and mf.BUILT.encode() in now, "somebody else's file is .bak1, ours is marked as built")
-text.dark_mtl.l1.p25_0 = 0.5
+setattr(c, f"p{p}_0", 0.5)
 op("mtl_save", filepath=path)
 check(not os.path.exists(path + ".bak2") and b"gloss 0.5" in read(path), "our own file is replaced without another backup")
 check(mt.open_file(path).as_string() == text.as_string(), "opened again: no header in the text")
@@ -271,6 +273,15 @@ p = mf.plan(d, [second, m], [ob])
 check([t.material for t in p.textures if t.files] == ["Oak"] and not any(t.error for t in p.textures), "of two materials with one texture, the text counts")
 m.dark_mtl_text = None
 check(mf.plan(d, [m], [ob]).textures[0].files[-1].state == "FOREIGN", "without the text the export asks again")
+
+m.dark_mtl_text = mt.new("other.mtl", "force_opaque\n")
+check(mf.plan(d, [m], [ob]).textures[0].files[-1].state == "FOREIGN", "another text asks too")
+m.dark_mtl_text = text
+os.remove(os.path.join(d, "oak_s.png"))
+m.name = "Planks"
+said = export_mtl(d, node_texture=False)
+check(any('only with "Texture name from image" on' in x for x in said), f"texture name from the material: says why a map is missing {said}")
+m.dark_mtl_text = None
 
 # --- from nodes and back ------------------------------------------------------------------------
 bsdf.inputs["Specular IOR Level"].default_value = 0.25

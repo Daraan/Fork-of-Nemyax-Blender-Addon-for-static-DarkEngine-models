@@ -32,6 +32,7 @@ bash core/build_wheel.sh                              # wheel, and the native mo
 
 Without the first command, `core/python/darkbsp` uses its stub. The stub does not sort, and the report says so.
 `test_greedy.py`, `test_unsplit.py`, `test_merge.py`, `test_import.py` and `test_operator.py` then fail on purpose.
+`test_mtl.py` and `test_material_builder.py` also fail: the material builder has no stub.
 `test_determinism.py` skips.
 
 ## Test
@@ -46,7 +47,7 @@ One by one:
 
 ```bash
 # Rust
-(cd core && cargo test --release -p darkbsp)
+(cd core && cargo test --release --locked -p darkbsp -p newdark-mtl)   # newdark-mtl: the .mtl rules
 (cd tools/order_check && cargo test --release)
 
 # Python, no Blender
@@ -56,6 +57,7 @@ python tests/test_json_models.py             # writer on the raw test models
 python tests/test_bin_to_ir.py               # reader to IR to writer, damaged files
 python tests/wrapper/test_encode.py          # result encoder
 python tests/wrapper/test_gifread.py         # GIF reader, hostile files
+python tests/wrapper/test_mtl.py             # darkbsp.mtl, the .mtl rules from Python; needs the native core
 python tests/wrapper/test_features.py        # material switches
 python tests/wrapper/test_full_speed.py      # Windows slowdown off during an export, then as before
 python tests/wrapper/test_background.py      # build on a thread, progress, cancel; needs the native core
@@ -79,9 +81,11 @@ python bench/models/gen_models.py --check    # simple models against their claim
 "$B53" -b --factory-startup --python-exit-code 1 --python tests/blender/test_materials.py
 "$B53" -b --factory-startup --python-exit-code 1 --python tests/blender/test_material_ui.py
 "$B53" -b --factory-startup --python-exit-code 1 --python tests/blender/test_material_import.py
+"$B53" -b --factory-startup --python-exit-code 1 --python tests/blender/test_material_builder.py  # needs the native core
 ```
 
-- Two tests need a window and simulated clicks: `gui_export_dialog.py` and `gui_material_ui.py`
+- Three tests need a window and simulated input: `gui_export_dialog.py`, `gui_material_ui.py` and
+  `gui_material_builder.py`. They need `--enable-event-simulate`, and Blender 4.5 also `--gpu-backend vulkan`
   ([how to run them](../../tests/README.md#in-blender-each-with-b45-and-b53)).
 - [tests/README.md](../../tests/README.md) says what each file covers and how to regenerate fixtures.
 - `python tests/models/gen_models.py` rewrites the test models. `git diff` must stay empty after it.

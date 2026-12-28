@@ -322,6 +322,8 @@ def recipe(m, text, base, directory, o, notes):
             r.bring[name] = path
         elif missing:
             why = "" if stem.lower() not in from_nodes_stems(m, base) else trouble or mf.BAKE_IT * (o["maps"] != "BAKE")
+            if not why and stem.lower() in from_nodes_stems(m, base_name(m)):  # another name than the text was built with
+                why = '. The nodes give it only with "Texture name from image" on'
             notes.append(f"warning: the .mtl names {word}, which is not there{why}")
     if found["problems"]:
         notes.append(f"{len(found['problems'])} problem{'s' * (len(found['problems']) > 1)} in the .mtl text. See Material > Dark BIN")
