@@ -409,7 +409,17 @@ fn apply(w: &Pending) -> Result<(), String> {
         new_file(&free_name(&w.path, ".bak"), &std::fs::read(&w.path).map_err(e)?).map_err(e)?;
     }
     let temp = free_name(&w.path, ".tmp");
-    new_file(&temp, &w.bytes).and_then(|()| std::fs::rename(&temp, &w.path)).map_err(|x| {
+    // a virus scanner or indexer briefly holding the target makes Windows deny the rename; read-only stays denied
+    let rename = || {
+        for ms in [100, 200, 400, 800] {
+            match std::fs::rename(&temp, &w.path) {
+                Err(x) if x.kind() == std::io::ErrorKind::PermissionDenied => std::thread::sleep(std::time::Duration::from_millis(ms)),
+                done => return done,
+            }
+        }
+        std::fs::rename(&temp, &w.path)
+    };
+    new_file(&temp, &w.bytes).and_then(|()| rename()).map_err(|x| {
         let _ = std::fs::remove_file(&temp);
         e(x)
     })
@@ -3737,6 +3747,37 @@ mod tests {
         for (i, a) in boxes.iter().enumerate() {
             assert!(a.y >= 0.0 && a.bottom() <= 100.0 && boxes[i + 1..].iter().all(|b| a.x >= b.right() || b.x >= a.right() || a.y >= b.bottom() || b.y >= a.bottom()), "{boxes:?}");
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn saving_waits_for_a_short_lock_and_reports_a_lasting_one() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("viewer2_lock_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.bin");
+        std::fs::write(&path, b"old").unwrap();
+        let save = |bytes: &[u8]| apply(&Pending { path: path.clone(), bytes: bytes.to_vec(), expect: None, slot: None, copy: false });
+        // as a virus scanner: reading and writing allowed, replacing not
+        let held = std::fs::OpenOptions::new().read(true).share_mode(1 | 2).open(&path).unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            drop(held);
+        });
+        save(b"new").unwrap();
+        release.join().unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"new");
+        let mut perm = std::fs::metadata(&path).unwrap().permissions();
+        perm.set_readonly(true);
+        std::fs::set_permissions(&path, perm.clone()).unwrap();
+        assert!(save(b"newer").is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"new");
+        assert!(!dir.join("a.bin.tmp").exists());
+        for f in std::fs::read_dir(&dir).unwrap().flatten() {
+            perm.set_readonly(false);
+            std::fs::set_permissions(f.path(), perm.clone()).unwrap();
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Rename, change a .mtl, save over and save as, on a copy of the chest; no window needed.
