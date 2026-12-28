@@ -344,6 +344,7 @@ def apply(mat, mtl, texture, bin_glow, lines):
     bsdf = next(n for n in nodes if n.bl_idname == 'ShaderNodeBsdfPrincipled')
     say = lambda text: report(lines, mtl, text)  # noqa: E731
     mat[mf.IMPORTED] = True
+    mat["dark_mtl_file"] = os.path.join(mtl.folder, mtl.name)  # material_builder.py offers to open it
 
     def node(kind, x, y, **values):
         n = nodes.new("ShaderNode" + kind)
