@@ -18,7 +18,7 @@ from . import material_text as mt
 
 MARK = export_bin.PREVIEW
 ON = "dark_mtl_preview"  # custom property of the material while its preview is on
-SEEN, BUILT, NO_NODES = "seen", "built", "no_nodes"  # properties of our output: text shown, what the nodes were made for
+BUILT, NO_NODES = "built", "no_nodes"  # properties of our output: what the nodes were made for; the material had none
 VERSION = 1  # of the groups: another add-on version makes new ones
 COLOUR, FLOAT = "NodeSocketColor", "NodeSocketFloat"
 WHITE = (1.0, 1.0, 1.0, 1.0)
@@ -331,8 +331,15 @@ def build(m, kind, files, clamp):
     links.new(shown.outputs[0], out.inputs["Surface"])
 
 
+def put(socket, value):
+    """Only a real change: every write makes Blender draw and evaluate again."""
+    old = socket.default_value
+    if any(abs(a - b) > 1e-6 for a, b in (zip(old, value) if hasattr(old, "__len__") else [(old, value)])):
+        socket.default_value = value
+
+
 def sync(m):
-    """Makes the preview show the text; without a text, or switched off, removes it."""
+    """Makes the preview show the text; without a text, or switched off, removes it. Writes nothing if nothing changed."""
     if m.library or not m.is_editable:
         return
     text = mt.of(m)
@@ -357,12 +364,10 @@ def sync(m):
             nodes[f"{MARK} group"].inputs["Texture"].default_value = colour.default_value if colour else m.diffuse_color
     shown = nodes[f"{MARK} group"].inputs
     for k, v in values.items():
-        if shown[k].default_value != v:
-            shown[k].default_value = v
-    nodes[f"{MARK} place"].inputs["Scale"].default_value = (*tiles, 1.0)
+        put(shown[k], v)
+    put(nodes[f"{MARK} place"].inputs["Scale"], (*tiles, 1.0))
     if f"{MARK} ball" in nodes:
-        nodes[f"{MARK} ball"].inputs["Scale"].default_value = scale
-    out[SEEN] = mf.checksum(f"{text.dark_mtl.part} {text.as_string()}".encode())
+        put(nodes[f"{MARK} ball"].inputs["Scale"], scale)
 
 
 def changed(text):
@@ -385,14 +390,12 @@ def switch(m, on):
 
 
 def tick():
-    """Follows what is typed in the Text Editor. All other edits call changed() themselves."""
+    """Follows what is typed in the Text Editor, and maps that an export has just written. All other edits call changed()."""
     try:
         if not export_run.RUN and not bpy.app.is_job_running("RENDER"):
             for m in bpy.data.materials:
-                if is_on(m) and not m.library:
-                    text, out = mt.of(m), output(m)
-                    if text is None or out is None or out.get(SEEN) != mf.checksum(f"{text.dark_mtl.part} {text.as_string()}".encode()):
-                        sync(m)
+                if is_on(m):
+                    sync(m)
     except Exception as e:  # a timer that raises is gone for the session
         print(f"[dark_bin] preview of a .mtl: {type(e).__name__}: {e}")
         return 5.0

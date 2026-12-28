@@ -369,6 +369,21 @@ check(abs(m.node_tree.nodes[f"{mp.MARK} group"].inputs["Glow"].default_value - 0
 mt.of(m).from_string(mt.of(m).as_string().replace("illumination 0.75", "illumination 0.1"))
 mp.tick()
 check(abs(m.node_tree.nodes[f"{mp.MARK} group"].inputs["Glow"].default_value - 0.1) < 1e-6, "typing is followed by the timer")
+updates = []
+bpy.app.handlers.depsgraph_update_post.append(lambda *a: updates.append(1))
+bpy.context.view_layer.update()
+updates.clear()
+mp.tick()
+bpy.context.view_layer.update()
+check(not updates, "a tick without a change makes Blender evaluate nothing")
+picture(os.path.join(d, "oak_n.png"))
+mt.of(m).from_string(mt.of(m).as_string() + "shader map normal obj/txt16/oak_n\nshader normal 1\n")
+mp.tick()
+stamp = mp.output(m)[mp.BUILT]
+os.utime(os.path.join(d, "oak_n.png"), (1, 1))
+mp.tick()
+check(mp.output(m)[mp.BUILT] != stamp, "a map that was written again is loaded again")
+bpy.app.handlers.depsgraph_update_post.clear()
 mt.of(m).dark_mtl.part = "OTHER"
 check(m.node_tree.nodes[f"{mp.MARK} group"].node_tree.name.startswith(mp.LAYERS), "the tab Without HWTL shows the layers")
 check(not any(v.startswith(mf.IN_USE) and "oak_s" in k and "preview" in v for k, v in mf.used_files().items()), "a map in the preview is not a user of the file")
