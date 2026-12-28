@@ -106,6 +106,12 @@ def pictures(work, testpkg):
     yield "maps_on", ["--hwtl", *close, CHEST]
     yield "maps_normal", ["--hwtl", "--channel", "normal", *close, CHEST]
     yield "reflection", ["--ui", "--hwtl", "--panel", *view(230, 12, 0, "1000x640"), CHEST]
+    yield "builder", ["--ui", "--builder", "oak", *view(230, 12, 0, "1100x860"), CHEST]
+    mix = work / "mix"
+    shutil.copytree(EXAMPLES / "chest/txt16", mix / "txt16")
+    shutil.copy(CHEST, mix)
+    (mix / "txt16/iron.mtl").write_text("// shiny iron\nforce_opaque\nenv_map 0.3 1 *\nshader map normal obj/txt16/iron_n\nshader specular 0.5 0 0.8\n")
+    yield "builder_mix", ["--ui", "--builder", "iron", *view(230, 12, 0, "1100x700"), mix / "chest.bin"]
     yield "material", ["--ui", "--hwtl", "--level", "detail", "--panel", *view(250, -25, 0.4, "1000x800"), CHEST]
     yield "edit", ["--ui", "--hwtl", "--level", "detail", "--edit", *view(250, -25, 0.4, "1000x800"), CHEST]
 

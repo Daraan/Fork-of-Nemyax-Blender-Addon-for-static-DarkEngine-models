@@ -465,6 +465,9 @@ pub fn check(text: &str, lines: &[Line], mtl: &Mtl, found: &mut dyn FnMut(&str, 
         if !missing.is_empty() {
             say(format!("{}: missing {}", p.key, missing.join(", ")));
         }
+        if p.key == "texture {" && l.args.len() == 1 {
+            say("an animation needs two pictures or more".into());
+        }
         let used = bound.iter().flatten().count();
         if !variadic && l.args.len() > used && p.key != "render_pass" {
             say(format!("{}: {} word(s) too many", p.key, l.args.len() - used));

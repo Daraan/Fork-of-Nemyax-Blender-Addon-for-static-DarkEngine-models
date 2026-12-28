@@ -109,7 +109,7 @@ Texture list by mouse
 click             choose another file
 shift+click       keep the highlight
 right-click       back to the automatic file
-edit              the material builder, on the .mtl line
+edit              the material builder, on the .mtl line (ctrl+z there: undo)
 arrow             the .mtl in your own editor
 drop              a picture onto a texture or a map, a .mtl onto its texture";
 
@@ -944,6 +944,10 @@ impl Tab {
         }
         if let Some(other) = find_in(home, &leaf, &EXTENSIONS).filter(|f| rank(&extension(f)) < rank(&ext)) {
             return Err(format!("NewDark would take {} instead of {leaf}: rename one of them", file_name(&other)));
+        }
+        // the game finds a picture in tex/envmaps where it is
+        if env_folder(self.path.parent().unwrap_or(Path::new("."))).as_deref() == file.parent() && self.find_picture(sh, &name, true).as_deref() == Some(file) {
+            return Ok(format!("tex/envmaps/{name}"));
         }
         let beside = home.join(&leaf);
         let bytes = std::fs::read(file).map_err(|e| format!("{leaf}: {e}"))?;
@@ -2076,8 +2080,8 @@ fn texture_row(ui: &mut Ui, tab: &Tab, view: &View, i: usize, rename: Option<&(u
     }
 
     let sh = tab.shading.get(i).and_then(Option::as_ref);
-    // without a .mtl the line is the way into the builder
-    if mat.kind != 0 || (sh.is_none() && slot.file.is_none()) {
+    // without a .mtl the line is only of use to somebody who works with them
+    if mat.kind != 0 || (sh.is_none() && (slot.file.is_none() || (!view.maps && !view.edit && view.level < 2))) {
         return;
     }
     let open = tab.expanded[i] || view.level == 2;
@@ -2994,7 +2998,7 @@ async fn main() {
                     None => sections.scroll -= 48.0 * wheel, // clamped when the panel is drawn
                 }
             }
-            if pressed(KeyCode::Equal) || pressed(KeyCode::KpAdd) || (pressed(KeyCode::Z) && !shift) {
+            if pressed(KeyCode::Equal) || pressed(KeyCode::KpAdd) || (pressed(KeyCode::Z) && !shift && !ctrl) {
                 view.zoom *= 1.414;
             }
             if pressed(KeyCode::Minus) || pressed(KeyCode::KpSubtract) || (pressed(KeyCode::Z) && shift) {
@@ -3064,6 +3068,11 @@ async fn main() {
             }
             if pressed(KeyCode::F3) {
                 view.green_up = !view.green_up;
+            }
+            if ctrl && pressed(KeyCode::Z) {
+                if let Some((b, tab)) = builder.as_mut().zip(tabs.get_mut(active)) {
+                    b.undo(tab);
+                }
             }
             // these show the usual panel again
             let mut leave = builder.is_some() && (pressed(KeyCode::T) || pressed(KeyCode::F4) || pressed(KeyCode::F6));
@@ -3801,6 +3810,13 @@ mod tests {
         assert!(tab.dirty());
         tab.rewrite(iron, out);
         assert!(!tab.dirty() && tab.save_plan(&bin).is_empty());
+        // a picture in tex/envmaps is named where it is, one from elsewhere is copied
+        std::fs::write(envs.join("sky.dds"), b"sky").unwrap();
+        assert_eq!(tab.bring_picture(iron, true, &envs.join("sky.dds"), "").unwrap(), "tex/envmaps/sky");
+        assert!(tab.shading[iron].as_ref().unwrap().bring.is_empty());
+        std::fs::write(far.join("lamp.dds"), b"lamp").unwrap();
+        assert_eq!(tab.bring_picture(iron, true, &far.join("lamp.dds"), "").unwrap(), "obj/txt16/lamp");
+        assert_eq!(tab.shading[iron].as_ref().unwrap().bring.len(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

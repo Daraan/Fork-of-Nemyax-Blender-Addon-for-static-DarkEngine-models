@@ -226,7 +226,7 @@ the add-on sees a file edited by hand.
 
 ## Material builder
 
-The `edit` chip on a texture's `.mtl` line (also on `no .mtl`) opens a panel for that file; the arrow beside it opens the
+The `edit` chip on a texture's `.mtl` line (also on `no .mtl`, which shows in edit mode, in *Adv* and with NewDark rendering) opens a panel for that file; the arrow beside it opens the
 file in the user's own program. `--builder NAME` opens it at the start (with `--ui --shot` for pictures) and switches
 NewDark rendering on.
 
@@ -248,12 +248,13 @@ order mark, `.ifdef` blocks, `include`. An edited line keeps its spacing, its `;
 **One state** (`Shading` in `main.rs`): `base` is the file's text or what the builder left, `mtl` the numbers and maps of
 the side panel; `out()` puts both together. The dirty mark, the list of changes, Save with `.bak` and Discard are those of
 edit mode. The list shows numbers and maps as `gloss 1 -> 0.75`, anything else as lines that went (`-`) and came (`+`).
-A picture picked or dropped is copied beside the `.mtl` by Save (also one from `tex/envmaps`), if a line still names it
-then.
+A picture picked or dropped is copied beside the `.mtl` by Save, if a line still names it then. One that lies in
+`tex/envmaps` is named there and not copied. Undo (`ctrl+z`) takes back the builder's changes one by one: `before` keeps the
+texts until the builder is closed or the files are read again.
 
-**Parts.** *All* is what stands outside `.ifdef HWTL`, *HWTL* what is inside it, *Other* its `.else` (or `.ifndef HWTL`).
+**Parts.** *All* is what stands outside `.ifdef HWTL`, *HWTL* what is inside it, *Without HWTL* (`Side::Other`) its `.else` (or `.ifndef HWTL`).
 A block is added where there is none. Lines under other conditions (`DX6`, config variables) are shown with the
-condition and read as Viewer2 reads them: not set. On *Other* the model is drawn with `Mtl::parse_for(.., false)`: no
+condition and read as Viewer2 reads them: not set. On *Without HWTL* the model is drawn with `Mtl::parse_for(.., false)`: no
 `HWTL`, no `shader` lines.
 
 **Checks**, shown under the line and in the file view: unknown line or word, arguments missing or too many, not a number,

@@ -10,7 +10,7 @@ const LINES: usize = 2000;
 const PARTS_OF: [(Side, &str, &str); 3] = [
     (Side::All, "All", "Read by every renderer."),
     (Side::Hwtl, "HWTL", "Only the new renderer (inside .ifdef HWTL)."),
-    (Side::Other, "Other", "Only the other renderers (.else of .ifdef HWTL)."),
+    (Side::Other, "Without HWTL", "Only the older renderers (.else of .ifdef HWTL)."),
 ];
 /// The channels of the two packed maps: (0 rgb, 1..4 = r g b a), what it means.
 const NORMAL_MAP: &[(usize, &str)] = &[(0, "RGB normal"), (4, "A height")];
@@ -23,6 +23,8 @@ struct Seen {
     raw: Vec<String>,
     lines: Vec<Line>,
     problems: Vec<matdoc::Problem>,
+    /// the pictures named, and their files: looking them up reads folders
+    files: HashMap<String, Option<PathBuf>>,
 }
 
 pub struct Builder {
@@ -34,6 +36,8 @@ pub struct Builder {
     scroll: f32,
     text_scroll: f32,
     follow: Option<usize>, // bring this line of the file into view
+    jump: Option<usize>, // bring the settings of this line into view
+    before: Vec<String>, // the texts before each change, for undo
     add: Option<Option<usize>>, // the add list: of the part, or of the render_pass at this line
     typing: Option<(usize, usize, String)>, // line, table argument, what is typed
     thumbs: HashMap<PathBuf, Vec<Texture2D>>,
@@ -91,7 +95,7 @@ impl Builder {
     pub fn new(tab: &Tab, slot: usize) -> Builder {
         Builder {
             model: tab.path.clone(), slot, material: tab.model.materials[slot].name.clone(), part: None, scroll: 0.0, text_scroll: 0.0,
-            follow: None, add: None, typing: None, thumbs: HashMap::new(), seen: None, rows: Vec::new(), pane_top: 0.0,
+            follow: None, jump: None, before: Vec::new(), add: None, typing: None, thumbs: HashMap::new(), seen: None, rows: Vec::new(), pane_top: 0.0,
         }
     }
 
@@ -123,6 +127,14 @@ impl Builder {
     pub fn forget(&mut self) {
         (self.seen, self.typing) = (None, None);
         self.thumbs.clear();
+        self.before.clear();
+    }
+
+    pub fn undo(&mut self, tab: &mut Tab) {
+        if let Some(text) = self.before.pop() {
+            tab.rewrite(self.slot, text);
+            (self.seen, self.typing) = (None, None);
+        }
     }
 
     fn read(&mut self, tab: &Tab, text: String) {
@@ -132,11 +144,12 @@ impl Builder {
         let sh = tab.shading[self.slot].as_ref().unwrap();
         let (raw, lines) = (matdoc::split(&text), matdoc::scan(&text));
         let home = sh.file.parent().unwrap_or(Path::new("."));
+        let mut files = HashMap::new();
         let problems = matdoc::check(&text, &lines, &sh.mtl, &mut |name, kind| match kind {
             Type::Include => Path::new(name).file_name().is_some_and(|f| home.join(f).is_file()),
-            _ => tab.find_picture(sh, name, true).is_some(),
+            _ => files.entry(name.to_string()).or_insert_with(|| tab.find_picture(sh, name, true)).is_some(),
         });
-        self.seen = Some(Seen { text, raw, lines, problems });
+        self.seen = Some(Seen { text, raw, lines, problems, files });
     }
 
     /// Typed characters and the keys of the field.
@@ -184,7 +197,27 @@ impl Builder {
         Ok(())
     }
 
+    /// What was typed counts when the user clicks elsewhere, also if that click (`old` was the text before it) changed the file.
+    fn leave_field(&mut self, tab: &mut Tab, old: &[String], (i, k, typed): (usize, usize, String)) -> Option<String> {
+        let text = tab.shading[self.slot].as_ref()?.out();
+        let raw = matdoc::split(&text);
+        let at = if raw.get(i) == old.get(i) { i } else { raw.iter().position(|r| Some(r) == old.get(i)).or((raw.len() == old.len()).then_some(i))? };
+        self.read(tab, text);
+        let next = self.typing.replace((at, k, typed));
+        let error = self.commit(tab).err();
+        self.typing = next;
+        error
+    }
+
     fn change(&mut self, tab: &mut Tab, new: String, follow: Option<usize>) {
+        let old = tab.shading[self.slot].as_ref().map(Shading::out).unwrap_or_default();
+        if old == new {
+            return;
+        }
+        self.before.push(old);
+        if self.before.len() > 200 {
+            self.before.remove(0);
+        }
         tab.rewrite(self.slot, new);
         (self.seen, self.follow) = (None, follow);
     }
@@ -251,12 +284,12 @@ impl Builder {
 
     /// The panel. Returns what the footer's buttons ask for, and whether it is to close.
     pub fn panel(&mut self, ui: &mut Ui, tab: &mut Tab, view: &View, messages: &mut Vec<(String, Option<f64>)>) -> (Option<Act>, bool) {
-        let (mut act, mut op, mut close) = (None, None, false);
+        let (mut act, mut op, mut close, mut undo) = (None, None, false, false);
         let Some(text) = tab.shading.get(self.slot).and_then(Option::as_ref).map(Shading::out) else { return (None, true) };
         self.read(tab, text);
         let seen = self.seen.take().unwrap();
         let part = self.part.unwrap_or(Side::All);
-        // a click elsewhere drops what was typed, as the rename field does
+        // a click elsewhere sets what was typed, see the end
         let was_typing = if ui.left { self.typing.take() } else { None };
         self.rows.clear();
 
@@ -268,7 +301,7 @@ impl Builder {
         let about = PARTS_OF.iter().find(|p| p.0 == part).unwrap().2;
         let mut under = vec![(about.to_string(), DIM)];
         if part == Side::Other {
-            under.push(("The model shows what the other renderers read.".into(), ACCENT));
+            under.push(("The model shows what the older renderers read.".into(), ACCENT));
         }
         if !view.maps {
             under.push(("NewDark rendering (n) is off: the model does not show the material.".into(), WARN));
@@ -281,6 +314,7 @@ impl Builder {
         ui.y = ui.top - self.scroll;
         ui.typable = true;
         self.settings(ui, tab, &seen, part, &was_typing, &mut op);
+        self.jump = None;
         ui.typable = false;
         let content = ui.y + self.scroll - ui.top + 8.0;
         self.scroll = self.scroll.clamp(0.0, (content - (ui.bottom - ui.top)).max(0.0));
@@ -290,7 +324,10 @@ impl Builder {
         draw_rectangle(ui.x, top, ui.w, head, BAR_BG);
         let sh = tab.shading[self.slot].as_ref().unwrap();
         let title = format!("BUILDER  {}{}{}", file_name(&sh.file), if sh.dirty { " *" } else { "" }, if sh.exists { "" } else { " (new)" });
-        label(&fit(&title, ui.w - 90.0, 15.0), ui.x + 8.0, top + 17.0, 15.0, if sh.dirty { WARN } else { INK });
+        if !self.before.is_empty() && ui.chip(ui.x + ui.w - 122.0, top + 3.0, "undo", CHIP, Some("Takes back the last change (ctrl+z).")).0 {
+            undo = true;
+        }
+        label(&fit(&title, ui.w - 136.0, 15.0), ui.x + 8.0, top + 17.0, 15.0, if sh.dirty { WARN } else { INK });
         if ui.chip(ui.x + ui.w - 70.0, top + 3.0, "close", CHIP, Some("Back to the panel (esc). Changes stay until saved or discarded.")).0 {
             close = true;
         }
@@ -317,6 +354,8 @@ impl Builder {
         ui.bottom = end;
         draw_line(ui.x, top, ui.x, end, 2.0, CHIP_ON);
 
+        let left = was_typing.filter(|w| self.typing.as_ref().is_none_or(|t| (t.0, t.1) != (w.0, w.1)));
+        let old = left.is_some().then(|| seen.raw.clone());
         self.seen = Some(seen);
         match op {
             Some(Op::Text(new, follow)) => self.change(tab, new, follow),
@@ -331,6 +370,11 @@ impl Builder {
                 }
             }
             None => {}
+        }
+        if undo {
+            self.undo(tab); // what is in the field goes with it
+        } else if let Some((left, old)) = left.zip(old) {
+            messages.extend(self.leave_field(tab, &old, left).map(|e| (e, Some(get_time() + 5.0))));
         }
         (act, close)
     }
@@ -412,6 +456,9 @@ impl Builder {
     /// One line of the file: its name, what it does, its arguments and what is wrong.
     fn entry(&mut self, ui: &mut Ui, tab: &Tab, seen: &Seen, i: usize, was_typing: &Option<(usize, usize, String)>, op: &mut Option<Op>) {
         let (l, line) = (&seen.lines[i], seen.raw[i].as_str());
+        if self.jump == Some(i) {
+            self.scroll += ui.y - ui.top; // clamped when all is drawn
+        }
         ui.y += 3.0;
         draw_line(ui.x + 8.0, ui.y, ui.x + ui.w - 6.0, ui.y, 1.0, CHIP);
         ui.y += 4.0;
@@ -439,7 +486,7 @@ impl Builder {
         }
         ui.y += 22.0;
         if let Some(p) = l.param {
-            let default = if p.key == "render_pass" || p.group == Group::General && p.args.is_empty() { String::new() } else { format!(" Without it: {}.", p.default) };
+            let default = if p.key == "render_pass" || p.default == "not described" { String::new() } else { format!(" Without it: {}.", p.default) };
             ui.row(&format!("{}{default}", p.help.replace("{n}", "name")), 8.0, 13.0, DIM);
             if !p.note.is_empty() {
                 ui.row(p.note, 8.0, 13.0, DIM);
@@ -532,13 +579,13 @@ impl Builder {
                         }
                     }
                 }
-                Type::Picture | Type::Cube | Type::Include => self.file_row(ui, tab, i, k, p, a.kind, word, op),
+                Type::Picture | Type::Cube | Type::Include => self.file_row(ui, tab, seen, i, k, p, a.kind, word, op),
                 Type::Pictures => {
                     for (n, w) in words.iter().enumerate() {
                         ui.row(&format!("frame {}", n + 1), 8.0, 13.0, DIM);
                         match self.typing.as_ref().or(was_typing.as_ref()).filter(|t| t.0 == i && t.1 == n) {
                             Some(t) => self.field(ui, "picture", &t.2.clone(), was_typing),
-                            None => self.file_row(ui, tab, i, n, p, Type::Picture, Some(w), op),
+                            None => self.file_row(ui, tab, seen, i, n, p, Type::Picture, Some(w), op),
                         }
                     }
                     let mut new = words.clone();
@@ -573,11 +620,11 @@ impl Builder {
     /// A file argument: its small picture, the name (click: type) and a button for the dialog. Packed maps show their
     /// channels side by side.
     #[allow(clippy::too_many_arguments)]
-    fn file_row(&mut self, ui: &mut Ui, tab: &Tab, i: usize, k: usize, p: &Param, kind: Type, word: Option<&str>, op: &mut Option<Op>) {
+    fn file_row(&mut self, ui: &mut Ui, tab: &Tab, seen: &Seen, i: usize, k: usize, p: &Param, kind: Type, word: Option<&str>, op: &mut Option<Op>) {
         let top = ui.y;
         let sh = tab.shading[self.slot].as_ref().unwrap();
         let special = word.is_some_and(|w| w.starts_with('$'));
-        let found = word.filter(|_| kind != Type::Include && !special).and_then(|w| tab.find_picture(sh, w, true));
+        let found = word.filter(|_| kind != Type::Include && !special).and_then(|w| seen.files.get(w)?.clone());
         let picture = found.as_ref().map(|f| self.thumbs(f).to_vec()).filter(|t| !t.is_empty());
         let size = |t: &Texture2D, x: f32, y: f32, s: f32| draw_texture_ex(t, x, y, WHITE, DrawTextureParams { dest_size: Some(vec2(s, s)), ..Default::default() });
         let base = tab.slots[self.slot].texture.as_ref().filter(|_| word.is_some_and(|w| w.eq_ignore_ascii_case("$TEXTURE")));
@@ -616,7 +663,7 @@ impl Builder {
             let (state, colour) = match &found {
                 _ if special => ("given by the game".to_string(), DIM),
                 Some(f) => (file_name(f), DIM),
-                None if kind == Type::Include => (String::new(), DIM),
+                None if kind == Type::Include || word.is_none() => (String::new(), DIM),
                 None => ("no file found".into(), WARN),
             };
             label(&fit(&state, ui.w - left - 8.0, 13.0), ui.x + left, top + 37.0, 13.0, colour);
@@ -632,12 +679,12 @@ impl Builder {
             if ui.shown(side + 18.0) {
                 for (n, (c, meaning)) in channels.iter().enumerate() {
                     let x = ui.x + 8.0 + n as f32 * (side + 4.0);
+                    let no_height = *meaning == "A height" && picture.is_some() && !sh.relief;
                     match &picture {
-                        Some(t) => size(&t[*c], x, ui.y, side),
-                        None => draw_rectangle_lines(x, ui.y, side, side, 2.0, CHIP),
+                        Some(t) if !no_height => size(&t[*c], x, ui.y, side),
+                        _ => draw_rectangle_lines(x, ui.y, side, side, 2.0, CHIP),
                     }
-                    // white would read as "all the way up"
-                    let meaning = if *meaning == "A height" && picture.is_some() && !sh.relief { "A: none" } else { meaning };
+                    let meaning = if no_height { "A: none" } else { meaning };
                     label(&fit(meaning, side + 4.0, 13.0), x, ui.y + side + 13.0, 13.0, INK);
                 }
             }
@@ -680,7 +727,7 @@ impl Builder {
                 let top = ui.y;
                 let over = ui.hover(height, "Click to add this line.");
                 if over {
-                    ui.hint = Some(format!("{} {}  Without it: {}. {}", p.key, p.new.replace("{n}", &name), p.default, p.note));
+                    ui.hint = Some(format!("{} {}  {}", p.key, p.new.replace("{n}", &name), p.note));
                     if ui.left {
                         let new = matdoc::new_lines(p, &name);
                         let (mut text, at) = matdoc::insert(&seen.text, part, pass, &new);
@@ -736,6 +783,7 @@ impl Builder {
             self.text_scroll = self.text_scroll.clamp(at - height + 3.0 * row, at - row);
         }
         self.text_scroll = self.text_scroll.clamp(0.0, (rows.len() as f32 * row - height + 4.0).max(0.0));
+        let mut jump = None;
         for (n, (line, text, colour)) in rows.iter().enumerate() {
             let y = inner + n as f32 * row - self.text_scroll;
             if y + row <= inner || y >= bottom {
@@ -744,11 +792,18 @@ impl Builder {
             if let Some(i) = line {
                 label(&format!("{:>3}", i + 1), x + 4.0, y + 13.0, 13.0, DIM);
                 if ui.over(x, y.max(inner), w, row.min(bottom - y)) {
-                    ui.hint = Some(if text.is_empty() { format!("line {}", i + 1) } else { text.clone() });
+                    let l = &seen.lines[*i];
+                    let code = l.what == What::Code;
+                    ui.hint = Some(format!("{}: {text}{}", i + 1, if code { "  Click: its settings." } else { "" }));
+                    if ui.left && code {
+                        self.part = Some(if l.side == Side::Never { Side::All } else { l.side });
+                        jump = Some(*i);
+                    }
                 }
             }
             label(&fit(text, w - 42.0, 13.0), x + 36.0, y + 13.0, 13.0, *colour);
         }
+        self.jump = self.jump.or(jump);
         let bad = seen.problems.len();
         draw_rectangle(x, top, w, 20.0, BAR_BG);
         let title = format!("FILE as Save writes it: {}", if bad == 0 { "no problems found".into() } else { format!("{bad} problem{}", if bad == 1 { "" } else { "s" }) });

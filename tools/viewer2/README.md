@@ -21,6 +21,9 @@ Open **PARTS** to see which part has which number and joint id. Hover a row or i
 They are searched in `txt16`, then `txt`, then the model's own folder. A dialog asks for a missing one.
 Press `t` to see and change them; you can also drop a picture onto a row or a map.
 
+**edit** on a `.mtl` line opens the material builder: every line a NewDark material file can have, explained and shown on
+the model. The arrow beside it opens the file in your own editor.
+
 ## Help
 
 - `F1` shows the keys.

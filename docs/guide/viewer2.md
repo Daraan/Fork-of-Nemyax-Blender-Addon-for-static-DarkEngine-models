@@ -194,8 +194,11 @@ drop one onto the row. Click a map line for another map, or drop a picture onto 
 lasts until you close the model; only [edit mode](#edit-mode) writes a map into the `.mtl`. Right click the file name or a map line to go back to the automatic one. If there are unsaved
 changes, Viewer2 asks first.
 
-**edit** at the right of a `.mtl` line opens the file in the program you use for `.mtl` files. If you have none, Windows
-asks which one to take. Save there, then press `F5` in Viewer2.
+Two buttons stand at the right of a `.mtl` line:
+
+- **edit** opens the [material builder](#material-builder) inside Viewer2.
+- The **arrow** opens the file in the program you use for `.mtl` files. If you have none, Windows asks which one to take.
+  Save there, then press `F5` in Viewer2.
 
 ![Material rows with maps and values](media/viewer2_material.png)
 
@@ -224,6 +227,53 @@ row **reflection map** of a material names its own picture.
 
 The exact list is on the [developer page](../dev/viewer2.md#material-files-mtl).
 
+## Material builder
+
+The builder writes `.mtl` files for you. It knows every line that NewDark's documents describe, what each value means and
+which values are allowed. Click **edit** on a `.mtl` line. A texture without a file shows *no .mtl* there in edit mode, with
+*Adv* on, or while NewDark rendering is on; the builder then makes a new file.
+
+![The builder beside the model](media/viewer2_builder.png)
+
+**1. Choose the renderer.** NewDark 1.29 can draw with its new renderer (HWTL) or without it, and one file can serve both:
+
+| Part | Read by | Use it for |
+|---|---|---|
+| *All* | every renderer | general settings, such as `force_opaque` or `tile_factor` |
+| *HWTL* | only the new renderer | `shader` lines: bumps, highlights, reflections, glow |
+| *Without HWTL* | only the older renderers | material layers: `env_map`, `illum_map`, `render_pass` |
+
+The model shows the part you are in. NewDark does not support layers and `shader` lines for the same renderer. If a file
+mixes them, the builder says so, and **Split by renderer** moves each kind to its part.
+
+![A file that mixes both kinds, with the offer to split it](media/viewer2_builder_mix.png)
+
+**2. Start or add.** *Start from* gives you a set of lines: **bumps and highlights**, **reflecting metal**, or **glow**.
+**+ add a line** lists everything that fits the part, each with a short explanation.
+
+**3. Set the values.**
+
+- `<` and `>` change a number, with Shift in smaller steps. Click the number to type one. Clicking elsewhere or Enter sets it, Esc
+  drops it.
+- **pick** chooses a picture, or drop one onto the row. You see it small, and for normal and specular maps also what each
+  colour channel does.
+- `x` removes a line. `^` and `v` move a layer.
+- **undo** (`ctrl+z`) takes back one change after the other.
+
+**4. Read the file.** The lower part shows the text as it will be saved. Lines with a problem are orange, with the reason
+under them. Click a line to go to its settings.
+
+**5. Save.** **Save…** and **Discard…** are those of [edit mode](#edit-mode): you see every change first, and the old file stays as
+`.bak`. Pictures from another folder are copied beside the `.mtl`; those in `tex\envmaps` stay where they are.
+
+Good to know:
+
+- Comments and lines the builder does not know stay as they are.
+- Some lines cannot be shown on the model, among them `render_pass`, `illum_map` and animations. The builder says so at each.
+- "No problems found" means that the file follows NewDark's documents. It has **not** been checked in the game.
+- `esc` or **close** goes back to the panel. Unsaved changes stay until you save or discard them, but undo does not reach
+  further back than the opening.
+
 ## Edit mode
 
 **Edit** (`f6`) can change three things:
@@ -236,7 +286,7 @@ The exact list is on the [developer page](../dev/viewer2.md#material-files-mtl).
   into the `.mtl` and copies a picture from another folder beside it. Viewer2 refuses names with spaces, `jpg` files, and
   a name that another picture beside the `.mtl` already has. A first map also gets strength 1, or it would do nothing.
   A reflection map must be a cube map (`dds`). A `.mtl` with only older layers (`env_map`, `render_pass`) has no
-  numbers here: NewDark cannot mix them with `shader` lines.
+  numbers here: use the [material builder](#material-builder) for it.
 
 ![Edit mode with the values of the chest](media/viewer2_edit.png)
 
