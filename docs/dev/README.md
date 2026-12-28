@@ -66,6 +66,7 @@ Everything after `extract_ir` runs without Blender, so most tests are plain Pyth
 | `tools/nonplanar/` | Studies and reports about [merging faces](nonplanar.md) |
 | `tools/docs_site/` | [The documentation site](../../tools/docs_site/README.md) |
 | `tools/viewer/` | Pictures of `.bin` files in the original viewer, View.exe |
+| `tools/viewer2/` | [Viewer2](viewer2.md), our own `.bin` viewer (Rust) |
 | `tools/docs_media/` | Scripts for the pictures and examples of both guides |
 | `bench/` | Benchmark; simple models in `bench/models/` |
 | `tests/` | Test models, byte fixtures, Python and Blender tests |
@@ -103,9 +104,11 @@ Files in `addon/dark_bin/`:
 - [Results side by side](results.md): pictures, numbers, missing DromEd screenshots
 - [Helper tools](tools.md): checker, `.bin` inspection, benchmark
 - [Checking a model with View.exe](viewer.md): the original 1998 `.bin` viewer as a quick look before DromEd
+- [Checking a model with Viewer2](viewer2.md): our newer viewer, with textures, tabs and pictures by command line
 - [Merging faces, n-gons and non-flat faces](nonplanar.md): the export option *Merge faces*, what it saves, what is
   still open
 - [Build, test, package](build-and-test.md): all commands
+- [Releases](release.md): how to cut one, what users can verify
 - [How the pictures and clips were made](docs-media.md): scripts and their limits
 
 ## What is proven and what is not

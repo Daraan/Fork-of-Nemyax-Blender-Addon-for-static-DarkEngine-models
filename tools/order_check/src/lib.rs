@@ -12,7 +12,7 @@ use std::collections::HashMap;
 
 mod raster;
 mod world;
-pub use raster::{RasterVerdict, raster, raster_inside};
+pub use raster::{RasterVerdict, draw_order, raster, raster_inside};
 use world::World;
 
 pub const NO_POLY: u32 = u32::MAX;
