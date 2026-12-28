@@ -6,8 +6,10 @@ header, and no export from nodes replaces it without a question. The panel is ma
 viewport material_preview.py. Reference: docs/dev/material-files.md.
 """
 
+import filecmp
 import os
 import re
+import uuid
 
 import bpy
 
@@ -16,10 +18,11 @@ from . import material_files as mf
 from . import material_import as mi
 
 MAX_BYTES, MAX_LINES = 256 * 1024, 2000  # of a file that is opened
-# custom properties of a text: the file it was opened from or saved to; the checksum of the bytes it had then; its line
-# ends are CRLF; {name in the .mtl, lower case: file} of pictures that were picked and are not beside the .mtl yet
+# custom properties of a text: the file it was opened from or saved to; the checksum of the bytes that were opened; its
+# line ends are CRLF; {name in the .mtl, lower case: file} of pictures that were picked and are not beside the .mtl yet
 FILE, DISK, CRLF, PICTURES = "dark_mtl_file", "dark_mtl_disk", "dark_mtl_crlf", "dark_mtl_pictures"
-WROTE = {}  # text name: checksums of all files written from it in this session. An undo takes back DISK, not a file
+OWN, SAVED = "dark_mtl_id", "dark_mtl_saved"  # which text this is, also after a rename; checksums of the last files from it
+WROTE = {}  # OWN of a text: SAVED of this session, because an undo takes back SAVED, but not a file. Empty after a load
 NO_CORE = "the material builder needs the darkbsp core, which is missing"
 SAME_IMAGE = {"node_texture": True}  # the texture's name comes from the Base Color image, as by default
 HEADER = re.compile(rf"# {mf.MARK}[0-9a-f]{{16}}\n(#[^\n]*(?:{re.escape(mf.WRITTEN)}|{re.escape(mf.BUILT)})[^\n]*\n)?")
@@ -77,6 +80,7 @@ def read_file(path):
 
 def new(name, s=""):
     text = bpy.data.texts.new(name)
+    text[OWN] = uuid.uuid4().hex
     text.from_string(s)
     return text
 
@@ -94,17 +98,38 @@ def remember(text, path, data):
     text[CRLF] = b"\r\n" in data
 
 
+def alone(text):
+    """No other text has the same OWN: Blender's copies of a text get it too, and then nobody can say whose file it is."""
+    return sum(t.get(OWN) == text.get(OWN) for t in bpy.data.texts) == 1
+
+
 def known(text):
-    """Checksums of the files that this text may replace without a question."""
-    return {text.get(DISK, "")} | WROTE.get(text.name, set())
+    """{checksum: OPENED or OURS} of the files that this text may replace without a question, see mf.state()."""
+    if not text.get(OWN):
+        return {text[DISK]: mf.OPENED} if DISK in text else {}
+    if not alone(text):
+        return {}
+    ours = dict.fromkeys((*text.get(SAVED, "").split(), *WROTE.get(text[OWN], ())), mf.OURS)
+    return {**ours, text.get(DISK, ""): mf.OPENED}  # opened wins: Save as gives a second file the same bytes
 
 
-def written(name, path, data):
-    """The file was written from the text `name`."""
-    WROTE.setdefault(name, set()).add(mf.checksum(data))
-    text = bpy.data.texts.get(name)
-    if text and os.path.normcase(text.get(FILE, "")) == os.path.normcase(path):
-        text[DISK] = mf.checksum(data)
+def written(key, data):
+    """A .mtl was written from the text with this mf.key()."""
+    text = bpy.data.texts.get(key)
+    if text is None or text.library:
+        return
+    if not text.get(OWN) or not alone(text):
+        text[OWN], text[SAVED] = uuid.uuid4().hex, ""
+        text.pop(DISK, None)
+    WROTE.setdefault(text[OWN], set()).add(mf.checksum(data))
+    text[SAVED] = " ".join([*text.get(SAVED, "").split()[-20:], mf.checksum(data)])  # one text can go to several folders
+
+
+@bpy.app.handlers.persistent
+def forget(*_):
+    """Another .blend, or an older state of this one: only what is saved in it counts."""
+    WROTE.clear()
+    CACHE.clear()
 
 
 def file_changed(text):
@@ -151,12 +176,22 @@ def own_name(m, text=None):
     return f"{folder or mf.resource_folder(home(m, text))}/" + re.sub(r'[\s;"{}]', "_", base_name(m))
 
 
-def picture(m, text, word):
-    """The file of a picture that the .mtl names, None: not found. Names are only compared with the lists of folders."""
+def picked(text, stem):
+    """The file that was picked for this name, None: none, or it is gone."""
+    path = text.get(PICTURES, {}).get(stem.lower()) if text else None
+    path = bpy.path.abspath(path) if path else ""
+    return path if os.path.isfile(path) else None
+
+
+def picture(m, text, word, watch=None):
+    """The file of a picture that the .mtl names, None: not found. Names are only compared with the lists of folders.
+    watch: a set that gets the paths on which the answer depends."""
     folder, stem = split_word(word)
-    picked = text.get(PICTURES, {}).get(stem.lower()) if text else None
-    if picked and os.path.isfile(bpy.path.abspath(picked)):
-        return bpy.path.abspath(picked)
+    path = picked(text, stem)
+    if path:
+        if watch is not None:
+            watch.add(path)
+        return path
     here = home(m, text)
     if not here or not stem:
         return None
@@ -167,6 +202,8 @@ def picture(m, text, word):
         if os.path.isdir(os.path.join(up, folder)):
             where.insert(0, os.path.join(up, folder))
             break
+    if watch is not None:
+        watch.update(where)
     return mi.find(where, stem, mf.IMAGE_EXTS)
 
 
@@ -179,8 +216,8 @@ def pick(m, text, path, cube=False):
         raise Refused(f"{name}: no such file")
     if ext.lower() not in mf.IMAGE_EXTS or cube and ext.lower() != ".dds":
         raise Refused(f"{name}: the game needs {'a cube map (.dds)' if cube else 'one of ' + ', '.join(mf.IMAGE_EXTS)}")
-    if re.search(r'[\s;"{}]', stem) or len(stem) > 60:  # 63 letters are Blender's limit for the key in PICTURES
-        raise Refused(f"{name}: a .mtl cannot name a file with spaces, ; {{ }}, \" or more than 60 letters")
+    if re.search(r'[\s;"{}]', stem) or len(stem.encode()) > 60:  # 63 bytes are Blender's limit for the key in PICTURES
+        raise Refused(f"{name}: a .mtl cannot name a file with spaces, ; {{ }}, \" or a very long name")
     parts = path.replace("\\", "/").split("/")[:-1]
     if [p.lower() for p in parts[-2:]] == ["tex", "envmaps"]:
         return f"tex/envmaps/{stem}"  # used where it is
@@ -207,7 +244,7 @@ CACHE = {}  # what was read last: {(what, name): (key, result)}
 
 def cached(slot, key, make):
     if CACHE.get(slot, (None,))[0] != key:
-        if len(CACHE) > 200:
+        if len(CACHE) > 2000:
             CACHE.clear()
         CACHE[slot] = key, make()
     return CACHE[slot][1]
@@ -224,20 +261,31 @@ def read(m, text):
     "base": the texture's name, "made": the maps that the nodes give."""
     s, here, base = text.as_string(), home(m, text), base_name(m)
     made = from_nodes_stems(m, base)
-    picked = dict(text.get(PICTURES, {}))
-    stamp = tuple(os.stat(d).st_mtime_ns for d in ([here, *mi.folders(os.path.dirname(here))] if here else ()) if os.path.isdir(d))
+    key, slot = (s, here, base, tuple(sorted(made)), str(dict(text.get(PICTURES, {})))), ("read", m.name)
+    last = CACHE.get(slot)
+    if last and last[0] == key and all(time_of(p) == t for p, t in last[2].items()):
+        return last[1]
+    files, watch = {}, {here} - {""}
 
-    def go():
-        files = {}
+    def found(name, kind):
+        if kind == "include":
+            return not here or included(here, name) is not None
+        files[name] = picture(m, text, name, watch)
+        return not here or files[name] is not None or split_word(name)[1].lower() in made
 
-        def found(name, kind):
-            if kind == "include":
-                return not here or included(here, name) is not None
-            files[name] = picture(m, text, name)
-            return not here or files[name] is not None or split_word(name)[1].lower() in made
-        out = rules().read(s, lambda name: include(here, name), found)
-        return {**out, "files": files, "checked": bool(here), "base": base, "made": made}
-    return cached(("read", m.name), (s, here, base, tuple(sorted(made)), str(picked), stamp), go)
+    def follow(name):
+        watch.add(included(here, name) or here)
+        return include(here, name)
+    out = {**rules().read(s, follow, found), "files": files, "checked": bool(here), "base": base, "made": made}
+    CACHE[slot] = key, out, {p: time_of(p) for p in watch if p}
+    return out
+
+
+def time_of(path):
+    try:
+        return os.stat(path).st_mtime_ns
+    except OSError:
+        return 0
 
 
 def included(folder, name):
@@ -279,7 +327,7 @@ def recipe(m, text, base, directory, o, notes):
     if mtl is None:
         raise mf.Unusable(NO_CORE)
     s, r, trouble = body(text), mf.Recipe(), ""
-    named = [k for k in "ns" if mtl.names(s, f"{base}_{k}")]
+    named = [k for k in "ns" if mtl.names(s, f"{base}_{k}") and not picked(text, f"{base}_{k}")]  # a picked file wins
     if named and o["maps"] != "FLAGS":
         said = []
         try:
@@ -310,13 +358,24 @@ def recipe(m, text, base, directory, o, notes):
             path = None if included(directory, word) else included(home(m, text), word)
             missing = path is None and not included(directory, word)
             name = word
+            if path:
+                with open(path, "rb") as f:
+                    inside = pictures(mtl, mtl.read(f.read(MAX_BYTES).decode("utf-8", "replace")))
+                lost = [w for w, kind in inside if not (included(directory, w) if kind == "include" else
+                                                        mi.find([directory], split_word(w)[1], mf.IMAGE_EXTS))]
+                if lost:
+                    notes.append(f"warning: {word} names {', '.join(lost)}. Only {word} itself is copied")
         elif folder and folder.lower() != here:
             if picture(m, text, word) is None:
                 notes.append(f"the .mtl names {word}, which is in another folder. It must be there in the game")
             continue
         else:
-            path = None if mi.find([directory], stem, mf.IMAGE_EXTS) else picture(m, text, word)
-            missing = path is None and not mi.find([directory], stem, mf.IMAGE_EXTS)
+            there, chosen = mi.find([directory], stem, mf.IMAGE_EXTS), picked(text, stem)
+            path = None if there else picture(m, text, word)
+            missing = path is None and not there
+            if there and chosen and not filecmp.cmp(there, chosen, False):
+                notes.append(f"warning: {os.path.basename(there)} is there already and stays. The picture you picked is another"
+                             f" one: {chosen}")
             name = stem + os.path.splitext(path)[1].lower() if path else word
         if path:
             r.bring[name] = path
@@ -327,7 +386,7 @@ def recipe(m, text, base, directory, o, notes):
             notes.append(f"warning: the .mtl names {word}, which is not there{why}")
     if found["problems"]:
         notes.append(f"{len(found['problems'])} problem{'s' * (len(found['problems']) > 1)} in the .mtl text. See Material > Dark BIN")
-    r.text, r.crlf, r.known, r.source = with_header(s, m, base), bool(text.get(CRLF)), known(text), text.name
+    r.text, r.crlf, r.known, r.source = with_header(s, m, base), bool(text.get(CRLF)), known(text), mf.key(text)
     return r
 
 
@@ -365,7 +424,7 @@ def save(m, text, path):
         mf.put(directory, name, data, now, old, out)
         out.append(f"{name}: written")
     text[FILE] = os.path.join(directory, name)  # not before: recipe() looks for pictures beside the old file
-    written(text.name, text[FILE], data)
+    written(mf.key(text), data)
     made = from_nodes_stems(m, base)
     for n in notes:
         stem = next((s for s in made if f"/{s}," in n.lower()), None)
@@ -399,7 +458,7 @@ def write_beside(file_path, materials, options):
                 if mf.BAKE_IT in n and any(f.name == f"{t.base}{k}.png" and f.state == mf.NEW for f in t.files):
                     half.add(f"{t.base}{k}.png")
                     out.append(("WARNING", f"Material file of {t.material}: map {t.base}{k} not made: {n.replace(mf.BAKE_IT, by_bake)}"))
-        if not any(f.state == mf.NEW and f.name in (t.base + "_n.png", t.base + "_s.png")
+        if not any(f.state == mf.NEW and f.name not in half and f.name in (t.base + "_n.png", t.base + "_s.png")
                           for t in p.textures for f in t.files):
             p = plan("FLAGS")  # no new map that can be copied: no need to read pixels
         for _ in mf.make(p):
@@ -408,6 +467,10 @@ def write_beside(file_path, materials, options):
         return [("WARNING", f"Built .mtl files not written: {mf.os_error(e)}")]
     for t in p.textures:  # a map that is there may be a bake, which is better than a copy
         t.files = [f for f in t.files if f.name.endswith(".mtl") or f.state == mf.NEW and f.name not in half]
+        m = bpy.data.materials.get(t.key)
+        if t.files and not any(f.name == t.base + "_n.png" for f in t.files):  # recipe() may have fitted the comment on
+            r = mf.Recipe(with_header(body(of(m)), m, t.base), crlf=bool(of(m).get(CRLF)))  # green to a map we do not write
+            t.files[-1].data = r.data()
     how = ". To replace it: File > Export > Dark Engine material files"
     for line in mf.write(p):
         if line.startswith(("error: ", "warning: ")):

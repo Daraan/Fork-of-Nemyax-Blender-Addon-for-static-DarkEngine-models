@@ -8,6 +8,7 @@ number means is the same as in material_import.py and Viewer2. Reference: docs/d
 import json
 import os
 import struct
+import time
 
 import bpy
 
@@ -16,9 +17,10 @@ from . import material_files as mf
 from . import material_import as mi
 from . import material_text as mt
 
-MARK = export_bin.PREVIEW
+MARK, BEFORE = export_bin.PREVIEW, export_bin.BEFORE
 ON = "dark_mtl_preview"  # custom property of the material while its preview is on
 BUILT, NO_NODES = "built", "no_nodes"  # properties of our output: what the nodes were made for; the material had none
+NEXT = 0  # where tick() goes on
 VERSION = 1  # of the groups: another add-on version makes new ones
 COLOUR, FLOAT = "NodeSocketColor", "NodeSocketFloat"
 WHITE = (1.0, 1.0, 1.0, 1.0)
@@ -80,7 +82,7 @@ class Nodes:
 
 def surface(n, given, **values):
     """A Principled BSDF with the texture's alpha, in the group's output."""
-    alpha = n.math("MULTIPLY", given["Alpha"], n.math("MAXIMUM", given["Texture alpha"], given["Opaque"]))
+    alpha = n.math("MAXIMUM", n.math("MULTIPLY", given["Alpha"], given["Texture alpha"]), given["Opaque"])
     tested = n.math("GREATER_THAN", alpha, 0.5)
     alpha = n.math("ADD", n.math("MULTIPLY", alpha, n.math("SUBTRACT", 1.0, given["Alpha test"])),
                    n.math("MULTIPLY", tested, given["Alpha test"]))
@@ -109,11 +111,12 @@ def hwtl(n, given):
     n.put(given["Bumps"], bumps.inputs["Strength"])
     n.put(turned.outputs[0], bumps.inputs["Color"])
     glow = n.math("MULTIPLY", given["Glow"], n.math("POWER", n.scaled(1.0, given["Specular map alpha"], given["Glow factor"]), mf.GAMMA))
-    return surface(n, given, Base_Color=n.mix("MULTIPLY", 1.0, colour, grey.outputs[0]), Normal=bumps.outputs[0],
+    colour = n.mix("MULTIPLY", 1.0, colour, grey.outputs[0])
+    return surface(n, given, Base_Color=colour, Normal=bumps.outputs[0],
                    Roughness=n.math("SUBTRACT", 1.0, n.scaled(given["Gloss"], g, given["Gloss factor"])),
                    Specular_IOR_Level=n.scaled(given["Specular"], r, given["Specular factor"]),
                    Metallic=n.scaled(given["Reflection"], b, given["Reflection factor"]),
-                   Emission_Color=given["Texture"], Emission_Strength=glow)
+                   Emission_Color=colour, Emission_Strength=glow)
 
 
 def layers(n, given):
@@ -203,15 +206,17 @@ def wanted(m, text):
 
     def number(word):
         return mi.number(word) or 0.0
+    shader = export_bin._surface_shader(m)
+    alpha = shader.inputs["Alpha"].default_value if shader and "Alpha" in shader.inputs else number(str(m.get("TRANSP", 1.0)))
     values = {"Opaque": float(v["force_opaque"]), "Alpha test": float(on("force_alpha_key")),
-              "Alpha": 1.0}
+              "Alpha": alpha or 1.0}  # 0 is fully visible in a .bin
     files, scale = {}, 1.0
 
     def file(socket, word, space):
         path = seen["files"].get(word) or (mt.picture(m, text, word) if word else None)
-        if path:
+        if path and os.path.isfile(path):
             files[socket] = path, space
-        return bool(path)
+        return socket in files
     if v["shader"]:
         kind = HWTL
         for name, key in (("Diffuse", "diffuse"), ("Specular", "specular"), ("Gloss", "gloss"), ("Reflection", "environment"),
@@ -262,11 +267,13 @@ def clear(m):
     out = output(m)
     if out is None:
         return
-    nodes, before, no_nodes = m.node_tree.nodes, out[MARK], out.get(NO_NODES)
+    nodes, no_nodes, shown = m.node_tree.nodes, out.get(NO_NODES), m.node_tree.get_output_node("ALL") == out
     for n in ours(m):
         nodes.remove(n)
-    if before in nodes:
-        nodes[before].is_active_output = True
+    for n in [n for n in nodes if BEFORE in n]:
+        del n[BEFORE]
+        if shown:  # else the user has chosen another output meanwhile
+            n.is_active_output = True
     if no_nodes:
         m.use_nodes = False
     for tree in [t for t in bpy.data.node_groups if t.get(MARK) and not t.users and not t.library]:
@@ -275,7 +282,7 @@ def clear(m):
 
 def build(m, kind, files, clamp):
     out = output(m)
-    before, no_nodes = (out[MARK], out.get(NO_NODES, False)) if out else ("", False)
+    active_now, no_nodes = (m.node_tree.get_output_node("ALL") == out, out.get(NO_NODES, False)) if out else (True, False)
     if out is None:
         no_nodes = not m.use_nodes
         if no_nodes:  # Blender 4.5: the exporters read such a material without nodes, and must go on to
@@ -284,7 +291,8 @@ def build(m, kind, files, clamp):
             if fresh:
                 m.node_tree.nodes.clear()
         active = m.node_tree.get_output_node("ALL")
-        before = active.name if active else ""
+        if active:
+            active[BEFORE] = True
     nodes, links = m.node_tree.nodes, m.node_tree.links
     for n in ours(m):
         nodes.remove(n)
@@ -322,12 +330,12 @@ def build(m, kind, files, clamp):
         if socket in ("Texture", "Specular map"):
             links.new(n.outputs["Alpha"], shown.inputs[socket + " alpha"])
     place.name, shown.name = f"{MARK} place", f"{MARK} group"
-    for n in nodes:
-        if n.bl_idname == "ShaderNodeOutputMaterial":
-            n.is_active_output = False
+    others = [n for n in nodes if n.bl_idname == "ShaderNodeOutputMaterial"]
+    chosen = m.node_tree.get_output_node("ALL")
     out = add("ShaderNodeOutputMaterial", 200, 0)
-    out[MARK], out[NO_NODES] = before, no_nodes
-    out.is_active_output = True
+    out[NO_NODES] = no_nodes
+    for n in (*others, out):  # one of them. An output that the user has made active since stays it
+        n.is_active_output = n == (out if active_now else chosen)
     links.new(shown.outputs[0], out.inputs["Surface"])
 
 
@@ -391,14 +399,20 @@ def switch(m, on):
 
 def tick():
     """Follows what is typed in the Text Editor, and maps that an export has just written. All other edits call changed()."""
-    try:
-        if not export_run.RUN and not bpy.app.is_job_running("RENDER"):
-            for m in bpy.data.materials:
-                if is_on(m):
-                    sync(m)
-    except Exception as e:  # a timer that raises is gone for the session
-        print(f"[dark_bin] preview of a .mtl: {type(e).__name__}: {e}")
-        return 5.0
+    global NEXT
+    if export_run.RUN or bpy.app.is_job_running("RENDER"):
+        return 0.5
+    end = time.perf_counter() + 0.01  # with very many previews: the others next time
+    names = [m.name for m in bpy.data.materials if is_on(m) and not m.library]
+    names = names[NEXT % len(names):] + names[:NEXT % len(names)] if names else []
+    for name in names:
+        NEXT += 1
+        try:
+            sync(bpy.data.materials[name])
+        except Exception as e:  # a timer that raises is gone for the session, and one material must not stop the others
+            print(f"[dark_bin] preview of {name}: {type(e).__name__}: {e}")
+        if time.perf_counter() > end:
+            break
     return 0.5
 
 

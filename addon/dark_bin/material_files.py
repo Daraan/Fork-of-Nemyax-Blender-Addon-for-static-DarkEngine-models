@@ -162,8 +162,8 @@ def state(directory, name, base, material, data=None, came_in=False, used={}, kn
     replace or rename for this one). base: the texture, material: label() of the material that wants the
     file now. Without data IDENTICAL counts as OURS. came_in: the material was imported from an .mtl, which may
     be the only place where the lines are that it lost. used: used_files(). Without data one of these is
-    FOREIGN, because only its pixels tell whether it would change. known: checksums of .mtl files that the material's text
-    was opened from or has written."""
+    FOREIGN, because only its pixels tell whether it would change. known: {checksum: OPENED or OURS} of .mtl files that the
+    material's text was opened from or has written."""
     stem, ext = os.path.splitext(name.lower())
     # the game takes the first extension it finds: a wood_n.dds would hide our wood_n.png
     same = {stem + e for e in (IMAGE_EXTS if ext != ".mtl" else (ext,))}
@@ -182,15 +182,16 @@ def state(directory, name, base, material, data=None, came_in=False, used={}, kn
     if why and (data is None or pixels_at(there) < 0 or there[pixels_at(there):] != data[pixels_at(data):]):
         return FOREIGN, why, old
     ours = owner(name, there)
-    if ours is None and ext == ".mtl" and checksum(there) in known:
+    how = dict(known).get(checksum(there)) if ext == ".mtl" else None
+    if ours is None and how:
         return OPENED, "", old
     if ours is None:
         return FOREIGN, CHANGED_BY_HAND, old
     who, texture = ours
     if texture and texture.lower() != base.lower():  # somebody copied and renamed it
         return FOREIGN, f"written for texture {texture}", old
-    if ext == ".mtl" and BUILT.encode() in there.split(b"\n")[1] and checksum(there) not in known:
-        return FOREIGN, BUILT_BY_HAND, old
+    if ext == ".mtl" and BUILT.encode() in there.split(b"\n")[1] and how != OURS:  # somebody's work, not this text's
+        return (OPENED, "", old) if how else (FOREIGN, BUILT_BY_HAND, old)
     lost = left_out(there, data) if came_in and data and ext == ".mtl" else ""
     if lost:
         return FOREIGN, f"this export would leave out its {lost}", old
@@ -763,8 +764,8 @@ class Texture:
     texture: str = ""  # the name in the .bin before it is cut to 16 characters
     needs: dict = None  # needs() when the list was made
     came_in: bool = False  # the material was imported from an .mtl
-    known: set = field(default_factory=set)  # with a text: files it may replace, see state()
-    source: str = ""  # the name of that text
+    known: dict = field(default_factory=dict)  # with a text: files it may replace, see state()
+    source: tuple = ()  # key() of that text
 
 
 @dataclass
@@ -790,8 +791,8 @@ class Recipe:
     # only of a material with a text: files to copy {name: path}, its line ends, see Texture for the others
     bring: dict = field(default_factory=dict)
     crlf: bool = False
-    known: set = field(default_factory=set)
-    source: str = ""
+    known: dict = field(default_factory=dict)
+    source: tuple = ()
 
     def data(self):
         """The bytes of the .mtl."""
@@ -1229,7 +1230,7 @@ def write(p, backup=()):
                     put(p.directory, f.name, f.data, now, old, lines)
                     if is_mtl and t.source:
                         from . import material_text
-                        material_text.written(t.source, os.path.join(p.directory, f.name), f.data)
+                        material_text.written(t.source, f.data)
                     lines.append(f"{f.name}: written" + (f" ({why})" if now == OURS and why else ""))
                     wrote.append(stem)
                     if is_mtl:

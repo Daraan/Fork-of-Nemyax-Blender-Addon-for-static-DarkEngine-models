@@ -9,6 +9,7 @@ import os
 import re
 import struct
 import textwrap
+import uuid
 
 import bpy
 import bpy.utils.previews
@@ -353,7 +354,9 @@ class DARKBIN_OT_mtl_start(Edit, bpy.types.Operator):
         text, name = mt.of(m), mt.base_name(m) + ".mtl"
         if not self.kind and text:
             text = text.copy()
-            text.pop(mt.DISK, None)  # the file belongs to the first text
+            for k in (mt.DISK, mt.SAVED):  # the files belong to the first text
+                text.pop(k, None)
+            text[mt.OWN] = uuid.uuid4().hex
             give(m, text)
             return {'FINISHED'}
         if self.kind.isdigit():
@@ -567,8 +570,7 @@ class DARKBIN_OT_mtl_pick(Edit, bpy.types.Operator, ImportHelper):
 class DARKBIN_OT_mtl_save(Edit, bpy.types.Operator, ExportHelper):
     """Write the text to its .mtl file, and pictures you picked elsewhere beside it. An old file that is not from this text is kept as .bak1"""
     bl_idname = "dark_bin.mtl_save"
-    bl_label = "Save .mtl"
-    bl_options = {'INTERNAL'}
+    bl_label = "Save .mtl"  # with UNDO: a later undo must not take back which file the text belongs to
 
     filename_ext = ".mtl"
     filepath: StringProperty(subtype='FILE_PATH', options={'SKIP_SAVE'})
@@ -944,12 +946,14 @@ def register():
         name="Show in viewport", get=preview.is_on, set=preview.switch,
         description="Shows the .mtl in Material Preview and in renders, with nodes of its own. Your nodes and the exports"
                     " stay as they are. Blender's light is not the game's")
+    bpy.app.handlers.load_post.append(mt.forget)
     preview.register()
 
 
 def unregister():
     global THUMBS
     preview.unregister()
+    bpy.app.handlers.load_post.remove(mt.forget)
     del bpy.types.Material.dark_mtl_preview, bpy.types.Material.dark_mtl_text, bpy.types.Text.dark_mtl
     for c in reversed((*MADE, *CLASSES)):
         bpy.utils.unregister_class(c)

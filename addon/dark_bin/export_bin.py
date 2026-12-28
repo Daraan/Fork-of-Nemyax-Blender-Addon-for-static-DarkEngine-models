@@ -653,7 +653,8 @@ def rate(f, c):
 ###
 
 IMPORTED = "dark_mtl"  # on materials, nodes and images that material_import.py made from an .mtl
-PREVIEW = "dark_mtl_preview_of"  # on nodes of material_preview.py. On its Material Output: the name of the output before
+PREVIEW = "dark_mtl_preview_of"  # on nodes of material_preview.py
+BEFORE = "dark_mtl_output_before"  # on the user's Material Output that was active before the preview's
 
 
 def _surface_shader(m):
@@ -665,7 +666,7 @@ def _surface_shader(m):
         out = m.node_tree.get_output_node('ALL')
         if out and PREVIEW in out:  # the material builder shows its .mtl there; the user's own output counts
             nodes = m.node_tree.nodes
-            out = nodes.get(out[PREVIEW]) or next((n for n in nodes if n.bl_idname == out.bl_idname and PREVIEW not in n), None)
+            out = next((n for n in nodes if BEFORE in n), None) or next((n for n in nodes if n.bl_idname == out.bl_idname and PREVIEW not in n), None)
         links = out.inputs[0].links if out else ()
         shader = links[0].from_node if links else None
     return shader

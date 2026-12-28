@@ -277,28 +277,36 @@ instead of `WRITTEN`: `# <material>: built by hand in the Blender add-on dark_bi
 The text holds no header: it is taken off on opening and put on when writing. A file must be UTF-8, at most 256 KB and
 2000 lines. A byte order mark is dropped; CRLF becomes LF in the text and CRLF again in the file.
 
-`known` is the checksum of the file that the text was opened from or saved to, and of the files written from it in this
-session (`WROTE`, because an undo takes back the stored checksum but not the file). The states are those of
+`known()` says which files a text may replace without a question: `{checksum: OPENED or OURS}`. `OPENED` is the file it was
+opened from, `OURS` what was written from it: the last 21 checksums on the text, and those of this session in `WROTE`,
+because an undo takes back the text's property, but not a file. The states are those of
 [Files that are already there](#files-that-are-already-there):
 
-- A file without our header that is in `known` is `OPENED`: replaced without a question, and kept as `.bak1`.
-- A built file that is not in `known` is `FOREIGN` ("built by hand from another .mtl text"): for an export from nodes, from
-  another text, or after the text was unlinked or deleted.
-- A built file that is in `known` is `OURS`.
+- `OPENED`: replaced without a question, and kept as `.bak1`. Also a built file, because it is somebody's work.
+- A built file that is not in `known()` is `FOREIGN` ("built by hand from another .mtl text"): for an export from nodes,
+  from another text, or after the text was unlinked or deleted.
+- A built file that was written from this text is `OURS`.
+
+A text is known by `dark_mtl_id`, not by its name: a new text of the same name must not take over the files of the old
+one. Blender's own copy of a text has the same id. Then neither of the two replaces a file without a question, until one
+of them is written and gets a new id. Loading a `.blend` empties `WROTE`, so an older state of a file asks before it
+replaces later work. *Save* is a step of undo, else an undo after *Save as* would lead the next *Save* to the old file.
 
 ### Custom properties
 
 | On | Name | Meaning |
 |---|---|---|
 | Text | `dark_mtl_file` | The file it was opened from or saved to. No `Text.filepath`: the Text Editor's own Save would write without a backup |
-| Text | `dark_mtl_disk` | Checksum of that file when it was last read or written |
+| Text | `dark_mtl_disk` | Checksum of the file that was opened |
+| Text | `dark_mtl_id`, `dark_mtl_saved` | Which text it is, also after a rename; checksums of the last files written from it |
 | Text | `dark_mtl_crlf` | Its line ends are CRLF |
 | Text | `dark_mtl_pictures` | `{name in the .mtl, lower case: path}` of chosen pictures that are not beside the `.mtl` yet. They are copied there when it is written, never over a file |
 | Text | `dark_mtl` | Registered group: `part` (the tab) and `l0` to `l399`, the controls of the lines |
 | Material | `dark_mtl_text` | The text that owns the `.mtl` |
 | Material | `dark_mtl_preview` | The preview is on |
 | Material | `dark_mtl_file` | Set by the importer: the `.mtl` it was imported with. The panel offers it. Not the property of the same name on a text |
-| Node, node group, image | `dark_mtl_preview_of` | Of the preview. Nodes: `True`. Our Material Output: the name of the output that was active before. Group: its version. Image (also one that the user had loaded): the file's time last seen |
+| Node, node group, image | `dark_mtl_preview_of` | Of the preview. Nodes: `True`. Group: its version. Image (also one that the user had loaded): the file's time last seen |
+| The user's Material Output | `dark_mtl_output_before` | It was active before the preview. The exporters follow it |
 | Our Material Output | `built`, `no_nodes` | What the nodes were made for; the material had *Use Nodes* off |
 
 ### The controls
@@ -330,7 +338,9 @@ session (`WROTE`, because an undo takes back the stored checksum but not the fil
   when a map file was written again.
 - `sync()` runs when the text is given to a material, after each edit by the panel, after a tab change and on the
   switch. A timer (`tick()`, every 0.5 s, not in background mode, not during an export or a render) follows typing and
-  new maps. `sync()` writes only what differs, so an idle timer makes Blender evaluate nothing.
+  new or lost maps, for about 10 ms, and goes on with the other materials the next time. `sync()` writes only what
+  differs, so an idle timer makes Blender evaluate nothing. `read()` keeps its result until the text or one of the
+  folders and files that it looked at changes.
 - The exporters look past it: `_surface_shader()` follows the output that was active before, and `used_files()` does
   not count the preview's images as users of a file.
 
@@ -339,7 +349,7 @@ session (`WROTE`, because an undo takes back the stored checksum but not the fil
 With *Built .mtl files* (`mtl_files`, expert, on) `export_steps()` calls `material_text.write_beside()`. For materials
 with a text it writes the `.mtl` into `txt16` beside the `.bin` (made if missing), with the maps that are missing there
 and can be copied. It never bakes and never replaces a map. A map that would need a bake for one of its channels is not
-made at all, and the report says so each time. A `FOREIGN` `.mtl` stays, with a warning; an `OPENED` one is replaced
+made at all, and the report says so each time. If the normal map is not written, the comment on green stays as it is. A `FOREIGN` `.mtl` stays, with a warning; an `OPENED` one is replaced
 with a backup. Without a text nothing happens. From a script, pass `mtl_files` to `export_bin.do_export`.
 
 ## For developers
@@ -435,11 +445,11 @@ the nodes behind the maps. If a new option changes a map but none of these, add 
 - Drawing a panel must not add data. So a timer reads the small pictures (`make_thumbs()`): it loads an image, copies
   its pixels and removes it.
 - Blender's own previews multiply by alpha, and a specular map's alpha is often 0. The builder makes its own.
-- An undo can leave a reference to a Text dead. Keep its name and look it up (`WROTE`, `written()`).
+- An undo can leave a reference to a Text dead. Keep its `key()` and look it up (`written()`).
 - The button of `template_ID` calls an operator's `description()` without our properties: read them with `getattr`.
 - Blender does not keep the strings of a dynamic menu (`ITEMS`).
 - A timer that raises is gone for the session (`tick()`).
-- A picked picture name has at most 60 letters: it is the key of a custom property, and Blender's limit is 63.
+- A picked picture name has at most 60 bytes: it is the key of a custom property, and Blender's limit is 63.
 
 ### Test it
 

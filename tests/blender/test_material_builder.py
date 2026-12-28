@@ -171,6 +171,25 @@ bpy.ops.ed.undo_push(message="b")
 bpy.ops.ed.undo()
 check(bpy.data.texts["oak.mtl"].as_string() == "tile_factor 2\n", "undo gives the text back")
 
+# Save as, a change, undo: Save must still mean the second file; and if Save as itself is undone, the first gets a backup
+ob, m, d = fresh()
+a, b = os.path.join(d, "oak.mtl"), os.path.join(tempfile.mkdtemp(), "oak.mtl")
+write(a, mt.with_header("force_opaque\n", m, "oak").encode())
+op("mtl_open", filepath=a)
+bpy.ops.ed.undo_push(message="open")
+bpy.ops.dark_bin.mtl_save('EXEC_DEFAULT', True, filepath=b)
+mt.of(m).from_string("no_mipmap\n")
+bpy.ops.ed.undo_push(message="edit")
+bpy.ops.ed.undo()
+m = bpy.data.materials["Oak"]
+check(mb.saved_as(m, mt.of(m)) == b, "an undo after Save as leaves the text with its new file")
+bpy.ops.ed.undo()
+m = bpy.data.materials["Oak"]
+check(mb.saved_as(m, mt.of(m)) == a, "undo of Save as: the first file again")
+mt.of(m).from_string("no_mipmap\n")
+op("mtl_save", filepath=a)
+check(b"force_opaque" in read(a + ".bak1"), "which is kept as a backup")
+
 # --- files ----------------------------------------------------------------------------------------
 ob, m, d = fresh()
 path = os.path.join(d, "oak.mtl")
@@ -182,6 +201,7 @@ check(mt.home(m, text) == d and not mt.file_changed(text), "the text knows its f
 i, p, c = row(text, "shader gloss")
 setattr(c, f"p{p}_0", 0.75)
 check(op("mtl_save", filepath=path) == {'FINISHED'}, "save")
+check("UNDO" in mb.DARKBIN_OT_mtl_save.bl_options, "saving is a step of undo")
 now = read(path)
 check(b"\r\n" in now and b"\n" not in now.replace(b"\r\n", b"") and header_free(now) == text.as_string(), "CRLF and é stay")
 check(read(path + ".bak1") == foreign and mf.BUILT.encode() in now, "somebody else's file is .bak1, ours is marked as built")
@@ -213,7 +233,6 @@ for what in ("unlinked", "deleted", "another .blend", "second material"):
         folder = d
         ob, m, d2 = fresh()
         next(n for n in m.node_tree.nodes if n.bl_idname == "ShaderNodeTexImage").image.filepath = os.path.join(folder, "oak.png")
-        mt.WROTE.clear()
         d = folder
     else:
         m.name = "Second"
@@ -222,6 +241,44 @@ for what in ("unlinked", "deleted", "another .blend", "second material"):
     check([f.state for f in p.textures[0].files if f.name == "oak.mtl"] == ["FOREIGN"], f"{what}: the export asks")
     said = export_mtl(d)
     check(read(path) == built and any("not written, kept oak.mtl (built by hand" in x for x in said), f"{what}: kept")
+
+
+def states(d, m, text):
+    m.dark_mtl_text = text
+    return mf.plan(d, [m], [ob]).textures[0].files[-1].state
+
+
+m.dark_mtl_text = None
+first = mt.new("oak.mtl", "force_opaque\n")
+check(states(d, m, first) == "FOREIGN", "a new text of the same name asks: it is not the one that wrote the file")
+one = mt.open_file(path)
+one.from_string("force_opaque\n")
+check(states(d, m, one) == "OPENED", "somebody's built file that was opened: with a backup")
+op("mtl_save", filepath=path)
+check(read(path + ".bak3") == built, "it is .bak3")
+one.from_string("no_mipmap\n")
+one.name = "renamed"
+check(states(d, m, one) == "OURS", "after a rename the text still knows its file")
+copy = one.copy()
+check(states(d, m, copy) == "FOREIGN", "Blender's copy of a text asks")
+op("mtl_start")
+check(mt.of(m) != copy and mt.of(m).as_string() == "no_mipmap\n" and states(d, m, mt.of(m)) == "FOREIGN", "ours too")
+bpy.data.texts.remove(copy)
+bpy.data.texts.remove(mt.of(m))
+m.dark_mtl_text = one
+blend = os.path.join(d, "next.blend")
+bpy.ops.wm.save_as_mainfile(filepath=blend)
+one.from_string("force_opaque\nno_mipmap\n")
+export_mtl(d)
+bpy.ops.wm.open_mainfile(filepath=blend)
+m, ob = bpy.data.materials["Second"], bpy.data.objects["Cube"]
+check(not mt.WROTE and states(d, m, mt.of(m)) == "FOREIGN", "an older .blend asks before it replaces later work")
+mt.save(m, mt.of(m), path)
+bpy.ops.wm.save_mainfile()
+bpy.ops.wm.open_mainfile(filepath=blend)
+m, ob = bpy.data.materials["Second"], bpy.data.objects["Cube"]
+mt.of(m).from_string("uv_clamp\n")
+check(states(d, m, mt.of(m)) == "OURS", "the next day the text still knows its file")
 
 # --- exports with a text ------------------------------------------------------------------------
 ob, m, d = fresh()
@@ -257,9 +314,27 @@ said = export_bin_to(model)
 check(read(os.path.join(d, "oak.mtl")) == b"other\n" and any("oak.mtl: not written, kept" in x and "To replace it" in x for x in said), f"a foreign .mtl stays {said}")
 os.remove(os.path.join(d, "oak.mtl"))
 text.from_string("shader map specular obj/txt16/oak_s\nshader gloss 1 1\nshader specular 0.5 0 0\n")
+real, made = mf.map_files, []
+mf.map_files = lambda m, base, r, *a: made.append(r.maps) or real(m, base, r, *a)
 for _ in range(2):
     said = export_bin_to(model)
     check(not os.path.exists(os.path.join(d, "oak_s.png")) and any("oak_s" in x and "Bake" in x for x in said), f"no half map, said each time {said}")
+check(not any(made), f"and none is computed for nothing {made}")
+mf.map_files = real
+s_png = os.path.join(d, "oak_s.png")
+picture(s_png)
+text.from_string("# green 255 = towards the bottom of the image\nshader map normal obj/txt16/oak_n\nshader normal 1\n")
+export_bin_to(model)
+check("towards the bottom" in read(os.path.join(d, "oak.mtl")).decode(), "the comment on green stays with a map that stays")
+text[mt.PICTURES] = {"oak_n": glow}
+said = export_bin_to(model)
+check(any("oak_n.png is there already and stays" in x for x in said), f"a picked picture that is not used is named {said}")
+os.remove(os.path.join(d, "oak_n.png"))
+export_bin_to(model)
+check(read(os.path.join(d, "oak_n.png")) == read(glow), "a picked picture wins over the nodes")
+del text[mt.PICTURES]
+os.remove(s_png)
+text.from_string("shader map specular obj/txt16/oak_s\nshader gloss 1 1\nshader specular 0.5 0 0\n")
 said = export_mtl(d, maps="BAKE")
 check(os.path.isfile(os.path.join(d, "oak_s.png")) and header_free(read(os.path.join(d, "oak.mtl"))) == text.as_string(), f"material files with Bake {said[0]}")
 check(not export_bin_to(model) or not any("oak_s" in x for x in export_bin_to(model)), "then the .bin export is content")
@@ -404,6 +479,56 @@ check(mp.output(m) is not None and mp.output(copy) is None, "a copied material s
 bpy.data.texts.remove(mt.of(m))
 mp.tick()
 check(mp.output(m) is None, "without its text the preview ends")
+
+# a picture that goes, two outputs, a see-through material
+ob, m, d = fresh()
+envs = os.path.join(os.path.dirname(os.path.dirname(d)), "tex", "envmaps")
+os.makedirs(envs)
+sky = picture(os.path.join(envs, "sky.png"))
+m.dark_mtl_text = mt.new("oak.mtl", "env_map 0.5 1 tex/envmaps/sky\n")
+m.dark_mtl_preview = True
+shown = f"{mp.MARK} Reflection picture"
+check(shown in m.node_tree.nodes, "a picture from tex/envmaps")
+os.remove(sky)
+mp.tick()
+check(shown not in m.node_tree.nodes and any("no file" in x for _, x in mt.read(m, mt.of(m))["problems"]), "it is gone: seen, no error")
+picture(sky)
+mp.tick()
+check(shown in m.node_tree.nodes, "it is back: seen")
+b = m.node_tree.nodes["Principled BSDF"]
+b.name = "Mine"
+b.inputs["Alpha"].default_value = 0.25
+mp.tick()
+check(abs(m.node_tree.nodes[f"{mp.MARK} group"].inputs["Alpha"].default_value - 0.25) < 1e-6, "the material's alpha is shown")
+m.dark_mtl_preview = False
+second = m.node_tree.nodes.new("ShaderNodeOutputMaterial")
+other = m.node_tree.nodes.new("ShaderNodeBsdfPrincipled")
+other.name = "Other"
+m.node_tree.links.new(other.outputs[0], second.inputs[0])
+for n in m.node_tree.nodes:
+    if n.bl_idname == second.bl_idname:
+        n.is_active_output = n == second
+m.dark_mtl_preview = True
+second = m.node_tree.nodes[second.name]
+second.name = "Renamed"
+check(export_bin._surface_shader(m).name == "Other", "an output renamed under the preview still counts")
+m.dark_mtl_preview = False
+check(m.node_tree.get_output_node("ALL").name == "Renamed" and not any(mp.BEFORE in n for n in m.node_tree.nodes), "and is active again")
+m.dark_mtl_preview = True
+first = next(n for n in m.node_tree.nodes if n.name == "Material Output")
+for n in m.node_tree.nodes:
+    if n.bl_idname == first.bl_idname:
+        n.is_active_output = n == first
+mt.of(m).from_string("shader gloss 1 0\n")
+mp.tick()
+m.dark_mtl_preview = False
+check(m.node_tree.get_output_node("ALL").name == "Material Output", "an output chosen meanwhile stays active")
+long = picture(os.path.join(d, "\u00e4" * 40 + ".png"))
+try:
+    mt.pick(m, mt.of(m), long)
+    check(False, "a name too long is refused")
+except mt.Refused:
+    check(True, "a name too long is refused")
 
 dark_bin.unregister()
 dark_bin.register()
