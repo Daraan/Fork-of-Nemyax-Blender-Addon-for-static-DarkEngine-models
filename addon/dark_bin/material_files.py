@@ -58,6 +58,7 @@ NEW, IDENTICAL, OURS, FOREIGN = "NEW", "IDENTICAL", "OURS", "FOREIGN"
 CHANGED = "the material was changed since the list was made"
 MARK = "dark_bin sha256 "  # + checksum of the rest of the file (PNG: of the pixels, then material and texture)
 IMPORTED = export_bin.IMPORTED
+GIF = "dark_gif"  # image property of an imported GIF: its file (material_import.gif_image)
 GAMMA = 2.2  # an imported glow map in Blender: texture * map ^ 2.2, because the map holds what a picture holds, not light
 KEPT = "dark_mtl_lines"  # material property: lines of an imported .mtl without a place in Blender, "; " between them
 # material property: `shader` lines that we would write for the imported .mtl although it had none, "; " between
@@ -453,8 +454,18 @@ def file_of(image):
     return os.path.normcase(os.path.realpath(bpy.path.abspath(image.filepath, library=image.library)))
 
 
+def gif_of(image):
+    """The GIF behind an imported GIF's image (packed, its path is <file>.gif.png), None: not such an image."""
+    if image and image.packed_file and image.get(GIF) and file_of(image) == os.path.normcase(image[GIF] + ".png"):
+        return file_of(image)[:-len(".png")]
+    return None
+
+
 def place_of(image):
     """place() of the file that an image shows, None: it has no file, or not one that the game reads."""
+    gif = gif_of(image)
+    if gif:
+        return place(*os.path.split(gif))
     if not image or image.source == "GENERATED" or image.packed_file or not image.filepath:
         return None
     folder, name = os.path.split(file_of(image))
@@ -768,7 +779,7 @@ class Recipe:
 
 def as_it_is(kind, image, stem, notes):
     """A finished map in the output folder: the game reads the file, not what Blender holds. Raises Unusable."""
-    if image.is_dirty or not os.path.isfile(file_of(image)):
+    if image.is_dirty or not os.path.isfile(gif_of(image) or file_of(image)):
         raise Unusable(f"its {kind} map {image.name} is used as it is, but the file is missing or"
                        " older than the image in Blender. Save the image")
     check_size(image.size, "Resize the picture")
@@ -778,7 +789,13 @@ def as_it_is(kind, image, stem, notes):
 def stem_in(directory, image):
     """File name without extension if the game finds this image in the output folder, else None."""
     where = place_of(image)
-    stem = os.path.splitext(os.path.basename(image.filepath.replace("\\", "/")))[0]
+    path = image.filepath.replace("\\", "/")
+    if gif_of(image):
+        from .material_import import gif_edit  # it imports this module
+        if image.is_dirty or gif_edit(image):
+            return None  # painted on: the GIF no longer is this picture
+        path = path[:-len(".png")]
+    stem = os.path.splitext(os.path.basename(path))[0]
     return stem if where and where == place(directory, stem + ".x") and re.fullmatch(r"[\w\-.]+", stem, re.ASCII) else None
 
 
@@ -827,7 +844,7 @@ def recipe(m, base, directory, o, notes):
             r.inputs, own_strength = linked_images(linked, None if done else r.normal, tex, notes)
             strength = strength if done else own_strength
             image = r.inputs["Normal"].image if "Normal" in r.inputs else None
-            if image and place_of(image) == place(directory, base + "_n") and points_down(r.normal) == (o["green"] == "DOWN"):
+            if image and (stem_in(directory, image) or "").lower() == (base + "_n").lower() and points_down(r.normal) == (o["green"] == "DOWN"):
                 as_it_is("normal", image, base + "_n", notes)  # the user's own finished map
                 stems["normal"] = base + "_n"
                 del r.inputs["Normal"]

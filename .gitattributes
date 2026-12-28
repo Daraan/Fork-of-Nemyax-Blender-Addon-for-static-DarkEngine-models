@@ -1,0 +1,2 @@
+# run by bash on Windows: CRLF would break them
+*.sh text eol=lf

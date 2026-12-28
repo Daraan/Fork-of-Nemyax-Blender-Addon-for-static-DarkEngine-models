@@ -249,7 +249,7 @@ def report(lines, mtl, text):
 
 
 # image properties of an imported GIF: its file; the packed pixels as read; the time of a .gif.png that was there
-GIF, GIF_PACKED, GIF_PNG = "dark_gif", "dark_gif_packed", "dark_gif_png"
+GIF, GIF_PACKED, GIF_PNG = mf.GIF, "dark_gif_packed", "dark_gif_png"
 
 
 def _png_time(path):

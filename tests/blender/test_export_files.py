@@ -283,6 +283,47 @@ def test_failed_write():
           f"and the next export replaces it {error} {os.listdir(out)}")
 
 
+def test_gif_map_protected():
+    """An imported GIF map is left alone by a material export into its folder, as a PNG map is."""
+    gif = bytes.fromhex("474946383961 0200 0200 80 00 00 8080ff 00ff00 2c 0000 0000 0200 0200 00 02 03 04 00 05 00 3b")
+    for how in ("untouched", "unused", "pack", "save"):
+        clear()
+        model = os.path.join(TMP, "gifmap_" + how)
+        txt = os.path.join(model, "txt16")
+        picture(txt, "wood.png")
+        with open(os.path.join(txt, "wood_n.gif"), "wb") as f:
+            f.write(gif)
+        with open(os.path.join(txt, "wood.mtl"), "w") as f:
+            f.write("shader normal 1\nshader map normal obj/txt16/wood_n\n")
+        clear()
+        cube("box", [material("wood.png", bpy.data.images.load(os.path.join(txt, "wood.png")))])
+        export(os.path.join(model, "wood.bin"))
+        clear()
+        bpy.ops.import_scene.dark_bin(filepath=os.path.join(model, "wood.bin"))
+        mat = next(m for m in bpy.data.materials)
+        img = bpy.data.images["wood_n.gif"]
+        if how == "unused":
+            for n in [n for n in mat.node_tree.nodes if n.bl_idname == "ShaderNodeNormalMap"]:
+                mat.node_tree.nodes.remove(n)
+        elif how in ("pack", "save"):
+            img.pixels.foreach_set([1.0, 0.0, 0.0, 1.0] * 4)
+            img.update()
+            getattr(img, how)()
+        why = {os.path.basename(k): v for k, v in material_files.used_files().items()}.get("wood_n", "")
+        plan = material_files.plan(txt, [mat])
+        files = {f.name: f.state for t in plan.textures for f in t.files}
+        if how == "untouched":
+            check("wood_n.png" not in files and any("is already the map wood_n" in n for t in plan.textures for n in t.notes),
+                  f"GIF map: used as it is {files}")
+        elif how == "unused":
+            check(why == material_files.ONLY_COPY, f"GIF map no material shows: still the only copy ({why!r})")
+        else:
+            check(files.get("wood_n.png") == material_files.FOREIGN, f"{how}: painted GIF map: the window asks {files}")
+            material_files.write(plan)
+        check(read(os.path.join(txt, "wood_n.gif")) == gif and not os.path.exists(os.path.join(txt, "wood_n.png")),
+              f"{how}: the GIF is as it was")
+
+
 for test in [v for k, v in sorted(globals().items()) if k.startswith("test_")]:
     test()
 shutil.rmtree(TMP, ignore_errors=True)
