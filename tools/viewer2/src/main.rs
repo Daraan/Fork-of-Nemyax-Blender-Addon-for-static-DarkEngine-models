@@ -2534,6 +2534,8 @@ static BEFORE: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::
 #[cfg(windows)]
 unsafe extern "system" {
     fn AttachConsole(process: u32) -> i32;
+    fn VkKeyScanW(character: u16) -> i16;
+    fn MapVirtualKeyW(code: u32, map: u32) -> u32;
     fn GetForegroundWindow() -> isize;
     fn SetForegroundWindow(window: isize) -> i32;
     fn GetActiveWindow() -> isize;
@@ -2542,6 +2544,43 @@ unsafe extern "system" {
     fn GetMonitorInfoW(monitor: isize, info: *mut [i32; 10]) -> i32;
     fn SetWindowPos(window: isize, after: isize, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32;
 }
+/// The character the key lists print for a key, if the keyboard layout decides where it sits.
+fn printed(key: KeyCode) -> Option<char> {
+    let letters = b"abcdefghijklmnopqrstuvwxyz";
+    match key {
+        KeyCode::Equal => Some('+'),
+        KeyCode::Minus => Some('-'),
+        k if (KeyCode::A as u16..=KeyCode::Z as u16).contains(&(k as u16)) => Some(letters[(k as u16 - KeyCode::A as u16) as usize] as char),
+        _ => None,
+    }
+}
+
+/// The name macroquad gives the key at a Windows scancode: the one a US keyboard has there.
+#[cfg(windows)]
+fn at_scancode(code: u32) -> Option<KeyCode> {
+    use KeyCode::*;
+    let row = |first: u32, keys: &[KeyCode]| code.checked_sub(first).and_then(|i| keys.get(i as usize).copied());
+    row(0x0C, &[Minus, Equal])
+        .or_else(|| row(0x10, &[Q, W, E, R, T, Y, U, I, O, P, LeftBracket, RightBracket]))
+        .or_else(|| row(0x1E, &[A, S, D, F, G, H, J, K, L, Semicolon, Apostrophe, GraveAccent]))
+        .or_else(|| row(0x2B, &[Backslash, Z, X, C, V, B, N, M, Comma, Period, Slash]))
+}
+
+/// The key to ask macroquad about for the one printed as `key`. It reports keys by place,
+/// so on a German keyboard the key printed y arrives as `Z`.
+fn labelled(key: KeyCode) -> KeyCode {
+    #[cfg(windows)]
+    if let Some(c) = printed(key) {
+        // the low byte is the virtual key; -1 means the layout has no such character
+        let found = unsafe { VkKeyScanW(c as u16) };
+        if found != -1 {
+            return at_scancode(unsafe { MapVirtualKeyW(found as u32 & 0xFF, 0) }).unwrap_or(key);
+        }
+    }
+    // shortcut: elsewhere keys are taken as they come (X11 already follows the layout, macOS does not)
+    key
+}
+
 /// Opens a .mtl with the program the user has for such files; Windows asks for one if there is none.
 fn open_in_editor(file: &Path) {
     let file = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
@@ -2803,8 +2842,8 @@ async fn main() {
         let keys = std::mem::take(&mut queued);
         // a question or a field takes the keyboard
         let busy = modal.is_some() || rename.is_some() || builder.as_ref().is_some_and(builder::Builder::typing);
-        let pressed = |k| !busy && (is_key_pressed(k) || keys.contains(&k));
-        let down = |k| !busy && is_key_down(k) && !ctrl;
+        let pressed = |k| !busy && (is_key_pressed(labelled(k)) || keys.contains(&k));
+        let down = |k| !busy && is_key_down(labelled(k)) && !ctrl;
         let mut typed = Vec::new();
         while let Some(c) = get_char_pressed() {
             typed.push(c);
@@ -2931,10 +2970,10 @@ async fn main() {
                     }
                 }
             }
-            if !busy && ((ctrl && is_key_pressed(KeyCode::O)) || keys.contains(&KeyCode::O)) {
+            if !busy && ((ctrl && is_key_pressed(labelled(KeyCode::O))) || keys.contains(&KeyCode::O)) {
                 open.extend(rfd::FileDialog::new().add_filter("Dark Engine model", &["bin"]).pick_files().unwrap_or_default());
             }
-            if !busy && ((ctrl && is_key_pressed(KeyCode::S)) || keys.contains(&KeyCode::S)) && tabs.get(active).is_some_and(Tab::dirty) {
+            if !busy && ((ctrl && is_key_pressed(labelled(KeyCode::S))) || keys.contains(&KeyCode::S)) && tabs.get(active).is_some_and(Tab::dirty) {
                 modal = Some(Modal::Save);
             }
             if modal.is_some() {
@@ -3593,6 +3632,18 @@ async fn main() {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(windows)]
+    #[test]
+    fn keys_by_place_and_print() {
+        use super::*;
+        // where German keyboards print z and y
+        assert_eq!(at_scancode(0x15), Some(KeyCode::Y));
+        assert_eq!(at_scancode(0x2C), Some(KeyCode::Z));
+        assert_eq!(at_scancode(0x32), Some(KeyCode::M));
+        assert_eq!(printed(KeyCode::Y), Some('y'));
+        assert_eq!(printed(KeyCode::F1), None);
+    }
+
     use super::*;
 
     #[test]
