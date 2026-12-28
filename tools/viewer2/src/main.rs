@@ -661,8 +661,8 @@ impl Tab {
         again.iter().for_each(|&j| self.load_slot(j));
     }
 
-    /// Changes number `k` (see `FIELDS`) of slot `i`'s material by `delta`.
-    fn step(&mut self, i: usize, k: usize, delta: f32) -> Result<(), String> {
+    /// Slot `i`'s material; one that only saving will create, if it has none.
+    fn material(&mut self, i: usize) -> Result<&mut Shading, String> {
         if self.shading[i].is_none() {
             // beside the model's own texture, if it has one: a picture chosen by hand may lie anywhere
             let name = &self.model.materials[i].name;
@@ -674,6 +674,12 @@ impl Tab {
         if sh.text.is_none() {
             return Err(format!("{} cannot be edited", sh.file.display()));
         }
+        Ok(sh)
+    }
+
+    /// Changes number `k` (see `FIELDS`) of slot `i`'s material by `delta`.
+    fn step(&mut self, i: usize, k: usize, delta: f32) -> Result<(), String> {
+        let sh = self.material(i)?;
         let (_, low, high) = FIELDS[k];
         let v = field(&mut sh.mtl, k);
         // a value the file has outside the range stays reachable
@@ -710,11 +716,9 @@ impl Tab {
 
     /// Writes the map's name into the material, for every slot that shares it.
     fn name_map(&mut self, i: usize, k: usize, file: &Path) -> Result<(), String> {
-        let sh = self.shading.get(i).and_then(Option::as_ref).ok_or("This texture has no .mtl")?;
-        if sh.text.is_none() {
-            return Err(format!("{} cannot be edited", sh.file.display()));
-        }
-        let home = sh.file.parent().unwrap_or(Path::new("."));
+        let path = self.material(i)?.file.clone();
+        let sh = self.shading[i].as_ref().unwrap();
+        let home = path.parent().unwrap_or(Path::new("."));
         let (leaf, ext) = (file_name(file), extension(file));
         let name = file.file_stem().unwrap_or_default().to_string_lossy().into_owned();
         let rank = |e: &str| EXTENSIONS.iter().position(|x| *x == e);
@@ -734,6 +738,14 @@ impl Tab {
             Ok(_) => return Err(format!("Another {leaf} lies beside the .mtl already: rename yours first")),
             Err(_) => Some((beside, bytes)),
         };
+        // the same against the pictures that saving will put there, except the one this replaces
+        let pending = self.shading.iter().flatten().flat_map(|s| s.bring.iter().enumerate().map(move |(n, b)| (&s.file, n, b)));
+        for (there, there_bytes) in pending.filter(|(f, n, _)| **f != path || *n != k).filter_map(|(_, _, b)| b.as_ref()) {
+            let same_name = there.parent() == Some(home) && there.file_stem().is_some_and(|s| s.eq_ignore_ascii_case(&name));
+            if same_name && !(file_name(there).eq_ignore_ascii_case(&leaf) && bring.as_ref().is_some_and(|b| b.1 == *there_bytes)) {
+                return Err(format!("Saving already puts another {} beside the .mtl: rename yours first", file_name(there)));
+            }
+        }
         // the folder as the file writes it already, else as the add-on does
         let folder = [&sh.mtl.normal_map, &sh.mtl.specular_map].into_iter().flatten().find_map(|m| Some(m.rsplit_once(['/', '\\'])?.0.to_string()))
             .unwrap_or_else(|| if file_name(home).eq_ignore_ascii_case("txt") { "obj/txt" } else { "obj/txt16" }.into());
@@ -747,7 +759,6 @@ impl Tab {
             }
         }
         mtl.shader = true;
-        let path = sh.file.clone();
         for (j, sh) in self.shading.iter_mut().enumerate().filter_map(|(j, s)| Some((j, s.as_mut()?))) {
             if sh.file == path && sh.text.is_some() {
                 self.over[j][k + 1] = None;
@@ -833,7 +844,7 @@ impl Tab {
         for (i, sh) in self.shading.iter().enumerate().filter_map(|(i, s)| Some((i, s.as_ref()?))) {
             if let (true, Some(text)) = (sh.dirty && !plan.iter().any(|w| w.path == sh.file), &sh.text) {
                 for (path, bytes) in sh.bring.iter().flatten() {
-                    if !plan.iter().any(|w| w.path == *path) {
+                    if !plan.iter().any(|w| w.path.as_os_str().eq_ignore_ascii_case(path)) {
                         plan.push(Pending { path: path.clone(), bytes: bytes.clone(), expect: None, slot: Some(i), copy: true });
                     }
                 }
@@ -1582,8 +1593,6 @@ fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections, 
                 ("Background", "b v", BACKGROUNDS.iter().find(|b| b.1 == view.back).map_or("custom", |b| b.0).to_string(), KeyCode::V, KeyCode::B, "The colour behind the model (keys b v)."),
             ] {
                 match ui.stepper(name, key, &value, "magenta", hint) {
-                    // the keys go round at the ends, as in View.exe; the buttons stop there
-                    step if step != 0 && up == KeyCode::Key2 => view.diffuse = (view.diffuse - 0.1 * step as f32).clamp(0.0, 1.0),
                     1 => ui.keys.push(up),
                     -1 => ui.keys.push(down),
                     _ => {}
@@ -1788,15 +1797,17 @@ fn texture_row(ui: &mut Ui, tab: &Tab, view: &View, i: usize, rename: Option<&(u
         return;
     }
     let mtl = sh.map(|s| &s.mtl);
-    if let Some(s) = sh {
-        for (k, (what, named)) in MAPS.into_iter().zip([&s.mtl.normal_map, &s.mtl.specular_map]).enumerate() {
-            let (text, colour) = match (&s.maps[k], named) {
+    let editable = view.edit && sh.is_none_or(|s| s.text.is_some()) && slot.file.is_some();
+    if sh.is_some() || editable {
+        let map = |k: usize| sh.and_then(|s| s.maps[k].as_ref());
+        for (k, (what, named)) in MAPS.into_iter().zip([mtl.and_then(|m| m.normal_map.as_ref()), mtl.and_then(|m| m.specular_map.as_ref())]).enumerate() {
+            let (text, colour) = match (map(k), named) {
                 (Some((_, f)), _) => (format!("{what} map: {}{}", file_name(f), replaced(k + 1)), INK),
                 (None, Some(n)) => (format!("{what} map {n}: not found"), WARN),
                 (None, None) => (format!("{what} map: none"), DIM),
             };
             let top = ui.y;
-            if let Some((t, _)) = s.maps[k].as_ref().filter(|_| ui.shown(24.0)) {
+            if let Some((t, _)) = map(k).filter(|_| ui.shown(24.0)) {
                 draw_texture_ex(t, ui.x + 24.0, top + 1.0, WHITE, DrawTextureParams { dest_size: Some(vec2(22.0, 22.0)), ..Default::default() });
             }
             pick_line(ui, &text, 52.0, colour, if view.edit { "Click: another picture, written into the .mtl by Save. Right-click: the .mtl as it is on disk." } else { "Click: another picture for this session (edit mode writes it into the .mtl). Right-click: the automatic one." }, act, |auto| Act::Map(i, k, auto));
@@ -1804,7 +1815,7 @@ fn texture_row(ui: &mut Ui, tab: &Tab, view: &View, i: usize, rename: Option<&(u
             ui.place((i, Some(k)), top);
         }
     }
-    if view.edit && sh.is_none_or(|s| s.text.is_some()) && slot.file.is_some() {
+    if editable {
         if !view.maps {
             ui.row("NewDark rendering (n) is off: the model does not show these values", 24.0, 13.0, DIM);
         }
@@ -1875,7 +1886,7 @@ fn key_list(top: f32) -> f32 {
         label(text, x + 14.0 + keys, y + 15.0, 15.0, INK);
     }
     let more = lines.len() - shown - top as usize;
-    let end = if shown < lines.len() { format!("Wheel or page keys scroll, {more} more lines below. Click closes.") } else { "Click or esc closes.".into() };
+    let end = if shown < lines.len() { format!("Wheel scrolls ({more} more below). Click closes.") } else { "Click or esc closes.".into() };
     label(&fit(&end, w - 28.0, 13.0), x + 14.0, y + h - 12.0, 13.0, DIM);
     if shown < lines.len() {
         let (track, all) = (shown as f32 * row, lines.len() as f32);
@@ -2587,7 +2598,7 @@ async fn main() {
                 view.blend = !view.blend;
             }
             if pressed(KeyCode::Key1) || pressed(KeyCode::Key2) {
-                view.diffuse = (view.diffuse + if pressed(KeyCode::Key1) { 0.1 } else { -0.1 }).rem_euclid(1.1).min(1.0);
+                view.diffuse = (view.diffuse + if pressed(KeyCode::Key1) { 0.1 } else { -0.1 }).clamp(0.0, 1.0);
             }
             let step = 22.5f32.to_radians();
             view.light.0 += step * (pressed(KeyCode::Key3) as i32 - pressed(KeyCode::Key4) as i32) as f32;
@@ -3224,6 +3235,10 @@ mod tests {
         for (name, bytes) in [("glyph.png", "new"), ("oak_n.png", "not the oak_n.png in txt16"), ("a b.png", ""), ("c.jpg", "")] {
             std::fs::write(far.join(name), bytes).unwrap();
         }
+        // nor may two pictures of one name wait for the same place
+        std::fs::create_dir_all(far.join("b")).unwrap();
+        std::fs::write(far.join("b/GLYPH.png"), b"another").unwrap();
+        std::fs::write(far.join("b/glyph.dds"), b"another").unwrap();
         for bad in ["oak_n.png", "a b.png", "c.jpg", "gone.png"] {
             assert!(tab.name_map(rune, 0, &far.join(bad)).is_err(), "{bad}");
         }
@@ -3232,6 +3247,10 @@ mod tests {
         assert!(!tab.dirty());
         tab.name_map(rune, 0, &far.join("glyph.png")).unwrap();
         assert_eq!(tab.changes(), ["rune.mtl: normal map none -> glyph"]);
+        assert!(tab.name_map(oak, 0, &far.join("b/GLYPH.png")).is_err() && tab.name_map(rune, 1, &far.join("b/glyph.dds")).is_err());
+        tab.name_map(oak, 0, &far.join("glyph.png")).unwrap(); // the same picture twice is one copy
+        assert_eq!(tab.save_plan(&bin).iter().map(|w| w.copy).collect::<Vec<_>>(), [true, false, false]);
+        tab.shading[oak] = Some(Shading::read(dir.join("txt16/oak.mtl")));
         assert_eq!(tab.save_plan(&bin).iter().map(|w| w.copy).collect::<Vec<_>>(), [true, false]);
         assert!(!dir.join("txt16/glyph.png").exists());
         tab.save(&bin).unwrap();

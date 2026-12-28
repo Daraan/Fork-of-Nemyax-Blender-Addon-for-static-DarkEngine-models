@@ -141,7 +141,7 @@ same functions by mouse.
 | `x` | joints: off / range in the file / fixed range | same |
 | `X` | hold the joints where they are, or let go | new |
 | `y` | overlay: parts and joints / vhots / corner normals / bounds | same key; "parts and joints" new |
-| `1` `2`, `3` `4`, `5` `6` | light: ambient less / more (harder / softer), heading, pitch | same |
+| `1` `2`, `3` `4`, `5` `6` | light: ambient less / more (harder / softer), heading, pitch | same; ambient stops at 0 and 1 |
 | `7` | light on / full bright | same |
 | `b` `v` | background colour | same |
 | `n`, `f2`, `f3` | NewDark rendering on / off, next channel, green up / down | new |
