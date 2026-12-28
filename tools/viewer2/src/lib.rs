@@ -13,6 +13,9 @@ pub const SPLIT: u8 = 1;
 pub const CALL: u8 = 2;
 pub const VCALL: u8 = 3;
 pub const SUBOBJ: u8 = 4;
+/// Bytes of a material record's name field: a texture name with its extension.
+pub const NAME_MAX: usize = 16;
+
 /// A polygon or node the engine uses must start at or below this offset in its chunk (u16 references).
 pub const LIMIT: usize = 65535;
 
@@ -400,7 +403,7 @@ impl Model {
         if index >= m.materials.len() {
             return Err(format!("the file has no material {index}"));
         }
-        if name.is_empty() || name.len() > 16 {
+        if name.is_empty() || name.len() > NAME_MAX {
             return Err("a texture name has 1 to 16 characters, the extension included".into());
         }
         if !name.bytes().all(|c| c.is_ascii_graphic() && !b"\\/:*?\"<>|".contains(&c)) {

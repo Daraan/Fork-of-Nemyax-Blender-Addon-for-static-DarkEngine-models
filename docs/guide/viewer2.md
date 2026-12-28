@@ -368,8 +368,8 @@ refused, and so is one that another picture beside the `.mtl` already has.
 
 **Edit** (`f6`) can change three things:
 
-- **Rename** a texture inside the `.bin`: at most 16 characters with the extension, plain ASCII, no spaces. Only the name
-  changes. No picture file is renamed. Viewer2 then looks for the texture under the new name.
+- **Rename** a texture inside the `.bin`: at most 16 characters with the extension, plain ASCII, no spaces. The field takes no more than 16
+  and counts them as you type. Only the name changes. No picture file is renamed. Viewer2 then looks for the texture under the new name.
 - **Tune the numbers of a `.mtl`** with `<` and `>` (steps of 0.05, with Shift 0.01). The list shows only with
   *Adv* on (`f7`); the [material builder](#material-builder) has the same numbers. Switch NewDark
   rendering on to see the effect. A texture without a `.mtl` gets a new one when you save.
