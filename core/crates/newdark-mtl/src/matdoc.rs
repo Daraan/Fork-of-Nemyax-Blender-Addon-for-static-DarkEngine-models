@@ -657,6 +657,29 @@ pub fn set_arg(text: &str, i: usize, k: usize, value: Option<&str>, name: &str) 
     set(text, i, &args)
 }
 
+/// Whether the line's words are all one list of pictures: a word's number then counts the pictures, not the table's
+/// arguments.
+pub fn listed(p: &Param) -> bool {
+    p.args.first().is_some_and(|a| a.kind == Type::Pictures)
+}
+
+/// As `set_arg`; of a list of pictures it sets or removes picture `k`.
+pub fn set_word(text: &str, i: usize, k: usize, value: Option<&str>, name: &str) -> String {
+    let lines = scan(text);
+    let Some((l, p)) = lines.get(i).and_then(|l| Some((l, l.param?))) else { return text.to_string() };
+    if !listed(p) {
+        return set_arg(text, i, k, value, name);
+    }
+    let line = &split(text)[i];
+    let mut words: Vec<String> = l.args.iter().map(|&a| word_at(line, a).to_string()).collect();
+    match (words.get_mut(k), value) {
+        (Some(w), Some(v)) => *w = v.into(),
+        (Some(_), None) => drop(words.remove(k)),
+        _ => {}
+    }
+    set(text, i, &words)
+}
+
 /// Without lines `from..=to`.
 pub fn remove(text: &str, from: usize, to: usize) -> String {
     let mut lines = split(text);
@@ -797,6 +820,31 @@ pub fn split_renderers(text: &str) -> String {
     out
 }
 
+/// `text` with the values of the `shader` lines of `from` (made from Blender's nodes). Its other lines stay, also
+/// `shader` lines that `from` lacks.
+pub fn follow(text: &str, from: &str) -> String {
+    let raw = split(from);
+    let mut out = text.to_string();
+    for (l, line) in scan(from).iter().zip(&raw) {
+        let Some(p) = l.param.filter(|p| p.group == Shader && l.live && l.side != Side::Other) else { continue };
+        let mut words: Vec<String> = l.args.iter().map(|&a| word_at(line, a).to_string()).collect();
+        let at = scan(&out).iter().rposition(|o| o.live && matches!(o.side, Side::All | Side::Hwtl) && o.param.is_some_and(|q| std::ptr::eq(p, q)));
+        out = match at {
+            Some(i) => {
+                let old: Vec<String> = scan(&out)[i].args.iter().map(|&a| word_at(&split(&out)[i], a).to_string()).collect();
+                // nodes have no incidence and no blur: those of the text stay
+                if p.key == "shader environment" {
+                    words.truncate(2);
+                }
+                words.extend(old.into_iter().skip(words.len()));
+                set(&out, i, &words)
+            }
+            None => insert(&out, Side::Hwtl, None, &[line.trim().to_string()]).0,
+        };
+    }
+    out
+}
+
 /// Whether a line of `text` names a file with this base name.
 pub fn names(text: &str, stem: &str) -> bool {
     split(text).iter().any(|line| {
@@ -875,6 +923,17 @@ pub fn new_lines(p: &Param, name: &str) -> Vec<String> {
         return ["render_pass", "{", &format!("    texture {name}_fx"), "    blend SRC_ALPHA ONE", "}"].map(String::from).to_vec();
     }
     vec![format!("{} {}", p.key, p.new.replace("{n}", name)).trim_end().to_string()]
+}
+
+/// A new `p` in the part `side`, or in the `render_pass` at `pass`. Returns the text and the new line.
+pub fn add(text: &str, p: &Param, side: Side, pass: Option<usize>, name: &str) -> (String, usize) {
+    let (mut out, at) = insert(text, side, pass, &new_lines(p, name));
+    // a normal map alone does nothing
+    let strength = |l: &Line| l.live && l.side.meets(side) && l.param.is_some_and(|q| q.key == "shader normal");
+    if p.key == "shader map normal" && !scan(text).iter().any(strength) {
+        out = insert(&out, side, None, &["shader normal 1".into()]).0;
+    }
+    (out, at)
 }
 
 #[cfg(test)]
@@ -1023,6 +1082,29 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_of_a_list_and_a_first_normal_map() {
+        let block = "render_pass\n{\n  texture { a b }\n}\n";
+        assert_eq!(set_word(block, 2, 1, Some("c"), "n"), block.replace("a b", "a c"));
+        assert_eq!(set_word(block, 2, 0, None, "n"), block.replace("{ a b }", "{ b }"));
+        assert_eq!(set_word(block, 2, 5, Some("c"), "n"), block);
+        assert_eq!(set_word("shader gloss 1 0\n", 0, 1, Some("1"), "n"), "shader gloss 1 1\n");
+        let map = param("shader map normal", false).unwrap();
+        let (one, at) = add("", map, Side::Hwtl, None, "t/a");
+        assert_eq!((one.as_str(), at), (".ifdef HWTL\nshader map normal t/a_n\nshader normal 1\n.endif\n", 1));
+        assert_eq!(add(".ifdef HWTL\nshader normal 0.5\n.endif\n", map, Side::Hwtl, None, "t/a").0, ".ifdef HWTL\nshader normal 0.5\nshader map normal t/a_n\n.endif\n");
+    }
+
+    #[test]
+    fn values_from_nodes_leave_the_other_lines() {
+        let text = "# mine\n.ifdef HWTL\nshader gloss 0.5 0 ; soft\nshader environment 0.8 0 0.7 0.2\nshader height 0.05 0.5\n.else\nenv_map 1 1 *\n.endif\n";
+        let nodes = ".ifdef HWTL\nshader gloss 0.25 1\nshader environment 0.5 1 0 1\nshader normal 1\n.endif\n";
+        let new = follow(text, nodes);
+        assert_eq!(new, "# mine\n.ifdef HWTL\nshader gloss 0.25 1 ; soft\nshader environment 0.5 1 0.7 0.2\nshader height 0.05 0.5\nshader normal 1\n.else\nenv_map 1 1 *\n.endif\n");
+        assert_eq!(follow(&new, nodes), new);
+        assert_eq!(follow(text, "force_opaque\n"), text);
+    }
+
+    #[test]
     fn hostile_text_does_not_panic() {
         let long = "x ".repeat(5000);
         for text in ["\"", "{", "}", "render_pass {", "render_pass\n{", "texture {", "shader", "shader map", "\u{feff}", ".else\n.endif", ".ifdef\n.ifdef HWTL\n.ifndef HWTL\nshader normal",
@@ -1038,6 +1120,8 @@ mod tests {
                 insert(text, Side::Other, Some(i), &["x".into()]);
             }
             split_renderers(text);
+            follow(text, "shader gloss 1 0\nshader map normal a\n");
+            follow("shader gloss 1\n", text);
             for preset in PRESETS {
                 apply(text, preset, "a");
             }

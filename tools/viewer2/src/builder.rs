@@ -3,7 +3,7 @@
 
 use super::*;
 use std::collections::HashMap;
-use viewer2::matdoc::{self, Group, Line, Param, Type, What};
+use viewer2::matdoc::{self, Group, Line, Param, Type, What, listed};
 
 /// shortcut: the panel lays out every line in every frame; a longer file is for the user's own editor
 const LINES: usize = 2000;
@@ -58,11 +58,6 @@ fn shown(s: &str) -> String {
     s.trim_end().chars().take(200).map(|c| if c.is_control() { ' ' } else { c }).collect()
 }
 
-/// Whether the line's words are all one list of pictures: `k` then counts the pictures, not the table's arguments.
-fn listed(p: &Param) -> bool {
-    p.args.first().is_some_and(|a| a.kind == Type::Pictures)
-}
-
 /// What kind of thing word `k` of the line is.
 fn kind_of(p: &Param, k: usize) -> Option<Type> {
     if listed(p) { Some(Type::Picture) } else { p.args.get(k).map(|a| a.kind) }
@@ -70,19 +65,7 @@ fn kind_of(p: &Param, k: usize) -> Option<Type> {
 
 /// The text with that word of line `i` set; `None` removes it.
 fn write(seen_text: &str, i: usize, k: usize, value: Option<&str>, name: &str) -> String {
-    let lines = matdoc::scan(seen_text);
-    let Some((l, p)) = lines.get(i).and_then(|l| Some((l, l.param?))) else { return seen_text.to_string() };
-    if !listed(p) {
-        return matdoc::set_arg(seen_text, i, k, value, name);
-    }
-    let line = &matdoc::split(seen_text)[i];
-    let mut words: Vec<String> = l.args.iter().map(|&a| matdoc::word_at(line, a).to_string()).collect();
-    match (words.get_mut(k), value) {
-        (Some(w), Some(v)) => *w = v.into(),
-        (Some(_), None) => drop(words.remove(k)),
-        _ => {}
-    }
-    matdoc::set(seen_text, i, &words)
+    matdoc::set_word(seen_text, i, k, value, name)
 }
 
 /// Where line `i` of `old` is in `new`: of equal lines (two render_pass blocks have many) the same one in order.
@@ -746,12 +729,7 @@ impl Builder {
                 if over {
                     ui.hint = Some(format!("{} {}  {}", p.key, p.new.replace("{n}", &name), p.note));
                     if ui.left {
-                        let new = matdoc::new_lines(p, &name);
-                        let (mut text, at) = matdoc::insert(&seen.text, part, pass, &new);
-                        // a normal map alone does nothing
-                        if p.key == "shader map normal" && !seen.lines.iter().any(|o| o.live && o.side.meets(part) && o.param.is_some_and(|q| q.key == "shader normal")) {
-                            text = matdoc::insert(&text, part, None, &["shader normal 1".into()]).0;
-                        }
+                        let (text, at) = matdoc::add(&seen.text, p, part, pass, &name);
                         *op = Some(Op::Text(text, Some(at)));
                         self.add = None;
                     }

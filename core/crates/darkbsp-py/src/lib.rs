@@ -4,6 +4,8 @@
 //! The ordering self-check runs here, not inside `darkbsp::build`, so that the builder and
 //! the checker (`order_check`) never depend on each other.
 
+mod mtl;
+
 use std::sync::Arc;
 
 use darkbsp::control::Control;
@@ -191,6 +193,9 @@ mod _native {
     use pyo3::types::{PyBytes, PyDict};
 
     use super::le;
+
+    #[pymodule_export]
+    use super::mtl::module as mtl;
 
     #[pyfunction]
     fn version() -> &'static str {
