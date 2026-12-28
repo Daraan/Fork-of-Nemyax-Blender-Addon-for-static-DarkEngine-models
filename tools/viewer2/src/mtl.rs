@@ -2,6 +2,8 @@
 //! Rules: NewDark's material-format.txt and hwtl_variant.txt, summary in docs/research/newdark-hwtl.md.
 //! A file is untrusted input: nothing here may panic, and it names no file outside the texture folders.
 
+use crate::matdoc::{self, Side};
+
 /// What a `.mtl` says. Numbers that a line leaves out are 0, as the document says.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Mtl {
@@ -56,9 +58,14 @@ fn numbers<const N: usize>(words: &[&str]) -> [f32; N] {
 impl Mtl {
     /// `include(name)` gives the text of another file in the same folder, if there is one.
     pub fn parse(text: &str, include: &mut dyn FnMut(&str) -> Option<String>) -> Mtl {
+        Mtl::parse_for(text, include, true)
+    }
+
+    /// `hwtl` false: what the other renderers read: no `HWTL`, no `shader` lines.
+    pub fn parse_for(text: &str, include: &mut dyn FnMut(&str) -> Option<String>, hwtl: bool) -> Mtl {
         let mut m = Mtl::default();
         // files in all: without a limit, a file that includes itself many times never ends
-        m.read(text, include, 0, &mut 16);
+        m.read(text, include, hwtl, 0, &mut 16);
         if m.shader && m.layers > 0 {
             m.notes.push("shader lines and material layers in one material: NewDark does not support that".into());
         }
@@ -68,7 +75,7 @@ impl Mtl {
         m
     }
 
-    fn read(&mut self, text: &str, include: &mut dyn FnMut(&str) -> Option<String>, depth: usize, budget: &mut usize) {
+    fn read(&mut self, text: &str, include: &mut dyn FnMut(&str) -> Option<String>, hwtl: bool, depth: usize, budget: &mut usize) {
         let text = text.trim_start_matches('\u{feff}'); // Notepad's byte order mark
         let mut on: Vec<bool> = Vec::new(); // one entry per open .ifdef: is its branch read?
         let mut block = 0; // inside the braces of a render_pass
@@ -84,8 +91,8 @@ impl Mtl {
                 ".ifdef" | ".ifndef" => {
                     let name = words.get(1).copied().unwrap_or("");
                     // HWTL is the mode we draw; DX6 and config variables are not set
-                    let defined = name.eq_ignore_ascii_case("HWTL");
-                    if !defined && name != "0" && !name.eq_ignore_ascii_case("DX6") {
+                    let defined = hwtl && name.eq_ignore_ascii_case("HWTL");
+                    if !name.eq_ignore_ascii_case("HWTL") && name != "0" && !name.eq_ignore_ascii_case("DX6") {
                         self.notes.push(format!("{line}: taken as not set"));
                     }
                     on.push(defined == (key == ".ifdef"));
@@ -115,6 +122,7 @@ impl Mtl {
             }
             let rest = &words[1..];
             match key.as_str() {
+                "shader" if !hwtl => {}
                 "shader" => {
                     self.shader = true;
                     let (what, args) = (rest.first().map(|w| w.to_ascii_lowercase()).unwrap_or_default(), rest.get(1..).unwrap_or(&[]));
@@ -161,7 +169,7 @@ impl Mtl {
                 "include" if depth < 4 && *budget > 0 => match rest.first().and_then(|name| include(name.trim_matches('"'))) {
                     Some(more) => {
                         *budget -= 1;
-                        self.read(&more, include, depth + 1, budget)
+                        self.read(&more, include, hwtl, depth + 1, budget)
                     }
                     None => self.notes.push(format!("{line}: file not found")),
                 },
@@ -176,29 +184,6 @@ impl Mtl {
     /// `.ifdef HWTL` block (a new one, if the file has none). Other lines are not touched.
     pub fn update(&self, text: &str, was: &Mtl) -> String {
         let old = was;
-        let line_end = if text.contains("\r\n") { "\r\n" } else { "\n" };
-        let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
-        // which lines NewDark reads in HWTL mode, and where its HWTL block ends
-        let (mut on, mut read, mut block_end) = (Vec::new(), Vec::new(), None);
-        for (i, line) in lines.iter().enumerate() {
-            let words: Vec<String> = line.split(';').next().unwrap_or("").split_whitespace().map(str::to_ascii_lowercase).collect();
-            match words.first().map(String::as_str) {
-                Some(".ifdef") | Some(".ifndef") => on.push((words.get(1).is_some_and(|w| w == "hwtl")) == (words[0] == ".ifdef")),
-                Some(".else") => {
-                    if let Some(last) = on.last_mut() {
-                        *last = !*last;
-                    }
-                }
-                Some(".endif") => {
-                    if on == [true] && block_end.is_none() {
-                        block_end = Some(i);
-                    }
-                    on.pop();
-                }
-                _ => {}
-            }
-            read.push(!on.contains(&false));
-        }
         let values: [(&str, &[f32], &[f32]); 7] = [
             ("normal", std::slice::from_ref(&self.normal), std::slice::from_ref(&old.normal)),
             ("height", &self.height, &old.height),
@@ -208,39 +193,22 @@ impl Mtl {
             ("illumination", &self.illumination, &old.illumination),
             ("diffuse", &self.diffuse, &old.diffuse),
         ];
-        let mut added = Vec::new();
         let maps = [("map normal", &self.normal_map, &old.normal_map), ("map specular", &self.specular_map, &old.specular_map),
             ("map environment", &self.environment_map, &old.environment_map)];
-        let maps = maps.into_iter().filter(|(_, new, was)| new != was).filter_map(|(key, new, _)| Some((key, new.clone()?)));
+        let maps = maps.into_iter().filter(|(_, new, was)| new != was).filter_map(|(key, new, _)| Some((key, vec![new.clone()?])));
         let numbers = values.into_iter().filter(|(_, new, was)| new != was)
-            .map(|(key, new, _)| (key, new.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(" ")));
+            .map(|(key, new, _)| (key, new.iter().map(|v| v.to_string()).collect::<Vec<_>>()));
+        let (mut out, mut added) = (text.to_string(), Vec::new());
         for (key, value) in maps.chain(numbers) {
-            let wanted = format!("shader {key} {value}");
-            let is_line = |l: &String| {
-                let mut w = l.split_whitespace();
-                std::iter::once("shader").chain(key.split(' ')).all(|k| w.next().is_some_and(|w| w.eq_ignore_ascii_case(k)))
-            };
+            let key = format!("shader {key}");
             // the last one counts when a file sets a value twice
-            match (0..lines.len()).rev().find(|&i| read[i] && is_line(&lines[i])) {
-                Some(i) => {
-                    let indent: String = lines[i].chars().take_while(|c| c.is_whitespace()).collect();
-                    lines[i] = indent + &wanted;
-                }
-                None => added.push(wanted),
+            let line = matdoc::scan(&out).iter().rposition(|l| l.live && matches!(l.side, Side::All | Side::Hwtl) && l.param.is_some_and(|p| p.key == key));
+            match line {
+                Some(i) => out = matdoc::set(&out, i, &value),
+                None => added.push(format!("{key} {}", value.join(" "))),
             }
         }
-        match block_end {
-            _ if added.is_empty() => {}
-            Some(i) => {
-                lines.splice(i..i, added);
-            }
-            None => {
-                lines.push(".ifdef HWTL".into());
-                lines.extend(added);
-                lines.push(".endif".into());
-            }
-        }
-        lines.join(line_end) + if text.ends_with('\n') || text.is_empty() { line_end } else { "" }
+        if added.is_empty() { out } else { matdoc::insert(&out, Side::Hwtl, None, &added).0 }
     }
 
     /// Only the older material layers: NewDark cannot mix them with `shader` lines.
