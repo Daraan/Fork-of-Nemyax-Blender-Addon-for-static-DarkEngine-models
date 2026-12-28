@@ -370,7 +370,8 @@ refused, and so is one that another picture beside the `.mtl` already has.
 
 - **Rename** a texture inside the `.bin`: at most 16 characters with the extension, plain ASCII, no spaces. Only the name
   changes. No picture file is renamed. Viewer2 then looks for the texture under the new name.
-- **Tune the numbers of a `.mtl`** with `<` and `>` (steps of 0.05, with Shift 0.01). Switch NewDark
+- **Tune the numbers of a `.mtl`** with `<` and `>` (steps of 0.05, with Shift 0.01). The list shows only with
+  *Adv* on (`f7`); the [material builder](#material-builder) has the same numbers. Switch NewDark
   rendering on to see the effect. A texture without a `.mtl` gets a new one when you save.
 - **Give a `.mtl` another normal, specular or reflection map:** click the map line or drop a picture onto it. Saving writes the name
   into the `.mtl` and copies a picture from another folder beside it. Viewer2 refuses names with spaces, `jpg` files, and
@@ -378,7 +379,7 @@ refused, and so is one that another picture beside the `.mtl` already has.
   A reflection map must be a cube map (`dds`). A `.mtl` with only older layers (`env_map`, `render_pass`) has no
   numbers here: use the [material builder](#material-builder) for it.
 
-![Edit mode with the values of the chest](media/viewer2_edit.png)
+![Edit mode with Adv on: the values of the chest](media/viewer2_edit.png)
 
 The picture shows your changes at once, but no file is written while you try things out. The bar at the bottom of the
 panel counts the changes. **Save…** (`ctrl+s`) opens a box that lists every change and the files, and waits for your

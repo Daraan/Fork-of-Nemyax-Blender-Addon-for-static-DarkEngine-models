@@ -40,6 +40,7 @@ cargo test --release
 | `mtl::tests` (7) | `.mtl` reading (`.ifdef`, `include`, byte order mark, both kinds of reflections), writing back only what changed, hostile text, the gloss exponent |
 | `saving_keeps_backups_and_changes_only_what_was_edited` | the list of changes, where a dropped file goes, the save plan: backups, save as, a file changed by someone else, no temporary files left; which picture in `tex/envmaps` is taken; the builder's and the side panel's changes in one save |
 | `matdoc::tests` (8) | every parameter of the table written, read back and passing its own check; a text kept byte for byte, an edit changing only its line; the HWTL / other parts and the split; the problems per line; presets; hostile text |
+| `builder::tests` (1) | a typed value follows its own line when the click elsewhere moved lines |
 
 ## Scripts
 
@@ -222,7 +223,7 @@ model or up to three folders above; the name is just the example in NewDark's do
 - Pictures are made smaller to 256 pixels a side (2D: 1024), the game's own default for live surroundings.
 - `--channel reflection` shows the reflection alone.
 
-Edit mode writes a `.mtl` back line by line: only changed `shader` numbers and map names are rewritten, a missing line goes into the
+Edit mode lists the `.mtl` numbers only in *Adv*. It writes a `.mtl` back line by line: only changed `shader` numbers and map names are rewritten, a missing line goes into the
 `.ifdef HWTL` block, and a file that is not UTF-8 cannot be edited. The first line with the add-on's checksum stays, so
 the add-on sees a file edited by hand.
 
