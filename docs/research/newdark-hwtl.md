@@ -86,7 +86,7 @@ Added on 2026-12-28 from the same documents. There are two generations, and one 
 | Shader, own surroundings | `shader environment <intensity> <tex_factor> <incidence> <blur>` | **the engine renders the surroundings itself** | HWTL | 1.29 |
 | Shader, fixed cube map | the same line and `shader map environment <texture>` | the cube map named, "instead of the dynamically generated one" | HWTL | 1.29 |
 | Shader with the mission's map | the same line and `shader use_location_envtex [0-2]` | the mission's map, as above | HWTL | 1.29 |
-| Water | `shader water <in\|out> ...` | not described | HWTL | 1.29 |
+| Water | `shader water in ...` and `shader water out ...` | not described | HWTL | 1.29 |
 
 **Document**, except "Since" for the HWTL rows: the documents say that 1.29 introduces HWTL, so its lines are
 new too (**inferred**).
