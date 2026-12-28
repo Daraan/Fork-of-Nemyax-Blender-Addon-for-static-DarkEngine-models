@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Rust and native builds
+target/
+*.pdb
+*.so
+*.dylib
+*.dll
+*.whl
+
+# Packaging output
+dist/
+*.zip
+
+# Blender backup and autosave files
+*.blend1
+*.blend2
+*.blend@
+
+# Third-party programs, e.g. View.exe: never commit
+*.exe
+
+# Editors, OS, local settings
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+.env
+.claude/settings.local.json
+
+# MkDocs output
+site/
+
+# local credentials, never commit
+*.env

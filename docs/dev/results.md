@@ -1,0 +1,131 @@
+# Results side by side
+
+No picture on this page is from DromEd.
+
+- The shrub picture shows cuts from the core's result.
+- All others are simulations by our order checker's draw rules. `tools/docs_media/simulate.py` draws them from
+  the exported `.bin` file.
+
+How to read the simulations:
+
+- Faces are painted in the file's order for that eye, later over earlier, without a depth test.
+- Thin lines are the edges of the written polygons, so cuts are visible.
+- Magenta in the second row marks pixels where a nearer face was painted before a farther one.
+
+## Unsorted, partial, full
+
+![Lantern in three sorts](media/lantern.png)
+
+*`lantern`.* [Turntable clip (5 s)](media/lantern_orbit.mp4).
+
+- Unsorted: the glass is painted over the posts and the lid.
+- Partial: glass and flame are sorted, but all opaque faces come first. The far glass covers the near post.
+- Full: right.
+
+![Mixed test model in three sorts](media/mixed.png)
+
+*`mixed`, a box with two crossing panes.* *Full* cuts the panes where they cross and where they pass the box.
+
+## The numbers
+
+`export_variants.py` exported the files with the add-on. `order_check --rays` counted the errors in them.
+
+- Wrong pairs: face pairs that can be drawn in the wrong order from some side.
+- Views with errors: how many of the checker's fixed eye points see a wrong order.
+
+| Model (faces) | Sort | Polygons written | Polygon bytes | Node bytes | Wrong pairs | Views with errors |
+|---|---|---|---|---|---|---|
+| lantern (48) | Don't sort | 48 | 1776 | 118 | 323 | 64 of 64 |
+| | BSP tree, partial | 50 | 1850 | 172 | 337 | 64 of 64 |
+| | BSP tree, full | 50 | 1850 | 272 | 0 | 0 |
+| mixed (17) | Don't sort | 17 | 629 | 56 | 6 | 34 of 64 |
+| | BSP (old exporter's sort) | 27 | 999 | 76 | 46 | 40 of 64 |
+| | BSP tree, partial | 18 | 666 | 108 | 9 | 34 of 64 |
+| | BSP tree, full | 21 | 777 | 264 | 0 | 0 |
+| potted_plant (16) | Don't sort | 16 | 640 | 54 | 48 | 64 of 64 |
+| | BSP (old exporter's sort) | 21 | 825 | 64 | 26 | 45 of 64 |
+| | BSP tree, full | 20 | 788 | 162 | 0 | 0 |
+| twin_doors, shut (74) | Don't sort | 74 | 2738 | 226 | 847 | 192 of 192 |
+| | BSP tree, full | 78 | 2886 | 530 | 0 | 0 |
+| foliage_cluster (50) | BSP (old exporter's sort) | 374 | 13844 | 770 | 30762 | 57 of 64 |
+| | baseline_qbsp | 786 | 29082 | 18094 | 0 | 0 |
+| | greedy | 343 | 12691 | 6958 | 0 | 0 |
+| | lookahead | 296 | 10952 | 5564 | 0 | 0 |
+| | relaxed | 173 | 6401 | 3918 | 1004 | 51 of 64 |
+| | relaxed, min part 5 % | 121 | 4477 | 2814 | 1582 | 54 of 64 |
+
+- The old sort cuts faces but writes one fixed list. It cannot be right from every side.
+- *Full* usually costs a few more polygons and some node bytes.
+
+## Cuts of different strategies
+
+![Shrub with three strategies](media/sp_shrub.png)
+
+*`shrub`, from the core's result.* The [core page](bsp-core.md) has more of these pictures, with split planes.
+
+## Doors: shut pose or whole swing
+
+![Open doors before and after the fix](media/doors.png)
+
+*`twin_doors`, both leaves turned by 0.6 rad, seen from below.* [Clip of the swing (6 s)](media/door_swing.mp4).
+
+- Left: a file from before commit `1fb3060`, ordered for the shut pose. The frame is painted over the open
+  leaves. The user saw this in DromEd.
+- Right: a file with the fix, ordered for the whole swing. DromEd has not confirmed it yet.
+
+## Relaxed order
+
+The [fallback](addon.md#models-that-are-too-big) for models that are too big. Both models here fit without it and were
+exported relaxed on purpose.
+
+![Foliage strict and relaxed](media/relaxed_foliage.png)
+
+*`foliage_cluster`: 343 polygons strict, 173 relaxed, 121 with min part 5 %.*
+
+- The script chose the eye with the most wrong pixels it found.
+- In a dense bush with one texture the errors are hard to see without the magenta.
+
+![Bottles in a crate strict and relaxed](media/relaxed_bottles.png)
+
+*`bottles_in_crate`: 66 polygons strict, 62 relaxed (no cuts).*
+
+- On a simple shape the errors are easy to see: the bottles are painted over the front rim of the crate.
+- 24 face pairs can be drawn in the wrong order. 11 of the checker's 64 views show an error.
+- The rule saves only 4 polygons here, so it is only a fallback.
+
+Where no order is right, the core draws [outer faces later](bsp-core.md#list-order-under-the-relaxed-rule).
+The gain is small. Wrong rays in the written files, before and after that rule (600 eyes, 64 x 64 rays each,
+from [core.md](../design/core.md)). Measured when the rule was built (2026-12-25); later changes of the core are not
+in these numbers:
+
+| Model | Seen from outside | Seen from inside the bounding box |
+|---|---|---|
+| DTrees | 25384 to 24509 | 63548 to 61468 |
+| bottles_in_crate | 910 to 891 | 268 to 419 |
+| subobjects | 6496 to 4216 | 5477 to 8896 |
+| foliage_cluster | 13003 to 13047 | 36868 to 36952 |
+
+The file sizes are the same with and without the rule.
+
+## DromEd screenshots still missing
+
+Only the user can take these. For each picture:
+
+1. Rename the exported files. DromEd allows at most 15 characters.
+2. Take the screenshot and crop it. It must not show file paths or names of people.
+3. Save it in `docs/dev/media/` under the name below.
+4. Replace the table row by the picture.
+
+| Missing picture | What to show | Files |
+|---|---|---|
+| `dromed_lantern.png` | Lantern from slightly above a corner: unsorted, partial, full. Same view as the first picture here | `lantern.unsorted`, `lantern.partial`, `lantern.full` from `export_variants.py`. The test packages have no unsorted lantern |
+| `dromed_doors.png` | Twin doors half open, from the front and below, before and after the fix | Before: `doors_f` in test package v7e. After: `doors_f` in `dark_bin_doors_fix.zip` |
+| `dromed_door_turn.png` | The same doors with a positive joint value. Which way do they turn? | `doors_f` and `doors_bf` (ordered for both directions) in `dark_bin_doors_fix.zip` |
+| `dromed_features.png` | `features` from the +y side. Is the flap still drawn over the middle card? | A new full export of `tests/models/features.json` |
+| `dromed_dtrees.png` | DTrees with the relaxed order, near and far. How visible are the errors? | A full export of DTrees. The fallback runs by itself |
+| `dromed_foliage.png` | Foliage strict next to relaxed | `foliage_cluster` greedy, relaxed0 and relaxed5 from `export_variants.py` |
+
+The zips are not in the repository; ask the maintainer.
+
+For `dromed_door_turn.png`: if `doors_f` is wrong when open and `doors_bf` is right, the engine turns the other way
+than the exporter assumes.

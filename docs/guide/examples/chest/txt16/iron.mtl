@@ -1,0 +1,10 @@
+# dark_bin sha256 5109b894522606dc
+# iron: written by the Blender add-on dark_bin (experimental) for texture iron
+.ifdef HWTL
+# green 255 = towards the top of the image
+shader map normal obj/txt16/iron_n
+shader normal 1
+shader specular 0.5 0 0.8
+shader gloss 0.6 0
+shader environment 0.8 0 0 1
+.endif

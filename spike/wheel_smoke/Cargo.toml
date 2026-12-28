@@ -1,0 +1,12 @@
+[package]
+name = "wheel_smoke"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "wheel_smoke"
+crate-type = ["cdylib"]
+
+[dependencies]
+# abi3-py311: one wheel for Blender 4.5 (3.11) and 5.x (3.13); buffer API needs limited API >= 3.11
+pyo3 = { version = "0.30.1", features = ["abi3-py311"] }

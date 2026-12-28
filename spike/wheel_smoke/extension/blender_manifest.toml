@@ -1,0 +1,17 @@
+schema_version = "1.0.0"
+
+id = "wheel_smoke_ext"
+version = "0.1.0"
+name = "Wheel Smoke"
+tagline = "Smoke test for a bundled Rust abi3 wheel"
+maintainer = "BSP-Tree contributors"
+type = "add-on"
+
+blender_version_min = "4.5.0"
+
+# placeholder, license not decided yet
+license = ["SPDX:GPL-3.0-or-later"]
+
+platforms = ["windows-x64"]
+
+wheels = ["./wheels/wheel_smoke-0.1.0-cp311-abi3-win_amd64.whl"]

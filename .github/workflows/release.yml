@@ -1,0 +1,112 @@
+name: release
+
+# Build and test; on main, put the extension zip into a DRAFT release v<manifest version>.
+# Nothing is published by this workflow. See docs/dev/build-and-test.md, "Release".
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      # https://download.blender.org/release/Blender<x.y>/blender-<x.y.z>.sha256
+      B45_VERSION: 4.5.18
+      B45_SHA256: a30713554b8fe83e92114d7792a75cbc5204333b6edd886852c82195572a6c34
+      B53_VERSION: 5.3.1
+      B53_SHA256: 7545c1e6e505297e8ba63d2cd6939daeba6c90c91946a8f6b7ef741e334b8005
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Tools
+        run: |
+          rustup toolchain install 1.100.1-x86_64-pc-windows-gnu --profile minimal
+          rustup default 1.100.1-x86_64-pc-windows-gnu
+          pip install uv==0.13.12 maturin==1.17.0
+      - name: Blender
+        run: |
+          cd "$(cygpath -u "$RUNNER_TEMP")"
+          for v in "$B45_VERSION $B45_SHA256" "$B53_VERSION $B53_SHA256"; do
+            read -r version sha <<< "$v"
+            zip="blender-$version-windows-x64.zip"
+            curl -fsSL --retry 5 -o "$zip" "https://download.blender.org/release/Blender${version%.*}/$zip"
+            echo "$sha *$zip" | sha256sum -c -
+            python -m zipfile -e "$zip" .
+            rm "$zip"
+          done
+      - name: Build, test, package
+        run: |
+          tmp="$(cygpath -u "$RUNNER_TEMP")"
+          bash tools/ci.sh "$tmp/blender-$B45_VERSION-windows-x64/blender.exe" \
+            "$tmp/blender-$B53_VERSION-windows-x64/blender.exe" "$tmp/ci"
+      - id: version
+        run: |
+          python -c 'import tomllib; print("version=" + tomllib.load(open("addon/dark_bin/blender_manifest.toml", "rb"))["version"])' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dark_bin-${{ steps.version.outputs.version }}
+          path: ${{ runner.temp }}/ci/dist/*.zip
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dark_bin-${{ needs.build.outputs.version }}
+          path: dist
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          zip="dist/dark_bin-$VERSION.zip"
+          # One line per release of this tag, drafts included: "true" draft, "false" published.
+          # A failing call stops the step; it must not look like "there is none".
+          drafts="$(gh api --paginate "repos/$GH_REPO/releases" --jq ".[] | select(.tag_name == \"$tag\") | .draft")"
+          if grep -qx false <<< "$drafts"; then
+            echo "::warning::$tag is already published and was not touched. Raise the version in blender_manifest.toml."
+            echo "**$tag is already published; nothing changed.** The version needs a bump. The new build is the artifact of this run." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          refs="$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')"
+          if grep -qxF "refs/tags/$tag" <<< "$refs"; then
+            echo "::error::The tag $tag exists without a published release: publishing would release it, not this build."
+            exit 1
+          fi
+          if grep -qx true <<< "$drafts"; then
+            gh release upload "$tag" "$zip" --clobber
+            gh release edit "$tag" --target "$GITHUB_SHA"
+            done="updated"
+          else
+            gh release create "$tag" "$zip" --draft --target "$GITHUB_SHA" --title "$tag" --generate-notes
+            done="created"
+          fi
+          echo "Draft release $tag $done from $GITHUB_SHA. Publish it by hand under Releases." >> "$GITHUB_STEP_SUMMARY"

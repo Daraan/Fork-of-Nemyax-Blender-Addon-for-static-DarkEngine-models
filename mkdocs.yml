@@ -1,0 +1,88 @@
+# Documentation site. Preview: see tools/docs_site/README.md
+site_name: Dark Engine Static Model
+site_description: Blender add-on that imports and exports Thief / DromEd object models (.bin)
+site_url: !ENV [SITE_URL, ""]
+repo_url: !ENV [REPO_URL, ""]
+edit_uri: ""
+repo_name: GitHub
+docs_dir: docs
+strict: true
+
+theme:
+  name: material
+  font: false  # no requests to Google Fonts from the published site
+  features:
+    - navigation.footer
+    - toc.follow
+    - search.highlight
+    - navigation.top
+    - content.code.copy
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle: {icon: material/weather-night, name: Dark mode}
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle: {icon: material/weather-sunny, name: Light mode}
+
+nav:
+  - Home: index.md
+  - User guide:
+      - Getting started: guide/README.md
+      - Export and import: guide/export-import.md
+      - Materials and textures: guide/materials-textures.md
+      - Bumps and glow (.mtl files): guide/materials.md
+      - Moving parts, examples, help: guide/extras.md
+  - Developers:
+      - How it works: dev/README.md
+      - Add-on reference: dev/addon.md
+      - BSP core: dev/bsp-core.md
+      - Build, test, package: dev/build-and-test.md
+      - Helper tools: dev/tools.md
+      - Results side by side: dev/results.md
+      - Shading: dev/shading.md
+      - Merging and non-flat faces: dev/nonplanar.md
+      - Material file export: dev/material-files.md
+      - Checking with View.exe: dev/viewer.md
+      - Pictures and clips: dev/docs-media.md
+  - Design and research:
+      - Core design: design/core.md
+      - .bin record structures: format_structs.md
+      - Intermediate model: model_ir.md
+      - .bin format research: research/format.md
+      - BSP algorithms: research/algorithms.md
+      - Non-flat faces research: research/nonplanar.md
+      - Non-flat faces in View.exe: research/nonplanar-view.md
+      - View.exe analysis: research/viewer.md
+      - NewDark 1.29 graphics: research/newdark-hwtl.md
+
+exclude_docs: |
+  /STATUS.md
+  /PLAN.md
+  /plans/
+
+extra_css: [assets/site.css]
+extra_javascript: [assets/toc.js, assets/nav.js]
+
+markdown_extensions:
+  - tables
+  - sane_lists  # keeps the number of a list that goes on after a picture
+  - admonition
+  - toc:
+      permalink: true
+      # same anchors as GitHub, so the in-page links work in both places
+      slugify: !!python/object/apply:pymdownx.slugs.slugify {kwds: {case: lower}}
+  - pymdownx.superfences
+  - pymdownx.magiclink
+  - pymdownx.tilde
+
+hooks:
+  - tools/docs_site/hooks.py
+
+validation:
+  nav:
+    omitted_files: warn
+  links:
+    anchors: warn
+    absolute_links: warn
+    unrecognized_links: warn

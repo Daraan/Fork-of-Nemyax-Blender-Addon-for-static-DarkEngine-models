@@ -1,0 +1,9 @@
+[package]
+name = "order_check"
+version = "0.1.0"
+edition = "2024"
+description = "Independent draw-order checker for Dark Engine .bin node trees. Must not depend on darkbsp."
+
+[dependencies]
+# only the command-line tool (src/main.rs) uses it
+serde_json = "1"

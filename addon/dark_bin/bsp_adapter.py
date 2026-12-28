@@ -1,0 +1,478 @@
+"""The one module that talks to the `darkbsp` core (docs/design/core.md section 3). bpy-free.
+
+The core's interface is not frozen yet; every name from it is used here and nowhere else.
+`darkbsp` comes from the wheel bundled in the extension (native, falling back to its own stub)
+or from the pure-Python stub wheel of a stub-only build (tools/build_zip.py). It is imported at
+call time, so the add-on registers and the legacy sorts work without it.
+"""
+
+import math
+import re
+import time
+from array import array
+from struct import unpack
+
+try:
+    from . import bsp_encode, writer
+    from .bsp_encode import poly_plane_d
+except ImportError:  # plain-Python tests
+    import bsp_encode
+    import writer
+    from bsp_encode import poly_plane_d
+
+STRATEGIES = ("auto", "none", "greedy", "lookahead", "restarts", "baseline_old", "baseline_qbsp")
+# Traversal presets (core.md section 2). H0 is the core default; the own_lists variants are the
+# fallbacks core.md risk 2 names. Field values beyond these are the core's business.
+PRESETS = {
+    "H0": {},
+    "H0-before-only": {"own_lists": "before_only"},
+    "H0-untrusted": {"own_lists": "untrusted"},
+}
+# Search effort: the core's lookahead work limit (Options.work_limit), counted, so the same
+# model gives the same file on any PC. "fast" is plain greedy. Whole exports of dtrees_3b_lod
+# (2026-12-26, relaxed order included): fast 6 s, normal 36 s (-6 % bytes), thorough 47 s (fits
+# one relaxed step earlier, +1 % bytes), maximum 3 min (one step earlier, -15 %). The small
+# models finish their whole search far under normal. Tuned on DTrees alone.
+EFFORTS = {"fast": 0, "normal": 250_000_000, "thorough": 700_000_000, "maximum": 5_000_000_000}
+DEFAULT_EFFORT = "normal"
+# no search if the quick tree is over a size limit by more than this factor: the best gain
+# measured is -27 %, so the export would relax the order anyway
+SEARCH_REACH = 1.5
+# Options.planar_tol (core.md 8.1): allowed warp, off-plane distance / face diameter. The core's
+# test decides; the wrapper runs no planarity test of its own.
+DEFAULT_PLANAR_TOL = 0.01
+MAX_PLANAR_TOL = 0.1
+# params.free_planes (core.md 5.3): also split on planes that are no polygon's plane and cut
+# nothing. Default open with the user (2026-12-24).
+DEFAULT_FREE_PLANES = False
+# params.sweep_planes: cut-free planes along 13 fixed directions (1), also along the node's face
+# normals (2, slower). 0 = off; the core has no level above MAX_SWEEP_PLANES.
+DEFAULT_SWEEP_PLANES = 0
+MAX_SWEEP_PLANES = 2
+# Automatic fallback when the tree is over the size budgets (user, 2026-12-25): retry with
+# params.cut_rule 1 (cut a face only where it really crosses another one; a face lying across a
+# split plane stays whole), then also min_part (no cut leaving a piece under this area share).
+# export option Not quite flat faces -> params.warp_band (core.md 8.1); None leaves the core's rule 1,
+# so the default output does not change
+WARP_BANDS = {"SMALL": None, "ACCURATE": 0.0}
+RELAXED_STEPS = ({"cut_rule": 1.0, "min_part": 0.0}, {"cut_rule": 1.0, "min_part": 0.05})
+SIZE_CODES = ("PGON_BUDGET", "NODE_BUDGET")
+RESULT_FIELDS = (
+    "new_vertices", "new_vert_src", "new_vert_t", "new_vert_subobject",
+    "poly_loop_start", "loop_vertex", "loop_corner", "poly_source", "poly_offset",
+    "corner_src", "corner_t",
+    "node_type", "node_offset", "node_a", "node_b", "node_plane", "node_plane_poly",
+    "node_sphere", "node_list_start", "node_list", "node_before", "subobj_node")
+# report error codes the wrapper repairs by triangulating the faces (core.md 3.3 "Codes")
+REPAIRABLE = ("NOT_CONVEX", "NOT_PLANAR")
+HINTS = {
+    "NOT_CONVEX": "triangulate (Repair bad faces)",
+    "NOT_PLANAR": "triangulate (Repair bad faces), or raise Planarity tolerance",
+    "DEGENERATE": "dissolve or delete these faces; triangulating does not help",
+    "NON_FINITE": "NaN or infinite coordinates",
+    "PLANE_MISMATCH": "bug in the exporter, please report it",
+    # the cut pieces of these faces would overlap or leave a hole in the file
+    "PIECES_MISMATCH": ("bug in the exporter, please report it; until it is fixed, triangulate"
+                        " or flatten these faces by hand"),
+    "TOO_MANY_CORNERS": "split faces with more than 255 corners",
+    "MODE_UNSUPPORTED": "partial mode needs a traversal other than H0-untrusted",
+    "PGON_BUDGET": "too many polygon bytes: fewer or merged faces",
+    "NODE_BUDGET": "too many node bytes",
+    # a warning: pairs ordered only up to a face's warp
+    "EPSILON_BAND": ("to reduce: Not quite flat faces > Better order, or a lower Planarity tolerance"
+                     " (0 = exact; Expert options)"),
+}
+
+
+def load():
+    """The darkbsp module, or None if it is not installed."""
+    try:
+        import darkbsp
+    except ImportError:
+        return None
+    return darkbsp
+
+
+def default_mode():
+    bsp = load()
+    return bsp.DEFAULT_MODE if bsp else "full"
+
+
+def mesh_buffers(ir, flag_translucent):
+    """darkbsp.Mesh fields from the IR: subobjects concatenated in index order, planes = the
+    values the writer writes, sphere = the node sphere the writer writes, placement and joint =
+    the matrix and motion the writer writes to the subobject record (root: identity, fixed)."""
+    b = {k: array(t) for k, t in (("vertices", "f"), ("poly_loop_start", "I"),
+                                  ("loop_vertex", "I"), ("poly_flags", "B"),
+                                  ("poly_subobject", "I"), ("subobj_parent", "i"),
+                                  ("subobj_sphere", "f"), ("subobj_anchor", "f"),
+                                  ("poly_planes", "f"), ("subobj_basis", "f"),
+                                  ("subobj_motion", "B"), ("subobj_range", "f"))}
+    b["poly_loop_start"].append(0)
+    mats = ir["materials"]
+    base = 0
+    for s, sub in enumerate(ir["subobjects"]):
+        vs = sub["vertices"]
+        for v in vs:
+            b["vertices"].extend(v)
+        for p in sub["polygons"]:
+            b["loop_vertex"].extend(base + i for i in p["v"])
+            b["poly_loop_start"].append(len(b["loop_vertex"]))
+            transparent = p["mat"] < len(mats) and mats[p["mat"]].get("transparent")
+            b["poly_flags"].append(flag_translucent if transparent else 0)
+            b["poly_subobject"].append(s)
+            b["poly_planes"].extend(list(p["normal"]) + [poly_plane_d(p, vs)])
+        b["subobj_parent"].append(-1 if sub["parent"] is None else sub["parent"])
+        b["subobj_sphere"].extend(unpack("<4f", writer.encode_sphere(*writer._local_bbox(vs))))
+        m = sub["matrix"]
+        b["subobj_anchor"].extend([0.0] * 3 if s == 0 else [m[0][3], m[1][3], m[2][3]])
+        b["subobj_basis"].extend([float(i == j) for i in range(3) for j in range(3)] if s == 0
+                                 else [m[i][j] for i in range(3) for j in range(3)])
+        motion = sub.get("motion") or {"type": "none", "min": 0.0, "max": 0.0}  # as writer.py
+        b["subobj_motion"].append(0 if s == 0 else writer.MOTION_TYPES[motion["type"]])
+        b["subobj_range"].extend([0.0, 0.0] if s == 0 else [motion["min"], motion["max"]])
+        base += len(vs)
+    return b
+
+
+def drive(steps):
+    """Runs a generator that yields (mesh, options) for each tree it needs, one after the other,
+    and returns its value. export_run.py does the same without blocking Blender."""
+    try:
+        job = next(steps)
+        while True:
+            try:
+                built = load().build(*job)
+            except BaseException as error:  # raised inside the steps: a batch goes on with the next model
+                if type(error).__name__ == "PanicException":  # a panic of the core is no Exception
+                    error = RuntimeError(f"darkbsp: the build panicked: {error}")
+                elif not isinstance(error, Exception):
+                    raise
+                job = steps.throw(error)
+            else:
+                job = steps.send(built)
+    except StopIteration as e:
+        return e.value
+
+
+def build(ir, *args, **kw):
+    """build_steps at once."""
+    return drive(build_steps(ir, *args, **kw))
+
+
+def fit(ir, *args, **kw):
+    """fit_steps at once."""
+    return drive(fit_steps(ir, *args, **kw))
+
+
+def build_steps(ir, mode=None, strategy="auto", work_limit=None, preset="H0",
+                planar_tol=DEFAULT_PLANAR_TOL, free_planes=DEFAULT_FREE_PLANES,
+                sweep_planes=DEFAULT_SWEEP_PLANES, warp_band=None, relaxed=None, progress=False):
+    """Steps for `drive`: run darkbsp.build on the IR. Returns (result as a dict of lists, report dict).
+    `relaxed`: one of RELAXED_STEPS, or None for today's cut rule. `work_limit`: the search's
+    counted work (Options.work_limit), None for the core's default. `progress`: the core prints
+    its search progress to the terminal (stderr); the tree does not change. `warp_band`: None
+    for the core's rule for warped faces (1, smaller files), 0 to order flat faces exactly
+    (WARP_BANDS); a relaxed step always uses the core's rule (on DTrees 0 made it worse).
+    Raises ImportError if darkbsp is missing."""
+    bsp = load()
+    if bsp is None:
+        raise ImportError("darkbsp is not installed (extension built without the core)")
+    params = {"free_planes": 1.0} if free_planes else {}
+    if sweep_planes:  # key omitted at 0: default output unchanged
+        params["sweep_planes"] = float(sweep_planes)
+    params.update(relaxed or {})  # keys omitted on the first build: default output unchanged
+    if warp_band is not None and not (relaxed or {}).get("cut_rule"):
+        params["warp_band"] = float(warp_band)
+    if progress:
+        params["progress"] = 1.0
+    if strategy == "auto":  # no search where only relaxed order can help (core.md 5.3)
+        params["search_reach"] = SEARCH_REACH
+    options = bsp.Options(mode=mode or bsp.DEFAULT_MODE, strategy=strategy,
+                          work_limit=bsp.DEFAULT_WORK_LIMIT if work_limit is None else int(work_limit),
+                          # Blender's float32 0.1 is a little over the core's limit
+                          planar_tol=min(float(planar_tol), MAX_PLANAR_TOL),
+                          traversal=bsp.Traversal(name=preset, **PRESETS[preset]),
+                          params=params)
+    mesh = bsp.Mesh(**mesh_buffers(ir, bsp.FLAG_TRANSLUCENT))
+    t0 = time.perf_counter()
+    res = yield mesh, options
+    wall_ms = (time.perf_counter() - t0) * 1000.0
+    out = {k: getattr(res, k).tolist() for k in RESULT_FIELDS}
+    report = dict(res.report)
+    report.setdefault("backend", bsp.BACKEND)
+    report["wall_ms"] = wall_ms
+    report["free_planes"] = bool(free_planes)
+    report["sweep_planes"] = int(sweep_planes)
+    if relaxed:
+        report["relaxed"] = dict(relaxed)
+    for w in report.get("warnings", []):  # SUBOBJECT_MOTION / _UNORDERED / _BASIS name them
+        if "subobjects" in w:
+            w["names"] = [ir["subobjects"][s]["name"] for s in w["subobjects"]]
+    return out, report
+
+
+def fit_steps(ir, *args, built=None, fold=None, say=None):
+    """Steps for `drive`: build(), encode, and while the result is over a size limit, again with the next relaxed
+    step. built: (result, report) of a build already made with these arguments.
+    fold: merge_faces.Fold, applied to every tree before it is written. Sizes count after it,
+    so a tree the core calls too big is written if it fits once folded.
+    say: called with a line before each build made here; those builds print their progress.
+    Returns (result, report, .bin bytes or None, writer / encode error or None, steps tried)."""
+    most = 1 + len(RELAXED_STEPS)
+
+    def run(step, **kw):
+        if say:
+            say(step)
+        return (yield from build_steps(ir, *args, progress=bool(say), **kw))
+    res, report = built or (yield from run(f"build 1 of up to {most}"))
+    strict_warp = args[7] if len(args) > 7 and args[7] is not None else None
+    tried = []  # relaxed steps run because the tree was over a size limit
+    while True:
+        bin_bytes = err = None
+        if report.get("ok") or fold and report.get("built") and size_failed(report):
+            try:
+                bin_bytes = bsp_encode.encode(ir, res, fold)
+            except (writer.BinLimitError, bsp_encode.EncodeError) as e:
+                err = e
+            if bin_bytes and fold:
+                report.update(ok=True, errors=[], fold=fold.line)  # only size errors were there
+                report["counts"]["polys_written"] = fold.faces
+        # only the chunk budgets: other overflows (over 255 materials, vhots or subobjects) do
+        # not shrink with fewer cuts
+        too_big = size_failed(report) or isinstance(err, writer.BudgetError)
+        if (not too_big or len(tried) == len(RELAXED_STEPS)
+                or report.get("budgets", {}).get("over_before_cuts")  # no cut rule can help
+                # the core did not apply the last step (no echo; strategy none or a baseline)
+                or tried and float(report.get("cut_rule", 0.0)) != tried[-1]["cut_rule"]):
+            if tried and strict_warp is not None and float(report.get("warp_band", 1.0)) != strict_warp:
+                report["warp_fallback"] = strict_warp  # the relaxed steps used the core's rule
+            return res, report, bin_bytes, err, tried
+        tried.append(RELAXED_STEPS[len(tried)])
+        res, report = yield from run(f"build {len(tried) + 1} of up to {most}: over the size limit, relaxed"
+                                     f" order, min part {tried[-1]['min_part'] * 100:g} %", relaxed=tried[-1])
+
+
+def size_failed(report):
+    """True if the build failed on the size budgets alone (then the relaxed cut rule may help)."""
+    codes = {e.get("code") for e in report.get("errors", [])}
+    return not report.get("ok") and bool(codes) and codes <= set(SIZE_CODES)
+
+
+def relaxed_rule(step):
+    return f"cut rule: crossing only, min part {step['min_part'] * 100:g} %"
+
+
+def relaxed_line(report):
+    """The report line for a file written with a relaxed step, else None."""
+    step = report.get("relaxed")
+    if not step:
+        return None
+    if float(report.get("cut_rule", 0.0)) != step["cut_rule"]:  # core without the echo
+        return ("Order relaxed to fit the size limit, but the core did not confirm the relaxed"
+                f" cut rule: face pairs drawn in the wrong order unknown ({relaxed_rule(step)})")
+    w = next((w for w in report.get("warnings", []) if w.get("code") == "ORDER_RELAXED"), {})
+    pairs = w.get("pairs", "an unknown number of")
+    if pairs == 0:  # ORDER_RELAXED comes on every cut_rule 1 report
+        return ("Order relaxed to fit the size limit: the self-check found no face pair drawn in"
+                f" the wrong order ({relaxed_rule(step)})")
+    return (f"Order relaxed to fit the size limit: {pairs} face pairs may be drawn in the wrong"
+            f" order ({relaxed_rule(step)})")
+
+
+# plain words for the panel: code -> (text with {n} = the first number of the core's message, the faces
+# a Select button selects). Other codes show the core's message.
+PLAIN = {
+    "NOT_PLANAR": ("{n} faces are not flat", "faces that are not flat"),
+    "NOT_CONVEX": ("{n} faces are not convex", "faces that are not convex"),
+    "DEGENERATE": ("{n} faces have no area. Dissolve or delete them", "faces without area"),
+    "NON_FINITE": ("{n} faces have invalid coordinates (NaN or infinite)", "faces with invalid coordinates"),
+    "TOO_MANY_CORNERS": ("{n} faces have more than 255 corners. Split them", "faces with too many corners"),
+    "OFF_PLANE": ("{n} slightly warped faces were kept whole", "warped faces"),
+    "SLIVER": ("{n} pieces left by cuts are very thin (under 1 % of their face)", "thin pieces"),
+    "T_JUNCTION": ("{n} corners made by cuts lie inside an edge of another face", "T-junctions"),
+    "REPAIRED": ("{n} warped or non-convex faces were split into triangles on a copy (your mesh is not"
+                 " changed)", "repaired faces"),
+}
+
+ONE = [("faces are", "face is"), ("faces have", "face has"), ("faces were", "face was"), ("pieces", "piece"),
+       ("cuts are", "cuts is"), ("corners", "corner"), ("cuts lie", "cuts lies"), ("them", "it"),
+       ("their face", "its face")]
+
+
+def counted(text, n):
+    """text with {n} filled in, in the singular for one."""
+    text = text.format(n=n)
+    if int(n) == 1:
+        for many, one in ONE:
+            text = text.replace(many, one)
+    return text
+
+
+# usually harmless: INFO in the report, after the warnings, still with their Select buttons (user decision)
+INFO_CODES = {"T_JUNCTION", "SLIVER", "OFF_PLANE", "REPAIRED", "WORK_LIMIT_REACHED"}
+
+
+def relaxed_clean(report):
+    """True if the relaxed order was confirmed by the core and its self-check found no wrong pair."""
+    step = report.get("relaxed")
+    w = next((w for w in report.get("warnings", []) if w.get("code") == "ORDER_RELAXED"), {})
+    return bool(step) and float(report.get("cut_rule", 0.0)) == step["cut_rule"] and w.get("pairs") == 0
+
+
+def level(e, kind, report):
+    """ERROR, WARNING or INFO for one entry of the core's report. By the entry, not only its code."""
+    code = e.get("code")
+    if kind == "errors":
+        return "ERROR"
+    if (code in INFO_CODES or code == "EPSILON_BAND" and not e.get("polys")
+            or code == "ORDER_RELAXED" and e.get("pairs") == 0 and (relaxed_clean(report) or not report.get("relaxed"))):
+        return "INFO"
+    return "WARNING"
+
+
+def relaxed_plain(report):
+    """The relaxed order in plain words, with the share of face pairs; None if not relaxed."""
+    step = report.get("relaxed")
+    if not step:
+        return None
+    w = next((w for w in report.get("warnings", []) if w.get("code") == "ORDER_RELAXED"), None)
+    faces = report.get("counts", {}).get("polys_out") or 0
+    if w is None or float(report.get("cut_rule", 0.0)) != step["cut_rule"] or faces < 2:
+        return ("The model only just fits. To save space, some face pairs may be drawn in the wrong order"
+                " (how many is unknown). Fewer faces give a clean result")
+    if not w.get("pairs"):
+        return ("The model only just fits. To save space, a relaxed order was used; the self-check found no"
+                " face pair in the wrong order")
+    share = 100 * w["pairs"] / (faces * (faces - 1) / 2)
+    return (f"The model only just fits. To save space, {share:.2g} % of its face pairs ({w['pairs']}) may be"
+            " drawn in the wrong order. Fewer faces give a clean result")
+
+
+def messages(report):
+    """The core's entries in plain words: [{level, text, polys, button}], errors, then warnings, then INFO."""
+    out = []
+    for kind in ("errors", "warnings"):
+        for e in report.get(kind, []):
+            code, msg, polys = e.get("code"), e.get("msg", ""), list(e.get("polys", []))
+            text, noun = PLAIN.get(code, (None, None))
+            n = re.search(r"\d+", msg)
+            if e.get("names"):  # "subobject(s) [1, 2]: ..." from the core: the names, not the numbers
+                msg = (f"subobject{'s' if len(e['names']) > 1 else ''} {', '.join(e['names'])}:"
+                       + msg.partition(":")[2])
+            elif code == "EPSILON_BAND" and re.match(r"\d+ pair\(s\) of faces may be drawn", msg):
+                msg = f"{n[0]} face pairs may be drawn in the wrong order next to warped faces"
+            msg = re.sub(r"\b(\w+)\(s\)",  # by the last number before the word
+                         lambda m: m[1] + "s" * (re.findall(r"\d+", m.string[:m.start()])[-1:] != ["1"]), msg)
+            if code == "ORDER_RELAXED":
+                text = relaxed_plain(report) or msg
+            elif text:
+                text = counted(text, n[0] if n else len(polys))
+            else:
+                text = (msg[:1].upper() + msg[1:]) if msg else code
+                hint = HINTS.get(code)
+                if code == "EPSILON_BAND":
+                    hint = ("to reduce: a lower Planarity tolerance (Expert options)" if report.get("warp_band") == 0.0
+                            else "to reduce: Not quite flat faces > Better order")
+                text += f". {hint[:1].upper() + hint[1:]}" if hint else ""
+            out.append({"level": level(e, kind, report), "text": text, "polys": polys,
+                        "button": f"Select {noun or 'these faces'} ({len(polys)})"})
+    return sorted(out, key=lambda m: ("ERROR", "WARNING", "INFO").index(m["level"]))
+
+
+def failure(first, report, repair):
+    """The status bar line for a tree that could not be written; first: the first core error."""
+    code, msg = first.get("code"), first.get("msg", "")
+    b, faces = report.get("budgets", {}), report.get("counts", {}).get("polys_in")
+    n = re.search(r"\d+", msg)
+    n = int(n[0]) if n else len(first.get("polys", ()))
+    if code in ("PGON_BUDGET", "NODE_BUDGET"):
+        ratio = re.search(r"(\d+)\s*/\s*(\d+)", msg)
+        used = b.get("pgon_bytes" if code == "PGON_BUDGET" else "node_bytes")
+        share = (int(ratio[1]) / int(ratio[2]) if ratio and int(ratio[2]) else
+                 used / 65535 if used else None)
+        # ceil: 100.1 % must not read as 100 %; a mocked or odd report under 1 says no number
+        space = (f"{math.ceil(share * 100)} % of the space a .bin has" if share and share > 1
+                 else "more space than a .bin has")
+        what = ("its tree needs" if code == "NODE_BUDGET" else
+                (f"its {faces} faces alone need" if faces else "its faces alone need")
+                if b.get("over_before_cuts") else "after the cuts its faces need")
+        return (f"Model too big: {what} {space}. Nothing written. Reduce the faces (Decimate, lower"
+                " Subdivision level) or split the model.")
+    if code in ("NOT_PLANAR", "NOT_CONVEX"):
+        bad = "not flat" if code == "NOT_PLANAR" else "not convex"
+        cure = ("They could not be repaired: triangulate them by hand." if repair
+                else "Turn on Expert options > Repair bad faces, or triangulate them.")
+        if n == 1:
+            cure = cure.replace("They", "It")
+        return counted(f"{{n}} faces are {bad}. Nothing written. {cure} The panel can select them.", n)
+    if code == "DEGENERATE":
+        return counted("{n} faces have no area. Nothing written. Dissolve or delete them (Mesh > Clean Up)."
+                       " The panel can select them.", n)
+    hint = HINTS.get(code)
+    return f"Nothing written: {code} {msg}" + (f" ({hint})." if hint else ".")
+
+
+def repairable_polys(report):
+    return sorted({p for e in report.get("errors", []) if e.get("code") in REPAIRABLE
+                   for p in e.get("polys", [])})
+
+
+def report_lines(report, summary=None):
+    """Human-readable export report. `report`: core report (or {} for the legacy sorts);
+    `summary`: binreader.summary() of the written file, if one was written."""
+    lines = []
+    backend = report.get("backend", "none (legacy sort)")
+    if backend != "native" and report:
+        backend += "  (NOT the native core: no real BSP sorting)"
+    lines.append(f"backend: {backend}")
+    b = report.get("budgets", {})
+    pgon = summary["polygon_bytes"] if summary else b.get("pgon_bytes")
+    node = summary["node_bytes"] if summary else b.get("node_bytes")
+    if pgon is not None:
+        lines.append(f"polygon bytes: {pgon} / 65535" + ("  OVER" if pgon > 65535 else ""))
+    if node is not None:
+        lines.append(f"node bytes: {node} / 65535" + ("  OVER" if node > 65535 else ""))
+    c = report.get("counts", {})
+    faces = summary["polygons"] if summary else c.get("polys_out")
+    faces_in = c.get("polys_in")
+    lines.append(f"faces: {faces}" + (f" (in {faces_in})" if faces_in is not None else "")
+                 + f", vertices: {summary['vertices'] if summary else b.get('verts')}"
+                 + f", cuts: {c.get('cuts', 0)}"
+                 + f", tree depth: {c.get('depth_max', summary['tree_depth'] if summary else '?')}")
+    if c.get("max_off_plane"):
+        lines.append(f"largest face warp (off-plane distance): {c['max_off_plane']:.4g}")
+    for key in ("merge", "fold"):  # merge_faces
+        if report.get(key):
+            lines.append(report[key])
+    if report and not report.get("built", True):
+        lines.append("not built: fix the errors in this report")
+    if "wall_ms" in report:
+        lines.append(f"runtime: {report['wall_ms']:.0f} ms (strategy {report.get('strategy_used', '?')},"
+                     f" mode {report.get('mode', '?')}"
+                     + (" (weaker: no depth test inside an object in NewDark)"
+                        if report.get("mode") == "partial" else "")
+                     + f", traversal {report.get('traversal', {}).get('name', '?')}"
+                     + (", free split planes" if report.get("free_planes") else "")
+                     + (f", sweep planes {report['sweep_planes']}" if report.get("sweep_planes") else "") + ")")
+    search = report.get("search") or {}
+    if search.get("work_limit_reached"):
+        lines.append("search: stopped at the Search effort limit; a higher level may give a smaller file")
+    elif search.get("time_limit_reached"):
+        lines.append("search: stopped by the time limit; the file may differ between PCs or runs")
+    elif search.get("out_of_reach"):
+        lines.append("search: skipped, the quick tree is too far over the size limit for it to help")
+    if report.get("warp_fallback") is not None:
+        lines.append("not quite flat faces: Better order applies to the strict tree only; it did not fit,"
+                     " so the relaxed order used the Smaller file rule")
+    for kind in ("errors", "warnings"):
+        for e in report.get(kind, []):
+            polys = e.get("polys", [])
+            hint = f" -> {HINTS[e.get('code')]}" if e.get("code") in HINTS else ""
+            if e.get("code") == "EPSILON_BAND" and report.get("warp_band") == 0.0:  # Better order is on
+                hint = " -> to reduce: a lower Planarity tolerance (0 = exact; Expert options)"
+            lines.append(f"{level(e, kind, report).lower()}: {e.get('code')} {e.get('msg', '')}{hint}"
+                         + (f" (subobjects {', '.join(e['names'])})" if e.get("names") else "")
+                         + (f" (polygons {', '.join(map(str, polys[:10]))}"
+                            f"{'...' if len(polys) > 10 else ''})" if polys else ""))
+    return lines
