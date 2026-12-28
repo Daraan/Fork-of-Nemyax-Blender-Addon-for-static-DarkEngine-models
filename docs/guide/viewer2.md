@@ -230,49 +230,139 @@ The exact list is on the [developer page](../dev/viewer2.md#material-files-mtl).
 ## Material builder
 
 The builder writes `.mtl` files for you. It knows every line that NewDark's documents describe, what each value means and
-which values are allowed. Click **edit** on a `.mtl` line. A texture without a file shows *no .mtl* there in edit mode, with
-*Adv* on, or while NewDark rendering is on; the builder then makes a new file.
+which values are allowed.
 
 ![The builder beside the model](media/viewer2_builder.png)
 
-**1. Choose the renderer.** NewDark 1.29 can draw with its new renderer (HWTL) or without it, and one file can serve both:
+### Open and close
+
+- Click **edit** at the right of a texture's `.mtl` line.
+- A texture without a `.mtl` shows *no .mtl* there in edit mode, with *Adv* on, or while NewDark rendering is on. Its
+  **edit** starts a new file beside the texture. Nothing is written until you save.
+- The texture needs a picture file. A file that is not UTF-8, is 1 MB or more, or has more than 2000 lines is not opened.
+  Edit such a file with the **arrow** chip, in your own editor.
+
+Opening the builder switches NewDark rendering on. **close** or `esc` goes back to the panel; so do `t`, `F4`, `F6` and
+another model. Unsaved changes stay until you save or discard them.
+
+### Choose the renderer
+
+NewDark 1.29 can draw with its new renderer (HWTL) or without it, and one file can serve both. The three parts at the top
+show the lines of one kind, with their number:
 
 | Part | Read by | Use it for |
 |---|---|---|
 | *All* | every renderer | general settings, such as `force_opaque` or `tile_factor` |
-| *HWTL* | only the new renderer | `shader` lines: bumps, highlights, reflections, glow |
-| *Without HWTL* | only the older renderers | material layers: `env_map`, `illum_map`, `render_pass` |
+| *HWTL* | only the new renderer (inside `.ifdef HWTL`) | `shader` lines: bumps, highlights, reflections, glow |
+| *Without HWTL* | only the older renderers (its `.else`) | material layers: `env_map`, `illum_map`, `render_pass` |
 
-The model shows the part you are in. NewDark does not support layers and `shader` lines for the same renderer. If a file
-mixes them, the builder says so, and **Split by renderer** moves each kind to its part.
+The model shows the part you are in. A missing `.ifdef HWTL` block is made when you add a line. A line under another
+condition, such as `.ifdef DX6`, says so; Viewer2 takes it as not set.
+
+![The part Without HWTL after "reflecting metal", with unsaved changes](media/viewer2_builder_parts.png)
+
+NewDark does not support layers and `shader` lines for the same renderer. If a file mixes them, the builder says so, and
+**Split by renderer** moves the `shader` lines into the HWTL part and the layers into the other one.
 
 ![A file that mixes both kinds, with the offer to split it](media/viewer2_builder_mix.png)
 
-**2. Start or add.** *Start from* gives you a set of lines: **bumps and highlights**, **reflecting metal**, or **glow**.
-**+ add a line** lists everything that fits the part, each with a short explanation.
+### Start or add
 
-**3. Set the values.**
+**Start from** adds a set of lines. A line the part already has is left out.
 
-- `<` and `>` change a number, with Shift in smaller steps. Click the number to type one. Clicking elsewhere or Enter sets it, Esc
-  drops it.
-- **pick** chooses a picture, or drop one onto the row. You see it small, and for normal and specular maps also what each
-  colour channel does.
-- `x` removes a line. `^` and `v` move a layer.
-- **undo** (`ctrl+z`) takes back one change after the other.
+| Set | HWTL | Without HWTL |
+|---|---|---|
+| **bumps and highlights** | normal map, `shader normal`, `specular`, `gloss` | nothing |
+| **reflecting metal** | `shader specular`, `gloss`, `environment` | `env_map` with the mission's map |
+| **glow** | specular map, `shader illumination` | `illum_map` |
 
-**4. Read the file.** The lower part shows the text as it will be saved. Lines with a problem are orange, with the reason
-under them. Click a line to go to its settings.
+![A new file: nothing in it yet, with the add button and the three sets](media/viewer2_builder_new.png)
 
-**5. Save.** **Save…** and **Discard…** are those of [edit mode](#edit-mode): you see every change first, and the old file stays as
-`.bak`. Pictures from another folder are copied beside the `.mtl`; those in `tex\envmaps` stay where they are.
+**+ add a line** lists what fits the part, each with a short explanation. The line at the bottom of the window shows what
+would be written. A line that may stand only once leaves the list when it is there. A new line has starting values. A new
+picture line names a file after the texture, for example `oak_n`; the builder says if there is no such file. A first
+normal map also gets `shader normal 1`, or it would do nothing.
 
-Good to know:
+![The add list of the HWTL part](media/viewer2_builder_add.png)
+
+| Group | Lines |
+|---|---|
+| General | `include`, `tile_factor`, `force_opaque`, `force_full_alpha`, `force_alpha_key`, `force_local_pal`, `edge_padding`, `no_mipmap`, `uv_clamp`, `render_material_only`, `legacy_chroma_key`, `chroma_key_to_alpha`, `ani_rate`, `ani_frames`, `ani_mode`, `force_ani_settings` |
+| Older layers | `env_map`, `illum_map`, `render_pass` |
+| HWTL | `shader` + `normal`, `height`, `specular`, `gloss`, `environment`, `illumination`, `diffuse`, `water`, `use_location_envtex`; `shader map` + `normal`, `specular`, `environment` |
+| Inside a `render_pass` | `texture` (one picture or an animation), `blend`, `shaded`, `alpha`, `rgb`, `replace_alpha`, `uv_source`, `uv_clamp`, `use_location_envtex`, `uv_mod` (scale, offset, rotate, scroll, spin, pivot, waves), `rgb func`, `alpha func`, `ani_rate`, `ani_mode`, `mipmap_bias` |
+
+`terrain_scale` is not offered: an object does not use it.
+
+### Layers
+
+A `render_pass` is a block. Its lines stand indented under it, and **+ add to this layer** lists what may go inside.
+`^` and `v` move a layer (`env_map`, `illum_map`, `render_pass`) above or below the next one. `x` removes a line; on a
+`render_pass` it removes the whole block.
+
+![A render_pass with its lines, and a value that is wrong](media/viewer2_builder_layer.png)
+
+### Set the values
+
+- **Numbers:** `<` and `>` change one step, with Shift a fifth of a step. Click the number to type one. Enter or a click
+  elsewhere sets it, Esc drops it. Leaving an optional value empty removes it.
+- **On / off and words:** click the box, or step through the words with `<` and `>`.
+- **Pictures:** click the name to type it, click **pick** to choose a file, or drop a picture onto the row. You see it
+  small. Under it stands the file found, *no file found*, or *given by the game* for `$TEXTURE` and `$LIGHTMAP`. An
+  animation has **+ frame** and **- last frame**.
+- **undo** (`ctrl+z`) takes back one change after the other, up to the last save or `F5`, or to where you opened the
+  builder.
+
+`<` and `>` stop at a usual range. A typed value may lie outside it. The usual ranges of the HWTL lines:
+
+| Line | Values |
+|---|---|
+| `shader normal` | strength 0 to 1 |
+| `shader height` | scale -1 to 1 (1 = one game unit), centre 0 to 1 |
+| `shader specular` | intensity, factor, metal: 0 to 1 |
+| `shader gloss` | intensity, factor: 0 to 1 |
+| `shader environment` | intensity, factor, incidence, blur: 0 to 1 |
+| `shader illumination` | intensity, factor: 0 to 1 |
+| `shader diffuse` | intensity 0 to 2, factor 0 to 1 |
+
+### The boxes under a map
+
+A map packs several things into the colour channels of one picture. The builder shows each thing alone, as grey.
+
+- **Normal map, two boxes:** *RGB normal* is one box, because red, green and blue together are one direction, the bumps.
+  *A height* is the alpha channel, used by `shader height`. *A: none* with an empty box means that the picture has no
+  alpha, or a fully opaque one: it has no height.
+- **Specular map, four boxes:** each channel is a grey map of its own. *R strength* belongs to `shader specular`,
+  *G gloss* to `shader gloss`, *B reflect* to `shader environment`, *A glow* to `shader illumination`.
+
+The specular map only scales the numbers of its `shader` lines, and only as much as the line's *tex factor* says. With
+factor 1, white means the full number and black means nothing. With factor 0, the channel is not used. A white box
+means that this channel lowers the number nowhere. It does not switch anything on: without its `shader` line, the number
+is 0.
+
+![The specular map of the rune: only the alpha channel, the glow, has a pattern](media/viewer2_builder_channels.png)
+
+### Read the file
+
+The lower part shows the text as it will be saved. Lines with a problem are orange, with the reason under them: for
+example an unknown word, a missing or wrong value, a line set twice, or a missing file or `}`. Lines of other parts are
+grey. Click a line to go to its settings.
+
+### Save
+
+**Save…** (`ctrl+s`) and **Discard…** are those of [edit mode](#edit-mode): you see every change first, and the old file
+stays as `.bak` (`.bak1`, ...). Textures that share a `.mtl` change together.
+
+A picture picked or dropped from another folder is copied beside the `.mtl` by Save; one in `tex\envmaps` stays where it
+is. NewDark's formats are accepted (png, dds, tga, bmp, pcx, gif; a cube map only as `dds`). A name with spaces is
+refused, and so is one that another picture beside the `.mtl` already has.
+
+### Good to know
 
 - Comments and lines the builder does not know stay as they are.
-- Some lines cannot be shown on the model, among them `render_pass`, `illum_map` and animations. The builder says so at each.
+- Some lines cannot be shown on the model, among them `render_pass`, `illum_map`, `shader water` and animations. The
+  builder says so at each.
 - "No problems found" means that the file follows NewDark's documents. It has **not** been checked in the game.
-- `esc` or **close** goes back to the panel. Unsaved changes stay until you save or discard them, but undo does not reach
-  further back than the opening.
 
 ## Edit mode
 
@@ -321,6 +411,9 @@ In PowerShell add `| Out-Host` to wait for the program. A `.mp4` needs ffmpeg; w
 
 ## Keys
 
+On Windows the letter keys, `+` and `-` are the ones printed on your keyboard: on a German keyboard `y` is the key marked
+y. On macOS and Linux they are where a US keyboard has them.
+
 | Key | Does |
 |---|---|
 | arrows, `i` `k` `j` `l`, mouse drag | turn (`u` `o` bank) |
@@ -340,10 +433,10 @@ In PowerShell add `| Out-Host` to wait for the program. A `.mp4` needs ffmpeg; w
 | `ctrl+o`, `ctrl+w` | open, close |
 | `f4`, `f7` | side panel, advanced content |
 | `f5`, `f6` | read the files again, edit mode |
-| `ctrl+s` | save |
+| `ctrl+s`, `ctrl+z` | save; undo in the material builder |
 | `p` | screenshot beside the model; no file is overwritten |
 | `F1` | key list |
-| `esc` | closes the key list, then dismisses error messages, then quits (asks if there are unsaved changes) |
+| `esc` | closes the key list, then dismisses error messages, then the material builder, then quits (asks if there are unsaved changes) |
 
 ## Limits
 

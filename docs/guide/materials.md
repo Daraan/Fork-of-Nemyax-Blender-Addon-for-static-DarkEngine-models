@@ -49,7 +49,7 @@ These are the files of the chest:
 | rune | A picture on *Emission Color* | `rune.mtl`, `rune_s.png` |
 
 `_n` is the normal map (bumps). `_s` is the specular map. It holds four grey pictures in one file: highlight strength
-(red), gloss (green), metal (blue) and glow (alpha).
+(red), gloss (green), metal (blue: where the surface reflects) and glow (alpha).
 
 ## What to set in Blender
 

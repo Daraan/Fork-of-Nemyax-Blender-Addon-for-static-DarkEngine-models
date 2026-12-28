@@ -50,7 +50,7 @@ In `tools/viewer2/scripts/`. Each one opens windows behind the others.
 | `ui_states.py --viewer2 EXE --out DIR` | pictures of the UI states, to compare before and after a UI change |
 | `hwtl_check.py --viewer2 EXE --out DIR` | functional check of `--hwtl` on the example chest, PASS / FAIL, exit code 1 on failure |
 | `compare_viewexe.py --viewer View.exe --viewer2 EXE --out sheet.png --views="25,20 205,-40" MODEL.bin` | pixel comparison with View.exe from the same camera (Windows) |
-| `docs_shots.py --viewer2 EXE --out docs/guide/media [--testpkg DIR] [--blender EXE]` | every picture and clip of the [user guide](../guide/viewer2.md) |
+| `docs_shots.py --viewer2 EXE --out docs/guide/media [--testpkg DIR] [--blender EXE]` | the pictures and clips of the [user guide](../guide/viewer2.md), except `viewer2_builder_{add,channels,layer,new,parts}.png` |
 
 `docs_shots.py --testpkg` wants the unzipped test package `dark_bin_testpkg_2026-12-24_v7.zip` (not in the repository;
 ask the maintainer) for the wrong / right order pictures.
@@ -126,7 +126,8 @@ blender -b --factory-startup --python-exit-code 1 --python tools/docs_media/enco
 ## Keys
 
 "Same" and "new" compare with the keys on the [View.exe page](viewer.md#keys). The panel and the top bar offer the
-same functions by mouse.
+same functions by mouse. Letters, `+` and `-` go by what the keyboard prints (Windows, `labelled` in `main.rs`); other
+systems go by the key's place on a US keyboard.
 
 | Key | Does | View.exe |
 |---|---|---|
@@ -154,8 +155,9 @@ same functions by mouse.
 | `f4`, `f7` | side panel on / off, advanced content (`--level minimal`, `normal`, `detail`) | new |
 | `f5` | read the shown model, textures and `.mtl` again, keeping the view (asks if there are unsaved changes) | new |
 | `f6`, `ctrl+s` | edit mode, save | new |
+| `ctrl+z` | undo in the material builder | new |
 | `p` | screenshot `name_view001.png` beside the model, never over an existing one | `P` writes `.pcx` |
-| `F1`, `esc` | key list; `esc` closes it, then dismisses error messages, then quits (asks if there are unsaved changes) | not on that page |
+| `F1`, `esc` | key list; `esc` closes it, then dismisses error messages, then closes the material builder, then quits (asks if there are unsaved changes) | not on that page |
 
 ## Differences from View.exe
 
@@ -176,7 +178,7 @@ texture folders: a path in the file is not followed. Files of 1 MB or more are n
 
 | In the file | Viewer2 |
 |---|---|
-| `shader map normal`, `shader map specular` | drawn (normal: RGB, height in alpha; specular: strength, gloss, -, glow) |
+| `shader map normal`, `shader map specular` | drawn (normal: RGB, height in alpha; specular: strength, gloss, reflection, glow) |
 | `shader normal`, `height`, `specular`, `gloss`, `illumination`, `diffuse` | drawn |
 | `tile_factor`, `force_opaque` | drawn |
 | `.ifdef HWTL` / `.ifndef` / `.else` / `.endif`, `include` | followed (HWTL set, DX6 and variables not; include 4 deep) |
@@ -250,7 +252,14 @@ the side panel; `out()` puts both together. The dirty mark, the list of changes,
 edit mode. The list shows numbers and maps as `gloss 1 -> 0.75`, anything else as lines that went (`-`) and came (`+`).
 A picture picked or dropped is copied beside the `.mtl` by Save, if a line still names it then. One that lies in
 `tex/envmaps` is named there and not copied. Undo (`ctrl+z`) takes back the builder's changes one by one: `before` keeps the
-texts until the builder is closed or the files are read again.
+texts (200 at most) until the builder is closed, or the files are saved or read again.
+
+**Map boxes** (`NORMAL_MAP`, `SPECULAR_MAP` in `builder.rs`): the thumbnails of a map's channels. *A: none* is
+`Shading::relief` false (no pixel with alpha below 255). In `HWTL_FRAGMENT` a specular channel scales its number as
+`intensity * mix(1, channel, factor)`; without a specular map the channel counts as 1.
+
+`viewer2_builder_{add,layer,parts}.png` need clicks: they were taken by posting window messages to a `--background`
+window and pressing `p`; `new` and `channels` are crops of `--shot` pictures.
 
 **Parts.** *All* is what stands outside `.ifdef HWTL`, *HWTL* what is inside it, *Without HWTL* (`Side::Other`) its `.else` (or `.ifndef HWTL`).
 A block is added where there is none. Lines under other conditions (`DX6`, config variables) are shown with the
