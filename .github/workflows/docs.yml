@@ -1,9 +1,7 @@
 name: docs
 
+# Manual only: the site is served from the gh-pages branch (tools/docs_site/README.md, "Publish by hand").
 on:
-  push:
-    branches: [main]
-    paths: [docs/**, mkdocs.yml, requirements-docs.txt, tools/docs_site/**, .github/workflows/docs.yml]
   workflow_dispatch:
 
 permissions:

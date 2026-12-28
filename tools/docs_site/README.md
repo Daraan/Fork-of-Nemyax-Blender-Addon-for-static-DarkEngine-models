@@ -1,6 +1,6 @@
 # Documentation site
 
-MkDocs with Material, published to GitHub Pages by `.github/workflows/docs.yml` (push to `main`, or run by hand).
+MkDocs with Material, published to GitHub Pages by hand (see "Publish by hand"); `.github/workflows/docs.yml` runs only when started by hand.
 
 Preview, from the repository root, in a virtual environment:
 
