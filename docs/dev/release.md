@@ -20,7 +20,7 @@ Every zip holds `build_info.json` (version, full commit, tag, link to the build 
 `THIRD_PARTY_LICENSES.txt`. Blender shows the commit in *Preferences > Get Extensions*, in the add-on's preferences.
 
 Only Windows has been tried by hand. The Linux and macOS files pass the tests of the workflow, no more. viewer2 has
-no tests on macOS and none that opens a window anywhere. To leave a platform out, remove its lines from the two
+no tests on macOS. Only on Linux does a test open its window, on a virtual screen. To leave a platform out, remove its lines from the two
 `matrix` lists and from `--require` in `release.yml`.
 
 ## Once, before the first release
@@ -78,7 +78,7 @@ with your user name. Their `build_info.json` has no build run, and a changed wor
 | Job | Runner | Does |
 |---|---|---|
 | `version` | Linux | Tag against manifest |
-| `test` | Windows, Linux | `ci.yml`: `tools/release/test.sh` |
+| `test` | Windows, Linux | `ci.yml`: `tools/release/test.sh`; on Linux also a picture by viewer2 |
 | `wheel` | Windows, Linux, macOS | Builds `darkbsp`, tests the built module |
 | `extension` | Windows | Zips, validates with Blender 4.5.18, 5.2.6 and 5.3.1, installs and tests in each |
 | `viewer2` | Windows, Linux, macOS | `cargo build --release --locked`, zips |
@@ -90,7 +90,7 @@ with your user name. Their `build_info.json` has no build run, and a changed wor
 - Windows builds use MSVC, the usual toolchain for Python modules. Local builds use GNU. viewer2 links the C runtime
   in, so users need no extra download.
 - The Linux wheel is linked with zig for glibc 2.28, Blender's minimum. viewer2 for Linux needs glibc 2.35 or newer
-  (Ubuntu 22.04), `libwayland-client`, and X11 or Wayland with OpenGL. Building it on Linux needs `pkg-config` and
+  (Ubuntu 22.04), `libwayland-client`, and X11 or XWayland with OpenGL ([all](../guide/viewer2.md#linux)). Building it on Linux needs `pkg-config` and
   `libwayland-dev`.
 
 ## What the attestation proves
