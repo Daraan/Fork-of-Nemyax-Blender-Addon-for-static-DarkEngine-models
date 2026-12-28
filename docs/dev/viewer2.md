@@ -1,0 +1,317 @@
+# Checking a model with Viewer2
+
+Viewer2 (`tools/viewer2`, Rust) is our new version of [View.exe](viewer.md). It reads static `.bin` models
+(versions 3 and 4) and paints them in file order with no depth buffer, so sorting mistakes show. It is **not**
+View.exe and **not** NewDark: a picture proves nothing about the game. Write "seen in Viewer2".
+
+This page is for developers and agents. What the window offers, with pictures: [user guide](../guide/viewer2.md).
+
+## Build
+
+```bash
+cd tools/viewer2
+cargo build --release
+```
+
+The result is `target/release/viewer2.exe`. It needs Rust 1.85 or newer. `build.rs` puts the commit into the program
+(`SOURCE_COMMIT` if set, else git's HEAD, with `-dirty` for local changes) and, for the Windows GNU toolchain without
+an installed MinGW, supplies a missing system library (`imm32`).
+
+## Tests
+
+```bash
+cd tools/viewer2
+cargo test --release
+```
+
+| Test | Guards |
+|---|---|
+| `reads_every_fixture_as_the_header_says` | the reader, on every file in `tests/fixtures` |
+| `same_order_as_order_check` | the draw order does not drift from `tools/order_check` ([below](#kept-in-step-with-the-checker)) |
+| `renaming_a_material_changes_only_its_name` | edit mode touches the 16 name bytes and nothing else |
+| `doors_open_a_quarter_turn` | joint posing |
+| `broken_files_do_not_panic` | damaged `.bin` files |
+| `a_cut_off_file_says_so` | a shortened `.bin` loads with a warning |
+| `highlight_takes_a_part_a_joint_or_a_slot` | `--highlight`, parts that share a joint id |
+| `stacked_labels_do_not_cover_each_other` | the overlay names |
+| `dragging_moves_the_near_side_with_the_mouse` | turning by mouse, from every side |
+| `the_window_stays_above_the_taskbar` | the place and size of the window at the start (Windows) |
+| `a_drag_is_seen_before_and_after_the_drop` | the OLE drop target (`drag.rs`), called as OLE does |
+| `mtl::tests` (7) | `.mtl` reading (`.ifdef`, `include`, byte order mark, both kinds of reflections), writing back only what changed, hostile text, the gloss exponent |
+| `saving_keeps_backups_and_changes_only_what_was_edited` | the list of changes, where a dropped file goes, the save plan: backups, save as, a file changed by someone else, no temporary files left; which picture in `tex/envmaps` is taken; the builder's and the side panel's changes in one save |
+| `matdoc::tests` (8) | every parameter of the table written, read back and passing its own check; a text kept byte for byte, an edit changing only its line; the HWTL / other parts and the split; the problems per line; presets; hostile text |
+| `builder::tests` (1) | a typed value follows its own line when the click elsewhere moved lines |
+
+## Scripts
+
+In `tools/viewer2/scripts/`. Each one opens windows behind the others.
+
+| Script | Does |
+|---|---|
+| `ui_states.py --viewer2 EXE --out DIR` | pictures of the UI states, to compare before and after a UI change |
+| `hwtl_check.py --viewer2 EXE --out DIR` | functional check of `--hwtl` on the example chest, PASS / FAIL, exit code 1 on failure |
+| `compare_viewexe.py --viewer View.exe --viewer2 EXE --out sheet.png --views="25,20 205,-40" MODEL.bin` | pixel comparison with View.exe from the same camera (Windows) |
+| `docs_shots.py --viewer2 EXE --out docs/guide/media [--testpkg DIR] [--blender EXE]` | the pictures and clips of the [user guide](../guide/viewer2.md), except `viewer2_builder_{add,channels,layer,new,parts}.png` |
+
+`docs_shots.py --testpkg` wants the unzipped test package `dark_bin_testpkg_2026-12-24_v7.zip` (not in the repository;
+ask the maintainer) for the wrong / right order pictures.
+
+## Command line
+
+`viewer2 [options] MODEL.bin [MORE.bin ...]`. `viewer2 --help` lists all options, `viewer2 --version` prints version
+and commit. `--shot` and `--turntable` write their output and end. They never open a dialog, use the first model only,
+and their window opens behind the others (Windows), as with `--background`.
+
+```bash
+# one picture from a fixed side
+viewer2 --heading 25 --pitch -20 --shot front.png PATH/MODEL.bin
+# the whole window, with panel and warnings
+viewer2 --ui --level detail --shot window.png PATH/MODEL.bin
+# one colour per polygon
+viewer2 --mode solid --shot solid.png PATH/MODEL.bin
+# joints held at the end of their range (0 = start, 1 = end)
+viewer2 --joint-pos 1 --shot open.png PATH/MODEL.bin
+# counter-check: the wrong order on purpose
+viewer2 --heading 25 --pitch -20 --reverse --shot reversed.png PATH/MODEL.bin
+# NewDark rendering, one channel
+viewer2 --hwtl --channel normal --shot normals.png PATH/MODEL.bin
+# the window with the material builder open for the texture oak
+viewer2 --ui --builder oak --shot builder.png PATH/MODEL.bin
+# a texture by hand
+viewer2 --texture wood=PATH/oak.png --shot wood.png PATH/MODEL.bin
+# which part has which joint id: one colour per joint, fixed parts grey
+viewer2 --mode joint --shot joints.png PATH/MODEL.bin
+# outline everything that moves with joint 1 (or one sub-object: part=2), with the PARTS list
+viewer2 --ui --highlight joint=1 --shot joint1.png PATH/MODEL.bin
+```
+
+### Turntable
+
+```bash
+# a GIF, once round; joints only move with --joints
+viewer2 --size 600x450 --frames 48 --fps 12 --joints file --turntable turn.gif PATH/MODEL.bin
+# left and right by 30 degrees, nodding 20 degrees to show top and underside
+viewer2 --swing 30 --tilt 20 --turntable nod.gif PATH/MODEL.bin
+```
+
+| Option | Meaning | Without it |
+|---|---|---|
+| `--frames N` | frames | 48 |
+| `--fps N` | speed, 1 to 60 | 15 |
+| `--swing DEG` | left and right and back instead of a full circle | full circle |
+| `--tilt DEG` | also nod up and down | no |
+| `--tumble N` | also N full turns over the second axis | no |
+
+Two ways to an `.mp4`:
+
+```bash
+# 1. with ffmpeg in PATH
+viewer2 --turntable turn.mp4 PATH/MODEL.bin
+# 2. without ffmpeg: a name without extension gets numbered PNG frames, Blender makes the video
+viewer2 --frames 90 --turntable frames PATH/MODEL.bin
+blender -b --factory-startup --python-exit-code 1 --python tools/docs_media/encode_clip.py -- frames turn.mp4 15
+```
+
+`encode_clip.py` has its own frame rate (12 if not given); `--fps` does not reach it.
+
+### Notes
+
+- A shell may not wait for the program. In PowerShell add `| Out-Host`, in `cmd` use `start /wait`.
+- Exit code 1: a model did not load or the output was not written. 2: wrong options.
+- A missing texture does not change the exit code. Read the `texture` and `warning` lines of the output.
+- The start view and key `c` turn a model around the middle of its bounding box, if that is more than 1% of the radius
+  away from the origin. A window wider than the default 1100x800 keeps the picture's height and shows more at the sides.
+- `--level`, `--panel` need `--ui` to show in the picture. `--edit --ui` shows edit mode; nothing is saved.
+- `--no-dialog` stops the texture questions in the window.
+
+## Keys
+
+"Same" and "new" compare with the keys on the [View.exe page](viewer.md#keys). The panel and the top bar offer the
+same functions by mouse. Letters, `+` and `-` go by what the keyboard prints (Windows, `labelled` in `main.rs`); other
+systems go by the key's place on a US keyboard.
+
+| Key | Does | View.exe |
+|---|---|---|
+| arrows, `i` `k` `j` `l` | turn (up and down around the model's own axis; the mouse turns what faces the viewer) | same |
+| `u` `o` | bank | not on that page |
+| `w` `s`, `a` `d`, `q` `e` | move closer and away, sideways, up and down | same |
+| `+` `-` (also `z` `Z`) | zoom | same (`z` `Z` not on that page) |
+| `c` | reset the view | not on that page |
+| `m` | textured / solid by polygon / by part / by material / wireframe / by joint | "by part", "by material", "by joint" new |
+| `` ` `` | reverse the painting order | same |
+| `r` | the same as the backtick | new: in View.exe `r` changes the resolution |
+| `0` | depth buffer on / off | new |
+| `g` | paint back faces too | new |
+| `space` | blend translucent materials on / off | new |
+| `x` | joints: off / range in the file / fixed range | same |
+| `X` | hold the joints where they are, or let go | new |
+| `y` | overlay: parts and joints / vhots / corner normals / bounds | same key; "parts and joints" new |
+| `1` `2`, `3` `4`, `5` `6` | light: ambient less / more (harder / softer), heading, pitch | same; ambient stops at 0 and 1 |
+| `7` | light on / full bright | same |
+| `b` `v` | background colour | same |
+| `n`, `f2`, `f3` | NewDark rendering on / off, next channel, green up / down | new |
+| `t` | open or close TEXTURES | new |
+| `h`, `tab` | next model | `h` same |
+| `ctrl+o`, `ctrl+w` | open, close | new |
+| `f4`, `f7` | side panel on / off, advanced content (`--level minimal`, `normal`, `detail`) | new |
+| `f5` | read the shown model, textures and `.mtl` again, keeping the view (asks if there are unsaved changes) | new |
+| `f6`, `ctrl+s` | edit mode, save | new |
+| `ctrl+z` | undo in the material builder | new |
+| `p` | screenshot `name_view001.png` beside the model, never over an existing one | `P` writes `.pcx` |
+| `F1`, `esc` | key list; `esc` closes it, then dismisses error messages, then closes the material builder, then quits (asks if there are unsaved changes) | not on that page |
+
+## Differences from View.exe
+
+- Translucent materials are blended, with `trans` as opacity. View.exe's normal display draws them opaque.
+- More texture formats: `dds`, `png`, `bmp`, `jpg` and compressed `tga`.
+- No palette, no `:` commands, no Direct3D, no `.cmp` files.
+- Textures are always perspective-correct; there is no linear mode (`[`).
+- Back faces are found by the stored plane only. A test by corner order is not done.
+
+When the two viewers disagree, View.exe is the reference. When View.exe and DromEd disagree, DromEd wins.
+
+## Material files (.mtl)
+
+What NewDark does with these lines: [research](../research/newdark-hwtl.md). Writing them from Blender:
+[material files](material-files.md). With `--hwtl` or key `n`, Viewer2 looks for `name.mtl` beside the texture in use,
+then in `txt16`, `txt` and the model's folder. Maps are looked up by base name in the folder of the `.mtl` and the
+texture folders: a path in the file is not followed. Files of 1 MB or more are not read.
+
+| In the file | Viewer2 |
+|---|---|
+| `shader map normal`, `shader map specular` | drawn (normal: RGB, height in alpha; specular: strength, gloss, reflection, glow) |
+| `shader normal`, `height`, `specular`, `gloss`, `illumination`, `diffuse` | drawn |
+| `tile_factor`, `force_opaque` | drawn |
+| `.ifdef HWTL` / `.ifndef` / `.else` / `.endif`, `include` | followed (HWTL set, DX6 and variables not; include 4 deep) |
+| `shader environment`, `shader map environment`, `shader use_location_envtex` | drawn, [below](#reflections) |
+| `env_map` | drawn like `shader environment` with only a strength, if there are no `shader` lines; of several, the last one |
+| `render_pass`, `illum_map` | counted and reported, not drawn |
+| other lines | reported as not drawn |
+
+The formulas for strength, gloss exponent and highlight come from NewDark's `hwtl_variant.txt`. These are **our own
+guesses**, not from any document:
+
+- tangent directions from the picture's screen derivatives,
+- one parallax step for the height,
+- glow added to the light,
+- the viewer's one sun as the only light,
+- green in a normal map points up (switch: `f3`, `--mtl-green down`),
+- how reflections blur, are added to the light, and how a 2D picture is laid around the object ([below](#reflections)).
+
+### Reflections
+
+What the game does: [research](../research/newdark-hwtl.md#reflections). Viewer2 has no mission, so the place around the object is a
+picture, the **surroundings**. For each material the first of these counts:
+
+1. a reflection map chosen by hand for the material,
+2. the surroundings, if the material wants a map of the mission first (`use_location_envtex`, `env_map A S *`) and there
+   are some besides the plain sky,
+3. the picture the `.mtl` names, looked up by base name beside the `.mtl`, in the texture folders and in `tex/envmaps`,
+4. the surroundings.
+
+The surroundings are the picture chosen by hand or with `--env FILE`, else the only picture in `tex/envmaps` (beside the
+model or up to three folders above; the name is just the example in NewDark's documents), else a plain sky and floor.
+`.mis` files are not read.
+
+- A **cube map** is a picture six times as high as wide, which is how `image_dds` gives the six sides. The shader
+  (`around` in `HWTL_FRAGMENT`) picks the side as Direct3D does. NewDark's table says X+ west, Y+ top, Z+ south; that the
+  model's x is east and y is north is **our guess**. The surroundings stand still when the model turns, like the light.
+- A **2D picture** is laid out like the picture of a mirrored ball. **Our guess.** NewDark's document does not say how.
+- **Blur** is the mean of 32 directions in a cone as wide as `blur * (1 - gloss)`. **Our guess**: the document says only
+  that both matter.
+- The reflection is added to the lit colour. For `env_map` the document says so, for `shader environment` it is **our guess**.
+- Pictures are made smaller to 256 pixels a side (2D: 1024), the game's own default for live surroundings.
+- `--channel reflection` shows the reflection alone.
+
+Edit mode lists the `.mtl` numbers only in *Adv*. It writes a `.mtl` back line by line: only changed `shader` numbers and map names are rewritten, a missing line goes into the
+`.ifdef HWTL` block, and a file that is not UTF-8 cannot be edited. The first line with the add-on's checksum stays, so
+the add-on sees a file edited by hand.
+
+## Material builder
+
+The `edit` chip on a texture's `.mtl` line (also on `no .mtl`, which shows in edit mode, in *Adv* and with NewDark rendering) opens a panel for that file; the arrow beside it opens the
+file in the user's own program. `--builder NAME` opens it at the start (with `--ui --shot` for pictures) and switches
+NewDark rendering on.
+
+**The table** is `PARAMS` in `src/matdoc.rs`: every parameter of `material-format.txt` and of the HWTL part of
+`hwtl_variant.txt`. An entry has the words that start the line, its group (general, older layer, `shader`, inside
+`render_pass`), the arguments with their types, what a new line says, what applies without it, a help line, where it
+applies, why the add list does not offer it, whether Viewer2 draws it and whether several such lines are meant. The
+controls, the add list and the checks are made from it. `matdoc.rs` uses no window.
+
+**To add a parameter:** one entry in `PARAMS`. `every_parameter_is_written_read_back_and_passes_its_check` then covers it.
+A new argument type also needs a case in `check` and in `Builder::arguments`. If Viewer2 is to draw it, read it in
+`Mtl::read` and set `.drawn()`.
+
+**The text is the truth.** `scan` reads the lines, the edits (`set`, `set_arg`, `insert`, `remove`, `move_layer`,
+`split_renderers`) give a new text and keep every byte they need not change: comments, unknown lines, line ends, byte
+order mark, `.ifdef` blocks, `include`. An edited line keeps its spacing, its `;` comment and the words that stay.
+`Mtl::update`, which edit mode's numbers and maps use, writes through the same functions.
+
+**One state** (`Shading` in `main.rs`): `base` is the file's text or what the builder left, `mtl` the numbers and maps of
+the side panel; `out()` puts both together. The dirty mark, the list of changes, Save with `.bak` and Discard are those of
+edit mode. The list shows numbers and maps as `gloss 1 -> 0.75`, anything else as lines that went (`-`) and came (`+`).
+A picture picked or dropped is copied beside the `.mtl` by Save, if a line still names it then. One that lies in
+`tex/envmaps` is named there and not copied. Undo (`ctrl+z`) takes back the builder's changes one by one: `before` keeps the
+texts (200 at most) until the builder is closed, or the files are saved or read again.
+
+**Map boxes** (`NORMAL_MAP`, `SPECULAR_MAP` in `builder.rs`): the thumbnails of a map's channels. *A: none* is
+`Shading::relief` false (no pixel with alpha below 255). In `HWTL_FRAGMENT` a specular channel scales its number as
+`intensity * mix(1, channel, factor)`; without a specular map the channel counts as 1.
+
+`viewer2_builder_{add,layer,parts}.png` need clicks: they were taken by posting window messages to a `--background`
+window and pressing `p`; `new` and `channels` are crops of `--shot` pictures.
+
+**Parts.** *All* is what stands outside `.ifdef HWTL`, *HWTL* what is inside it, *Without HWTL* (`Side::Other`) its `.else` (or `.ifndef HWTL`).
+A block is added where there is none. Lines under other conditions (`DX6`, config variables) are shown with the
+condition and read as Viewer2 reads them: not set. On *Without HWTL* the model is drawn with `Mtl::parse_for(.., false)`: no
+`HWTL`, no `shader` lines.
+
+**Checks**, shown under the line and in the file view: unknown line or word, arguments missing or too many, not a number,
+outside a range the documents give, `terrain_scale` not a power of two, set twice, exclusive `uv_mod` pairs, unclosed
+blocks, a file that is not found, a map without its strength, layers and `shader` lines for one renderer (with the
+offer to split). Where the documents give no range, none is checked; the steppers then stop at a usual range, and a
+typed value may lie outside it.
+
+**Not drawn:** `ani_*`, `terrain_scale`, `force_full_alpha`, `force_alpha_key`, `legacy_chroma_key`,
+`chroma_key_to_alpha`, `force_local_pal`, `no_mipmap`, `uv_clamp`, `edge_padding`, `render_material_only`,
+`render_pass` with all inside it, `illum_map`, `shader water`. `env_map` is drawn only if no `shader` line is read, and
+of several the last one. `terrain_scale` is not offered: an object does not use it. Files of more than 2000 lines are not
+opened in the builder. None of this is checked against the game.
+
+## Code map
+
+| File | Holds |
+|---|---|
+| `src/lib.rs` | reader, size limit and model warnings, `rename_material`, joint posing, `draw_order` (the node walk) |
+| `src/mtl.rs` | `.mtl` reading (`parse`), writing back (`update`), gloss exponent |
+| `src/matdoc.rs` | the parameter table, a `.mtl` as lines (parts, `render_pass` blocks), edits, checks, presets |
+| `src/builder.rs` | the material builder's panel |
+| `src/main.rs` | options and key texts (`USAGE`, `KEYS`), texture lookup, material loading, save plan, painting and overlays (`draw_model`), side panel and top bar, the shader (`HWTL_VERTEX`, `HWTL_FRAGMENT`), drop rules, shot and turntable |
+| `src/drag.rs` | Windows: files dragged over and dropped on the window, the wheel |
+| `build.rs` | commit id, `imm32` |
+
+## Known limits
+
+- Palette index 0 of `pcx` and `gif` textures is not made transparent as a colour key.
+- `vcall` nodes (models attached by the game) are skipped.
+- No mipmaps.
+- Linux and macOS builds have not been tried by hand.
+- The place of a drop, and that files are over the window before the drop, is only known on Windows. Elsewhere a dropped picture goes to the material of the
+  same name, or to the only one without.
+- Tried in the real window with posted window messages (2026-12): tabs, keys, panel clicks, wheel scroll, renaming, the
+  save box and `.bak` files, the discard question, `p`, dropped files (posted `WM_DROPFILES`), F5.
+- **Not tested:** real mouse and keyboard input and a real drag from Explorer on an unlocked screen, and display scaling
+  other than that of the one machine it was tried on.
+- `drag.rs` goes around miniquad 0.4.11 on Windows: it takes `WM_DROPFILES` first (miniquad never reports the files and
+  panics on a folder), registers an OLE drop target for the feedback while dragging, and adds up the wheel messages of a
+  frame. Look at it again when miniquad is updated.
+- A texture chosen by hand or dropped is for the session. So is a map, unless edit mode is on (`name_map`).
+
+## Kept in step with the checker
+
+`tools/order_check` has its own node walk. The test `same_order_as_order_check` (`cargo test --release` in
+`tools/viewer2`) compares both on every fixture, from 24 eye points. Files with dummy splits are left out:
+those splits only branch to child parts and store normal number 0 with d = 0. The checker gives them no order.
+Viewer2 follows View.exe: it orders the children by that plane, seen from the part that owns the normal.
+What NewDark does is open (DromEd probe `fork_a` / `fork_b`).

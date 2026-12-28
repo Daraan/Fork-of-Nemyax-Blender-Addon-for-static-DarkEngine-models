@@ -1,6 +1,7 @@
 """Build the dark_bin extension zip, with the darkbsp core inside, and validate it.
 
     python tools/build_zip.py --blender B45 [--blender B53] [--wheels DIR] [--stub-src DIR] [--out DIR]
+                              [--add FILE]
 
 - --wheels DIR: every *.whl in DIR goes into the zip (the native darkbsp wheel; it carries its own
   pure-Python stub fallback). The manifest gets `wheels` and the `platforms` of their tags.
@@ -10,10 +11,11 @@
 - Every wheel gets the version `<its version>+<hash of its files>`, so installing a zip with a
   changed core over an older one replaces the core (Blender keeps an installed wheel whose
   name and version it already has).
+- LICENSE and NOTICE go into the zip, and every --add FILE (tools/release/release.py adds
+  build_info.json and THIRD_PARTY_LICENSES.txt). testmodel.py is for tests and stays out.
 - The zip is built with the first --blender and validated with every --blender
   (`blender --command extension validate`). Each Blender runs with its own throwaway
   BLENDER_USER_RESOURCES, so the real Blender config is never touched.
-- LICENSE and NOTICE of the repository go into the zip.
 Stdlib only. Exit code 0 only if the build and every validation pass.
 """
 
@@ -31,7 +33,6 @@ import zipfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCE = os.path.join(REPO, "addon", "dark_bin")
-LICENSE_FILES = ("LICENSE", "NOTICE")
 PLATFORMS = [(r"win_amd64", "windows-x64"), (r"(manylinux|linux).*_x86_64", "linux-x64"),
              (r"macosx.*_arm64", "macos-arm64"), (r"macosx.*_x86_64", "macos-x64")]
 
@@ -123,13 +124,14 @@ def main(argv):
     ap.add_argument("--stub-src", default=os.path.join(REPO, "core", "python", "darkbsp"),
                     help="pure-Python darkbsp package for a stub-only zip")
     ap.add_argument("--out", default=os.path.join(REPO, "addon", "dist"))
+    ap.add_argument("--add", action="append", default=[], help="file to put beside the add-on (repeat)")
     a = ap.parse_args(argv)
 
     tmp = tempfile.mkdtemp(prefix="dark_bin_zip_")
     stage = os.path.join(tmp, "dark_bin")
-    shutil.copytree(SOURCE, stage, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "wheels"))
-    for name in LICENSE_FILES:  # the zip is released on its own, under the GPL
-        shutil.copy(os.path.join(REPO, name), stage)
+    shutil.copytree(SOURCE, stage, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "wheels", "testmodel.py"))
+    for path in [os.path.join(REPO, "LICENSE"), os.path.join(REPO, "NOTICE")] + a.add:  # GPL: the text travels along
+        shutil.copy(path, stage)
     wheel_dir = os.path.join(stage, "wheels")
     os.makedirs(wheel_dir)
 
@@ -176,7 +178,7 @@ def main(argv):
            if run(b, ["--command", "extension", "validate", zip_path], os.path.join(users, str(i)))]
     shutil.rmtree(tmp, ignore_errors=True)
     with zipfile.ZipFile(zip_path) as z:
-        missing = [n for n in LICENSE_FILES if n not in z.namelist()]
+        missing = [n for n in ("LICENSE", "NOTICE") if n not in z.namelist()]
     if missing:
         raise SystemExit(f"{zip_path} lacks {', '.join(missing)}")
     print(f"built {zip_path}\n  {kind}")

@@ -18,6 +18,7 @@ python tests/test_regression.py      # stored IR -> writer -> bytes == fixtures 
 python tests/test_binreader.py       # every fixture round-trips through the reader
 python tests/test_json_models.py     # raw JSON models -> IR -> writer: structure == fixtures
 python tests/test_bin_to_ir.py       # fixtures -> reader -> IR -> writer: same polygons; damaged files
+python tests/wrapper/test_release.py # release script (tools/release/release.py); needs cargo
 python addon/dark_bin/binreader.py --roundtrip tests/fixtures/subobjects.vgs.bin   # one summary
 ```
 
@@ -135,6 +136,7 @@ $env:BLENDER_USER_RESOURCES = "$env:TEMP\dark_bin_install\4.5.18"
 | `test_bin_to_ir.py` | reader to IR to writer; damaged files (plain Python) |
 | `wrapper/test_encode.py` | Result encoder: fixture parity, split-node round trip (plain Python) |
 | `wrapper/test_build_zip.py` | build_zip wheel versions from content, so a changed core replaces the installed one (plain Python) |
+| `wrapper/test_release.py` | release script: tag check, file names, SHA256SUMS, zip contents, licence list (plain Python, cargo) |
 | `wrapper/test_greedy.py` | native core, strategy greedy, end to end to binreader (plain Python or Blender) |
 | `wrapper/test_features.py` | `features*` fixtures and the IR transforms, via binreader (plain Python) |
 | `wrapper/test_merge.py` | `merge_faces.py`: what merges, corners on straight edges, the choice between the two trees, undo of cuts; folding after the tree, checked per triangle and with `order_check` (plain Python, native core) |

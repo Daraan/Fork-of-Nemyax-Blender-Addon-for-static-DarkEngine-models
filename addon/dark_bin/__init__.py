@@ -3,6 +3,7 @@
 Based on nemyax's exporter and the Daraan fork 0.5.7 (io_scene_dark_bin.py on main).
 """
 
+import json
 import os
 import textwrap
 
@@ -593,7 +594,24 @@ def custom_switch(key):
     return get, set
 
 
-CLASSES = (ImportDarkBin, ExportDarkBin, export_run.DARKBIN_OT_export_run,
+def build_label():
+    """Version and source commit, from the build_info.json that a release zip carries."""
+    try:
+        with open(os.path.join(os.path.dirname(__file__), "build_info.json"), encoding="utf-8") as f:
+            info = json.load(f)
+        return f"Version {info['version']}, commit {info['commit']}"
+    except (OSError, ValueError, KeyError):
+        return "Development build (no commit recorded)"
+
+
+class DARKBIN_AP_preferences(bpy.types.AddonPreferences):
+    bl_idname = __package__
+
+    def draw(self, context):
+        self.layout.label(text=build_label())
+
+
+CLASSES = (DARKBIN_AP_preferences, ImportDarkBin, ExportDarkBin, export_run.DARKBIN_OT_export_run,
            export_run.DARKBIN_OT_export_block, DARKBIN_OT_reset_expert, SelectDarkBinPolys, DARKBIN_PT_report, DARKBIN_PT_material)
 
 

@@ -33,17 +33,20 @@ nav:
       - Materials and textures: guide/materials-textures.md
       - Bumps and glow (.mtl files): guide/materials.md
       - Moving parts, examples, help: guide/extras.md
+      - Viewer2 model viewer: guide/viewer2.md
   - Developers:
       - How it works: dev/README.md
       - Add-on reference: dev/addon.md
       - BSP core: dev/bsp-core.md
       - Build, test, package: dev/build-and-test.md
+      - Releases: dev/release.md
       - Helper tools: dev/tools.md
       - Results side by side: dev/results.md
       - Shading: dev/shading.md
       - Merging and non-flat faces: dev/nonplanar.md
       - Material file export: dev/material-files.md
       - Checking with View.exe: dev/viewer.md
+      - Checking with Viewer2: dev/viewer2.md
       - Pictures and clips: dev/docs-media.md
   - Design and research:
       - Core design: design/core.md

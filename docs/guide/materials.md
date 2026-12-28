@@ -49,7 +49,7 @@ These are the files of the chest:
 | rune | A picture on *Emission Color* | `rune.mtl`, `rune_s.png` |
 
 `_n` is the normal map (bumps). `_s` is the specular map. It holds four grey pictures in one file: highlight strength
-(red), gloss (green), metal (blue) and glow (alpha).
+(red), gloss (green), metal (blue: where the surface reflects) and glow (alpha).
 
 ## What to set in Blender
 
@@ -232,6 +232,9 @@ These are still missing. If you make them, use the names in the table and put th
 | **[PLACEHOLDER: in-game picture]** | The rune in the dark, `.bin` with and without *Use Emission* | `mtl_game_glow.png` |
 
 ## Change a file by hand
+
+You do not need to know the syntax: the [material builder](viewer2.md#material-builder) in Viewer2 offers every line with an
+explanation and shows the result on the model.
 
 A `.mtl` is plain text. This is `iron.mtl` of the chest:
 

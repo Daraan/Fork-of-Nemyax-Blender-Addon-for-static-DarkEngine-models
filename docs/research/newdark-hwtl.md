@@ -53,6 +53,7 @@ material file". **Document.** The new parameters are these (**document**):
 |---|---|
 | `shader map normal <texture>` | RGB: normal, "DX normal format (green or (128, 255, 128) points up)". A: height for parallax |
 | `shader map specular <texture>` | R: specular strength, G: gloss, B: reflection, A: glow |
+| `shader map environment <texture>` | a cube map for the reflection, see [Reflections](#reflections) |
 | `shader normal`, `height`, `specular`, `gloss`, `environment`, `illumination`, `diffuse` | strengths of the above |
 
 Syntax of the file (**document**, `material-format.txt`): comment lines start with `#` or `//`. The preprocessor commands are
@@ -74,6 +75,54 @@ shader normal 1
 .endif
 ```
 
+## Reflections
+
+Added on 2026-12-28 from the same documents. There are two generations, and one material cannot mix them.
+
+| Way | Written as | Picture comes from | Renderer | Since |
+|---|---|---|---|---|
+| Material layer | `env_map <alpha> <scale> <texture>`, short for a `render_pass` with `uv_source ENVIRONMENT` | a 2D picture or a cube map | DX6: 2D only. DX9: both | before 1.29, version not stated |
+| Layer with the mission's map | `env_map <alpha> <scale> * [<texture>]`, or `use_location_envtex` in the pass | *Mission Variables > Environment Maps*: one global map and up to 63 zones, chosen in *Room > Render Options* | same | 1.20 |
+| Shader, own surroundings | `shader environment <intensity> <tex_factor> <incidence> <blur>` | **the engine renders the surroundings itself** | HWTL | 1.29 |
+| Shader, fixed cube map | the same line and `shader map environment <texture>` | the cube map named, "instead of the dynamically generated one" | HWTL | 1.29 |
+| Shader with the mission's map | the same line and `shader use_location_envtex [0-2]` | the mission's map, as above | HWTL | 1.29 |
+| Water | `shader water in ...` and `shader water out ...` | not described | HWTL | 1.29 |
+
+**Document**, except "Since" for the HWTL rows: the documents say that 1.29 introduces HWTL, so its lines are
+new too (**inferred**).
+
+So cube maps as such are old. New in 1.29 are the `shader` lines and the surroundings drawn live.
+
+- **Live surroundings:** "Dynamic environment mapping" is in the feature list. `env_enable` is 1 by default; 1, 2, 3 or 6 is
+  the number of frames it takes to update all six cube map faces, 0 is off. `env_size` is 256, `env_obj_size` leaves out small
+  objects, `env_mtl_enable` draws material layers in it. `toggle_env_enable` switches at run time. **Document.**
+- **Strength** is `intensity * lerp(1, B, tex_factor)`, with B the blue channel of the specular map, times
+  `lerp(1, 1 - dot(N, V), incidence)`. The *metal* number of `shader specular` tints it like the highlights. Gloss
+  and `blur` make it soft. **Document.**
+- **`use_location_envtex`:** 0 off; 1 the mission's map if there is one, otherwise the texture named; 2 the mission's map,
+  otherwise the pass is skipped. What 2 does without a map in a `shader` material is not described. **Document.**
+- **Cube map file:** a DDS. In DX6 the game loads only the X+ face, as a 2D picture. The game makes no smaller copies (mipmaps), so
+  the file must hold them. The documents advise at most 512 for cube maps with specially blurred mipmaps. **Document.**
+- **Making one:** `envbox` in DromEd's game mode saves six pictures from where the player stands; switch
+  `d3d_disp_scaled_2d_overlay` off first. Faces: X+ west, X- east, Y+ top (turned 90 clockwise), Y- bottom (90
+  counter-clockwise), Z+ south, Z- north. **Document.**
+
+One file for both renderers. **Inferred** from the rules above; not tried:
+
+```
+.ifdef HWTL
+shader map specular obj/txt16/stones_s
+shader environment 0.5 1 0.5 0.2
+// without the next line the game uses the live surroundings
+shader map environment tex/envmaps/hall
+.else
+env_map 0.3 1 tex/envmaps/hall
+.endif
+```
+
+Viewer2 draws both generations, with a picture in place of the live surroundings and the mission's map:
+[how, and what is guessed](../dev/viewer2.md#reflections).
+
 ## For our tool
 
 - The exporter needs no change for this. A normal map is a texture plus a `.mtl` file beside it.
@@ -84,6 +133,8 @@ shader normal 1
 
 ## Open
 
+- What does `shader environment` show when `env_enable` is 0 and the material names no cube map?
+- Do several reflecting objects share one live cube map, and from which point is it drawn?
 - Do the `shader` maps work on object textures? The general rules say objects have materials; the HWTL notes
   do not name objects. A
   [news article](https://www.generationamiga.com/2026/09/19/thief-gold-and-thief-ii-get-major-graphics-upgrade-and-guards-can-now-spot-your-shadow/)
