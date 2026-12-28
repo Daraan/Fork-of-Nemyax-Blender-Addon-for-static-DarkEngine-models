@@ -6,6 +6,8 @@ The extension `dark_bin` needs Blender 4.5 or newer. It adds:
 - *File > Import > Dark Engine Static Model (.bin)* ([Import](#import))
 - a report panel in the 3D view's sidebar (key N, tab *Dark BIN*)
 - *File > Export > Dark Engine material files (.mtl, experimental)* ([Material files](#material-files-experimental))
+- a material builder for `.mtl` files in the material properties and the Shader Editor
+  ([Material files](#material-files-experimental))
 
 This page is the reference. For the first steps, pictures and examples see the [user guide](../guide/README.md).
 
@@ -132,6 +134,7 @@ With *Expert options* opened:
 | Use Alpha, Use Emission | on | Switches in the file header: the game uses the materials' transparency and glow. Off: all opaque, nothing glows. The values: the Principled BSDF's Alpha; Emission strength from an Emission node, else the highest of R, G, B of Emission |
 | TRANSP / ILLUM properties | on | Where those values come from for a material without a Principled BSDF: its custom properties `TRANSP` and `ILLUM`. With a Principled BSDF they come from Alpha and Emission |
 | Unlit faces (bright) | on | Material property `bright`: writes unlit polygons |
+| Built .mtl files (`mtl_files`) | on | For materials whose `.mtl` was built in Blender: writes it into `txt16` beside the `.bin`, with missing maps that can be copied ([details](material-files.md#the-bin-export)) |
 
 So *Use Alpha* / *Use Emission* decide whether the game uses the values; *TRANSP / ILLUM* decides
 where the values come from for materials without a Principled BSDF. They do not overlap.
@@ -297,6 +300,8 @@ report has one entry per model, a failed one as an error, each followed by the m
 | "N different images are written as texture ..." | Two pictures get one name ([Texture names](#texture-names)) |
 | "Texture ... not copied: ..." | The game cannot read the type, the name cannot be a file name, or the file could not be written. The `.bin` is written |
 | "Unsaved paint changes are not in the copy of ..." | The copy is the file on the disk. Save the image first |
+| "Material file: ... not written, kept ..." | A file there is not this text's own. To replace it: *File > Export > Dark Engine material files* |
+| "Material file of ...: map ... not made" | The map needs a bake, which the `.bin` export never does. Export the material files with *Maps: Bake* |
 
 All codes are in [core.md 3.3](../design/core.md).
 
@@ -308,6 +313,10 @@ Known problems of the panel:
 
 How to use it: [user guide](../guide/materials.md). What the files hold: [material-files.md](material-files.md).
 The dialog is `material_ui.py`; the module `material_files.py` does the work (plan, make, write).
+
+A material can also own its `.mtl` as a text, built in *Material Properties > Dark BIN* and in the Shader Editor
+([material builder](material-files.md#material-builder)): `material_text.py` (text, files, exports),
+`material_builder.py` (panel and operators) and `material_preview.py` (viewport).
 
 - The export makes a plan and hands it on under a job number (`PENDING[job]`) to its popup and its run. Each of
   them takes only its own job, so exports in two windows never mix answers.

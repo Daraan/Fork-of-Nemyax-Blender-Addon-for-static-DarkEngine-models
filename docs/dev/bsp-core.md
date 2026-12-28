@@ -203,5 +203,6 @@ Python, in `core/python/darkbsp/`:
 | `__init__.py` | `build`, and `start` for a build in the background ([core.md 3](../design/core.md)) |
 | `_types.py` | Mesh, Options, Result |
 | `_stub.py` | Used if the native module is missing. It does not sort, and the report says so |
+| `mtl.py` | `darkbsp.mtl`: the rules of `.mtl` files ([material builder](material-files.md#material-builder)). Not part of the BSP core. No stub: `ImportError` without the native module |
 
 Section 4 of core.md still shows an older layout with a `strategy/` folder.

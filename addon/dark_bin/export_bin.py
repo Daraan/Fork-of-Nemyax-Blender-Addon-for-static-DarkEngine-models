@@ -653,6 +653,8 @@ def rate(f, c):
 ###
 
 IMPORTED = "dark_mtl"  # on materials, nodes and images that material_import.py made from an .mtl
+PREVIEW = "dark_mtl_preview_of"  # on nodes of material_preview.py
+BEFORE = "dark_mtl_output_before"  # on the user's Material Output that was active before the preview's
 
 
 def _surface_shader(m):
@@ -662,6 +664,9 @@ def _surface_shader(m):
     shader = m.node_tree.nodes.get('Principled BSDF')
     if shader is None:
         out = m.node_tree.get_output_node('ALL')
+        if out and PREVIEW in out:  # the material builder shows its .mtl there; the user's own output counts
+            nodes = m.node_tree.nodes
+            out = next((n for n in nodes if BEFORE in n), None) or next((n for n in nodes if n.bl_idname == out.bl_idname and PREVIEW not in n), None)
         links = out.inputs[0].links if out else ()
         shader = links[0].from_node if links else None
     return shader
@@ -948,6 +953,11 @@ def export_steps(file_path, options):
         if options.get('copy_textures'):
             from . import textures  # it needs material_files, which needs this module
             for level, text in textures.copy(file_path, LAST_REPORT["materials"], options):
+                LAST_REPORT["lines"].append(f"{level.lower()}: {text}")
+                LAST_REPORT["messages"].append({"level": level, "text": text, "polys": []})
+        if options.get('mtl_files'):
+            from . import material_text
+            for level, text in material_text.write_beside(file_path, LAST_REPORT["materials"], options):
                 LAST_REPORT["lines"].append(f"{level.lower()}: {text}")
                 LAST_REPORT["messages"].append({"level": level, "text": text, "polys": []})
         LAST_REPORT["lines"].append(f"total time: {time.perf_counter() - start:.1f} s")

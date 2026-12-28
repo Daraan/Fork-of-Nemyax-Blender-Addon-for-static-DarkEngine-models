@@ -12,7 +12,7 @@ import bpy
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, StringProperty
 from bpy_extras.io_utils import ExportHelper, ImportHelper, path_reference_mode
 
-from . import bsp_adapter, export_bin, export_run, full_speed, import_bin, material_ui, merge_faces, writer
+from . import bsp_adapter, export_bin, export_run, full_speed, import_bin, material_builder, material_ui, merge_faces, writer
 
 DETAILS = export_bin.DETAILS
 
@@ -160,6 +160,11 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         default=True,
         description="Copies the textures that are missing into the folder txt16 beside the .bin."
                     " Never replaces a file")
+    mtl_files: BoolProperty(
+        name="Built .mtl files",
+        default=True,
+        description="Materials whose .mtl was built in Blender (Material Properties > Dark BIN): writes it into"
+                    " the folder txt16 beside the .bin. Keeps files that are not from this material")
     sorting: EnumProperty(
         name="Draw order",
         items=(
@@ -307,7 +312,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
                 col.label(text=line, icon='BLANK1')
         else:
             box = layout.box()
-            for prop in ('clear', 'bright', 'custom_props', 'bright_faces'):  # Positive zero, Traversal: tests only, not shown
+            for prop in ('clear', 'bright', 'custom_props', 'bright_faces', 'mtl_files'):  # Positive zero, Traversal: tests only, not shown
                 box.prop(self, prop)
             if self.sorting == 'tree':
                 box.label(text="BSP tree")
@@ -350,6 +355,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             'export_filter': self.export_filter,
             'node_texture': self.node_texture,
             'copy_textures': self.copy_textures,
+            'mtl_files': self.mtl_files,
             'double_sided': self.double_sided,
             'bright_faces': self.bright_faces,
             'custom_props': self.custom_props,
@@ -411,7 +417,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         return result
 
 
-EXPERT = ('clear', 'bright', 'custom_props', 'bright_faces', 'fix_zero_normals', 'bsp_merge', 'bsp_fold_angle',
+EXPERT = ('clear', 'bright', 'custom_props', 'bright_faces', 'mtl_files', 'fix_zero_normals', 'bsp_merge', 'bsp_fold_angle',
           'bsp_mode', 'bsp_repair', 'bsp_planar_tol', 'bsp_free_planes', 'bsp_sweep_planes', 'bsp_traversal',
           'background')
 
@@ -577,7 +583,9 @@ class DARKBIN_PT_material(bpy.types.Panel):
         labelled(self.layout, context.material, "dark_shader")
         self.layout.prop(context.material, "dark_dbl")
         self.layout.prop(context.material, "dark_bright")
-        labelled(self.layout, context.material, "dark_mtl_alpha")
+        row = self.layout.row()
+        row.enabled = not context.material.dark_mtl_text  # then the text has the line
+        labelled(row, context.material, "dark_mtl_alpha")
 
 
 def custom_switch(key):
@@ -634,10 +642,12 @@ def register():
     bpy.types.TOPBAR_MT_file_import.append(menu_func_import_bin)
     bpy.types.TOPBAR_MT_file_export.append(menu_func_export_bin)
     material_ui.register()
+    material_builder.register()
 
 
 def unregister():
     export_run.stop()
+    material_builder.unregister()
     material_ui.unregister()
     bpy.types.TOPBAR_MT_file_export.remove(menu_func_export_bin)
     bpy.types.TOPBAR_MT_file_import.remove(menu_func_import_bin)

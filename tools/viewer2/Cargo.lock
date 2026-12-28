@@ -976,6 +976,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e1bcdd74c20ad5d95aacd60ef9ba40fdf77f767051040541df557b7a9b2a2121"
 
 [[package]]
+name = "newdark-mtl"
+version = "0.1.0"
+
+[[package]]
 name = "num-traits"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1643,6 +1647,7 @@ dependencies = [
  "image 0.25.10",
  "image_dds",
  "macroquad",
+ "newdark-mtl",
  "order_check",
  "pcx",
  "rfd",

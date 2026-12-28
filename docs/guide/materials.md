@@ -53,7 +53,8 @@ These are the files of the chest:
 
 ## What to set in Blender
 
-Use a *Principled BSDF*. The export reads these inputs:
+Use a *Principled BSDF*. The export reads these inputs (to write the `.mtl` line by line instead, see the
+[material builder](material-builder.md)):
 
 | You want | Input | A picture or nodes on it | Only a number |
 |---|---|---|---|
@@ -81,7 +82,7 @@ glow of all other materials of the model. We conclude this from the file format;
 |---|---|---|
 | Maps: *Copy images* | yes | Copies pictures that are linked straight to an input, or through a *Normal Map* node. Fast. It leaves out everything else and tells you |
 | Maps: *Bake* | | Works with any nodes: *Bump*, *Color Ramp*, *Noise* and so on. Slower. Needs Cycles, which comes with Blender |
-| Maps: *No maps* | | Writes only the [alpha setting](#holes-and-see-through-textures) |
+| Maps: *No maps* | | Writes only the [alpha setting](#holes-and-see-through-textures), or a [built text](material-builder.md) as it is |
 | Map size | *Like the images* | The size of the maps. By default *Copy images* takes the largest linked picture, *Bake* the size of the texture, or 512 without one |
 | Bump direction | *As in Blender* | *Inverted* turns the bumps the other way round in the up-down direction (normal map green down). Try it if bumps look like dents in the game |
 | Texture name from image | on | Must be the same as in the `.bin` export. See [Names](#names) |
@@ -99,7 +100,8 @@ example *Ambient Occlusion*, *Object* coordinates or a *Noise* node without a UV
 ## Holes and see-through textures
 
 If a texture has alpha, NewDark decides itself how to draw it. You can set it for each material in
-*Material Properties > Dark BIN > Alpha in .mtl*. It works with every choice of *Maps*.
+*Material Properties > Dark BIN > Alpha in .mtl*. It works with every choice of *Maps*. It is greyed out for a
+material with a [`.mtl` text](material-builder.md#who-owns-the-mtl): then write the line into the text.
 
 ![Alpha in .mtl in the Material Properties](media/mtl_alpha.png)
 
@@ -115,13 +117,14 @@ This works without the new renderer too. Then you still need the right order of 
 
 ## Files already there
 
-The export never replaces a file that you changed.
+The export never replaces a file that you changed. A `.mtl` from the [material builder](material-builder.md#files-already-there)
+counts as changed for an export from nodes.
 
 | The file in the folder | What happens |
 |---|---|
 | None | It is written |
-| Ours, and nobody changed it | It is replaced. The report says so if it came from another material |
-| Changed by hand, not made by this add-on, copied from another texture, used by a material in Blender, or an [imported map](#import-them-again) | The window *Write material files?* asks: **Keep** or **Overwrite with backup** |
+| Ours, made from nodes, and nobody changed it | It is replaced. The report says so if it came from another material |
+| Changed by hand, written from a `.mtl` text of the builder that the material does not have, not made by this add-on, copied from another texture, used by a material in Blender, or an [imported map](#import-them-again) | The window *Write material files?* asks: **Keep** or **Overwrite with backup** |
 
 ![The question before a changed file is replaced](media/mtl_question.png)
 
@@ -154,7 +157,8 @@ and those of others. The option *Material files (.mtl)* switches that off. No fi
 
 - You get the maps on the *Principled BSDF*, and *Alpha in .mtl*. The import report names every file and what was not used.
 - Lines that Blender cannot show, such as `uv_clamp` or a height, stay in the material property `dark_mtl_lines`. The next
-  export writes them again.
+  export writes them again. To see and edit all lines, start the [material builder](material-builder.md#start) with
+  the imported file.
 - An export copies imported maps unchanged, also with *Bake*. Into their own folder it writes only the `.mtl`.
 - If you change a picture or node of an imported material, better export to **another folder**. In the folder of the maps the
   window [*Write material files?*](#files-already-there) asks before it replaces one.
@@ -233,8 +237,8 @@ These are still missing. If you make them, use the names in the table and put th
 
 ## Change a file by hand
 
-You do not need to know the syntax: the [material builder](viewer2.md#material-builder) in Viewer2 offers every line with an
-explanation and shows the result on the model.
+You do not need to know the syntax: the material builder [in Blender](material-builder.md) and
+[in Viewer2](viewer2.md#material-builder) offers every line with an explanation and shows the result on the model.
 
 A `.mtl` is plain text. This is `iron.mtl` of the chest:
 

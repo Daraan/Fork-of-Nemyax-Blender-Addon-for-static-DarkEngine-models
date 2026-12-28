@@ -24,6 +24,13 @@ cd tools/viewer2
 cargo test --release
 ```
 
+The `.mtl` rules are in the crate `core/crates/newdark-mtl`, which the Blender add-on uses too. Their tests run in the
+core's workspace, from the repository root:
+
+```bash
+(cd core && cargo test --release --locked -p newdark-mtl)
+```
+
 | Test | Guards |
 |---|---|
 | `reads_every_fixture_as_the_header_says` | the reader, on every file in `tests/fixtures` |
@@ -37,9 +44,9 @@ cargo test --release
 | `dragging_moves_the_near_side_with_the_mouse` | turning by mouse, from every side |
 | `the_window_stays_above_the_taskbar` | the place and size of the window at the start (Windows) |
 | `a_drag_is_seen_before_and_after_the_drop` | the OLE drop target (`drag.rs`), called as OLE does |
-| `mtl::tests` (7) | `.mtl` reading (`.ifdef`, `include`, byte order mark, both kinds of reflections), writing back only what changed, hostile text, the gloss exponent |
+| `newdark-mtl`: `mtl::tests` (7) | `.mtl` reading (`.ifdef`, `include`, byte order mark, both kinds of reflections), writing back only what changed, hostile text, the gloss exponent |
 | `saving_keeps_backups_and_changes_only_what_was_edited` | the list of changes, where a dropped file goes, the save plan: backups, save as, a file changed by someone else, no temporary files left; which picture in `tex/envmaps` is taken; the builder's and the side panel's changes in one save |
-| `matdoc::tests` (8) | every parameter of the table written, read back and passing its own check; a text kept byte for byte, an edit changing only its line; the HWTL / other parts and the split; the problems per line; presets; hostile text |
+| `newdark-mtl`: `matdoc::tests` (10) | every parameter of the table written, read back and passing its own check; a text kept byte for byte, an edit changing only its line; the HWTL / other parts and the split; the problems per line; presets; a list of pictures and a first normal map; values taken from nodes; hostile text |
 | `builder::tests` (1) | a typed value follows its own line when the click elsewhere moved lines |
 
 ## Scripts
@@ -233,18 +240,19 @@ The `edit` chip on a texture's `.mtl` line (also on `no .mtl`, which shows in ed
 file in the user's own program. `--builder NAME` opens it at the start (with `--ui --shot` for pictures) and switches
 NewDark rendering on.
 
-**The table** is `PARAMS` in `src/matdoc.rs`: every parameter of `material-format.txt` and of the HWTL part of
+**The table** is `PARAMS` in `core/crates/newdark-mtl/src/matdoc.rs`: every parameter of `material-format.txt` and of the HWTL part of
 `hwtl_variant.txt`. An entry has the words that start the line, its group (general, older layer, `shader`, inside
 `render_pass`), the arguments with their types, what a new line says, what applies without it, a help line, where it
 applies, why the add list does not offer it, whether Viewer2 draws it and whether several such lines are meant. The
-controls, the add list and the checks are made from it. `matdoc.rs` uses no window.
+controls, the add list and the checks are made from it. `matdoc.rs` uses no window. The
+[Blender builder](material-files.md#material-builder) is made from the same table.
 
 **To add a parameter:** one entry in `PARAMS`. `every_parameter_is_written_read_back_and_passes_its_check` then covers it.
-A new argument type also needs a case in `check` and in `Builder::arguments`. If Viewer2 is to draw it, read it in
+A new argument type also needs a case in `check` and in `Builder::arguments` (Blender: [change something](material-files.md#change-something)). If Viewer2 is to draw it, read it in
 `Mtl::read` and set `.drawn()`.
 
 **The text is the truth.** `scan` reads the lines, the edits (`set`, `set_arg`, `insert`, `remove`, `move_layer`,
-`split_renderers`) give a new text and keep every byte they need not change: comments, unknown lines, line ends, byte
+`split_renderers`, `set_word`, `add`, `follow`) give a new text and keep every byte they need not change: comments, unknown lines, line ends, byte
 order mark, `.ifdef` blocks, `include`. An edited line keeps its spacing, its `;` comment and the words that stay.
 `Mtl::update`, which edit mode's numbers and maps use, writes through the same functions.
 
@@ -283,9 +291,9 @@ opened in the builder. None of this is checked against the game.
 
 | File | Holds |
 |---|---|
-| `src/lib.rs` | reader, size limit and model warnings, `rename_material`, joint posing, `draw_order` (the node walk) |
-| `src/mtl.rs` | `.mtl` reading (`parse`), writing back (`update`), gloss exponent |
-| `src/matdoc.rs` | the parameter table, a `.mtl` as lines (parts, `render_pass` blocks), edits, checks, presets |
+| `src/lib.rs` | reader, size limit and model warnings, `rename_material`, joint posing, `draw_order` (the node walk); re-exports `matdoc` and `mtl` |
+| `core/crates/newdark-mtl/src/mtl.rs` (from the root) | `.mtl` reading (`parse`), writing back (`update`), gloss exponent |
+| `core/crates/newdark-mtl/src/matdoc.rs` (from the root) | the parameter table, a `.mtl` as lines (parts, `render_pass` blocks), edits, checks, presets |
 | `src/builder.rs` | the material builder's panel |
 | `src/main.rs` | options and key texts (`USAGE`, `KEYS`), texture lookup, material loading, save plan, painting and overlays (`draw_model`), side panel and top bar, the shader (`HWTL_VERTEX`, `HWTL_FRAGMENT`), drop rules, shot and turntable |
 | `src/drag.rs` | Windows: files dragged over and dropped on the window, the wheel |

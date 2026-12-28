@@ -59,6 +59,7 @@ Everything after `extract_ir` runs without Blender, so most tests are plain Pyth
 | `addon/dark_bin/` | The extension (files below) |
 | `core/crates/darkbsp/` | The core as a Rust library |
 | `core/crates/darkbsp-py/` | Python binding (PyO3) |
+| `core/crates/newdark-mtl/` | Rules of NewDark `.mtl` files, for the add-on (`darkbsp.mtl`) and Viewer2 |
 | `core/python/darkbsp/` | Python API, and a pure-Python stub that does not sort |
 | `tools/order_check/` | Separate order checker and `.bin` inspection scripts |
 | `tools/build_zip.py` | Builds and validates the extension zip |
@@ -89,6 +90,9 @@ Files in `addon/dark_bin/`:
 | `material_files.py` | Experimental: NewDark `.mtl` files and maps ([page](material-files.md)) |
 | `material_import.py` | Experimental: reads `.mtl` files and maps on import, also GIF pictures |
 | `material_ui.py` | Experimental: dialog, question, progress and report of the `.mtl` export |
+| `material_text.py` | Experimental: the `.mtl` of a material as a Blender text ([builder](material-files.md#material-builder)) |
+| `material_builder.py` | Experimental: the builder's panel and operators |
+| `material_preview.py` | Experimental: shows that text in the viewport |
 | `binreader.py` | `.bin` bytes to a dict |
 | `import_bin.py` | The importer: IR to scene |
 | `bin_to_ir.py` | `binreader` dict to IR |
@@ -99,7 +103,8 @@ Files in `addon/dark_bin/`:
 
 - [The add-on](addon.md): export dialog, report, warnings, import, size limits
 - [Shading](shading.md): flat, smooth, Gouraud, Phong and how Blender shading is exported
-- [Material files](material-files.md): the experimental `.mtl` export, its rules and its Python interface
+- [Material files](material-files.md): the experimental `.mtl` export and material builder, their rules and the Python
+  interface
 - [The BSP core](bsp-core.md): how it orders and cuts, strategies, parameters, joints
 - [Results side by side](results.md): pictures, numbers, missing DromEd screenshots
 - [Helper tools](tools.md): checker, `.bin` inspection, benchmark

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/darkbsp", "crates/darkbsp-py"]
+members = ["crates/darkbsp", "crates/darkbsp-py", "crates/newdark-mtl"]
 
 [profile.release]
 opt-level = 3

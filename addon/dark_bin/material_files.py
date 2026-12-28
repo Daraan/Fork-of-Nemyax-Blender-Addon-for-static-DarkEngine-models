@@ -53,8 +53,9 @@ OPTIONS = {
     "tile_factor": (1, int),  # 1: not written
 }
 FLAGS = ("alpha", "uv_clamp", "no_mipmap", "ani_rate", "ani_mode", "tile_factor")
-# State of a planned file. write() writes NEW and OURS; FOREIGN only if named, with a backup
-NEW, IDENTICAL, OURS, FOREIGN = "NEW", "IDENTICAL", "OURS", "FOREIGN"
+# State of a planned file. write() writes NEW and OURS; OPENED (the file that a material's text was opened from) with a
+# backup; FOREIGN only if named, with a backup
+NEW, IDENTICAL, OURS, OPENED, FOREIGN = "NEW", "IDENTICAL", "OURS", "OPENED", "FOREIGN"
 CHANGED = "the material was changed since the list was made"
 MARK = "dark_bin sha256 "  # + checksum of the rest of the file (PNG: of the pixels, then material and texture)
 IMPORTED = export_bin.IMPORTED
@@ -65,10 +66,12 @@ KEPT = "dark_mtl_lines"  # material property: lines of an imported .mtl without 
 # them. They stay out while they are the same. First entry "all": it had no `shader` line, so all of them or none
 ABSENT = "dark_mtl_absent"
 WRITTEN, FOR = ": written by the Blender add-on dark_bin (experimental)", " for texture "
+BUILT = ": built by hand in the Blender add-on dark_bin (experimental)"  # instead of WRITTEN: from a material's text
 
 
 IN_USE, ONLY_COPY = "used by material ", "imported map, maybe the only copy"
 CHANGED_BY_HAND = "changed by hand, or not made by this add-on"
+BUILT_BY_HAND = "built by hand from another .mtl text"
 BAKE_IT = ". Set Maps to Bake to include it"  # for inputs that Copy images cannot take
 
 
@@ -136,7 +139,8 @@ def owner(name, data):
         head, _, body = data.replace(b"\r\n", b"\n").partition(b"\n")
         if head != f"# {MARK}{checksum(body)}".encode():
             return None
-        who, _, rest = body[2:].partition(b"\n")[0].decode("ascii", "replace").rpartition(WRITTEN)
+        line = body[2:].partition(b"\n")[0].decode("ascii", "replace")
+        who, _, rest = line.rpartition(BUILT if BUILT in line else WRITTEN)
         return who, rest.removeprefix(FOR)
     at = pixels_at(data)  # png() puts the mark right before the pixels
     if at < 0:
@@ -153,12 +157,13 @@ def left_out(old, new):
     return ", ".join(lost) or ("shader lines" if ".ifdef hwtl" in old and ".ifdef hwtl" not in new else "")
 
 
-def state(directory, name, base, material, data=None, came_in=False, used={}):
+def state(directory, name, base, material, data=None, came_in=False, used={}, known=()):
     """(state, why it is FOREIGN or who had an OURS file written, existing files that write() has to
     replace or rename for this one). base: the texture, material: label() of the material that wants the
     file now. Without data IDENTICAL counts as OURS. came_in: the material was imported from an .mtl, which may
     be the only place where the lines are that it lost. used: used_files(). Without data one of these is
-    FOREIGN, because only its pixels tell whether it would change."""
+    FOREIGN, because only its pixels tell whether it would change. known: {checksum: OPENED or OURS} of .mtl files that the
+    material's text was opened from or has written."""
     stem, ext = os.path.splitext(name.lower())
     # the game takes the first extension it finds: a wood_n.dds would hide our wood_n.png
     same = {stem + e for e in (IMAGE_EXTS if ext != ".mtl" else (ext,))}
@@ -177,11 +182,16 @@ def state(directory, name, base, material, data=None, came_in=False, used={}):
     if why and (data is None or pixels_at(there) < 0 or there[pixels_at(there):] != data[pixels_at(data):]):
         return FOREIGN, why, old
     ours = owner(name, there)
+    how = dict(known).get(checksum(there)) if ext == ".mtl" else None
+    if ours is None and how:
+        return OPENED, "", old
     if ours is None:
         return FOREIGN, CHANGED_BY_HAND, old
     who, texture = ours
     if texture and texture.lower() != base.lower():  # somebody copied and renamed it
         return FOREIGN, f"written for texture {texture}", old
+    if ext == ".mtl" and BUILT.encode() in there.split(b"\n")[1] and how != OURS:  # somebody's work, not this text's
+        return (OPENED, "", old) if how else (FOREIGN, BUILT_BY_HAND, old)
     lost = left_out(there, data) if came_in and data and ext == ".mtl" else ""
     if lost:
         return FOREIGN, f"this export would leave out its {lost}", old
@@ -477,7 +487,8 @@ def used_files():
     because the next run would read our map as the source, and all imported maps."""
     users, used = {}, {place_of(i): ONLY_COPY for i in bpy.data.images if i.get(IMPORTED)}
     for m in bpy.data.materials:
-        outputs = [n for n in m.node_tree.nodes if n.bl_idname == "ShaderNodeOutputMaterial"] if m.node_tree else []
+        outputs = [n for n in m.node_tree.nodes if n.bl_idname == "ShaderNodeOutputMaterial"
+                   and export_bin.PREVIEW not in n] if m.node_tree else []
         for at in {place_of(getattr(n, "image", None)) for n in upstream(
                 [s for o in outputs for s in map(source, o.inputs) if s])} if m.users else ():
             users.setdefault(at, []).append(m.name)
@@ -753,6 +764,8 @@ class Texture:
     texture: str = ""  # the name in the .bin before it is cut to 16 characters
     needs: dict = None  # needs() when the list was made
     came_in: bool = False  # the material was imported from an .mtl
+    known: dict = field(default_factory=dict)  # with a text: files it may replace, see state()
+    source: tuple = ()  # key() of that text
 
 
 @dataclass
@@ -775,6 +788,15 @@ class Recipe:
     size: tuple = ()
     packed: dict = field(default_factory=dict)  # input: Packed, for a specular map with other sources too
     whole: dict = field(default_factory=dict)  # normal, specular: Packed, an imported map copied as it is
+    # only of a material with a text: files to copy {name: path}, its line ends, see Texture for the others
+    bring: dict = field(default_factory=dict)
+    crlf: bool = False
+    known: dict = field(default_factory=dict)
+    source: tuple = ()
+
+    def data(self):
+        """The bytes of the .mtl."""
+        return (self.text.replace("\n", "\r\n") if self.crlf else self.text).encode()
 
 
 def as_it_is(kind, image, stem, notes):
@@ -800,7 +822,14 @@ def stem_in(directory, image):
 
 
 def recipe(m, base, directory, o, notes):
-    """The Recipe of a material. Raises Unusable."""
+    """The Recipe of a material, from its text if it has one. Raises Unusable."""
+    from . import material_text  # it needs this module
+    text = material_text.of(m)
+    return material_text.recipe(m, text, base, directory, o, notes) if text else node_recipe(m, base, directory, o, notes)
+
+
+def node_recipe(m, base, directory, o, notes):
+    """The Recipe of a material from its nodes. Raises Unusable."""
     r, flags, shader = Recipe(), flag_lines(o), []
     flags += kept_lines(m, flags, False)[0]
     bsdf = export_bin._surface_shader(m) if o["maps"] != "FLAGS" else None
@@ -963,6 +992,7 @@ def needs(m, r, o):
     found, seen = {x.lower(): x for x in r.text.split("\n")[2:-1]}, {}
     if r.size:
         found[r.size] = f"maps of {r.size[0]} x {r.size[1]}"
+    found.update({("copy", n): f"{n} from {path}" for n, path in r.bring.items()})
     for k, x in r.inputs.items():
         if o["maps"] == "BAKE":
             found[k, signature(x, seen)] = f"{k} from the nodes of {m.name}"
@@ -1016,15 +1046,20 @@ def plan(directory, materials, objs=(), per_material=None, **options):
     names = {m: bases.get(n) or base_names([n])[n] for m, n in raw.items()}
     there = {os.path.splitext(f.lower())[0] for f in os.listdir(p.directory) if f.lower().endswith(IMAGE_EXTS)}
     done, used = {}, used_files()  # done: {base name: (Texture, needs())}
-    for m in materials:
+    texts = {m for m in names if getattr(m, "dark_mtl_text", None)}  # of materials with one texture, theirs counts
+    for m in sorted(materials, key=lambda m: m not in texts):
         base, o = names[m], {**common, **per_material.get(m.name, {})}
-        t = Texture(m.name, base, key=key(m), texture=raw[m], came_in=bool(m.get(IMPORTED)))
+        t = Texture(m.name, base, key=key(m), texture=raw[m], came_in=bool(m.get(IMPORTED)) and m not in texts)
         p.textures.append(t)
         p.options[t.key] = o
         try:
             if not base or re.search(r'[\\/:*?"<>|]', base):
                 raise Unusable("its texture name cannot be a file name. Use plain letters and digits")
+            if m not in texts and base.lower() in done and bpy.data.materials.get(done[base.lower()][0].key) in texts:
+                t.notes = [f"the .mtl text of material {done[base.lower()][0].material} counts, both have the same texture"]
+                continue
             r = recipe(m, base, p.directory, o, t.notes)
+            t.known, t.source = r.known, r.source
             maps = {os.path.splitext(f)[0].lower() for f in r.maps}
             taken = sorted(names[x] for x in names if names[x].lower() in maps)
             if taken:
@@ -1041,12 +1076,11 @@ def plan(directory, materials, objs=(), per_material=None, **options):
                                    f" material needs: {other}. Give one of them another texture name")
                 t.notes = [f"the same files as for material {first.material}"]
                 continue
-            text = r.text.encode("ascii")
-            t.files = [File(n, *state(p.directory, n, base, label(m.name), data, t.came_in, used), data)
-                       for n, data in (*((n, None) for n in r.maps), (base + ".mtl", text))]
+            t.files = [File(n, *state(p.directory, n, base, label(m.name), data, t.came_in, used, t.known), data)
+                       for n, data in (*((n, None) for n in (*r.maps, *r.bring)), (base + ".mtl", r.data()))]
             done[base.lower()] = t, mine  # not before state(): an unreadable file is an error for each material
             for x in names:
-                if x not in materials and names[x].lower() == base.lower():
+                if x not in materials and names[x].lower() == base.lower() and (x in texts or m not in texts):
                     try:
                         other = difference(mine, needs(x, recipe(x, base, p.directory, common, []), common))
                         other = other and f"needs another .mtl: {other}"
@@ -1097,8 +1131,11 @@ def make(p):
                 raise Unusable(CHANGED)
             objs = [x for x in map(bpy.data.objects.get, p.objs) if x]
             data = map_files(m, t.base, r, objs, o, notes)
-            data[t.base + ".mtl"] = r.text.encode("ascii")
-            t.files = [File(n, *state(p.directory, n, t.base, label(m.name), d, t.came_in, used), d) for n, d in data.items()]
+            for n, path in r.bring.items():
+                with open(path, "rb") as f:
+                    data[n] = f.read()
+            data[t.base + ".mtl"], t.known = r.data(), r.known
+            t.files = [File(n, *state(p.directory, n, t.base, label(m.name), d, t.came_in, used, t.known), d) for n, d in data.items()]
             t.notes += notes
         except Unusable as e:
             t.files, t.error = [], str(e)
@@ -1123,7 +1160,7 @@ def put(directory, name, data, now, old, lines):
     try:
         with open(path + TMP, "wb") as f:
             f.write(data)
-        if now == FOREIGN:
+        if now in (FOREIGN, OPENED):
             for n in old:
                 moved.append((os.path.join(directory, n), os.path.join(directory, back_up(os.path.join(directory, n)))))
         if now == OURS:
@@ -1165,7 +1202,7 @@ def write(p, backup=()):
         try:  # a map in use that is kept: the new .mtl would not fit it, so all files of the material stay
             held = [(f.name, why, old) for f in t.files if place(p.directory, f.name) in used and not f.name.endswith(".mtl")
                     and f.name.lower() not in backup
-                    for now, why, old in [state(p.directory, f.name, t.base, label(t.material), f.data, t.came_in, used)] if now == FOREIGN]
+                    for now, why, old in [state(p.directory, f.name, t.base, label(t.material), f.data, t.came_in, used, t.known)] if now == FOREIGN]
         except OSError as e:
             lines.append(f"error: {t.material}: nothing written: {os_error(e)}")
             continue
@@ -1177,7 +1214,7 @@ def write(p, backup=()):
         for f in t.files:
             stem, is_mtl = os.path.splitext(f.name)[0], f.name.endswith(".mtl")
             try:
-                now, why, old = state(p.directory, f.name, t.base, label(t.material), f.data, t.came_in, used)
+                now, why, old = state(p.directory, f.name, t.base, label(t.material), f.data, t.came_in, used, t.known)
                 if now == IDENTICAL:
                     lines.append(f"{f.name}: already up to date")
                 elif now == FOREIGN and f.name.lower() not in backup:
@@ -1191,6 +1228,9 @@ def write(p, backup=()):
                               for n in wrote if n.lower() not in text]
                 else:
                     put(p.directory, f.name, f.data, now, old, lines)
+                    if is_mtl and t.source:
+                        from . import material_text
+                        material_text.written(t.source, f.data)
                     lines.append(f"{f.name}: written" + (f" ({why})" if now == OURS and why else ""))
                     wrote.append(stem)
                     if is_mtl:
