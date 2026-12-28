@@ -177,7 +177,7 @@ texture folders: a path in the file is not followed. Files of 1 MB or more are n
 | `shader normal`, `height`, `specular`, `gloss`, `illumination`, `diffuse` | drawn |
 | `tile_factor`, `force_opaque` | drawn |
 | `.ifdef HWTL` / `.ifndef` / `.else` / `.endif`, `include` | followed (HWTL set, DX6 and variables not; include 4 deep) |
-| `shader environment`, its map | read, reported, not drawn: the game renders the surroundings into a cube map, or takes the cube map named |
+| `shader environment`, its map | read, reported, not drawn: the game renders the surroundings into a cube map, or takes the cube map named ([all ways](../research/newdark-hwtl.md#reflections)) |
 | `render_pass`, `env_map`, `illum_map` | counted and reported, not drawn |
 | other lines | reported as not drawn |
 

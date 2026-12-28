@@ -1236,6 +1236,8 @@ enum Act {
     Rename(usize),
     Step(usize, usize, f32),
     Discard,
+    /// the .mtl in the user's own editor
+    Edit(usize),
 }
 
 fn indented(lines: Vec<String>) -> Vec<String> {
@@ -1394,7 +1396,7 @@ impl Ui {
     fn stepper(&mut self, name: &str, key: &str, value: &str, widest: &str, hint: &'static str) -> i32 {
         let group = width(value, 15.0).max(width(widest, 15.0)) + 44.0;
         // with the " *" of a changed number, or the row would move when it appears
-        if width(&format!("{} *", name.trim_end_matches(" *")), 15.0) + group + 20.0 > self.w {
+        if width(&format!("{} *", name.trim_end_matches(" *")), 15.0) + group + 18.0 > self.w {
             label(name, self.x + 8.0, self.y + 15.0, 15.0, INK);
             self.key(key, name, self.w - 6.0);
             self.y += 21.0;
@@ -1790,9 +1792,21 @@ fn texture_row(ui: &mut Ui, tab: &Tab, view: &View, i: usize, rename: Option<&(u
         label(if open { "v" } else { ">" }, ui.x + 10.0, ui.y + 13.0, 15.0, ACCENT);
     }
     let (x, w) = (ui.x, ui.w);
-    (ui.x, ui.w) = (x + 24.0, w - 24.0);
+    let top = ui.y;
+    let file = sh.is_some_and(|s| s.exists);
+    if file {
+        let at = x + w - 53.0;
+        let hit = ui.hot(at, 47.0, 20.0);
+        if ui.shown(20.0) && ui.chip(at, top, "edit", CHIP, Some("Opens the .mtl in your own editor for these files. F5 reads it again afterwards.")).0 && hit {
+            *act = Some(Act::Edit(i));
+        }
+    }
+    (ui.x, ui.w) = (x + 24.0, w - if file { 80.0 } else { 24.0 });
     pick_line(ui, &name, 0.0, INK, "Click: another .mtl for this session. Right-click: the automatic one.", act, |auto| Act::Material(i, auto));
     (ui.x, ui.w) = (x, w);
+    if file {
+        ui.y = ui.y.max(top + 23.0);
+    }
     if !open {
         return;
     }
@@ -1820,13 +1834,16 @@ fn texture_row(ui: &mut Ui, tab: &Tab, view: &View, i: usize, rename: Option<&(u
             ui.row("NewDark rendering (n) is off: the model does not show these values", 24.0, 13.0, DIM);
         }
         let (mut now, mut was) = (mtl.cloned().unwrap_or_default(), sh.map_or_else(Mtl::default, |s| s.saved.clone()));
+        // in line with the maps above
+        (ui.x, ui.w) = (x + 16.0, w - 16.0);
         for (k, (name, ..)) in FIELDS.iter().enumerate() {
             let (v, old) = (*field(&mut now, k), *field(&mut was, k));
-            let step = ui.stepper(&format!("{name}{}", if v != old { " *" } else { "" }), "", &number(v), "-0.000", "Click < or >: 0.05, with Shift 0.01. Shown at once, written by Save.");
+            let step = ui.stepper(&format!("{name}{}", if v != old { " *" } else { "" }), "", &number(v), "-0.00", "Click < or >: 0.05, with Shift 0.01. Shown at once, written by Save.");
             if step != 0 {
                 *act = Some(Act::Step(i, k, step as f32 * if ui.shift { 0.01 } else { 0.05 }));
             }
         }
+        (ui.x, ui.w) = (x, w);
     } else if let Some(m) = mtl {
         let d = Mtl::default();
         let list = |v: &[f32]| v.iter().map(|&v| number(v)).collect::<Vec<_>>().join(" ");
@@ -2144,6 +2161,12 @@ fn parse_args() -> Result<(Job, View), String> {
     Ok((job, view))
 }
 
+#[cfg(windows)]
+#[link(name = "shell32")]
+unsafe extern "system" {
+    fn ShellExecuteW(window: isize, verb: *const u16, file: *const u16, options: *const u16, folder: *const u16, show: i32) -> isize;
+}
+
 /// The window that had the keyboard before ours opened; 0 if we may keep it.
 static BEFORE: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 #[cfg(windows)]
@@ -2157,6 +2180,28 @@ unsafe extern "system" {
     fn GetMonitorInfoW(monitor: isize, info: *mut [i32; 10]) -> i32;
     fn SetWindowPos(window: isize, after: isize, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32;
 }
+/// Opens a .mtl with the program the user has for such files; Windows asks for one if there is none.
+fn open_in_editor(file: &Path) {
+    let file = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
+    #[cfg(windows)]
+    // on its own thread: Windows may take a while, or show the question
+    std::thread::spawn(move || {
+        use std::os::windows::ffi::OsStrExt;
+        let wide = |s: &std::ffi::OsStr| s.encode_wide().chain([0]).collect::<Vec<u16>>();
+        let (file, choose) = (wide(file.as_os_str()), wide("openas".as_ref()));
+        // no verb: what a double click does; 31: no program for this kind of file; 1: show normally
+        unsafe {
+            if ShellExecuteW(0, std::ptr::null(), file.as_ptr(), std::ptr::null(), std::ptr::null(), 1) == 31 {
+                ShellExecuteW(0, choose.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), 1);
+            }
+        }
+    });
+    #[cfg(not(windows))]
+    if let Err(e) = std::process::Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" }).arg(&file).spawn() {
+        eprintln!("error: cannot open {}: {e}", file.display());
+    }
+}
+
 /// Windows opens the window anywhere, also partly under the taskbar: moves it, and makes it smaller unless its size
 /// was asked for, so that all of it can be seen.
 #[cfg(windows)]
@@ -2881,6 +2926,11 @@ async fn main() {
                         if let Err(e) = tab.set_map(i, k, f, view.edit) {
                             messages.push((e, None));
                         }
+                    }
+                }
+                Act::Edit(i) => {
+                    if let Some(sh) = &tab.shading[i] {
+                        open_in_editor(&sh.file);
                     }
                 }
                 Act::Discard => modal = Some(Modal::Reload),

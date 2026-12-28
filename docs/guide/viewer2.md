@@ -194,12 +194,16 @@ drop one onto the row. Click a map line for another map, or drop a picture onto 
 lasts until you close the model; only [edit mode](#edit-mode) writes a map into the `.mtl`. Right click the file name or a map line to go back to the automatic one. If there are unsaved
 changes, Viewer2 asks first.
 
+**edit** at the right of a `.mtl` line opens the file in the program you use for `.mtl` files. If you have none, Windows
+asks which one to take. Save there, then press `F5` in Viewer2.
+
 ![Material rows with maps and values](media/viewer2_material.png)
 
 - **Drawn:** normal and specular maps, the `shader` lines for strength, gloss, glow, diffuse and height, `tile_factor`,
   `force_opaque`.
-- **Only read, with a note:** reflections (`shader environment`): the game makes them from the place the object stands
-  in, and Viewer2 has no such place. Material layers (`render_pass` and others) and lines
+- **Only read, with a note:** reflections (`shader environment`). The game makes them from the place the object stands
+  in, and Viewer2 has no such place, or takes them from a cube map that the `.mtl` names
+  ([all ways](../research/newdark-hwtl.md#reflections)). Material layers (`render_pass` and others) and lines
   Viewer2 does not know.
 - **Channel** (`f2`) shows one input alone. **Green points up** (`f3`) flips the green direction of the normal map. Try it
   if bumps look like dents. Both are in the panel with *Adv* on.

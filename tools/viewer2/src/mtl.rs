@@ -153,7 +153,10 @@ impl Mtl {
             }
         }
         if self.environment[0] != 0.0 && depth == 0 {
-            self.notes.push("reflections (shader environment) are not shown: the game makes them from the place the object stands in".into());
+            self.notes.push(match &self.environment_map {
+                Some(cube) => format!("reflections (shader environment) are not shown: the game takes them from the cube map {cube}"),
+                None => "reflections (shader environment) are not shown: the game makes them from the place the object stands in".into(),
+            });
         }
     }
 
