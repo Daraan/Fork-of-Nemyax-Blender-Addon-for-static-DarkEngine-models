@@ -51,7 +51,7 @@ jobs:
             zip="blender-$version-windows-x64.zip"
             curl -fsSL --retry 5 -o "$zip" "https://download.blender.org/release/Blender${version%.*}/$zip"
             echo "$sha *$zip" | sha256sum -c -
-            unzip -q "$zip"
+            python -m zipfile -e "$zip" .
             rm "$zip"
           done
       - name: Build, test, package
