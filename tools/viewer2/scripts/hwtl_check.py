@@ -9,6 +9,8 @@ import shutil
 import struct
 import subprocess
 import zlib
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 CHEST = Path(__file__).resolve().parents[3] / "docs/guide/examples/chest"
@@ -48,6 +50,17 @@ def read_png(path):
         rows.append(line)
         prev = line
     return width, rows, step
+
+
+SIDES = {"X+": (200, 40, 40), "X-": (40, 200, 40), "Y+": (40, 40, 200), "Y-": (200, 200, 40), "Z+": (200, 40, 200), "Z-": (40, 200, 200)}
+
+
+def cube_dds(colours, size=16):
+    """An uncompressed cube map as DirectX 9 has it: one plain colour per side."""
+    head = struct.pack("<7I44x", 124, 0x100F, size, size, size * 4, 0, 0)
+    pixels = struct.pack("<2I4s5I", 32, 0x41, b"", 32, 0xFF0000, 0xFF00, 0xFF, 0xFF000000)
+    caps = struct.pack("<4I4x", 0x1008, 0xFE00, 0, 0)
+    return b"DDS " + head + pixels + caps + b"".join(bytes((b, g, r, 255)) * size * size for r, g, b in colours)
 
 
 def main():
@@ -149,11 +162,61 @@ def main():
     skipped = shot("ifndef", variant("ifndef", {"oak.mtl": f".ifndef HWTL\n{half}.endif\n"}, drop=("iron", "rune")))
     check(".ifndef HWTL is skipped", same(plain, skipped))
 
+    # reflections: a cube map with a colour per side; at heading 270 the oak front faces the camera
+    def mirror(name, lines, env=None, more=()):
+        model = variant(name, {"oak.mtl": lines}, drop=("iron", "rune"))
+        for file, data in (env or {}).items():
+            (model.parent / file).parent.mkdir(parents=True, exist_ok=True)
+            (model.parent / file).write_bytes(data)
+        return shot(name, model, "--channel", "reflection", *more)
+
+    def colour(pic):
+        """The most common colour that is not the background: that of the oak front, if it mirrors one colour."""
+        if pic is None:
+            return None
+        width, rows, step = pic
+        count = Counter(bytes(row[x:x + 3]) for row in rows for x in range(0, width * step, step))
+        return next(tuple(c) for c, _ in count.most_common() if tuple(c) != (187, 205, 203))
+
+    cube, other = cube_dds(list(SIDES.values())), out / "other.dds"
+    other.write_bytes(cube_dds([(9, 99, 199)] * 6))
+    shader = "shader environment 1 0 0 0\n"
+    named = shader + "shader map environment tex/envmaps/room\n"
+    room, given = {"tex/envmaps/room.dds": cube}, ("--env", str(other))
+    shots = {
+        "cube": (named, room), "tilted": (named, room, ("--bank", "-45")),
+        "layer": ("env_map 1 1 tex/envmaps/room\n", room), "layer_half": ("env_map 0.5 1 tex/envmaps/room\n", room),
+        "found": (shader, room), "sky": (shader,), "two": (shader, {**room, "tex/envmaps/other.dds": cube}),
+        "env": (shader, room, given), "env_named": (named, room, given),
+        "env_mission": (named + "shader use_location_envtex\n", room, given), "flat2d": ("env_map 1 1 oak\n",),
+        "incidence": ("shader environment 1 0 1 0\n", room), "blur": ("shader environment 1 0 0 1\n", room, ("--bank", "20")),
+        "noblur": (shader, room, ("--bank", "20")), "broken_cube": (shader, {"tex/envmaps/room.dds": cube[:300]}),
+    }
+    with ThreadPoolExecutor(4) as pool:
+        pics = dict(zip(shots, pool.map(lambda n: mirror(f"mirror_{n}", *shots[n]), shots)))
+    seen = {n: colour(p) for n, p in pics.items()}
+    check("cube map: a surface facing the camera mirrors what is behind the camera (X+)", seen["cube"] == SIDES["X+"])
+    # an edge towards the camera: the oak above it looks up, the oak below it down
+    pixel = lambda pic, x, y: tuple(pic[1][y][x * pic[2]:x * pic[2] + 3]) if pic else None
+    check("cube map: faces looking up mirror the sky (Y+), looking down the floor (Y-)",
+          (pixel(pics["tilted"], 230, 200), pixel(pics["tilted"], 230, 300)) == (SIDES["Y+"], SIDES["Y-"]))
+    check("env_map draws the same cube map", same(pics["cube"], pics["layer"]))
+    check("env_map 0.5 is half as strong", seen["layer_half"] is not None and all(abs(h - c / 2) < 2 for h, c in zip(seen["layer_half"], SIDES["X+"])))
+    check("the only picture in tex/envmaps is found", same(pics["cube"], pics["found"]))
+    check("of two pictures none is taken: the plain sky", same(pics["sky"], pics["two"]) and differ(pics["sky"], pics["cube"]))
+    check("--env goes before the one found", seen["env"] == (9, 99, 199))
+    check("--env does not go before the one named", same(pics["env_named"], pics["cube"]))
+    check("--env goes first with use_location_envtex", same(pics["env_mission"], pics["env"]))
+    check("a 2D picture is drawn too", differ(pics["flat2d"], pics["sky"]) and differ(pics["flat2d"], pics["incidence"]))
+    check("incidence 1: next to nothing from the front", differ(pics["incidence"], pics["found"]) and max(seen["incidence"]) < 40)
+    check("blur mixes the sides", differ(pics["blur"], pics["noblur"]))
+    check("a broken cube map: the plain sky", same(pics["sky"], pics["broken_cube"]))
+
     broken = {
         "binary": bytes(range(256)) * 64,
         "huge": b"#x\n" * 700_000,
         "loop": "include oak.mtl\n",
-        "layers": "render_pass\n{\n texture x\n}\nenv_map 0.3 1 x\n",
+        "layers": "render_pass\n{\n texture x\n}\nillum_map 0.3 x\n",
     }
     for name, content in broken.items():
         check(f"{name} .mtl: no crash, the standard picture", same(plain, shot(name, variant(name, {"oak.mtl": content}, drop=("iron", "rune")))))

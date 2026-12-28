@@ -11,6 +11,7 @@ import struct
 import subprocess
 import tempfile
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -104,6 +105,7 @@ def pictures(work, testpkg):
     yield "maps_off", [*close, CHEST]
     yield "maps_on", ["--hwtl", *close, CHEST]
     yield "maps_normal", ["--hwtl", "--channel", "normal", *close, CHEST]
+    yield "reflection", ["--ui", "--hwtl", "--panel", *view(230, 12, 0, "1000x640"), CHEST]
     yield "material", ["--ui", "--hwtl", "--level", "detail", "--panel", *view(250, -25, 0.4, "1000x800"), CHEST]
     yield "edit", ["--ui", "--hwtl", "--level", "detail", "--edit", *view(250, -25, 0.4, "1000x800"), CHEST]
 
@@ -129,8 +131,9 @@ def main():
 
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        for name, options in pictures(work, args.testpkg and args.testpkg.resolve()):
-            viewer(out / f"viewer2_{name}.png", [*options, "--shot"])
+        shots = list(pictures(work, args.testpkg and args.testpkg.resolve()))
+        with ThreadPoolExecutor(4) as pool:
+            list(pool.map(lambda shot: viewer(out / f"viewer2_{shot[0]}.png", [*shot[1], "--shot"]), shots))
         swing = ["--joints", "file", "--swing", "30", "--frames", "36", "--fps", "12", *view(250, -20, 0.6, "400x320")]
         viewer(out / "viewer2_doors.gif", [*swing, DOORS, "--turntable"])
         viewer(out / "viewer2_joints_shared.gif",

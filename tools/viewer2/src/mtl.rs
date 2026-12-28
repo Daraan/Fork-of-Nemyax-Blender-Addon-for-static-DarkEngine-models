@@ -9,7 +9,12 @@ pub struct Mtl {
     pub normal_map: Option<String>,
     /// `shader map specular`: R strength, G gloss, B reflection, A glow
     pub specular_map: Option<String>,
+    /// `shader map environment`: a cube map
     pub environment_map: Option<String>,
+    /// the older `env_map` layer: alpha, scale, picture
+    pub env_map: Option<(f32, f32, Option<String>)>,
+    /// a map of the mission goes before the picture named (`use_location_envtex`, `env_map A S *`)
+    pub mission_env: bool,
     /// strength of the normal map; 0 = the map does nothing
     pub normal: f32,
     /// scale (1 = one game unit), centre
@@ -37,7 +42,7 @@ pub struct Mtl {
 impl Default for Mtl {
     fn default() -> Mtl {
         Mtl {
-            normal_map: None, specular_map: None, environment_map: None, normal: 0.0, height: [0.0; 2], specular: [0.0; 3],
+            normal_map: None, specular_map: None, environment_map: None, env_map: None, mission_env: false, normal: 0.0, height: [0.0; 2], specular: [0.0; 3],
             gloss: [0.0; 2], environment: [0.0; 4], illumination: [0.0; 2], diffuse: [1.0; 2], tile_factor: [1.0; 2],
             force_opaque: false, shader: false, layers: 0, notes: Vec::new(),
         }
@@ -130,6 +135,7 @@ impl Mtl {
                         "environment" => self.environment = numbers(args),
                         "illumination" => self.illumination = numbers(args),
                         "diffuse" => self.diffuse = numbers(args),
+                        "use_location_envtex" => self.mission_env = args.first() != Some(&"0"),
                         _ => self.notes.push(format!("{line}: not drawn")),
                     }
                 }
@@ -138,7 +144,17 @@ impl Mtl {
                     self.tile_factor = [u, if rest.len() > 1 { v } else { u }];
                 }
                 "force_opaque" => self.force_opaque = rest.first() != Some(&"0"),
-                "render_pass" | "env_map" | "illum_map" => {
+                "env_map" => {
+                    self.layers += 1;
+                    if self.env_map.is_some() {
+                        self.notes.push("several env_map lines: only the last one is drawn".into());
+                    }
+                    let [alpha, scale] = numbers(rest);
+                    self.mission_env = rest.get(2) == Some(&"*");
+                    let file = rest.get(2 + self.mission_env as usize).map(|f| f.trim_matches('"').to_string());
+                    self.env_map = Some((alpha, if scale == 0.0 { 1.0 } else { scale }, file));
+                }
+                "render_pass" | "illum_map" => {
                     self.layers += 1;
                     self.notes.push(format!("{key}: material layers are read but not drawn"));
                 }
@@ -151,12 +167,6 @@ impl Mtl {
                 },
                 _ => self.notes.push(format!("{line}: not drawn")),
             }
-        }
-        if self.environment[0] != 0.0 && depth == 0 {
-            self.notes.push(match &self.environment_map {
-                Some(cube) => format!("reflections (shader environment) are not shown: the game takes them from the cube map {cube}"),
-                None => "reflections (shader environment) are not shown: the game makes them from the place the object stands in".into(),
-            });
         }
     }
 
@@ -199,7 +209,8 @@ impl Mtl {
             ("diffuse", &self.diffuse, &old.diffuse),
         ];
         let mut added = Vec::new();
-        let maps = [("map normal", &self.normal_map, &old.normal_map), ("map specular", &self.specular_map, &old.specular_map)];
+        let maps = [("map normal", &self.normal_map, &old.normal_map), ("map specular", &self.specular_map, &old.specular_map),
+            ("map environment", &self.environment_map, &old.environment_map)];
         let maps = maps.into_iter().filter(|(_, new, was)| new != was).filter_map(|(key, new, _)| Some((key, new.clone()?)));
         let numbers = values.into_iter().filter(|(_, new, was)| new != was)
             .map(|(key, new, _)| (key, new.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(" ")));
@@ -232,9 +243,18 @@ impl Mtl {
         lines.join(line_end) + if text.ends_with('\n') || text.is_empty() { line_end } else { "" }
     }
 
+    /// The reflection's numbers (as `environment`), the scale of a 2D picture, and the picture named.
+    pub fn reflection(&self) -> ([f32; 4], f32, Option<&String>) {
+        match &self.env_map {
+            // one material cannot use both; the shader lines are the ones for this renderer
+            Some((alpha, scale, file)) if !self.shader => ([*alpha, 0.0, 0.0, 0.0], *scale, file.as_ref()),
+            _ => (self.environment, 1.0, self.environment_map.as_ref()),
+        }
+    }
+
     /// The file changes the picture: it has shader lines, or one of the general options we draw.
     pub fn draws(&self) -> bool {
-        self.shader || self.force_opaque || self.tile_factor != [1.0; 2]
+        self.shader || self.env_map.is_some() || self.force_opaque || self.tile_factor != [1.0; 2]
     }
 
     /// The highlight's exponent for a gloss value: hwtl_variant.txt, `s = 2 / (1 - gloss)^4 - 2`.
@@ -272,6 +292,26 @@ mod tests {
         assert_eq!((m.normal, m.gloss, m.force_opaque, m.layers, m.tile_factor), (0.5, [0.0, 0.0], false, 1, [2.0, 2.0]));
         assert_eq!(m.illumination, [1.0, 0.0]);
         assert!(m.notes.iter().any(|n| n.contains("gone.mtl")) && m.notes.iter().any(|n| n.contains("layers")));
+    }
+
+    #[test]
+    fn reflections_of_both_generations() {
+        let read = |text: &str| Mtl::parse(text, &mut |_| None);
+        let old = read("env_map 0.3 2 tex\\envmaps\\hall\n");
+        assert_eq!(old.reflection(), ([0.3, 0.0, 0.0, 0.0], 2.0, Some(&"tex\\envmaps\\hall".to_string())));
+        assert!(old.draws() && !old.mission_env && old.notes.is_empty());
+        let mission = read("env_map 0.5 0 * a/b\n");
+        assert_eq!((mission.reflection(), mission.mission_env), (([0.5, 0.0, 0.0, 0.0], 1.0, Some(&"a/b".to_string())), true));
+        assert!(read("env_map 0.5 1 *").reflection().2.is_none() && read("env_map").reflection().0 == [0.0; 4]);
+        let both = "env_map 0.3 1 x\nshader environment 0.8 1 0.5 0.2\nshader map environment tex/cube\nshader use_location_envtex\n";
+        let new = read(both);
+        assert_eq!((new.reflection(), new.mission_env), (([0.8, 1.0, 0.5, 0.2], 1.0, Some(&"tex/cube".to_string())), true));
+        assert!(new.notes.iter().any(|n| n.contains("does not support")) && !read("shader use_location_envtex 0").mission_env);
+        // the usual file for both renderers: this one reads the HWTL half
+        assert_eq!(read(".ifdef HWTL\nshader environment 1 0 0 0\n.else\nenv_map 0.3 1 x\n.endif").env_map, None);
+        let mut cube = new.clone();
+        cube.environment_map = Some("obj/txt16/room".into());
+        assert_eq!(cube.update(both, &new), both.replace("tex/cube", "obj/txt16/room"));
     }
 
     #[test]

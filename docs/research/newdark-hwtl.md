@@ -120,9 +120,8 @@ env_map 0.3 1 tex/envmaps/hall
 .endif
 ```
 
-**For Viewer2** (nothing is built): a cube map named by `shader map environment` could be drawn as it is. Live surroundings and
-the mission's maps exist only in a running mission, so a viewer can only put a stand-in there, such as a plain sky and floor, and
-must say so.
+Viewer2 draws both generations, with a picture in place of the live surroundings and the mission's map:
+[how, and what is guessed](../dev/viewer2.md#reflections).
 
 ## For our tool
 

@@ -200,13 +200,27 @@ asks which one to take. Save there, then press `F5` in Viewer2.
 ![Material rows with maps and values](media/viewer2_material.png)
 
 - **Drawn:** normal and specular maps, the `shader` lines for strength, gloss, glow, diffuse and height, `tile_factor`,
-  `force_opaque`.
-- **Only read, with a note:** reflections (`shader environment`). The game makes them from the place the object stands
-  in, and Viewer2 has no such place, or takes them from a cube map that the `.mtl` names
-  ([all ways](../research/newdark-hwtl.md#reflections)). Material layers (`render_pass` and others) and lines
+  `force_opaque`, and reflections (`shader environment`, also the older `env_map`), see [below](#reflections).
+- **Only read, with a note:** other material layers (`render_pass` and others) and lines
   Viewer2 does not know.
 - **Channel** (`f2`) shows one input alone. **Green points up** (`f3`) flips the green direction of the normal map. Try it
   if bumps look like dents. Both are in the panel with *Adv* on.
+
+### Reflections
+
+The game reflects the real place around the object, a map of the mission, or a picture that the `.mtl` names. Viewer2 has no mission. If the
+`.mtl` names no picture, it reflects the **Surroundings**, the row under the list of textures:
+
+- **plain sky (stand-in)**: a built-in sky and floor.
+- **found in envmaps**: the only picture in a folder `tex\envmaps` beside the model or up to three folders above it. If
+  there are several, Viewer2 takes none.
+- **chosen**: click the row, or drop a picture onto it, for example the environment map of your mission. Right click goes back to the
+  automatic one. On the command line it is `--env FILE`.
+
+A cube map (`dds`) is drawn with all six sides. An ordinary picture works too, but looks more like a mirrored ball. The
+row **reflection map** of a material names its own picture.
+
+![The iron bands reflect the plain sky](media/viewer2_reflection.png)
 
 The exact list is on the [developer page](../dev/viewer2.md#material-files-mtl).
 
@@ -218,9 +232,10 @@ The exact list is on the [developer page](../dev/viewer2.md#material-files-mtl).
   changes. No picture file is renamed. Viewer2 then looks for the texture under the new name.
 - **Tune the numbers of a `.mtl`** with `<` and `>` (steps of 0.05, with Shift 0.01). Switch NewDark
   rendering on to see the effect. A texture without a `.mtl` gets a new one when you save.
-- **Give a `.mtl` another normal or specular map:** click the map line or drop a picture onto it. Saving writes the name
+- **Give a `.mtl` another normal, specular or reflection map:** click the map line or drop a picture onto it. Saving writes the name
   into the `.mtl` and copies a picture from another folder beside it. Viewer2 refuses names with spaces, `jpg` files, and
   a name that another picture beside the `.mtl` already has. A first map also gets strength 1, or it would do nothing.
+  A reflection map must be a cube map (`dds`).
 
 ![Edit mode with the values of the chest](media/viewer2_edit.png)
 

@@ -37,8 +37,8 @@ cargo test --release
 | `dragging_moves_the_near_side_with_the_mouse` | turning by mouse, from every side |
 | `the_window_stays_above_the_taskbar` | the place and size of the window at the start (Windows) |
 | `a_drag_is_seen_before_and_after_the_drop` | the OLE drop target (`drag.rs`), called as OLE does |
-| `mtl::tests` (6) | `.mtl` reading (`.ifdef`, `include`, byte order mark), writing back only what changed, hostile text, the gloss exponent |
-| `saving_keeps_backups_and_changes_only_what_was_edited` | the list of changes, where a dropped file goes, the save plan: backups, save as, a file changed by someone else, no temporary files left |
+| `mtl::tests` (7) | `.mtl` reading (`.ifdef`, `include`, byte order mark, both kinds of reflections), writing back only what changed, hostile text, the gloss exponent |
+| `saving_keeps_backups_and_changes_only_what_was_edited` | the list of changes, where a dropped file goes, the save plan: backups, save as, a file changed by someone else, no temporary files left; which picture in `tex/envmaps` is taken |
 
 ## Scripts
 
@@ -177,8 +177,9 @@ texture folders: a path in the file is not followed. Files of 1 MB or more are n
 | `shader normal`, `height`, `specular`, `gloss`, `illumination`, `diffuse` | drawn |
 | `tile_factor`, `force_opaque` | drawn |
 | `.ifdef HWTL` / `.ifndef` / `.else` / `.endif`, `include` | followed (HWTL set, DX6 and variables not; include 4 deep) |
-| `shader environment`, its map | read, reported, not drawn: the game renders the surroundings into a cube map, or takes the cube map named ([all ways](../research/newdark-hwtl.md#reflections)) |
-| `render_pass`, `env_map`, `illum_map` | counted and reported, not drawn |
+| `shader environment`, `shader map environment`, `shader use_location_envtex` | drawn, [below](#reflections) |
+| `env_map` | drawn like `shader environment` with only a strength, if there are no `shader` lines; of several, the last one |
+| `render_pass`, `illum_map` | counted and reported, not drawn |
 | other lines | reported as not drawn |
 
 The formulas for strength, gloss exponent and highlight come from NewDark's `hwtl_variant.txt`. These are **our own
@@ -188,7 +189,33 @@ guesses**, not from any document:
 - one parallax step for the height,
 - glow added to the light,
 - the viewer's one sun as the only light,
-- green in a normal map points up (switch: `f3`, `--mtl-green down`).
+- green in a normal map points up (switch: `f3`, `--mtl-green down`),
+- how reflections blur, are added to the light, and how a 2D picture is laid around the object ([below](#reflections)).
+
+### Reflections
+
+What the game does: [research](../research/newdark-hwtl.md#reflections). Viewer2 has no mission, so the place around the object is a
+picture, the **surroundings**. For each material the first of these counts:
+
+1. a reflection map chosen by hand for the material,
+2. the surroundings, if the material wants a map of the mission first (`use_location_envtex`, `env_map A S *`) and there
+   are some besides the plain sky,
+3. the picture the `.mtl` names, looked up by base name beside the `.mtl`, in the texture folders and in `tex/envmaps`,
+4. the surroundings.
+
+The surroundings are the picture chosen by hand or with `--env FILE`, else the only picture in `tex/envmaps` (beside the
+model or up to three folders above; the name is just the example in NewDark's documents), else a plain sky and floor.
+`.mis` files are not read.
+
+- A **cube map** is a picture six times as high as wide, which is how `image_dds` gives the six sides. The shader
+  (`around` in `HWTL_FRAGMENT`) picks the side as Direct3D does. NewDark's table says X+ west, Y+ top, Z+ south; that the
+  model's x is east and y is north is **our guess**. The surroundings stand still when the model turns, like the light.
+- A **2D picture** is laid out like the picture of a mirrored ball. **Our guess.** NewDark's document does not say how.
+- **Blur** is the mean of 32 directions in a cone as wide as `blur * (1 - gloss)`. **Our guess**: the document says only
+  that both matter.
+- The reflection is added to the lit colour. For `env_map` the document says so, for `shader environment` it is **our guess**.
+- Pictures are made smaller to 256 pixels a side (2D: 1024), the game's own default for live surroundings.
+- `--channel reflection` shows the reflection alone.
 
 Edit mode writes a `.mtl` back line by line: only changed `shader` numbers and map names are rewritten, a missing line goes into the
 `.ifdef HWTL` block, and a file that is not UTF-8 cannot be edited. The first line with the add-on's checksum stays, so

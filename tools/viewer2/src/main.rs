@@ -38,7 +38,9 @@ Textures:
 NewDark 1.29 material files (optional, not checked against the game):
   --hwtl                                   NewDark rendering: draw the materials of NAME.mtl beside each texture
                                            (in the window: key n, at any time)
-  --channel final|normal|specular|gloss|glow|height   show one input of that shading
+  --channel final|normal|specular|gloss|glow|height|reflection   show one input of that shading
+  --env FILE                               the surroundings for reflections: a cube map (dds) or a picture
+                                           (else the only picture in tex/envmaps above the model, else a plain sky)
   --mtl-green up|down                      which way green points in a normal map (up)
 Output (the program ends afterwards):
   --shot OUT.png                           one picture of the first model
@@ -108,7 +110,7 @@ drop              a picture onto a texture or a map, a .mtl onto its texture";
 const MODES: [&str; 6] = ["textured", "solid", "sub", "material", "wire", "joint"];
 const INFO: [&str; 5] = ["", "parts and joints", "vhots", "corner normals", "bounds"];
 const JOINTS: [&str; 3] = ["off", "file", "fixed"];
-const CHANNELS: [&str; 6] = ["final", "normal", "specular", "gloss", "glow", "height"];
+const CHANNELS: [&str; 7] = ["final", "normal", "specular", "gloss", "glow", "height", "reflection"];
 /// NewDark takes the first of these that exists (modders_notes); jpg is ours.
 /// What b and v cycle through.
 const BACKGROUNDS: [(&str, Color); 6] = [
@@ -121,10 +123,11 @@ const VERSION: &str = concat!("viewer2 ", env!("CARGO_PKG_VERSION"), " (", env!(
 const MTL_LIMIT: usize = 1 << 20;
 const TOO_BIG: &str = "not read, 1 MB or more";
 /// The numbers edit mode can change, with their ranges, in the order of `field`.
-const FIELDS: [(&str, f32, f32); 12] = [
+const FIELDS: [(&str, f32, f32); 16] = [
     ("normal", 0.0, 1.0), ("specular", 0.0, 1.0), ("specular factor", 0.0, 1.0), ("metal", 0.0, 1.0), ("gloss", 0.0, 1.0),
     ("gloss factor", 0.0, 1.0), ("illumination", 0.0, 1.0), ("illum. factor", 0.0, 1.0), ("diffuse", 0.0, 2.0),
     ("diffuse factor", 0.0, 1.0), ("height scale", -1.0, 1.0), ("height centre", 0.0, 1.0),
+    ("reflection", 0.0, 1.0), ("refl. factor", 0.0, 1.0), ("incidence", 0.0, 1.0), ("refl. blur", 0.0, 1.0),
 ];
 const BAR: f32 = 24.0;
 const HINT: f32 = 22.0;
@@ -186,8 +189,8 @@ struct Shading {
     mtl: Mtl,
     saved: Mtl, // as the file says
     dirty: bool, // saving would change the file
-    maps: [Option<(Texture2D, PathBuf)>; 2], // normal, specular
-    bring: [Option<(PathBuf, Vec<u8>)>; 2], // maps from elsewhere, that saving puts beside the file
+    maps: [Option<(Texture2D, PathBuf)>; 3], // as MAPS
+    bring: [Option<(PathBuf, Vec<u8>)>; 3], // maps from elsewhere, that saving puts beside the file
     relief: bool, // the normal map carries a height in its alpha
     notes: Vec<String>,
 }
@@ -199,7 +202,17 @@ fn field(m: &mut Mtl, k: usize) -> &mut f32 {
         4 | 5 => &mut m.gloss[k - 4],
         6 | 7 => &mut m.illumination[k - 6],
         8 | 9 => &mut m.diffuse[k - 8],
-        _ => &mut m.height[k - 10],
+        10 | 11 => &mut m.height[k - 10],
+        _ => &mut m.environment[k - 12],
+    }
+}
+
+/// The map of row `k` of `MAPS`, as the .mtl names it.
+fn named_map(m: &mut Mtl, k: usize) -> &mut Option<String> {
+    match k {
+        0 => &mut m.normal_map,
+        1 => &mut m.specular_map,
+        _ => &mut m.environment_map,
     }
 }
 
@@ -234,13 +247,13 @@ impl Shading {
         };
         mtl.notes.extend(big);
         let notes = mtl.notes.iter().cloned().chain(notes).collect();
-        Shading { file, text, exists: true, saved: mtl.clone(), mtl, dirty: false, maps: [None, None], bring: [None, None], relief: false, notes }
+        Shading { file, text, exists: true, saved: mtl.clone(), mtl, dirty: false, maps: [None, None, None], bring: [None, None, None], relief: false, notes }
     }
 
     /// A material file that only saving will create.
     fn new(file: PathBuf) -> Shading {
         let (mtl, saved) = (Mtl::default(), Mtl::default());
-        Shading { file, text: Some(String::new()), exists: false, mtl, saved, dirty: false, maps: [None, None], bring: [None, None], relief: false, notes: Vec::new() }
+        Shading { file, text: Some(String::new()), exists: false, mtl, saved, dirty: false, maps: [None, None, None], bring: [None, None, None], relief: false, notes: Vec::new() }
     }
 
     fn changes(&self) -> Vec<String> {
@@ -248,8 +261,15 @@ impl Shading {
         let numbers = FIELDS.iter().enumerate().map(|(k, f)| (f.0, *field(&mut was, k), *field(&mut now, k)));
         let numbers = numbers.filter(|(_, was, now)| was != now).map(|(name, was, now)| format!("{name} {} -> {}", number(was), number(now)));
         let leaf = |m: &Option<String>| m.as_deref().map_or("none".to_string(), |m| m.rsplit(['/', '\\']).next().unwrap_or(m).to_string());
-        let maps = MAPS.into_iter().zip([(&self.saved.normal_map, &self.mtl.normal_map), (&self.saved.specular_map, &self.mtl.specular_map)]);
-        maps.filter(|(_, (was, now))| was != now).map(|(name, (was, now))| format!("{name} map {} -> {}", leaf(was), leaf(now))).chain(numbers).collect()
+        let (mut m, mut old) = (self.mtl.clone(), self.saved.clone());
+        let mut maps: Vec<String> = Vec::new();
+        for (k, name) in MAPS.iter().enumerate() {
+            let (was, now) = (named_map(&mut old, k), named_map(&mut m, k));
+            if was != now {
+                maps.push(format!("{name} map {} -> {}", leaf(was), leaf(now)));
+            }
+        }
+        maps.into_iter().chain(numbers).collect()
     }
 
     fn touch(&mut self) {
@@ -264,6 +284,48 @@ fn load_map(file: &Path) -> Result<(Texture2D, bool), String> {
         return Err(format!("{}x{} is too large", img.width(), img.height()));
     }
     Ok((texture_from(&img), img.pixels().any(|p| p[3] != 255)))
+}
+
+/// A picture for reflections: a cube map is its six sides (X+ X- Y+ Y- Z+ Z-) below each other, as `image_dds`
+/// gives them. Made smaller to 256 pixels a side, the game's own size (`env_size`): blurring samples it.
+fn load_env(file: &Path) -> Result<Texture2D, String> {
+    let img = read_image(file)?;
+    let (w, h) = img.dimensions();
+    if w == 0 || h == 0 {
+        return Err("empty picture".into());
+    }
+    let to = if h == 6 * w { 256 } else { 1024 * w / w.max(h) }.clamp(1, w);
+    Ok(texture_from(&if to < w { image::imageops::thumbnail(&img, to, (h as u64 * to as u64 / w as u64).max(1) as u32) } else { img }))
+}
+
+fn is_cube(t: &Texture2D) -> bool {
+    t.height() == 6.0 * t.width()
+}
+
+/// The stand-in for the place the object stands in: a cube map with a plain sky and floor.
+fn plain_sky() -> Texture2D {
+    texture_from(&image::RgbaImage::from_fn(64, 384, |x, y| {
+        let (s, t) = ((x as f32 + 0.5) / 32.0 - 1.0, ((y % 64) as f32 + 0.5) / 32.0 - 1.0);
+        let up = match y / 64 { 2 => 1.0, 3 => -1.0, _ => -t } / (1.0 + s * s + t * t).sqrt();
+        let (near, far) = if up > 0.0 { ([205.0, 214.0, 220.0], [85.0, 125.0, 175.0]) } else { ([120.0, 108.0, 95.0], [60.0, 54.0, 48.0f32]) };
+        let c = |k: usize| (near[k] + (far[k] - near[k]) * up.abs()) as u8;
+        image::Rgba([c(0), c(1), c(2), 255])
+    }))
+}
+
+/// tex/envmaps beside the model or up to three folders above. The name is only NewDark's example, not a rule.
+fn env_folder(dir: &Path) -> Option<PathBuf> {
+    let dir = std::path::absolute(if dir.as_os_str().is_empty() { Path::new(".") } else { dir }).ok()?;
+    dir.ancestors().take(4).map(|a| a.join("tex").join("envmaps")).find(|p| p.is_dir())
+}
+
+/// The picture in `folder`, if there is just one.
+fn only_picture(folder: &Path) -> Option<PathBuf> {
+    let mut names: Vec<String> = std::fs::read_dir(folder).ok()?.flatten().map(|f| f.path())
+        .filter(|f| f.is_file() && EXTENSIONS.contains(&extension(f).as_str())).map(|f| stem(&f.to_string_lossy())).collect();
+    names.sort();
+    names.dedup(); // one name with two extensions is one picture
+    if let [one] = names.as_slice() { find_in(folder, &format!("{one}.dds"), &EXTENSIONS) } else { None }
 }
 
 /// NAME.mtl in `folder` for a material name. The name comes from the .bin: a path in it is not followed.
@@ -315,6 +377,7 @@ struct Hwtl {
     depth: Material,
     flat: Texture2D,
     white: Texture2D,
+    sky: Texture2D,
 }
 
 /// What is highlighted: one sub-object, or every part that moves with a joint id.
@@ -370,7 +433,10 @@ struct Tab {
     disk: Vec<u8>, // the file's bytes as read or last saved
     slots: Vec<Slot>, // one per material record
     shading: Vec<Option<Shading>>, // one per material record, with --hwtl
-    over: Vec<[Option<PathBuf>; 3]>, // chosen by hand: .mtl, normal map, specular map
+    over: Vec<[Option<PathBuf>; 4]>, // chosen by hand: .mtl, then as MAPS
+    around: Option<(Texture2D, PathBuf)>, // the surroundings for reflections; None: the built-in sky
+    around_chosen: bool, // by hand or --env, not found
+    around_error: Option<String>,
     expanded: Vec<bool>, // texture rows showing their material
     radius: f32,
     /// what the view turns around: the middle of the bounding box if that is not the origin
@@ -440,6 +506,7 @@ impl Default for View {
 struct Job {
     files: Vec<PathBuf>,
     textures: Vec<(String, PathBuf)>,
+    env: Option<PathBuf>,
     dialog: bool,
     ui: bool,
     hwtl: bool,
@@ -589,8 +656,10 @@ impl Tab {
         let mut tab = Tab {
             path: path.to_path_buf(), model, disk: data.clone(), data, slots, shading: Vec::new(),
             over: vec![Default::default(); n], expanded: vec![false; n], radius, pivot, pick: None,
+            around: None, around_chosen: false, around_error: None,
         };
         if job.materials {
+            tab.set_around(job.env.clone());
             tab.load_shading();
         }
         tab.report();
@@ -606,6 +675,27 @@ impl Tab {
         }
     }
 
+    /// The surroundings for reflections: `file`, or the automatic ones.
+    fn set_around(&mut self, file: Option<PathBuf>) {
+        self.around_chosen = file.is_some();
+        let file = file.or_else(|| only_picture(&env_folder(self.path.parent()?)?));
+        (self.around, self.around_error) = match file.map(|f| (load_env(&f), f)) {
+            Some((Ok(t), f)) => (Some((t, f)), None),
+            Some((Err(e), f)) => (None, Some(format!("surroundings {}: {}", file_name(&f), e.trim_start_matches(&format!("{}: ", f.display()))))),
+            None => (None, None),
+        };
+    }
+
+    /// Slot `i` takes the surroundings, not the picture its .mtl names: as the game does with a map of the mission.
+    fn takes_around(&self, i: usize) -> bool {
+        let sh = self.shading[i].as_ref();
+        self.over[i][3].is_none() && sh.is_some_and(|s| s.maps[2].is_none() || (s.mtl.mission_env && self.around.is_some()))
+    }
+
+    fn reflects(&self) -> bool {
+        self.shading.iter().flatten().any(|s| s.mtl.reflection().0[0] != 0.0)
+    }
+
     /// Slot `i` again; a material with unsaved changes stays as it is.
     fn load_slot(&mut self, i: usize) {
         if i >= self.shading.len() || self.shading[i].as_ref().is_some_and(|s| s.dirty) {
@@ -618,15 +708,20 @@ impl Tab {
         let new = file.filter(|_| mat.kind == 0).map(|file| {
             let mut sh = Shading::read(file);
             let home = sh.file.parent().unwrap_or(Path::new(".")).to_path_buf();
-            for (k, (name, what)) in [(sh.mtl.normal_map.clone(), "normal"), (sh.mtl.specular_map.clone(), "specular")].into_iter().enumerate() {
+            for (k, what) in MAPS.into_iter().enumerate() {
+                let name = if k == 2 { sh.mtl.reflection().2.cloned() } else { named_map(&mut sh.mtl, k).clone() };
                 let found = over[k + 1].clone().or_else(|| {
                     let last = name.as_ref()?.rsplit(['/', '\\']).next()?;
                     find_in(&home, last, &EXTENSIONS).or_else(|| find_texture(&dir, last))
+                        .or_else(|| find_in(&env_folder(&dir).filter(|_| k == 2)?, last, &EXTENSIONS))
                 });
-                match found.as_ref().map(|f| load_map(f)) {
+                match found.as_ref().map(|f| if k == 2 { load_env(f).map(|t| (t, false)) } else { load_map(f) }) {
                     Some(Ok((texture, relief))) => {
                         if k == 0 {
                             sh.relief = relief;
+                        }
+                        if k == 2 && sh.mtl.shader && !is_cube(&texture) {
+                            sh.notes.push("reflection map: no cube map, the game needs one here".into());
                         }
                         sh.maps[k] = found.map(|f| (texture, f));
                     }
@@ -674,6 +769,9 @@ impl Tab {
         if sh.text.is_none() {
             return Err(format!("{} cannot be edited", sh.file.display()));
         }
+        if sh.mtl.layers > 0 && !sh.mtl.shader {
+            return Err(format!("{} uses the older material layers: NewDark cannot mix them with shader lines", file_name(&sh.file)));
+        }
         Ok(sh)
     }
 
@@ -702,7 +800,10 @@ impl Tab {
             self.load_slot(i);
             return Ok(());
         }
-        let (texture, relief) = load_map(&file)?;
+        let (texture, relief) = if k == 2 { (load_env(&file)?, false) } else { load_map(&file)? };
+        if k == 2 && !is_cube(&texture) {
+            return Err(format!("{}: the game needs a cube map here. For another picture, use Surroundings below", file_name(&file)));
+        }
         self.name_map(i, k, &file)?;
         let mtl = self.shading[i].as_ref().map(|s| s.file.clone());
         for sh in self.shading.iter_mut().flatten().filter(|s| Some(&s.file) == mtl.as_ref()) {
@@ -724,6 +825,9 @@ impl Tab {
         let rank = |e: &str| EXTENSIONS.iter().position(|x| *x == e);
         if !["dds", "png", "tga", "bmp", "pcx", "gif"].contains(&ext.as_str()) {
             return Err(format!("{leaf}: NewDark cannot read this format. Use png, dds or tga"));
+        }
+        if k == 2 && ext != "dds" {
+            return Err(format!("{leaf}: the game reads a cube map only from a dds"));
         }
         if name.contains(|c: char| c.is_whitespace() || c == ';' || c == '"') {
             return Err(format!("{leaf}: a .mtl cannot name a file with spaces, ; or \""));
@@ -750,10 +854,9 @@ impl Tab {
         let folder = [&sh.mtl.normal_map, &sh.mtl.specular_map].into_iter().flatten().find_map(|m| Some(m.rsplit_once(['/', '\\'])?.0.to_string()))
             .unwrap_or_else(|| if file_name(home).eq_ignore_ascii_case("txt") { "obj/txt" } else { "obj/txt16" }.into());
         let mut mtl = sh.mtl.clone();
-        let map = if k == 0 { &mut mtl.normal_map } else { &mut mtl.specular_map };
         // a first map does nothing at strength 0 (the specular one also at factor 0)
-        let first = map.replace(format!("{folder}/{name}")).is_none();
-        for v in [&mut mtl.normal].into_iter().filter(|_| k == 0).chain(mtl.specular[..2].iter_mut().filter(|_| k == 1)) {
+        let first = named_map(&mut mtl, k).replace(format!("{folder}/{name}")).is_none();
+        for v in match k { 0 => std::slice::from_mut(&mut mtl.normal), 1 => &mut mtl.specular[..2], _ => &mut mtl.environment[..1] } {
             if first && *v == 0.0 {
                 *v = 1.0;
             }
@@ -792,8 +895,11 @@ impl Tab {
 
     /// The files again from disk; what was chosen by hand for this session stays.
     fn reload(&self, job: &Job) -> Result<Tab, String> {
-        let mut tab = Tab::open(&self.path, &Job { dialog: false, textures: job.textures.clone(), materials: job.materials, ..Default::default() })?;
+        let mut tab = Tab::open(&self.path, &Job { dialog: false, textures: job.textures.clone(), env: job.env.clone(), materials: job.materials, ..Default::default() })?;
         tab.pick = self.pick;
+        if let Some((_, f)) = self.around.as_ref().filter(|_| self.around_chosen) {
+            tab.set_around(Some(f.clone()));
+        }
         for i in 0..tab.slots.len() {
             let name = &tab.model.materials[i].name;
             let Some(j) = self.model.materials.iter().position(|m| m.name == *name) else { continue };
@@ -867,7 +973,7 @@ impl Tab {
                     let text = String::from_utf8_lossy(&w.bytes).into_owned();
                     for sh in self.shading.iter_mut().flatten().filter(|s| s.file == w.path) {
                         (sh.text, sh.saved, sh.exists, sh.dirty) = (Some(text.clone()), sh.mtl.clone(), true, false);
-                        sh.bring = [None, None];
+                        sh.bring = Default::default();
                     }
                 }
             }
@@ -882,13 +988,17 @@ impl Tab {
         for (mat, slot) in m.materials.iter().zip(&self.slots) {
             println!("  texture {} -> {} ({})", mat.name, slot.file.as_ref().map_or("-".into(), |f| f.display().to_string()), slot.note);
         }
-        for (mat, sh) in self.model.materials.iter().zip(&self.shading).filter_map(|(m, s)| Some((m, s.as_ref()?))) {
+        for (i, (mat, sh)) in self.model.materials.iter().zip(&self.shading).enumerate().filter_map(|(i, (m, s))| Some((i, (m, s.as_ref()?)))) {
             let m = &sh.mtl;
             println!("  material {} -> {}{}", mat.name, sh.file.display(), if m.draws() { "" } else { " (no shader lines: drawn as usual)" });
             println!("    normal {} (map {}), height {:?}, specular {:?}, gloss {:?} (exponent up to {:.0}), illumination {:?}, diffuse {:?}, tile {:?}",
                 m.normal, if sh.maps[0].is_some() { "loaded" } else { "none" }, m.height, m.specular, m.gloss, Mtl::exponent(m.gloss[0]),
                 m.illumination, m.diffuse, m.tile_factor);
             println!("    specular map {}", if sh.maps[1].is_some() { "loaded" } else { "none" });
+            if m.reflection().0[0] != 0.0 {
+                let own = sh.maps[2].as_ref().filter(|_| !self.takes_around(i)).or(self.around.as_ref());
+                println!("    reflection {:?} of {}", m.reflection().0, own.map_or("the built-in sky (stand-in)".into(), |(_, f)| f.display().to_string()));
+            }
             for n in &sh.notes {
                 println!("    note: {n}");
             }
@@ -900,6 +1010,7 @@ impl Tab {
 
     fn warnings(&self) -> Vec<String> {
         let mut out = self.model.warnings.clone();
+        out.extend(self.around_error.clone());
         for (mat, slot) in self.model.materials.iter().zip(&self.slots) {
             if mat.kind == 0 && slot.texture.is_none() {
                 out.push(format!("texture {}: {}", mat.name, slot.note));
@@ -986,13 +1097,14 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, 
     // the NewDark shading of a batch's texture, if it is on and the texture has shader lines
     let shading = |batch: Option<usize>| {
         let i = batch.filter(|&i| i > 0 && view.maps)? - 1;
-        Some((hwtl?, tab.shading.get(i)?.as_ref().filter(|s| s.mtl.draws())?, &m.materials[i]))
+        Some((hwtl?, tab.shading.get(i)?.as_ref().filter(|s| s.mtl.draws())?, i))
     };
     let emit = |mesh: &Mesh, batch: Option<usize>| {
         if mesh.indices.is_empty() {
             return;
         }
-        let Some((h, sh, mat)) = shading(batch) else { return draw_mesh(mesh) };
+        let Some((h, sh, i)) = shading(batch) else { return draw_mesh(mesh) };
+        let mat = &m.materials[i];
         let (program, t) = (if view.depth { &h.depth } else { &h.paint }, &sh.mtl);
         // tile_factor: "negative means fewer tiles"
         let tile = t.tile_factor.map(|f| if f < 0.0 { -1.0 / f } else if f == 0.0 { 1.0 } else { f });
@@ -1006,6 +1118,11 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, 
         let map = |k: usize, none: &Texture2D| sh.maps[k].as_ref().map_or_else(|| none.clone(), |m| m.0.clone());
         program.set_texture("NormalMap", map(0, &h.flat));
         program.set_texture("SpecMap", map(1, &h.white));
+        let env = sh.maps[2].as_ref().filter(|_| !tab.takes_around(i)).or(tab.around.as_ref()).map_or(&h.sky, |e| &e.0);
+        let (numbers, scale, _) = t.reflection();
+        program.set_uniform("Env", Vec4::from_array(numbers));
+        program.set_uniform("Around", vec4(if is_cube(env) { env.width() } else { 0.0 }, scale, 0.0, 0.0));
+        program.set_texture("EnvMap", env.clone());
         gl_use_material(program);
         draw_mesh(mesh);
         // a program's textures are read when the batch is sent, so send it before the next one sets its own
@@ -1238,6 +1355,8 @@ enum Act {
     Discard,
     /// the .mtl in the user's own editor
     Edit(usize),
+    /// the surroundings for reflections
+    Around(bool),
 }
 
 fn indented(lines: Vec<String>) -> Vec<String> {
@@ -1580,7 +1699,7 @@ fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections, 
             -1 => view.info = (view.info + INFO.len() - 1) % INFO.len(),
             _ => {}
         }
-        if ui.toggle("NewDark rendering", "n", view.maps, "Draws the .mtl materials: bumps, highlights and glow. Not checked against the game.") {
+        if ui.toggle("NewDark rendering", "n", view.maps, "Draws the .mtl materials: bumps, highlights, glow and reflections. Not checked against the game.") {
             ui.keys.push(KeyCode::N);
         }
         if level == 2 {
@@ -1653,6 +1772,19 @@ fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections, 
             ui.place((i, None), start);
             ui.y += 6.0;
         }
+        if tab.reflects() || tab.around_chosen {
+            let start = ui.y;
+            let text = match &tab.around {
+                Some((_, f)) => format!("Surroundings: {} ({})", file_name(f), if tab.around_chosen { "chosen" } else { "found in envmaps" }),
+                None => "Surroundings: plain sky (stand-in)".into(),
+            };
+            if let Some((t, _)) = tab.around.as_ref().filter(|_| ui.shown(24.0)) {
+                small_picture(t, ui.x + 8.0, start + 1.0);
+            }
+            pick_line(ui, &text, if tab.around.is_some() { 36.0 } else { 8.0 }, INK, "What reflections show if the .mtl names no picture: the game draws the real place there. Click: a cube map (dds) or a picture. Right-click: the automatic one.", &mut act, Act::Around);
+            ui.y = ui.y.max(start + 25.0);
+            ui.place(AROUND, start);
+        }
         ui.row("Drop a picture onto a texture or a map, a .mtl onto its texture. Right-click: search again", 8.0, 13.0, DIM);
     }
 
@@ -1698,6 +1830,12 @@ fn pick_line(ui: &mut Ui, s: &str, indent: f32, colour: Color, hint: &'static st
         *act = Some(what(ui.right));
     }
     ui.row(s, indent, 13.0, colour);
+}
+
+/// A map's picture beside its line; of a cube map one side (Z+).
+fn small_picture(t: &Texture2D, x: f32, y: f32) {
+    let source = is_cube(t).then(|| Rect::new(0.0, 4.0 * t.width(), t.width(), t.width()));
+    draw_texture_ex(t, x, y, WHITE, DrawTextureParams { dest_size: Some(vec2(22.0, 22.0)), source, ..Default::default() });
 }
 
 fn texture_row(ui: &mut Ui, tab: &Tab, view: &View, i: usize, rename: Option<&(usize, String)>, act: &mut Option<Act>) {
@@ -1814,15 +1952,18 @@ fn texture_row(ui: &mut Ui, tab: &Tab, view: &View, i: usize, rename: Option<&(u
     let editable = view.edit && sh.is_none_or(|s| s.text.is_some()) && slot.file.is_some();
     if sh.is_some() || editable {
         let map = |k: usize| sh.and_then(|s| s.maps[k].as_ref());
-        for (k, (what, named)) in MAPS.into_iter().zip([mtl.and_then(|m| m.normal_map.as_ref()), mtl.and_then(|m| m.specular_map.as_ref())]).enumerate() {
+        for (k, (what, named)) in MAPS.into_iter().zip([mtl.and_then(|m| m.normal_map.as_ref()), mtl.and_then(|m| m.specular_map.as_ref()), mtl.and_then(|m| m.reflection().2)]).enumerate() {
+            let around = k == 2 && tab.takes_around(i) && mtl.is_some_and(|m| m.reflection().0[0] != 0.0);
             let (text, colour) = match (map(k), named) {
+                (Some((_, f)), _) if around => (format!("{what} map: {}, but Surroundings go first here", file_name(f)), INK),
                 (Some((_, f)), _) => (format!("{what} map: {}{}", file_name(f), replaced(k + 1)), INK),
                 (None, Some(n)) => (format!("{what} map {n}: not found"), WARN),
+                (None, None) if around => (format!("{what} map: surroundings"), DIM),
                 (None, None) => (format!("{what} map: none"), DIM),
             };
             let top = ui.y;
             if let Some((t, _)) = map(k).filter(|_| ui.shown(24.0)) {
-                draw_texture_ex(t, ui.x + 24.0, top + 1.0, WHITE, DrawTextureParams { dest_size: Some(vec2(22.0, 22.0)), ..Default::default() });
+                small_picture(t, ui.x + 24.0, top + 1.0);
             }
             pick_line(ui, &text, 52.0, colour, if view.edit { "Click: another picture, written into the .mtl by Save. Right-click: the .mtl as it is on disk." } else { "Click: another picture for this session (edit mode writes it into the .mtl). Right-click: the automatic one." }, act, |auto| Act::Map(i, k, auto));
             ui.y = ui.y.max(top + 25.0);
@@ -1850,7 +1991,7 @@ fn texture_row(ui: &mut Ui, tab: &Tab, view: &View, i: usize, rename: Option<&(u
         for (key, new, usual) in [
             ("normal", std::slice::from_ref(&m.normal), std::slice::from_ref(&d.normal)), ("specular", &m.specular[..], &d.specular[..]),
             ("gloss", &m.gloss, &d.gloss), ("illumination", &m.illumination, &d.illumination), ("diffuse", &m.diffuse, &d.diffuse),
-            ("height", &m.height, &d.height), ("tile", &m.tile_factor, &d.tile_factor),
+            ("height", &m.height, &d.height), ("reflection", &m.reflection().0, &d.environment), ("tile", &m.tile_factor, &d.tile_factor),
         ] {
             if new != usual {
                 let exponent = match Mtl::exponent(m.gloss[0]) {
@@ -1999,13 +2140,30 @@ void main() {
 /// the light, and the viewer's one sun as the light.
 const HWTL_FRAGMENT: &str = "#version 120
 varying vec3 P; varying vec3 N; varying vec2 uv; varying vec4 tint; varying float lit;
-uniform sampler2D Texture; uniform sampler2D NormalMap; uniform sampler2D SpecMap;
+uniform sampler2D Texture; uniform sampler2D NormalMap; uniform sampler2D SpecMap; uniform sampler2D EnvMap;
 uniform vec3 Eye; uniform vec3 Sun;
 uniform vec4 Light;      // ambient, diffuse, normal map strength, green sign
 uniform vec4 Spec;       // intensity, factor, metal, glow of the .bin material
 uniform vec4 GlossIllum; // gloss intensity, factor, illumination intensity, factor
 uniform vec4 Height;     // scale, centre, force_opaque, channel to show
 uniform vec4 Diffuse;    // intensity, factor, tile u, tile v
+uniform vec4 Env;        // reflection intensity, factor, incidence, blur
+uniform vec4 Around;     // pixels of a cube map's side (0: a 2D picture), scale of a 2D picture
+vec3 around(vec3 r) {
+    if (Around.x == 0.0) {
+        // like a mirrored ball seen from the eye
+        vec3 e = vec3(-r.y, -r.z, 1.0 - r.x);
+        return texture2D(EnvMap, e.xy / (2.0 * max(length(e), 1e-4)) * Around.y + 0.5).rgb;
+    }
+    // Direct3D's sides: X+ west, Y+ up, Z+ south; the viewer's x is taken as east, y as north
+    vec3 d = vec3(-r.x, r.z, -r.y), a = abs(d);
+    float side; vec2 p;
+    if (a.x >= a.y && a.x >= a.z) { side = d.x > 0.0 ? 0.0 : 1.0; p = vec2(d.x > 0.0 ? -d.z : d.z, -d.y) / a.x; }
+    else if (a.y >= a.z) { side = d.y > 0.0 ? 2.0 : 3.0; p = vec2(d.x, d.y > 0.0 ? d.z : -d.z) / a.y; }
+    else { side = d.z > 0.0 ? 4.0 : 5.0; p = vec2(d.z > 0.0 ? d.x : -d.x, -d.y) / a.z; }
+    p = clamp(p * 0.5 + 0.5, 0.5 / Around.x, 1.0 - 0.5 / Around.x); // not into the next side
+    return texture2D(EnvMap, vec2(p.x, (side + p.y) / 6.0)).rgb;
+}
 void main() {
     vec3 n0 = normalize(N + vec3(0.0, 0.0, 1e-6)), V = normalize(Eye - P);
     vec2 st = uv * Diffuse.zw;
@@ -2036,18 +2194,36 @@ void main() {
     float highlight = strength * (e + 8.0) / 25.1327 * pow(max(dot(n, normalize(Sun + V)), 0.0001), e) * nl * Light.y;
     float light = mix(1.0, max(min(Light.x + Light.y * nl, 1.0), Spec.w), lit);
     vec3 colour = albedo * (light + glow) + mix(vec3(1.0), albedo, Spec.z) * highlight * lit;
+    float mirror = Env.x * mix(1.0, s.b, Env.y) * mix(1.0, 1.0 - clamp(dot(n, V), 0.0, 1.0), Env.z);
+    vec3 seen = vec3(0.0);
+    if (mirror > 0.0) {
+        vec3 r = reflect(-V, n);
+        float soft = Env.w * clamp(1.0 - gloss, 0.0, 1.0);
+        if (soft < 0.004) seen = around(r);
+        else {
+            // the mean of a cone around the mirrored direction
+            vec3 a1 = normalize(cross(r, abs(r.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0))), a2 = cross(r, a1);
+            for (int k = 0; k < 32; k++) {
+                float f = float(k) + 0.5, turn = f * 2.39996;
+                seen += around(r + (a1 * cos(turn) + a2 * sin(turn)) * soft * sqrt(f / 32.0)) / 32.0;
+            }
+        }
+    }
+    vec3 reflected = seen * mirror * mix(vec3(1.0), albedo, Spec.z) * tint.r; // tint: grey where --highlight dims
+    colour += reflected;
     int channel = int(Height.w + 0.5);
     if (channel == 1) colour = n * 0.5 + 0.5;
     if (channel == 2) colour = vec3(strength);
     if (channel == 3) colour = vec3(gloss);
     if (channel == 4) colour = vec3(glow);
     if (channel == 5) colour = vec3(h);
+    if (channel == 6) colour = reflected;
     gl_FragColor = vec4(colour, alpha);
 }";
 
 fn load_hwtl() -> Option<Hwtl> {
     let program = |depth: bool| {
-        let uniforms = ["Light", "Spec", "GlossIllum", "Height", "Diffuse"].iter().map(|n| UniformDesc::new(n, UniformType::Float4))
+        let uniforms = ["Light", "Spec", "GlossIllum", "Height", "Diffuse", "Env", "Around"].iter().map(|n| UniformDesc::new(n, UniformType::Float4))
             .chain(["Eye", "Sun"].iter().map(|n| UniformDesc::new(n, UniformType::Float3))).collect();
         let blend = BlendState::new(Equation::Add, BlendFactor::Value(BlendValue::SourceAlpha), BlendFactor::OneMinusValue(BlendValue::SourceAlpha));
         let pipeline_params = PipelineParams {
@@ -2058,7 +2234,7 @@ fn load_hwtl() -> Option<Hwtl> {
         };
         load_material(
             ShaderSource::Glsl { vertex: HWTL_VERTEX, fragment: HWTL_FRAGMENT },
-            MaterialParams { uniforms, textures: vec!["NormalMap".into(), "SpecMap".into()], pipeline_params },
+            MaterialParams { uniforms, textures: vec!["NormalMap".into(), "SpecMap".into(), "EnvMap".into()], pipeline_params },
         )
     };
     match (program(false), program(true)) {
@@ -2067,6 +2243,7 @@ fn load_hwtl() -> Option<Hwtl> {
             depth,
             flat: texture_from(&image::RgbaImage::from_pixel(1, 1, image::Rgba([128, 128, 255, 255]))),
             white: texture_from(&image::RgbaImage::from_pixel(1, 1, image::Rgba([255; 4]))),
+            sky: plain_sky(),
         }),
         (Err(e), _) | (_, Err(e)) => {
             eprintln!("error: --hwtl: this graphics driver rejects the shading program, drawing as usual: {e}");
@@ -2134,6 +2311,7 @@ fn parse_args() -> Result<(Job, View), String> {
                 job.pick = Some(Pick::parse(&v).ok_or(format!("--highlight {v}: write part=N, joint=N or slot=N"))?);
             }
             "--channel" => view.channel = choice(value()?, &CHANNELS)?,
+            "--env" => job.env = Some(value()?.into()),
             "--mtl-green" => view.green_up = choice(value()?, &["up", "down"])? == 0,
             "--no-dialog" => job.dialog = false,
             "--background" => {}
@@ -2230,13 +2408,15 @@ fn inside(r: [i32; 4], area: [i32; 4], resize: bool) -> [i32; 4] {
 
 /// A place in the texture list: the material, and which of its maps (None: its picture or .mtl).
 type Place = (usize, Option<usize>);
-const MAPS: [&str; 2] = ["normal", "specular"];
+const MAPS: [&str; 3] = ["normal", "specular", "reflection"];
+/// The row of the surroundings, which belong to no material.
+const AROUND: Place = (usize::MAX, None);
 
 /// Where a dropped picture or .mtl goes.
 fn drop_target(tab: &Tab, rows: &[(Place, Rect)], at: Option<Vec2>, file: &Path, mtl: bool) -> Option<Place> {
     let usable = |i: &usize| tab.model.materials[*i].kind == 0;
     // the maps' lines come before the row they are in
-    let under = at.and_then(|p| rows.iter().find(|r| r.1.contains(p))).map(|r| r.0).filter(|p| usable(&p.0));
+    let under = at.and_then(|p| rows.iter().find(|r| r.1.contains(p))).map(|r| r.0).filter(|p| if *p == AROUND { !mtl } else { usable(&p.0) });
     let named = || (0..tab.slots.len()).filter(usable).find(|&i| stem(&tab.model.materials[i].name) == stem(&file_name(file)));
     let only = || {
         let mut lacking = (0..tab.slots.len()).filter(usable).filter(|&i| {
@@ -2505,6 +2685,10 @@ async fn main() {
                 }
                 let Some(tab) = tabs.get_mut(active).filter(|_| modal.is_none()) else { continue };
                 match drop_target(tab, &rows, at, &f, mtl) {
+                    Some(AROUND) => {
+                        tab.set_around(Some(f));
+                        messages.extend(tab.around_error.clone().map(|e| (e, None)));
+                    }
                     Some((i, None)) if !mtl => tab.set_texture(i, Some(f), true),
                     Some((i, map)) if (map.is_none() || !view.edit) && tab.shading.get(i).and_then(Option::as_ref).is_some_and(|s| s.dirty) => {
                         messages.push(("This material has unsaved changes: save them or right-click it first".into(), Some(get_time() + 5.0)));
@@ -2922,7 +3106,8 @@ async fn main() {
                     }
                 }
                 Act::Map(i, k, false) => {
-                    if let Some(f) = pick_texture(&tab.model.materials[i].name, &dir) {
+                    let near = env_folder(&dir).filter(|_| k == 2).unwrap_or(dir);
+                    if let Some(f) = pick_texture(&tab.model.materials[i].name, &near) {
                         if let Err(e) = tab.set_map(i, k, f, view.edit) {
                             messages.push((e, None));
                         }
@@ -2931,6 +3116,14 @@ async fn main() {
                 Act::Edit(i) => {
                     if let Some(sh) = &tab.shading[i] {
                         open_in_editor(&sh.file);
+                    }
+                }
+                Act::Around(true) => tab.set_around(None),
+                Act::Around(false) => {
+                    let near = env_folder(&dir).unwrap_or(dir);
+                    if let Some(f) = rfd::FileDialog::new().set_title("Surroundings for reflections").set_directory(near).add_filter("Pictures", &EXTENSIONS).pick_file() {
+                        tab.set_around(Some(f));
+                        messages.extend(tab.around_error.clone().map(|e| (e, None)));
                     }
                 }
                 Act::Discard => modal = Some(Modal::Reload),
@@ -2991,6 +3184,7 @@ async fn main() {
                 (None, "Drop a .bin, a picture or a .mtl".into())
             } else if let Some(tab) = tabs.get(active) {
                 match drop_target(tab, &rows, Some(at), file, mtl) {
+                    Some(AROUND) => (rows.iter().find(|r| r.0 == AROUND).map(|r| r.1), "Surroundings for reflections".into()),
                     Some(to) => {
                         let name = &tab.model.materials[to.0].name;
                         let what = to.1.map_or(if mtl { "Material file" } else { "Picture" }.to_string(), |k| format!("The {} map", MAPS[k]));
@@ -3217,6 +3411,7 @@ mod tests {
         let mut tab = Tab {
             path: bin.clone(), model, disk: data.clone(), data: data.clone(), slots,
             shading: (0..n).map(|_| None).collect(), over: vec![Default::default(); n], expanded: vec![false; n], radius: 1.0, pivot: Vec3::ZERO, pick: None,
+            around: None, around_chosen: false, around_error: None,
         };
         let oak_mtl = dir.join("txt16/oak.mtl");
         let oak_text = std::fs::read(&oak_mtl).unwrap();
@@ -3311,6 +3506,25 @@ mod tests {
         for (name, want) in [("oak.png", Some("oak.mtl")), ("..\\..\\x.png", Some("x.mtl")), ("C:\\a/b.dds", Some("b.mtl")), ("C:x", Some("x.mtl")), ("a/..", None), ("", None)] {
             assert_eq!(mtl_beside(&dir, name), want.map(|w| dir.join(w)), "{name}");
         }
+        // the surroundings are found by themselves only if there is no doubt
+        let envs = dir.join("tex/envmaps");
+        std::fs::create_dir_all(envs.join("2d")).unwrap();
+        assert_eq!((env_folder(&dir.join("obj/more")), only_picture(&envs)), (Some(envs.clone()), None));
+        for (name, want) in [("Hall.dds", Some("Hall.dds")), ("hall.png", Some("Hall.dds")), ("readme.txt", Some("Hall.dds")), ("cave.tga", None)] {
+            std::fs::write(envs.join(name), b"").unwrap();
+            assert_eq!(only_picture(&envs), want.map(|w| envs.join(w)), "{name}");
+        }
+        // a dropped picture on their row is for them, a .mtl is not
+        let rows = [(AROUND, Rect::new(0.0, 0.0, 9.0, 9.0))];
+        let to = |file: &str| drop_target(&tab, &rows, Some(vec2(1.0, 1.0)), Path::new(file), file.ends_with("mtl"));
+        assert_eq!((to("a.png"), to("rune.mtl")), (Some(AROUND), Some((rune, None))));
+        // a cube map is written as a map; anything but a dds, or into a file of old layers, is not
+        std::fs::write(far.join("room.dds"), b"cube").unwrap();
+        assert!(tab.name_map(rune, 2, &far.join("glyph.png")).is_err());
+        tab.name_map(rune, 2, &far.join("room.dds")).unwrap();
+        assert_eq!(tab.changes(), ["rune.mtl: reflection map none -> room", "rune.mtl: reflection 0 -> 1"]);
+        tab.shading[oak].as_mut().unwrap().mtl = Mtl::parse("env_map 0.3 1 x", &mut |_| None);
+        assert!(tab.step(oak, 0, 0.1).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
