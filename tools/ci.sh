@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # The build, test and package sequence of docs/dev/build-and-test.md, as .github/workflows/release.yml
 # runs it. The two window tests are left out. Run in Git Bash on Windows:
-#   bash tools/ci.sh BLENDER45_EXE BLENDER53_EXE WORKDIR
+#   bash tools/ci.sh BLENDER42_EXE BLENDER45_EXE BLENDER53_EXE WORKDIR
 # WORKDIR is created; the extension zip ends up in WORKDIR/dist. BLENDER_USER_RESOURCES is set
 # below WORKDIR, so the real Blender config is never touched.
 set -euo pipefail
-[ $# -eq 3 ] || { echo "usage: bash tools/ci.sh B45 B53 WORKDIR" >&2; exit 2; }
-B45="$(cygpath -m "$1")"
-B53="$(cygpath -m "$2")"
-mkdir -p "$3"
-WORK="$(cygpath -m -l "$3")"  # long form: test_extension.py fails on a NAME~1 path
+[ $# -eq 4 ] || { echo "usage: bash tools/ci.sh B42 B45 B53 WORKDIR" >&2; exit 2; }
+B42="$(cygpath -m "$1")"
+B45="$(cygpath -m "$2")"
+B53="$(cygpath -m "$3")"
+mkdir -p "$4"
+WORK="$(cygpath -m -l "$4")"  # long form: test_extension.py fails on a NAME~1 path
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 uv python install 3.11
@@ -39,7 +40,7 @@ python tools/order_check/test_roundtrip.py
 python bench/models/gen_models.py --check
 
 user_dir repo
-for b in "$B45" "$B53"; do
+for b in "$B42" "$B45" "$B53"; do
     for t in tests/test_regression.py tests/wrapper/test_greedy.py tests/wrapper/test_operator.py \
         tests/blender/test_{import,export_files,light,materials,material_ui,material_import,material_builder}.py; do
         step "$b $t"
@@ -51,10 +52,10 @@ step package
 VERSION="$(python -c 'import tomllib; print(tomllib.load(open("addon/dark_bin/blender_manifest.toml", "rb"))["version"])')"
 ZIP="$WORK/dist/dark_bin-$VERSION.zip"
 # only the wheel just built: an older one in the folder would go into the zip too
-python tools/build_zip.py --blender "$B45" --blender "$B53" --wheels core/target/wheels --out "$WORK/dist"
+python tools/build_zip.py --blender "$B42" --blender "$B45" --blender "$B53" --wheels core/target/wheels --out "$WORK/dist"
 
 i=0
-for b in "$B45" "$B53"; do
+for b in "$B42" "$B45" "$B53"; do
     i=$((i + 1))
     step "installed zip: $b"
     rm -rf "$WORK/installed$i"

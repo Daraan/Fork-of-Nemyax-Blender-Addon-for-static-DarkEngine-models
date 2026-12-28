@@ -80,7 +80,7 @@ with your user name. Their `build_info.json` has no build run, and a changed wor
 | `version` | Linux | Tag against manifest |
 | `test` | Windows, Linux | `ci.yml`: `tools/release/test.sh`; on Linux also a picture by viewer2 |
 | `wheel` | Windows, Linux, macOS | Builds `darkbsp`, tests the built module |
-| `extension` | Windows | Zips, validates with Blender 4.5.18, 5.2.6 and 5.3.1, installs and tests in each |
+| `extension` | Windows | Zips, validates with Blender 4.2.23, 4.5.18, 5.2.6 and 5.3.1, installs and tests in each |
 | `viewer2` | Windows, Linux, macOS | `cargo build --release --locked`, zips |
 | `publish` | Linux | `SHA256SUMS`, attestation, draft release |
 

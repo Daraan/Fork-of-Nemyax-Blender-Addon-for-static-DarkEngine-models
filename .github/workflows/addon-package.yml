@@ -25,6 +25,8 @@ jobs:
         shell: bash
     env:
       # https://download.blender.org/release/Blender<x.y>/blender-<x.y.z>.sha256
+      B42_VERSION: 4.2.23
+      B42_SHA256: 82e791475779a7342424a480bdde9a20b43710da9264c60346125aa16cd910cb
       B45_VERSION: 4.5.18
       B45_SHA256: a30713554b8fe83e92114d7792a75cbc5204333b6edd886852c82195572a6c34
       B53_VERSION: 5.3.1
@@ -46,7 +48,7 @@ jobs:
       - name: Blender
         run: |
           cd "$(cygpath -u "$RUNNER_TEMP")"
-          for v in "$B45_VERSION $B45_SHA256" "$B53_VERSION $B53_SHA256"; do
+          for v in "$B42_VERSION $B42_SHA256" "$B45_VERSION $B45_SHA256" "$B53_VERSION $B53_SHA256"; do
             read -r version sha <<< "$v"
             zip="blender-$version-windows-x64.zip"
             curl -fsSL --retry 5 -o "$zip" "https://download.blender.org/release/Blender${version%.*}/$zip"
@@ -57,7 +59,8 @@ jobs:
       - name: Build, test, package
         run: |
           tmp="$(cygpath -u "$RUNNER_TEMP")"
-          bash tools/ci.sh "$tmp/blender-$B45_VERSION-windows-x64/blender.exe" \
+          bash tools/ci.sh "$tmp/blender-$B42_VERSION-windows-x64/blender.exe" \
+            "$tmp/blender-$B45_VERSION-windows-x64/blender.exe" \
             "$tmp/blender-$B53_VERSION-windows-x64/blender.exe" "$tmp/ci"
       - id: version
         run: |

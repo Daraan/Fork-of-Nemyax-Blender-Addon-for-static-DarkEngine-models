@@ -1,4 +1,4 @@
-"""Dark Engine static model (.bin) import/export for Blender 4.5+ (extension).
+"""Dark Engine static model (.bin) import/export for Blender 4.2+ (extension).
 
 Based on nemyax's exporter and the Daraan fork 0.5.7 (io_scene_dark_bin.py on main).
 """

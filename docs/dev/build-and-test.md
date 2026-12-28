@@ -7,12 +7,13 @@
   [the spike](../../spike/wheel_smoke/README.md).
 - `uv` with Python 3.11.
 - Python 3.11 or newer for the scripts. They need no packages.
-- Blender 4.5 LTS and 5.3. The portable zips are fine.
+- Blender 4.2 LTS, 4.5 LTS and 5.3. The portable zips are fine.
 
 Run the commands in Git Bash, from the repository root. Set these variables first, with forward slashes:
 
 ```bash
 export PATH="$HOME/.cargo/bin:$PATH"
+B42=/path/to/blender-4.2/blender.exe
 B45=/path/to/blender-4.5/blender.exe
 B53=/path/to/blender-5.3/blender.exe
 PY311="$(uv python find 3.11)"
@@ -141,7 +142,7 @@ Separately, `.github/workflows/addon-package.yml` builds and tests the extension
 and when started by hand. The zip is an artifact of the run. It runs `tools/ci.sh`, which you can run too:
 
 ```bash
-bash tools/ci.sh "$B45" "$B53" "$(cygpath -m "$TEMP")/dark_bin_ci"
+bash tools/ci.sh "$B42" "$B45" "$B53" "$(cygpath -m "$TEMP")/dark_bin_ci"
 ```
 
 It does not run the two window tests. Run them yourself before a release.
