@@ -7,6 +7,7 @@ never disagree. Reference: docs/dev/material-files.md.
 
 import os
 import re
+import struct
 import textwrap
 
 import bpy
@@ -38,6 +39,9 @@ CHANNELS = {"shader map normal": ((None, "RGB normal"), (3, "A height")),
 TITLES = {"texture {": "texture { list }", "texture *": "texture (numbered)", "texture *_": "texture (numbered with _)"}
 SAID = {}  # text name: why the last input did not count
 THUMBS = None  # small pictures: the collection of bpy.utils.previews
+ASKED, WAITING = set(), {}  # names of pictures a panel wanted; {name: (file, channel)} not read yet
+SMALL = 128
+WIDE = 340  # from this panel width on, two numbers fit beside each other with their names
 
 
 def table():
@@ -234,42 +238,69 @@ def make_classes():
 # --- small pictures -----------------------------------------------------------------------------
 
 def pixels(path):
-    """(height, width, 4) floats of a small copy of a picture, bottom row first; None: it cannot be shown."""
+    """(height, width, 4) floats of a small copy of a picture as its file has it, bottom row first; None: it cannot be shown."""
     if path.lower().endswith(".gif"):
-        try:
-            w, h, rgba = gifread.load(path)
-        except (OSError, gifread.Broken):
-            return None
-        full = np.frombuffer(rgba, np.uint8).reshape(h, w, 4)[::max(1, h // 128), ::max(1, w // 128)]
-        return full.astype(np.float32) / 255
-    small = THUMBS.get(path) or THUMBS.load(path, path, 'IMAGE')
-    w, h = small.image_size
-    if not w or not h:
+        w, h, rgba = gifread.load(path)
+        full = np.frombuffer(rgba, np.uint8).reshape(h, w, 4)
+        return full[::max(1, h // SMALL), ::max(1, w // SMALL)].astype(np.float32) / 255
+    if max(mi.side_lengths(path)) > mf.MAX_SIZE:
         return None
-    px = np.empty(w * h * 4, np.float32)
-    small.image_pixels_float.foreach_get(px)
-    return px.reshape(h, w, 4)
+    image = bpy.data.images.load(path)
+    try:
+        image.colorspace_settings.name, image.alpha_mode = "Non-Color", "CHANNEL_PACKED"  # Blender's own previews multiply by alpha
+        w, h = image.size
+        if not w or not h:
+            return None
+        if max(w, h) > SMALL:
+            image.scale(max(1, w * SMALL // max(w, h)), max(1, h * SMALL // max(w, h)))
+        px = np.empty(len(image.pixels), np.float32)
+        image.pixels.foreach_get(px)
+        px = px.reshape(image.size[1], image.size[0], image.channels)
+        return px if image.channels == 4 else np.dstack((*[px[..., min(c, image.channels - 1)] for c in range(3)], np.ones(px.shape[:2], np.float32)))
+    finally:
+        bpy.data.images.remove(image)
+
+
+def make_thumbs():
+    """The timer that reads the pictures: drawing a panel must not add data to the file."""
+    for name, (path, channel) in list(WAITING.items()):
+        del WAITING[name]
+        try:
+            px = pixels(path)
+        except (OSError, struct.error, RuntimeError, gifread.Broken):
+            px = None
+        if THUMBS is None or px is None or name in THUMBS:
+            continue
+        px = px.copy()
+        if channel is not None:
+            px[..., :3] = px[..., channel, None]
+        px[..., 3] = 1.0
+        made = THUMBS.new(name)
+        made.image_size = px.shape[1], px.shape[0]
+        made.image_pixels_float.foreach_set(px.ravel())
+    for window in bpy.context.window_manager.windows:
+        for area in window.screen.areas:
+            if area.type in ("PROPERTIES", "NODE_EDITOR"):
+                area.tag_redraw()
 
 
 def thumb(path, channel=None):
-    """Icon number of a picture, or of one of its channels in grey. 0: none."""
+    """Icon number of a picture, or of one of its channels in grey. 0: none, or not read yet."""
     try:
         name = f"{os.path.getmtime(path)}|{channel}|{path}"
-        if name not in THUMBS:
-            if len(THUMBS) > 300:
-                THUMBS.clear()
-            px = pixels(path)
-            made = THUMBS.new(name)
-            if px is not None:
-                px = px.copy()
-                if channel is not None:
-                    px[..., :3] = px[..., channel, None]
-                px[..., 3] = 1.0
-                made.image_size = px.shape[1], px.shape[0]
-                made.image_pixels_float.foreach_set(px.ravel())
-        return THUMBS[name].icon_id if THUMBS[name].image_size[0] else 0
-    except (OSError, RuntimeError, KeyError):
+    except OSError:
         return 0
+    if name in THUMBS:
+        return THUMBS[name].icon_id
+    if name not in ASKED:
+        if len(ASKED) > 300:
+            THUMBS.clear()
+            ASKED.clear()
+        ASKED.add(name)
+        WAITING[name] = path, channel
+        if not bpy.app.timers.is_registered(make_thumbs):
+            bpy.app.timers.register(make_thumbs, first_interval=0.01)
+    return 0
 
 
 # --- operators ----------------------------------------------------------------------------------
@@ -307,17 +338,24 @@ class DARKBIN_OT_mtl_start(Edit, bpy.types.Operator):
     bl_idname = "dark_bin.mtl_start"
     bl_label = "New .mtl"
 
-    kind: StringProperty(default="NODES", options={'SKIP_SAVE'})  # NODES, EMPTY, FILE or the number of a preset
+    # NODES, EMPTY, FILE, the number of a preset; "": the button of Blender's selector, a copy if there is a text
+    kind: StringProperty(options={'SKIP_SAVE'})
 
     @classmethod
     def description(cls, context, props):
-        return {"NODES": "What the export would write for this material's nodes today, as a text to go on from",
+        return {"": "A new .mtl from this material's nodes. If it has one: a copy, for this material alone",
+                "NODES": "What the export would write for this material's nodes today, as a text to go on from",
                 "EMPTY": "A .mtl without lines", "FILE": "The .mtl that this material was imported with"}.get(
-                    props.kind) or mt.rules().TABLE["presets"][int(props.kind)]["help"].rstrip(".")
+                    getattr(props, "kind", "")) or mt.rules().TABLE["presets"][int(props.kind)]["help"].rstrip(".")
 
     def execute(self, context):
         m = active(context)
         text, name = mt.of(m), mt.base_name(m) + ".mtl"
+        if not self.kind and text:
+            text = text.copy()
+            text.pop(mt.DISK, None)  # the file belongs to the first text
+            give(m, text)
+            return {'FINISHED'}
         if self.kind.isdigit():
             old = text.as_string() if text else ""
             made = mt.rules().preset(old, int(self.kind), mt.own_name(m, text))
@@ -332,12 +370,12 @@ class DARKBIN_OT_mtl_start(Edit, bpy.types.Operator):
             if self.kind == "FILE":
                 text = mt.open_file(m.get(FROM_FILE, ""))
             else:
-                text = mt.new(name, mt.from_nodes(m) if self.kind == "NODES" else "")
+                text = mt.new(name, mt.from_nodes(m) if self.kind != "EMPTY" else "")
         except (mt.Refused, mf.Unusable) as e:
             self.report({'WARNING'}, f"{m.name}: {e}")
             return {'CANCELLED'}
         give(m, text)
-        if self.kind == "NODES" and not text.as_string():
+        if self.kind != "EMPTY" and not text.as_string():
             self.report({'INFO'}, "The nodes give no line yet. Add lines, or start from a set")
         return {'FINISHED'}
 
@@ -667,13 +705,13 @@ def say(layout, text, width, icon='ERROR'):
         col.label(text=part, icon=icon if not i else 'BLANK1')
 
 
-def files_row(col, m, seen, line, control, i, k, param, arg):
+def files_row(col, m, seen, line, control, i, k, param, arg, width):
     """A file argument: name, button, small picture and, for packed maps, their channels."""
     w = word(line, line["param"], k)
     path = seen["files"].get(w)
     row = col.row(align=True)
-    given = arg["kind"] == "include" or (w or "").startswith("$") or path or not seen["checked"]
-    row.alert = not given and mt.split_word(w or "")[1].lower() not in seen["made"]
+    given = w is None or arg["kind"] == "include" or w.startswith("$") or path or not seen["checked"]
+    row.alert = not given and mt.split_word(w)[1].lower() not in seen["made"]
     attr = f"p{line['param']}_{k}"
     if arg["kind"] == "include":
         row.prop(control, attr, text="")
@@ -686,13 +724,12 @@ def files_row(col, m, seen, line, control, i, k, param, arg):
             col.label(text="An export makes it from the nodes", icon='INFO')
         return
     boxes = CHANNELS.get(param["key"], ((None, ""),))
-    row = col.row(align=True)
-    row.alignment = 'LEFT'
+    row = col.grid_flow(row_major=True, columns=len(boxes) if width > WIDE else 2, align=True)
     for channel, meaning in boxes:
         icon = thumb(path, channel)
         if icon:
             box = row.column(align=True)
-            box.template_icon(icon_value=icon, scale=3.0)
+            box.template_icon(icon_value=icon, scale=3.0 if width > WIDE else 2.0)
             if meaning:
                 box.label(text=meaning)
 
@@ -733,7 +770,7 @@ def entry(layout, m, text, seen, i, width):
     at = first_of_colour(param) if args else None
     if at is not None:
         col.prop(control, f"c{p}", text="")
-    grid = col.grid_flow(row_major=True, columns=2 if len(numbers) > 1 else 1, even_columns=True, align=True) if numbers else None
+    grid = col.grid_flow(row_major=True, columns=2 if len(numbers) > 1 and width > WIDE else 1, even_columns=True, align=True) if numbers else None
     for k, arg in enumerate(args):
         kind, attr = arg["kind"], f"p{p}_{k}"
         where = grid if kind == "number" else col
@@ -753,7 +790,7 @@ def entry(layout, m, text, seen, i, width):
             button(row, "MORE", 'ADD', text="Frame")
             button(row, "LESS", 'REMOVE', text="Last frame")
         elif kind in FILES:
-            files_row(where, m, seen, line, control, i, k, param, arg)
+            files_row(where, m, seen, line, control, i, k, param, arg, width)
         else:
             where.prop(control, attr)
     if line["cond"]:
@@ -916,5 +953,9 @@ def unregister():
     del bpy.types.Material.dark_mtl_preview, bpy.types.Material.dark_mtl_text, bpy.types.Text.dark_mtl
     for c in reversed((*MADE, *CLASSES)):
         bpy.utils.unregister_class(c)
+    if bpy.app.timers.is_registered(make_thumbs):
+        bpy.app.timers.unregister(make_thumbs)
+    ASKED.clear()
+    WAITING.clear()
     bpy.utils.previews.remove(THUMBS)
     THUMBS = None
