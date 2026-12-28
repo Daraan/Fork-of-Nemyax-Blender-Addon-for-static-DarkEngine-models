@@ -241,7 +241,7 @@ mod tests {
     use super::*;
 
     fn chest(name: &str) -> Mtl {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide/examples/chest/txt16");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/guide/examples/chest/txt16");
         Mtl::parse(&std::fs::read_to_string(dir.join(name)).unwrap(), &mut |_| None)
     }
 
@@ -289,7 +289,7 @@ mod tests {
 
     #[test]
     fn update_changes_only_what_changed() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide/examples/chest/txt16");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/guide/examples/chest/txt16");
         let text = std::fs::read_to_string(dir.join("iron.mtl")).unwrap();
         let mut m = Mtl::parse(&text, &mut |_| None);
         let was = m.clone();

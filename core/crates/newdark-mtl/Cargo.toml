@@ -1,0 +1,8 @@
+[package]
+name = "newdark-mtl"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "NewDark material files (.mtl): parameters, lines, edits, checks. Used by Viewer2 and the Blender add-on."
+
+[dependencies]
