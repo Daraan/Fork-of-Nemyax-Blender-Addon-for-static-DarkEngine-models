@@ -35,6 +35,7 @@ cargo test --release
 | `highlight_takes_a_part_a_joint_or_a_slot` | `--highlight`, parts that share a joint id |
 | `stacked_labels_do_not_cover_each_other` | the overlay names |
 | `dragging_moves_the_near_side_with_the_mouse` | turning by mouse, from every side |
+| `the_window_stays_above_the_taskbar` | the place and size of the window at the start (Windows) |
 | `a_drag_is_seen_before_and_after_the_drop` | the OLE drop target (`drag.rs`), called as OLE does |
 | `mtl::tests` (6) | `.mtl` reading (`.ifdef`, `include`, byte order mark), writing back only what changed, hostile text, the gloss exponent |
 | `saving_keeps_backups_and_changes_only_what_was_edited` | the list of changes, where a dropped file goes, the save plan: backups, save as, a file changed by someone else, no temporary files left |
@@ -70,7 +71,7 @@ viewer2 --mode solid --shot solid.png PATH/MODEL.bin
 viewer2 --joint-pos 1 --shot open.png PATH/MODEL.bin
 # counter-check: the wrong order on purpose
 viewer2 --heading 25 --pitch -20 --reverse --shot reversed.png PATH/MODEL.bin
-# NewDark maps, one channel
+# NewDark rendering, one channel
 viewer2 --hwtl --channel normal --shot normals.png PATH/MODEL.bin
 # a texture by hand
 viewer2 --texture wood=PATH/oak.png --shot wood.png PATH/MODEL.bin
@@ -143,7 +144,7 @@ same functions by mouse.
 | `1` `2`, `3` `4`, `5` `6` | light: ambient less / more (harder / softer), heading, pitch | same |
 | `7` | light on / full bright | same |
 | `b` `v` | background colour | same |
-| `n`, `f2`, `f3` | NewDark maps on / off, next channel, green up / down | new |
+| `n`, `f2`, `f3` | NewDark rendering on / off, next channel, green up / down | new |
 | `t` | open or close TEXTURES | new |
 | `h`, `tab` | next model | `h` same |
 | `ctrl+o`, `ctrl+w` | open, close | new |
@@ -176,7 +177,7 @@ texture folders: a path in the file is not followed. Files of 1 MB or more are n
 | `shader normal`, `height`, `specular`, `gloss`, `illumination`, `diffuse` | drawn |
 | `tile_factor`, `force_opaque` | drawn |
 | `.ifdef HWTL` / `.ifndef` / `.else` / `.endif`, `include` | followed (HWTL set, DX6 and variables not; include 4 deep) |
-| `shader environment`, its map | read, reported, not drawn |
+| `shader environment`, its map | read, reported, not drawn: the game renders the surroundings into a cube map, or takes the cube map named |
 | `render_pass`, `env_map`, `illum_map` | counted and reported, not drawn |
 | other lines | reported as not drawn |
 
@@ -189,7 +190,7 @@ guesses**, not from any document:
 - the viewer's one sun as the only light,
 - green in a normal map points up (switch: `f3`, `--mtl-green down`).
 
-Edit mode writes a `.mtl` back line by line: only changed `shader` numbers are rewritten, a missing line goes into the
+Edit mode writes a `.mtl` back line by line: only changed `shader` numbers and map names are rewritten, a missing line goes into the
 `.ifdef HWTL` block, and a file that is not UTF-8 cannot be edited. The first line with the add-on's checksum stays, so
 the add-on sees a file edited by hand.
 
@@ -218,7 +219,7 @@ the add-on sees a file edited by hand.
 - `drag.rs` goes around miniquad 0.4.11 on Windows: it takes `WM_DROPFILES` first (miniquad never reports the files and
   panics on a folder), registers an OLE drop target for the feedback while dragging, and adds up the wheel messages of a
   frame. Look at it again when miniquad is updated.
-- A map or texture chosen by hand or dropped is for the session. Edit mode does not write it into the `.mtl`.
+- A texture chosen by hand or dropped is for the session. So is a map, unless edit mode is on (`name_map`).
 
 ## Kept in step with the checker
 

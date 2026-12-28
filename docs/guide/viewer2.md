@@ -10,7 +10,7 @@ Glass's View.exe of 1998.
 Viewer2 is **not** NewDark. A picture from it proves nothing about the game. Say "seen in Viewer2", and check the model
 in DromEd.
 
-**[Video: the chest turning and nodding, NewDark maps on (6 s)](media/viewer2_chest.mp4)**
+**[Video: the chest turning and nodding, NewDark rendering on (6 s)](media/viewer2_chest.mp4)**
 
 Contents: [Start](#start) · [Reading the picture](#reading-the-picture) · [Parts and joints](#parts-and-joints) ·
 [Textures](#textures) · [NewDark material maps](#newdark-material-maps-experimental) · [Edit mode](#edit-mode) ·
@@ -174,31 +174,32 @@ A missing or unreadable texture is painted as a magenta checker, and the panel w
 - Press `t` to get to **TEXTURES**. Click a row to choose another file, or drop a picture onto the row. While
   you drag a file over the window, a border shows where it would go. Right click goes back to the automatic
   search. This changes no file. It lasts until you close the model.
-- Put the mouse on a row to see where the material is used on the model, and the whole path of the file in use. Click the
-  small picture to keep the highlight, again to stop.
+- Put the mouse on a row to see where the material is used on the model, and the whole path of the file in use. Shift+click
+  keeps the highlight, again to stop.
 
 ![The iron of the chest highlighted](media/viewer2_highlight_slot.png)
 
 ## NewDark material maps (experimental)
 
 NewDark 1.29 can draw bumps, highlights and glow from a [material file](materials.md) `name.mtl` beside the texture.
-Switch on **NewDark maps** (`n`) to see them. Viewer2 has its own shader for this. **It has not been compared with the
+Switch on **NewDark rendering** (`n`) to see them on the model. Viewer2 has its own shader for this. **It has not been compared with the
 game.** Use it to check that the files and maps are found and do roughly what you meant.
 
-| Maps off | Maps on | Channel *normal* |
+| Rendering off | Rendering on | Channel *normal* |
 |---|---|---|
 | ![The chest without maps](media/viewer2_maps_off.png) | ![The chest with maps](media/viewer2_maps_on.png) | ![The chest showing its normals as colours](media/viewer2_maps_normal.png) |
 
-Under each texture the panel shows the `.mtl`, its maps and the values in it. Click the file name for another `.mtl`, or
+Under each texture the panel shows the `.mtl`, its maps and the values in it, also while the rendering is off. Click the file name for another `.mtl`, or
 drop one onto the row. Click a map line for another map, or drop a picture onto that line. Like a changed texture, this
-lasts until you close the model and is not written to the `.mtl`. Right click the file name or a map line to go back to the automatic one. If there are unsaved
+lasts until you close the model; only [edit mode](#edit-mode) writes a map into the `.mtl`. Right click the file name or a map line to go back to the automatic one. If there are unsaved
 changes, Viewer2 asks first.
 
 ![Material rows with maps and values](media/viewer2_material.png)
 
 - **Drawn:** normal and specular maps, the `shader` lines for strength, gloss, glow, diffuse and height, `tile_factor`,
   `force_opaque`.
-- **Only read, with a note:** reflections (`shader environment`), material layers (`render_pass` and others) and lines
+- **Only read, with a note:** reflections (`shader environment`): the game makes them from the place the object stands
+  in, and Viewer2 has no such place. Material layers (`render_pass` and others) and lines
   Viewer2 does not know.
 - **Channel** (`f2`) shows one input alone. **Green points up** (`f3`) flips the green direction of the normal map. Try it
   if bumps look like dents. Both are in the panel with *Adv* on.
@@ -207,12 +208,15 @@ The exact list is on the [developer page](../dev/viewer2.md#material-files-mtl).
 
 ## Edit mode
 
-**Edit** (`f6`) can change two things:
+**Edit** (`f6`) can change three things:
 
 - **Rename** a texture inside the `.bin`: at most 16 characters with the extension, plain ASCII, no spaces. Only the name
   changes. No picture file is renamed. Viewer2 then looks for the texture under the new name.
-- **Tune the numbers of a `.mtl`** with `<` and `>` (steps of 0.05, with Shift 0.01). The picture changes at once. NewDark
-  maps must be on. A texture without a `.mtl` gets a new one when you save.
+- **Tune the numbers of a `.mtl`** with `<` and `>` (steps of 0.05, with Shift 0.01). Switch NewDark
+  rendering on to see the effect. A texture without a `.mtl` gets a new one when you save.
+- **Give a `.mtl` another normal or specular map:** click the map line or drop a picture onto it. Saving writes the name
+  into the `.mtl` and copies a picture from another folder beside it. Viewer2 refuses names with spaces, `jpg` files, and
+  a name that another picture beside the `.mtl` already has. A first map also gets strength 1, or it would do nothing.
 
 ![Edit mode with the values of the chest](media/viewer2_edit.png)
 
@@ -260,7 +264,7 @@ In PowerShell add `| Out-Host` to wait for the program. A `.mp4` needs ffmpeg; w
 | `y` | overlay |
 | `1` `2`, `3` `4`, `5` `6`, `7` | light: ambient less and more, heading, pitch, full bright |
 | `b` `v` | background colour |
-| `n`, `f2`, `f3` | NewDark maps, next channel, green up or down |
+| `n`, `f2`, `f3` | NewDark rendering, next channel, green up or down |
 | `t` | textures |
 | `h`, `tab` | next model |
 | `ctrl+o`, `ctrl+w` | open, close |
@@ -279,5 +283,5 @@ In PowerShell add `| Out-Host` to wait for the program. A `.mp4` needs ffmpeg; w
 - One model at a time, without the models the game attaches to it.
 - All joints move at once. You cannot move one joint alone.
 - Colour index 0 of `pcx` and `gif` textures is not made transparent.
-- The NewDark maps view is experimental, as said above.
+- The NewDark rendering is experimental, as said above.
 - Only the Windows build has been tried by hand.

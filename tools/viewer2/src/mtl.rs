@@ -153,14 +153,14 @@ impl Mtl {
             }
         }
         if self.environment[0] != 0.0 && depth == 0 {
-            self.notes.push("shader environment: reflections are read but not drawn".into());
+            self.notes.push("reflections (shader environment) are not shown: the game makes them from the place the object stands in".into());
         }
     }
 
-    /// `text` with its `shader` number lines set to this material's values, where they differ from `was`
+    /// `text` with its `shader` number and map lines set to this material's values, where they differ from `was`
     /// (what the file gave when it was read, includes followed). A line whose values did not
     /// change keeps its bytes, comments and unknown lines stay, a missing line is added inside the
-    /// `.ifdef HWTL` block (a new one, if the file has none). Map names and other lines are not touched.
+    /// `.ifdef HWTL` block (a new one, if the file has none). Other lines are not touched.
     pub fn update(&self, text: &str, was: &Mtl) -> String {
         let old = was;
         let line_end = if text.contains("\r\n") { "\r\n" } else { "\n" };
@@ -196,14 +196,15 @@ impl Mtl {
             ("diffuse", &self.diffuse, &old.diffuse),
         ];
         let mut added = Vec::new();
-        for (key, new, was) in values {
-            if new == was {
-                continue;
-            }
-            let wanted = format!("shader {key} {}", new.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(" "));
+        let maps = [("map normal", &self.normal_map, &old.normal_map), ("map specular", &self.specular_map, &old.specular_map)];
+        let maps = maps.into_iter().filter(|(_, new, was)| new != was).filter_map(|(key, new, _)| Some((key, new.clone()?)));
+        let numbers = values.into_iter().filter(|(_, new, was)| new != was)
+            .map(|(key, new, _)| (key, new.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(" ")));
+        for (key, value) in maps.chain(numbers) {
+            let wanted = format!("shader {key} {value}");
             let is_line = |l: &String| {
                 let mut w = l.split_whitespace();
-                w.next().is_some_and(|a| a.eq_ignore_ascii_case("shader")) && w.next().is_some_and(|b| b.eq_ignore_ascii_case(key))
+                std::iter::once("shader").chain(key.split(' ')).all(|k| w.next().is_some_and(|w| w.eq_ignore_ascii_case(k)))
             };
             // the last one counts when a file sets a value twice
             match (0..lines.len()).rev().find(|&i| read[i] && is_line(&lines[i])) {
@@ -286,6 +287,12 @@ mod tests {
         assert_eq!(new.lines().next(), text.lines().next());
         assert_eq!(new.lines().count(), text.lines().count() + 1);
         assert!(new.lines().rev().nth(1).unwrap().starts_with("shader illumination 0.5 0") && new.trim_end().ends_with(".endif"));
+        // another map: its line changes, or is added
+        let mut maps = was.clone();
+        (maps.normal_map, maps.specular_map) = (Some("obj/txt16/new_n".into()), Some("obj/txt16/new_s".into()));
+        let new = maps.update(&text, &was).replace("\r\n", "\n");
+        assert!(new.contains("\nshader map normal obj/txt16/new_n\nshader normal 1\n") && !new.contains("iron_n"));
+        assert!(new.trim_end().ends_with("shader map specular obj/txt16/new_s\n.endif"));
         // a file without a block gets one; a line in a branch NewDark skips is not the one to change
         let plain = Mtl { normal: 1.0, ..Mtl::default() }.update("force_opaque\n.ifndef HWTL\nshader normal 0.3\n.endif\n", &Mtl::default());
         // a value that an include gave is not written into the file that includes it

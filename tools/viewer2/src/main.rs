@@ -36,7 +36,7 @@ Textures:
   --texture NAME=FILE                      use FILE for the material NAME (repeatable)
   --no-dialog                              never ask for a missing texture
 NewDark 1.29 material files (optional, not checked against the game):
-  --hwtl                                   read NAME.mtl beside each texture and draw its shader maps
+  --hwtl                                   NewDark rendering: draw the materials of NAME.mtl beside each texture
                                            (in the window: key n, at any time)
   --channel final|normal|specular|gloss|glow|height   show one input of that shading
   --mtl-green up|down                      which way green points in a normal map (up)
@@ -46,7 +46,7 @@ Output (the program ends afterwards):
   --frames N                               frames of the turntable (48)
   -V, --version                            print the version and the commit it was built from
   --ui                                     with tabs, side panel and hint line, as in the window
-  --edit                                   edit mode: rename textures, change .mtl numbers (key F6)
+  --edit                                   edit mode: rename textures, change .mtl numbers and maps (key F6)
   --level minimal|normal|detail            how much the window shows (normal; needs --ui)
   --panel  --keys                          with the texture list open (needs --ui), the key list
 Windows:
@@ -61,24 +61,49 @@ Windows:
 ";
 
 const KEYS: &str = "\
-arrows, i k j l   turn (or drag the mouse)     u o   bank
-w s  a d  q e     move closer, sideways, up     z Z + -  zoom (or the wheel)
-c                 reset the view               f1    this list
-m                 textured / solid by polygon / by part / by material / wireframe / by joint
-` or r            reverse the painting order   0     depth buffer on / off
-g                 paint back faces too         space blend translucent materials
-x                 joints: off / range in the file / fixed range     X  hold them
-y                 overlay: parts and joints / vhots / normals / bounds
-1 2               ambient light less / more    3 4  5 6  light heading, pitch
-7                 light on / full bright       b v   background
-n  f2  f3         NewDark material files (.mtl): maps on / off, next channel, green up / down
-t                 texture list: click a row to choose a file, right click for the automatic one
-h or tab          next model                   ctrl+o  open     ctrl+w  close
-f4  f7            side panel on / off, advanced: more numbers and settings in it
-f5                read the shown model, its textures and .mtl files from disk again
-f6                edit mode (rename textures, .mtl numbers)  ctrl+s  save, after a question
-p                 screenshot beside the model  esc   quit
-Drop .bin files on the window to open them, pictures and .mtl files on a texture row to try them.";
+View
+arrows, i j k l   turn, or drag with the mouse
+u o               bank
+w s  a d  q e     move closer and away, sideways, up and down
++ -  z Z          zoom, or turn the wheel
+c                 reset the view
+b v               background colour
+p                 screenshot beside the model
+What is shown
+m                 textured, colour per polygon, part, material, wireframe, colour per joint
+y                 overlay: parts and joints, vhots, normals, bounds
+x                 joints: off, range in the file, fixed test range
+X                 hold the joints, or let go
+` or r            reverse the painting order
+0                 depth buffer on or off
+g                 paint back faces too
+space             blend translucent materials
+Light
+1 2               ambient light less, more
+3 4               light heading
+5 6               light pitch
+7                 full bright on or off
+NewDark materials (.mtl)
+n                 NewDark rendering on or off
+F2                show the next input of the rendering alone
+F3                green in a normal map points up or down
+Panel and files
+F4                side panel on or off
+F7                advanced: more numbers and settings in the panel
+t                 texture list
+F6                edit mode: rename textures, change .mtl numbers and maps
+ctrl+s            save the changes, after a question
+F5                read the shown model, its textures and .mtl files again
+ctrl+o            open; or drop .bin files on the window
+ctrl+w            close the shown model
+h, tab            next model
+F1                this list
+esc               close this list, then dismiss errors, then quit
+Texture list by mouse
+click             choose another file
+shift+click       keep the highlight
+right-click       back to the automatic file
+drop              a picture onto a texture or a map, a .mtl onto its texture";
 
 const MODES: [&str; 6] = ["textured", "solid", "sub", "material", "wire", "joint"];
 const INFO: [&str; 5] = ["", "parts and joints", "vhots", "corner normals", "bounds"];
@@ -162,6 +187,7 @@ struct Shading {
     saved: Mtl, // as the file says
     dirty: bool, // saving would change the file
     maps: [Option<(Texture2D, PathBuf)>; 2], // normal, specular
+    bring: [Option<(PathBuf, Vec<u8>)>; 2], // maps from elsewhere, that saving puts beside the file
     relief: bool, // the normal map carries a height in its alpha
     notes: Vec<String>,
 }
@@ -208,24 +234,36 @@ impl Shading {
         };
         mtl.notes.extend(big);
         let notes = mtl.notes.iter().cloned().chain(notes).collect();
-        Shading { file, text, exists: true, saved: mtl.clone(), mtl, dirty: false, maps: [None, None], relief: false, notes }
+        Shading { file, text, exists: true, saved: mtl.clone(), mtl, dirty: false, maps: [None, None], bring: [None, None], relief: false, notes }
     }
 
     /// A material file that only saving will create.
     fn new(file: PathBuf) -> Shading {
         let (mtl, saved) = (Mtl::default(), Mtl::default());
-        Shading { file, text: Some(String::new()), exists: false, mtl, saved, dirty: false, maps: [None, None], relief: false, notes: Vec::new() }
+        Shading { file, text: Some(String::new()), exists: false, mtl, saved, dirty: false, maps: [None, None], bring: [None, None], relief: false, notes: Vec::new() }
     }
 
     fn changes(&self) -> Vec<String> {
         let (mut now, mut was) = (self.mtl.clone(), self.saved.clone());
         let numbers = FIELDS.iter().enumerate().map(|(k, f)| (f.0, *field(&mut was, k), *field(&mut now, k)));
-        numbers.filter(|(_, was, now)| was != now).map(|(name, was, now)| format!("{name} {} -> {}", number(was), number(now))).collect()
+        let numbers = numbers.filter(|(_, was, now)| was != now).map(|(name, was, now)| format!("{name} {} -> {}", number(was), number(now)));
+        let leaf = |m: &Option<String>| m.as_deref().map_or("none".to_string(), |m| m.rsplit(['/', '\\']).next().unwrap_or(m).to_string());
+        let maps = MAPS.into_iter().zip([(&self.saved.normal_map, &self.mtl.normal_map), (&self.saved.specular_map, &self.mtl.specular_map)]);
+        maps.filter(|(_, (was, now))| was != now).map(|(name, (was, now))| format!("{name} map {} -> {}", leaf(was), leaf(now))).chain(numbers).collect()
     }
 
     fn touch(&mut self) {
         self.dirty = self.text.as_ref().is_some_and(|t| self.mtl.update(t, &self.saved) != self.saved.update(t, &self.saved));
     }
+}
+
+/// A map's texture, and whether its alpha is more than opaque.
+fn load_map(file: &Path) -> Result<(Texture2D, bool), String> {
+    let img = read_image(file)?;
+    if img.width() == 0 || img.width() > 16384 || img.height() > 16384 {
+        return Err(format!("{}x{} is too large", img.width(), img.height()));
+    }
+    Ok((texture_from(&img), img.pixels().any(|p| p[3] != 255)))
 }
 
 /// NAME.mtl in `folder` for a material name. The name comes from the .bin: a path in it is not followed.
@@ -240,6 +278,7 @@ struct Pending {
     bytes: Vec<u8>,
     expect: Option<Vec<u8>>, // what must still be there
     slot: Option<usize>,     // None: the model
+    copy: bool,              // a map that comes with the slot's .mtl
 }
 
 /// `path` + suffix, then suffix1, suffix2...: the first that does not exist.
@@ -404,6 +443,7 @@ struct Job {
     dialog: bool,
     ui: bool,
     hwtl: bool,
+    materials: bool, // read the .mtl files; not for a plain picture
     shot: Option<PathBuf>,
     turntable: Option<PathBuf>,
     frames: usize,
@@ -550,7 +590,7 @@ impl Tab {
             path: path.to_path_buf(), model, disk: data.clone(), data, slots, shading: Vec::new(),
             over: vec![Default::default(); n], expanded: vec![false; n], radius, pivot, pick: None,
         };
-        if job.hwtl {
+        if job.materials {
             tab.load_shading();
         }
         tab.report();
@@ -583,14 +623,13 @@ impl Tab {
                     let last = name.as_ref()?.rsplit(['/', '\\']).next()?;
                     find_in(&home, last, &EXTENSIONS).or_else(|| find_texture(&dir, last))
                 });
-                match found.as_ref().map(|f| read_image(f)) {
-                    Some(Ok(img)) if img.width() > 0 && img.width() <= 16384 && img.height() <= 16384 => {
+                match found.as_ref().map(|f| load_map(f)) {
+                    Some(Ok((texture, relief))) => {
                         if k == 0 {
-                            sh.relief = img.pixels().any(|p| p[3] != 255);
+                            sh.relief = relief;
                         }
-                        sh.maps[k] = found.map(|f| (texture_from(&img), f));
+                        sh.maps[k] = found.map(|f| (texture, f));
                     }
-                    Some(Ok(_)) => {}
                     Some(Err(e)) => sh.notes.push(format!("{what} map: {e}")),
                     None => sh.notes.extend(name.map(|name| format!("{what} map {name}: no file found"))),
                 }
@@ -598,6 +637,7 @@ impl Tab {
             // the same file with unsaved changes in another slot: one state for all, or saving loses them
             if let Some(other) = self.shading.iter().flatten().find(|s| s.dirty && s.file == sh.file) {
                 (sh.mtl, sh.saved, sh.text, sh.exists, sh.dirty) = (other.mtl.clone(), other.saved.clone(), other.text.clone(), other.exists, true);
+                (sh.maps, sh.relief, sh.bring) = (other.maps.clone(), other.relief, other.bring.clone());
             }
             sh
         });
@@ -649,6 +689,76 @@ impl Tab {
         Ok(())
     }
 
+    /// Another map for slot `i`'s material: for this session, or (`write`) as a change of the .mtl.
+    fn set_map(&mut self, i: usize, k: usize, file: PathBuf, write: bool) -> Result<(), String> {
+        if !write {
+            self.over[i][k + 1] = Some(file);
+            self.load_slot(i);
+            return Ok(());
+        }
+        let (texture, relief) = load_map(&file)?;
+        self.name_map(i, k, &file)?;
+        let mtl = self.shading[i].as_ref().map(|s| s.file.clone());
+        for sh in self.shading.iter_mut().flatten().filter(|s| Some(&s.file) == mtl.as_ref()) {
+            sh.maps[k] = Some((texture.clone(), file.clone()));
+            if k == 0 {
+                sh.relief = relief;
+            }
+        }
+        Ok(())
+    }
+
+    /// Writes the map's name into the material, for every slot that shares it.
+    fn name_map(&mut self, i: usize, k: usize, file: &Path) -> Result<(), String> {
+        let sh = self.shading.get(i).and_then(Option::as_ref).ok_or("This texture has no .mtl")?;
+        if sh.text.is_none() {
+            return Err(format!("{} cannot be edited", sh.file.display()));
+        }
+        let home = sh.file.parent().unwrap_or(Path::new("."));
+        let (leaf, ext) = (file_name(file), extension(file));
+        let name = file.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        let rank = |e: &str| EXTENSIONS.iter().position(|x| *x == e);
+        if !["dds", "png", "tga", "bmp", "pcx", "gif"].contains(&ext.as_str()) {
+            return Err(format!("{leaf}: NewDark cannot read this format. Use png, dds or tga"));
+        }
+        if name.contains(|c: char| c.is_whitespace() || c == ';' || c == '"') {
+            return Err(format!("{leaf}: a .mtl cannot name a file with spaces, ; or \""));
+        }
+        if let Some(other) = find_in(home, &leaf, &EXTENSIONS).filter(|f| rank(&extension(f)) < rank(&ext)) {
+            return Err(format!("NewDark would take {} instead of {leaf}: rename one of them", file_name(&other)));
+        }
+        let beside = home.join(&leaf);
+        let bytes = std::fs::read(file).map_err(|e| format!("{leaf}: {e}"))?;
+        let bring = match std::fs::read(&beside) {
+            Ok(there) if there == bytes => None,
+            Ok(_) => return Err(format!("Another {leaf} lies beside the .mtl already: rename yours first")),
+            Err(_) => Some((beside, bytes)),
+        };
+        // the folder as the file writes it already, else as the add-on does
+        let folder = [&sh.mtl.normal_map, &sh.mtl.specular_map].into_iter().flatten().find_map(|m| Some(m.rsplit_once(['/', '\\'])?.0.to_string()))
+            .unwrap_or_else(|| if file_name(home).eq_ignore_ascii_case("txt") { "obj/txt" } else { "obj/txt16" }.into());
+        let mut mtl = sh.mtl.clone();
+        let map = if k == 0 { &mut mtl.normal_map } else { &mut mtl.specular_map };
+        // a first map does nothing at strength 0 (the specular one also at factor 0)
+        let first = map.replace(format!("{folder}/{name}")).is_none();
+        for v in [&mut mtl.normal].into_iter().filter(|_| k == 0).chain(mtl.specular[..2].iter_mut().filter(|_| k == 1)) {
+            if first && *v == 0.0 {
+                *v = 1.0;
+            }
+        }
+        mtl.shader = true;
+        let path = sh.file.clone();
+        for (j, sh) in self.shading.iter_mut().enumerate().filter_map(|(j, s)| Some((j, s.as_mut()?))) {
+            if sh.file == path && sh.text.is_some() {
+                self.over[j][k + 1] = None;
+                (sh.mtl, sh.bring[k]) = (mtl.clone(), bring.clone());
+                sh.notes.retain(|n| !n.starts_with(&format!("{} map", MAPS[k])));
+                sh.touch();
+            }
+        }
+        Ok(())
+    }
+
     fn renamed(&self, i: usize) -> bool {
         let at = self.model.mat_off + 26 * i;
         self.data.get(at..at + 16) != self.disk.get(at..at + 16)
@@ -671,7 +781,7 @@ impl Tab {
 
     /// The files again from disk; what was chosen by hand for this session stays.
     fn reload(&self, job: &Job) -> Result<Tab, String> {
-        let mut tab = Tab::open(&self.path, &Job { dialog: false, textures: job.textures.clone(), hwtl: job.hwtl, ..Default::default() })?;
+        let mut tab = Tab::open(&self.path, &Job { dialog: false, textures: job.textures.clone(), materials: job.materials, ..Default::default() })?;
         tab.pick = self.pick;
         for i in 0..tab.slots.len() {
             let name = &tab.model.materials[i].name;
@@ -718,12 +828,17 @@ impl Tab {
         let mut plan = Vec::new();
         if self.data != self.disk {
             let expect = (bin_to == self.path).then(|| self.disk.clone());
-            plan.push(Pending { path: bin_to.to_path_buf(), bytes: self.data.clone(), expect, slot: None });
+            plan.push(Pending { path: bin_to.to_path_buf(), bytes: self.data.clone(), expect, slot: None, copy: false });
         }
         for (i, sh) in self.shading.iter().enumerate().filter_map(|(i, s)| Some((i, s.as_ref()?))) {
             if let (true, Some(text)) = (sh.dirty && !plan.iter().any(|w| w.path == sh.file), &sh.text) {
+                for (path, bytes) in sh.bring.iter().flatten() {
+                    if !plan.iter().any(|w| w.path == *path) {
+                        plan.push(Pending { path: path.clone(), bytes: bytes.clone(), expect: None, slot: Some(i), copy: true });
+                    }
+                }
                 let expect = sh.exists.then(|| text.clone().into_bytes());
-                plan.push(Pending { path: sh.file.clone(), bytes: sh.mtl.update(text, &sh.saved).into_bytes(), expect, slot: Some(i) });
+                plan.push(Pending { path: sh.file.clone(), bytes: sh.mtl.update(text, &sh.saved).into_bytes(), expect, slot: Some(i), copy: false });
             }
         }
         plan
@@ -736,10 +851,12 @@ impl Tab {
             println!("wrote {}", w.path.display());
             match w.slot {
                 None => (self.path, self.disk) = (w.path, w.bytes),
+                Some(_) if w.copy => {}
                 Some(_) => {
                     let text = String::from_utf8_lossy(&w.bytes).into_owned();
                     for sh in self.shading.iter_mut().flatten().filter(|s| s.file == w.path) {
                         (sh.text, sh.saved, sh.exists, sh.dirty) = (Some(text.clone()), sh.mtl.clone(), true, false);
+                        sh.bring = [None, None];
                     }
                 }
             }
@@ -1450,7 +1567,7 @@ fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections, 
             -1 => view.info = (view.info + INFO.len() - 1) % INFO.len(),
             _ => {}
         }
-        if ui.toggle("NewDark maps", "n", view.maps, "Draws normal and specular maps from .mtl files. Not checked against the game.") {
+        if ui.toggle("NewDark rendering", "n", view.maps, "Draws the .mtl materials: bumps, highlights and glow. Not checked against the game.") {
             ui.keys.push(KeyCode::N);
         }
         if level == 2 {
@@ -1592,22 +1709,20 @@ fn texture_row(ui: &mut Ui, tab: &Tab, view: &View, i: usize, rename: Option<&(u
         lines.push((format!("slot {}, material {}{mark}", mat.slot, mat.name), 13.0, if renamed { WARN } else { DIM }));
     }
     let height = lines.iter().map(|(s, size, _)| wrap(s, ui.w - 58.0, *size).len() as f32 * (size + 5.0)).sum::<f32>().max(40.0) + 4.0;
-    let about = "Click to choose a picture, right-click to search again.";
+    let about = "Click: another picture. Shift+click: keep the highlight. Right-click: search again.";
     // the whole path of the file in use
     let about = match &slot.file {
         Some(f) => format!("{}  {about}", std::path::absolute(f).unwrap_or_else(|_| f.clone()).display()),
         None => about.into(),
     };
-    // the small picture keeps the highlight, the rest of the row chooses a file. Not the numbers below: they are tuned
-    // by eye, on the undimmed model
+    // not the numbers below: they are tuned by eye, on the undimmed model
     let pick = Pick::Slot(mat.slot as u16);
     if tab.pick == Some(pick) {
         draw_rectangle(ui.x, ui.y, ui.w, height, CHIP_ON);
     }
-    let on_picture = ui.hot(ui.x, 47.0, height);
-    if ui.hover(height, if on_picture { "Where this material is used. Click to keep it highlighted, again to stop." } else { &about }) {
+    if ui.hover(height, &about) {
         ui.hovered = Some(pick);
-        if on_picture && ui.left {
+        if ui.left && ui.shift {
             ui.clicked = Some(pick);
         } else if ui.left || ui.right {
             *act = Some(Act::Texture(i, ui.right));
@@ -1643,13 +1758,11 @@ fn texture_row(ui: &mut Ui, tab: &Tab, view: &View, i: usize, rename: Option<&(u
         }
     }
 
-    if !view.maps || mat.kind != 0 {
-        if view.edit && mat.kind == 0 {
-            ui.row("NewDark maps are off (key n): no .mtl editing", 8.0, 13.0, DIM);
-        }
+    let sh = tab.shading.get(i).and_then(Option::as_ref);
+    // without a .mtl the line is only of use to somebody who works with them
+    if mat.kind != 0 || (sh.is_none() && !view.maps && !view.edit && view.level < 2) {
         return;
     }
-    let sh = tab.shading.get(i).and_then(Option::as_ref);
     let open = tab.expanded[i] || view.level == 2;
     let replaced = |k: usize| if tab.over[i][k].is_some() { " (replaced)" } else { "" };
     let name = sh.map_or("no .mtl".to_string(), |s| {
@@ -1686,12 +1799,15 @@ fn texture_row(ui: &mut Ui, tab: &Tab, view: &View, i: usize, rename: Option<&(u
             if let Some((t, _)) = s.maps[k].as_ref().filter(|_| ui.shown(24.0)) {
                 draw_texture_ex(t, ui.x + 24.0, top + 1.0, WHITE, DrawTextureParams { dest_size: Some(vec2(22.0, 22.0)), ..Default::default() });
             }
-            pick_line(ui, &text, 52.0, colour, "Click: another picture for this session. Right-click: the automatic one.", act, |auto| Act::Map(i, k, auto));
+            pick_line(ui, &text, 52.0, colour, if view.edit { "Click: another picture, written into the .mtl by Save. Right-click: the .mtl as it is on disk." } else { "Click: another picture for this session (edit mode writes it into the .mtl). Right-click: the automatic one." }, act, |auto| Act::Map(i, k, auto));
             ui.y = ui.y.max(top + 25.0);
             ui.place((i, Some(k)), top);
         }
     }
     if view.edit && sh.is_none_or(|s| s.text.is_some()) && slot.file.is_some() {
+        if !view.maps {
+            ui.row("NewDark rendering (n) is off: the model does not show these values", 24.0, 13.0, DIM);
+        }
         let (mut now, mut was) = (mtl.cloned().unwrap_or_default(), sh.map_or_else(Mtl::default, |s| s.saved.clone()));
         for (k, (name, ..)) in FIELDS.iter().enumerate() {
             let (v, old) = (*field(&mut now, k), *field(&mut was, k));
@@ -1727,6 +1843,47 @@ fn texture_row(ui: &mut Ui, tab: &Tab, view: &View, i: usize, rename: Option<&(u
 }
 
 const OPEN: &str = "Open a .bin model (ctrl+o).";
+
+/// The key list as a table of two columns, scrolled to line `top`. Returns `top` as far as there are lines.
+fn key_list(top: f32) -> f32 {
+    let (sw, sh) = (screen_width(), screen_height());
+    let (w, keys, row) = (660.0f32.min(sw - 8.0), 150.0, 20.0);
+    let mut lines: Vec<(&str, String)> = Vec::new(); // a heading has no text beside it
+    for l in KEYS.lines() {
+        match l.split_once("  ").map(|_| l.split_at(18)) {
+            Some((key, text)) => {
+                for (n, part) in wrap(text, w - keys - 36.0, 15.0).into_iter().enumerate() {
+                    lines.push((if n == 0 { key.trim_end() } else { "" }, part));
+                }
+            }
+            None => lines.push((l, String::new())),
+        }
+    }
+    let shown = (((sh - 24.0 - 74.0) / row) as usize).clamp(1, lines.len());
+    let top = top.clamp(0.0, (lines.len() - shown) as f32);
+    let h = shown as f32 * row + 74.0;
+    let (x, y) = (((sw - w) / 2.0).floor(), ((sh - h) / 2.0).max(0.0).floor());
+    draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.0, 0.0, 0.0, 0.4));
+    draw_rectangle(x, y, w, h, PANEL_BG);
+    label("Viewer2 keys", x + 14.0, y + 26.0, 19.0, WHITE);
+    for (n, (key, text)) in lines.iter().skip(top as usize).take(shown).enumerate() {
+        let y = y + 40.0 + row * n as f32;
+        if text.is_empty() {
+            draw_rectangle(x, y, w, row, BAR_BG);
+        }
+        label(key, x + 14.0, y + 15.0, 15.0, if text.is_empty() { ACCENT } else { WHITE });
+        label(text, x + 14.0 + keys, y + 15.0, 15.0, INK);
+    }
+    let more = lines.len() - shown - top as usize;
+    let end = if shown < lines.len() { format!("Wheel or page keys scroll, {more} more lines below. Click closes.") } else { "Click or esc closes.".into() };
+    label(&fit(&end, w - 28.0, 13.0), x + 14.0, y + h - 12.0, 13.0, DIM);
+    if shown < lines.len() {
+        let (track, all) = (shown as f32 * row, lines.len() as f32);
+        draw_rectangle(x + w - 8.0, y + 40.0, 6.0, track, BAR_BG);
+        draw_rectangle(x + w - 8.0, y + 40.0 + track * top / all, 6.0, track * shown as f32 / all, CHIP_ON);
+    }
+    top
+}
 
 /// Tabs on the left, buttons on the right. Returns the tab whose `x` was clicked.
 fn top_bar(ui: &mut Ui, tabs: &[Tab], active: &mut usize, view: &View) -> Option<usize> {
@@ -1984,8 +2141,37 @@ unsafe extern "system" {
     fn GetForegroundWindow() -> isize;
     fn SetForegroundWindow(window: isize) -> i32;
     fn GetActiveWindow() -> isize;
+    fn GetWindowRect(window: isize, rect: *mut [i32; 4]) -> i32;
+    fn MonitorFromWindow(window: isize, flags: u32) -> isize;
+    fn GetMonitorInfoW(monitor: isize, info: *mut [i32; 10]) -> i32;
     fn SetWindowPos(window: isize, after: isize, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32;
 }
+/// Windows opens the window anywhere, also partly under the taskbar: moves it, and makes it smaller unless its size
+/// was asked for, so that all of it can be seen.
+#[cfg(windows)]
+fn keep_on_screen(window: isize, resize: bool) {
+    let (mut r, mut info) = ([0i32; 4], [40i32, 0, 0, 0, 0, 0, 0, 0, 0, 0]); // size of the struct; monitor; work area; flags
+    // 2: the nearest monitor; 0x14: keep the order of the windows, do not activate
+    unsafe {
+        if GetWindowRect(window, &mut r) != 0 && GetMonitorInfoW(MonitorFromWindow(window, 2), &mut info) != 0 {
+            let [x, y, w, h] = inside(r, [info[5], info[6], info[7], info[8]], resize);
+            SetWindowPos(window, 0, x, y, w, h, 0x14);
+        }
+    }
+}
+
+/// Left, top, width, height of window `r` moved into `area` (both left, top, right, bottom).
+#[cfg(windows)]
+fn inside(r: [i32; 4], area: [i32; 4], resize: bool) -> [i32; 4] {
+    let mut out = [0; 4];
+    for k in 0..2 {
+        let (size, room) = (r[k + 2] - r[k], area[k + 2] - area[k]);
+        out[k + 2] = if resize { size.min(room) } else { size };
+        out[k] = r[k].min(area[k + 2] - out[k + 2]).max(area[k]);
+    }
+    out
+}
+
 /// A place in the texture list: the material, and which of its maps (None: its picture or .mtl).
 type Place = (usize, Option<usize>);
 const MAPS: [&str; 2] = ["normal", "specular"];
@@ -2132,6 +2318,13 @@ async fn main() {
     };
     let mut active = 0;
     let batch = job.shot.is_some() || job.turntable.is_some();
+    #[cfg(windows)]
+    let resize = !std::env::args().any(|a| a == "--size");
+    #[cfg(windows)]
+    if !batch && window != 0 {
+        keep_on_screen(window, resize);
+    }
+    job.materials = !batch || job.ui || job.hwtl;
     for f in &job.files {
         match Tab::open(f, &job) {
             Ok(t) => tabs.push(t),
@@ -2160,6 +2353,7 @@ async fn main() {
         prevent_quit(); // the title bar's close button asks too
     }
     let (mut dragging, mut upside_down) = (false, false);
+    let mut help_top = 0.0f32; // the first line shown of the key list
     let mut level_before = 1; // the panel's level when it was hidden
     let mut hovered: Option<Pick> = None; // last frame's PARTS or TEXTURES row under the mouse
     if job.pick.is_some() {
@@ -2204,6 +2398,9 @@ async fn main() {
             if window == 0 {
                 window = unsafe { GetActiveWindow() };
                 drag::listen(window);
+                if window != 0 {
+                    keep_on_screen(window, resize);
+                }
             }
             if let Some((i, name)) = &mut rename {
                 name.extend(typed.iter().filter(|c| !c.is_control()));
@@ -2253,12 +2450,19 @@ async fn main() {
                 let Some(tab) = tabs.get_mut(active).filter(|_| modal.is_none()) else { continue };
                 match drop_target(tab, &rows, at, &f, mtl) {
                     Some((i, None)) if !mtl => tab.set_texture(i, Some(f), true),
-                    Some((i, _)) if tab.shading.get(i).and_then(Option::as_ref).is_some_and(|s| s.dirty) => {
+                    Some((i, map)) if (map.is_none() || !view.edit) && tab.shading.get(i).and_then(Option::as_ref).is_some_and(|s| s.dirty) => {
                         messages.push(("This material has unsaved changes: save them or right-click it first".into(), Some(get_time() + 5.0)));
                     }
                     Some((i, map)) => {
-                        tab.over[i][map.map_or(0, |k| k + 1)] = Some(f);
-                        tab.load_slot(i);
+                        if let Some(k) = map {
+                            if let Err(e) = tab.set_map(i, k, f, view.edit) {
+                                messages.push((e, None));
+                                continue;
+                            }
+                        } else {
+                            tab.over[i][0] = Some(f);
+                            tab.load_slot(i);
+                        }
                         tab.expanded[i] = true;
                         if !view.maps && !queued.contains(&KeyCode::N) {
                             queued.push(KeyCode::N); // else there is nothing to see
@@ -2336,7 +2540,10 @@ async fn main() {
                 mouse_delta_position(); // keep the delta fresh
             }
             let wheel = drag::wheel();
-            if wheel != 0.0 && in_view {
+            if view.help {
+                let page = pressed(KeyCode::PageDown) as i32 - pressed(KeyCode::PageUp) as i32;
+                help_top += 10.0 * page as f32 - 3.0 * wheel; // clamped when the list is drawn
+            } else if wheel != 0.0 && in_view {
                 view.zoom *= 1.1f32.powf(wheel);
             } else if wheel != 0.0 && docked && modal.is_none() && mx >= area.0 {
                 sections.scroll -= 48.0 * wheel; // clamped when the panel is drawn
@@ -2394,16 +2601,11 @@ async fn main() {
             }
             if pressed(KeyCode::N) {
                 if hwtl.is_none() && !tried_hwtl {
-                    // first use in a running window: build the program, read the material files
+                    // first use in a running window: build the program
                     tried_hwtl = true;
                     hwtl = load_hwtl();
-                    match &hwtl {
-                        Some(_) => {
-                            job.hwtl = true; // models opened from now on read theirs too
-                            tabs.iter_mut().for_each(Tab::load_shading);
-                            tabs.iter().for_each(Tab::report);
-                        }
-                        None => messages.push(("NewDark maps: the graphics driver rejects the shading program".into(), None)),
+                    if hwtl.is_none() {
+                        messages.push(("NewDark rendering: the graphics driver rejects the shading program".into(), None));
                     }
                 }
                 view.maps = hwtl.is_some() && !view.maps;
@@ -2438,7 +2640,7 @@ async fn main() {
                 view.level = if view.level == 2 { 1 } else { 2 };
             }
             if pressed(KeyCode::F1) {
-                view.help = !view.help;
+                (view.help, help_top) = (!view.help, 0.0);
             }
             if pressed(KeyCode::Escape) {
                 if view.help {
@@ -2560,7 +2762,7 @@ async fn main() {
                 if tab.pick.is_some_and(|p| badge(&mut ui, &format!("HIGHLIGHT: {}", p.text(&tab.model)), WARM_FILL)) {
                     unpick = true;
                 }
-                if view.maps && badge(&mut ui, "NEWDARK MAPS (unchecked)", GREEN_FILL) {
+                if view.maps && badge(&mut ui, "NEWDARK RENDERING (unchecked)", GREEN_FILL) {
                     view.maps = false;
                 }
                 if view.maps && view.channel > 0 && badge(&mut ui, &format!("CHANNEL: {}", CHANNELS[view.channel]), GREEN_FILL) {
@@ -2652,7 +2854,7 @@ async fn main() {
                 }
                 Act::Material(i, true) | Act::Map(i, _, true) if busy_material(tab, i) => modal = Some(Modal::Auto(i)),
                 Act::Material(i, true) | Act::Map(i, _, true) => tab.auto_material(i),
-                Act::Material(i, false) | Act::Map(i, _, false) if busy_material(tab, i) => {
+                Act::Material(i, false) | Act::Map(i, _, false) if busy_material(tab, i) && !(view.edit && matches!(act, Act::Map(..))) => {
                     messages.push((unsaved.into(), Some(get_time() + 5.0)));
                 }
                 Act::Material(i, false) => {
@@ -2665,8 +2867,9 @@ async fn main() {
                 }
                 Act::Map(i, k, false) => {
                     if let Some(f) = pick_texture(&tab.model.materials[i].name, &dir) {
-                        tab.over[i][k + 1] = Some(f);
-                        tab.load_slot(i);
+                        if let Err(e) = tab.set_map(i, k, f, view.edit) {
+                            messages.push((e, None));
+                        }
                     }
                 }
                 Act::Discard => modal = Some(Modal::Reload),
@@ -2799,6 +3002,10 @@ async fn main() {
                             lines.extend(indented(tab.renames()));
                             continue;
                         }
+                        if w.copy {
+                            lines.push(format!("Copy {} to {}", file_name(&w.path), w.path.parent().unwrap_or(Path::new(".")).display()));
+                            continue;
+                        }
                         lines.push(if w.path.exists() { format!("Write {} ({keeps})", w.path.display()) } else { format!("Create {}", w.path.display()) });
                         let numbers = w.slot.and_then(|i| tab.shading[i].as_ref()).map_or_else(Vec::new, Shading::changes);
                         lines.extend(indented(numbers));
@@ -2831,16 +3038,7 @@ async fn main() {
             }
         }
         if view.help {
-            let lines: Vec<&str> = KEYS.lines().chain([VERSION]).collect();
-            let widest = lines.iter().map(|l| width(l, 16.0)).fold(1.0, f32::max);
-            let size = (16.0 * ((sw - 30.0) / widest).min((sh - 90.0) / (22.0 * lines.len() as f32))).clamp(7.0, 16.0).floor();
-            let (row, wide) = (size * 1.35, widest * size / 16.0 + 28.0);
-            let (left, top) = ((sw - wide) / 2.0, (sh - row * lines.len() as f32) / 2.0 + 10.0);
-            draw_rectangle(left, top - 50.0, wide, row * lines.len() as f32 + 66.0, Color::new(0.1, 0.1, 0.12, 0.95));
-            label("Viewer2 keys", left + 14.0, top - 22.0, size + 4.0, WHITE);
-            for (i, line) in lines.iter().enumerate() {
-                label(line, left + 14.0, top + 10.0 + row * i as f32, size, LIGHTGRAY);
-            }
+            help_top = key_list(help_top);
         }
         queued.extend(ui.keys);
 
@@ -2893,6 +3091,16 @@ mod tests {
         assert_eq!((of("slot=7"), of("slot=1")), (vec![true; 3], vec![false; 3]));
         assert!(part_colour(&m, 1, 5) == part_colour(&m, 2, 5) && part_colour(&m, 0, 5) == GRAY);
         assert!(["part", "part=x", "slot=-1", "polygon=1", ""].iter().all(|s| Pick::parse(s).is_none()));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_window_stays_above_the_taskbar() {
+        let area = [0, 0, 1440, 852];
+        assert_eq!(inside([200, 200, 1316, 1039], area, true), [200, 13, 1116, 839]);
+        assert_eq!(inside([1000, -5, 2600, 1000], area, true), [0, 0, 1440, 852]);
+        assert_eq!(inside([1000, 100, 2600, 1100], area, false), [0, 0, 1600, 1000]); // a size asked for stays
+        assert_eq!(inside([-1500, 50, -400, 800], [-1920, 0, 0, 1040], true), [-1500, 50, 1100, 750]);
     }
 
     #[test]
@@ -2994,7 +3202,7 @@ mod tests {
         tab.rename(iron, "iron.png").unwrap();
         let other = dir.join("chest_edit.bin");
         tab.save(&other).unwrap();
-        assert_eq!((std::fs::read(&bin).unwrap(), std::fs::read(&other).unwrap(), &tab.path), (before, data, &other));
+        assert_eq!((std::fs::read(&bin).unwrap(), std::fs::read(&other).unwrap(), &tab.path), (before, data.clone(), &other));
         // a file changed by someone else is not overwritten
         tab.rename(iron, "tin.png").unwrap();
         std::fs::write(&other, b"someone else's").unwrap();
@@ -3010,6 +3218,26 @@ mod tests {
         assert_eq!((normal(&tab, iron), normal(&tab, rune)), ((0.5, false), (0.5, false)));
         assert_eq!(std::fs::read(&other).unwrap(), b"someone else's");
         assert!(std::fs::read_dir(&dir).unwrap().flatten().all(|f| !f.file_name().to_string_lossy().contains(".tmp")));
+        // edit mode writes a map's name into the .mtl and brings the picture along
+        let far = dir.join("elsewhere");
+        std::fs::create_dir_all(&far).unwrap();
+        for (name, bytes) in [("glyph.png", "new"), ("oak_n.png", "not the oak_n.png in txt16"), ("a b.png", ""), ("c.jpg", "")] {
+            std::fs::write(far.join(name), bytes).unwrap();
+        }
+        for bad in ["oak_n.png", "a b.png", "c.jpg", "gone.png"] {
+            assert!(tab.name_map(rune, 0, &far.join(bad)).is_err(), "{bad}");
+        }
+        (tab.data, tab.disk) = (data.clone(), data.clone());
+        tab.path = bin.clone();
+        assert!(!tab.dirty());
+        tab.name_map(rune, 0, &far.join("glyph.png")).unwrap();
+        assert_eq!(tab.changes(), ["rune.mtl: normal map none -> glyph"]);
+        assert_eq!(tab.save_plan(&bin).iter().map(|w| w.copy).collect::<Vec<_>>(), [true, false]);
+        assert!(!dir.join("txt16/glyph.png").exists());
+        tab.save(&bin).unwrap();
+        assert_eq!(std::fs::read(dir.join("txt16/glyph.png")).unwrap(), b"new");
+        let folder = Shading::read(dir.join("txt16/rune.mtl")).mtl.normal_map;
+        assert!(folder.as_deref() == Some("obj/txt16/glyph") && !tab.dirty(), "{folder:?}");
         // a material name with a path in it (the .bin is untrusted) stays in the texture folder
         for (name, want) in [("oak.png", Some("oak.mtl")), ("..\\..\\x.png", Some("x.mtl")), ("C:\\a/b.dds", Some("b.mtl")), ("C:x", Some("x.mtl")), ("a/..", None), ("", None)] {
             assert_eq!(mtl_beside(&dir, name), want.map(|w| dir.join(w)), "{name}");
