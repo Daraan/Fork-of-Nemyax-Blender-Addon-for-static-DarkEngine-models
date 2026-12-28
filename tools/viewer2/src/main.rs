@@ -2166,20 +2166,23 @@ fn texture_row(ui: &mut Ui, tab: &Tab, view: &View, i: usize, rename: Option<&(u
         }
     }
     if editable {
-        if !view.maps {
-            ui.row("NewDark rendering (n) is off: the model does not show these values", 24.0, 13.0, DIM);
-        }
-        let (mut now, mut was) = (mtl.cloned().unwrap_or_default(), sh.map_or_else(Mtl::default, |s| s.saved.clone()));
-        // in line with the maps above
-        (ui.x, ui.w) = (x + 16.0, w - 16.0);
-        for (k, (name, ..)) in FIELDS.iter().enumerate() {
-            let (v, old) = (*field(&mut now, k), *field(&mut was, k));
-            let step = ui.stepper(&format!("{name}{}", if v != old { " *" } else { "" }), "", &number(v), "-0.00", "Click < or >: 0.05, with Shift 0.01. Shown at once, written by Save.");
-            if step != 0 {
-                *act = Some(Act::Step(i, k, step as f32 * if ui.shift { 0.01 } else { 0.05 }));
+        // the builder has these too: here only with Adv
+        if view.level == 2 {
+            if !view.maps {
+                ui.row("NewDark rendering (n) is off: the model does not show these values", 24.0, 13.0, DIM);
             }
+            let (mut now, mut was) = (mtl.cloned().unwrap_or_default(), sh.map_or_else(Mtl::default, |s| s.saved.clone()));
+            // in line with the maps above
+            (ui.x, ui.w) = (x + 16.0, w - 16.0);
+            for (k, (name, ..)) in FIELDS.iter().enumerate() {
+                let (v, old) = (*field(&mut now, k), *field(&mut was, k));
+                let step = ui.stepper(&format!("{name}{}", if v != old { " *" } else { "" }), "", &number(v), "-0.00", "Click < or >: 0.05, with Shift 0.01. Shown at once, written by Save.");
+                if step != 0 {
+                    *act = Some(Act::Step(i, k, step as f32 * if ui.shift { 0.01 } else { 0.05 }));
+                }
+            }
+            (ui.x, ui.w) = (x, w);
         }
-        (ui.x, ui.w) = (x, w);
     } else if let Some(m) = mtl {
         let d = Mtl::default();
         let list = |v: &[f32]| v.iter().map(|&v| number(v)).collect::<Vec<_>>().join(" ");
@@ -2259,7 +2262,7 @@ fn top_bar(ui: &mut Ui, tabs: &[Tab], active: &mut usize, view: &View) -> Option
     // (text, key, hint, what a click presses); the keys are written where the tabs keep enough room
     let on = |on: bool, name: &str| format!("[{}] {name}", if on { "x" } else { " " });
     let mut buttons = vec![
-        (on(view.edit, "Edit"), "F6", "Edit mode: rename textures and change .mtl numbers (f6).", KeyCode::F6),
+        (on(view.edit, "Edit"), "F6", "Edit mode: rename textures and change .mtl files (f6). Adv shows the numbers here.", KeyCode::F6),
         (on(view.level > 0, "Panel"), "F4", "Shows or hides the side panel (f4).", KeyCode::F4),
         (on(view.level == 2, "Adv"), "F7", "Advanced: more numbers and settings in the panel (f7).", KeyCode::F7),
         ("Keys".into(), "F1", "All keys (f1).", KeyCode::F1),

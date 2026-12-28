@@ -223,7 +223,7 @@ model or up to three folders above; the name is just the example in NewDark's do
 - Pictures are made smaller to 256 pixels a side (2D: 1024), the game's own default for live surroundings.
 - `--channel reflection` shows the reflection alone.
 
-Edit mode writes a `.mtl` back line by line: only changed `shader` numbers and map names are rewritten, a missing line goes into the
+Edit mode lists the `.mtl` numbers only in *Adv*. It writes a `.mtl` back line by line: only changed `shader` numbers and map names are rewritten, a missing line goes into the
 `.ifdef HWTL` block, and a file that is not UTF-8 cannot be edited. The first line with the add-on's checksum stays, so
 the add-on sees a file edited by hand.
 
