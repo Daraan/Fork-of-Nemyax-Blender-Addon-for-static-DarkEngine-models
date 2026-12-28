@@ -1057,6 +1057,17 @@ def reset_report():
                        stats=None, materials=[])
 
 
+def retry(op, *args):
+    """A rename or replace that survives a short lock: a virus scanner or indexer that has a just
+    written file open makes Windows deny it. A lasting refusal (read-only) raises after 1.5 s."""
+    for delay in (0.1, 0.2, 0.4, 0.8):
+        try:
+            return op(*args)
+        except PermissionError:
+            time.sleep(delay)
+    return op(*args)
+
+
 def write_file(file_path, data):
     """The whole file or nothing: written beside the target, then put in its place. A write that fails
     leaves an old file as it was."""
@@ -1065,7 +1076,7 @@ def write_file(file_path, data):
     try:
         with open(tmp, "wb") as f:
             f.write(data)
-        os.replace(tmp, target)
+        retry(os.replace, tmp, target)
     finally:
         if os.path.isfile(tmp):
             os.remove(tmp)
