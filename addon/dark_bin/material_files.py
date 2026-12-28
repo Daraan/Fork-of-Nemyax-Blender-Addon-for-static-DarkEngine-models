@@ -192,7 +192,7 @@ def back_up(path):
     n = 1
     while os.path.exists(f"{path}.bak{n}"):
         n += 1
-    os.rename(path, f"{path}.bak{n}")
+    export_bin.retry(os.rename, path, f"{path}.bak{n}")
     return f"{os.path.basename(path)}.bak{n}"
 
 
@@ -1127,15 +1127,15 @@ def put(directory, name, data, now, old, lines):
             for n in old:
                 moved.append((os.path.join(directory, n), os.path.join(directory, back_up(os.path.join(directory, n)))))
         if now == OURS:
-            os.replace(path + TMP, path)
+            export_bin.retry(os.replace, path + TMP, path)
         elif os.path.exists(path):
             raise FileExistsError(0, "a file with this name has just appeared")
         else:
-            os.rename(path + TMP, path)
+            export_bin.retry(os.rename, path + TMP, path)
     except OSError:
         for before, after in reversed(moved):
             try:
-                os.rename(after, before)
+                export_bin.retry(os.rename, after, before)
             except OSError:  # the user must know where the old file is
                 lines.append(f"error: {os.path.basename(before)} is now called {os.path.basename(after)}")
         if os.path.exists(path + TMP):

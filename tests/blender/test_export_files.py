@@ -4,6 +4,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 
 import bpy
 
@@ -281,6 +282,28 @@ def test_failed_write():
     error = export(path, copy_textures=False)
     check(not error and read(path)[:4] == b"LGMD" and os.listdir(out) == ["box.bin"],
           f"and the next export replaces it {error} {os.listdir(out)}")
+
+
+def test_locked_for_a_moment():
+    """A scanner that holds the old file open for a moment: the export waits and replaces it. Python's open()
+    does not share deletion on Windows, so an open handle here blocks the replace like the scanner does."""
+    clear()
+    out = os.path.join(TMP, "locked")
+    os.makedirs(out)
+    cube("box", [material("plain")])
+    path = os.path.join(out, "box.bin")
+    with open(path, "wb") as f:
+        f.write(b"old model")
+    held = open(path, "rb")
+    threading.Timer(0.3, held.close).start()
+    error = export(path, sorting="none", copy_textures=False)
+    held.close()
+    check(not error and read(path)[:4] == b"LGMD" and os.listdir(out) == ["box.bin"],
+          f"locked for 0.3 s: replaced {error} {os.listdir(out)}")
+    with open(path, "rb"):
+        error = export(path, sorting="none", copy_textures=False)
+    check("Cannot write" in error and os.listdir(out) == ["box.bin"],
+          f"locked for good: refused, nothing left beside it: {error.strip()} {os.listdir(out)}")
 
 
 def test_gif_map_protected():
