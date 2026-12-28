@@ -38,7 +38,8 @@ cargo test --release
 | `the_window_stays_above_the_taskbar` | the place and size of the window at the start (Windows) |
 | `a_drag_is_seen_before_and_after_the_drop` | the OLE drop target (`drag.rs`), called as OLE does |
 | `mtl::tests` (7) | `.mtl` reading (`.ifdef`, `include`, byte order mark, both kinds of reflections), writing back only what changed, hostile text, the gloss exponent |
-| `saving_keeps_backups_and_changes_only_what_was_edited` | the list of changes, where a dropped file goes, the save plan: backups, save as, a file changed by someone else, no temporary files left; which picture in `tex/envmaps` is taken |
+| `saving_keeps_backups_and_changes_only_what_was_edited` | the list of changes, where a dropped file goes, the save plan: backups, save as, a file changed by someone else, no temporary files left; which picture in `tex/envmaps` is taken; the builder's and the side panel's changes in one save |
+| `matdoc::tests` (8) | every parameter of the table written, read back and passing its own check; a text kept byte for byte, an edit changing only its line; the HWTL / other parts and the split; the problems per line; presets; hostile text |
 
 ## Scripts
 
@@ -73,6 +74,8 @@ viewer2 --joint-pos 1 --shot open.png PATH/MODEL.bin
 viewer2 --heading 25 --pitch -20 --reverse --shot reversed.png PATH/MODEL.bin
 # NewDark rendering, one channel
 viewer2 --hwtl --channel normal --shot normals.png PATH/MODEL.bin
+# the window with the material builder open for the texture oak
+viewer2 --ui --builder oak --shot builder.png PATH/MODEL.bin
 # a texture by hand
 viewer2 --texture wood=PATH/oak.png --shot wood.png PATH/MODEL.bin
 # which part has which joint id: one colour per joint, fixed parts grey
@@ -221,12 +224,58 @@ Edit mode writes a `.mtl` back line by line: only changed `shader` numbers and m
 `.ifdef HWTL` block, and a file that is not UTF-8 cannot be edited. The first line with the add-on's checksum stays, so
 the add-on sees a file edited by hand.
 
+## Material builder
+
+The `edit` chip on a texture's `.mtl` line (also on `no .mtl`) opens a panel for that file; the arrow beside it opens the
+file in the user's own program. `--builder NAME` opens it at the start (with `--ui --shot` for pictures) and switches
+NewDark rendering on.
+
+**The table** is `PARAMS` in `src/matdoc.rs`: every parameter of `material-format.txt` and of the HWTL part of
+`hwtl_variant.txt`. An entry has the words that start the line, its group (general, older layer, `shader`, inside
+`render_pass`), the arguments with their types, what a new line says, what applies without it, a help line, where it
+applies, why the add list does not offer it, whether Viewer2 draws it and whether several such lines are meant. The
+controls, the add list and the checks are made from it. `matdoc.rs` uses no window.
+
+**To add a parameter:** one entry in `PARAMS`. `every_parameter_is_written_read_back_and_passes_its_check` then covers it.
+A new argument type also needs a case in `check` and in `Builder::arguments`. If Viewer2 is to draw it, read it in
+`Mtl::read` and set `.drawn()`.
+
+**The text is the truth.** `scan` reads the lines, the edits (`set`, `set_arg`, `insert`, `remove`, `move_layer`,
+`split_renderers`) give a new text and keep every byte they need not change: comments, unknown lines, line ends, byte
+order mark, `.ifdef` blocks, `include`. An edited line keeps its spacing, its `;` comment and the words that stay.
+`Mtl::update`, which edit mode's numbers and maps use, writes through the same functions.
+
+**One state** (`Shading` in `main.rs`): `base` is the file's text or what the builder left, `mtl` the numbers and maps of
+the side panel; `out()` puts both together. The dirty mark, the list of changes, Save with `.bak` and Discard are those of
+edit mode. The list shows numbers and maps as `gloss 1 -> 0.75`, anything else as lines that went (`-`) and came (`+`).
+A picture picked or dropped is copied beside the `.mtl` by Save (also one from `tex/envmaps`), if a line still names it
+then.
+
+**Parts.** *All* is what stands outside `.ifdef HWTL`, *HWTL* what is inside it, *Other* its `.else` (or `.ifndef HWTL`).
+A block is added where there is none. Lines under other conditions (`DX6`, config variables) are shown with the
+condition and read as Viewer2 reads them: not set. On *Other* the model is drawn with `Mtl::parse_for(.., false)`: no
+`HWTL`, no `shader` lines.
+
+**Checks**, shown under the line and in the file view: unknown line or word, arguments missing or too many, not a number,
+outside a range the documents give, `terrain_scale` not a power of two, set twice, exclusive `uv_mod` pairs, unclosed
+blocks, a file that is not found, a map without its strength, layers and `shader` lines for one renderer (with the
+offer to split). Where the documents give no range, none is checked; the steppers then stop at a usual range, and a
+typed value may lie outside it.
+
+**Not drawn:** `ani_*`, `terrain_scale`, `force_full_alpha`, `force_alpha_key`, `legacy_chroma_key`,
+`chroma_key_to_alpha`, `force_local_pal`, `no_mipmap`, `uv_clamp`, `edge_padding`, `render_material_only`,
+`render_pass` with all inside it, `illum_map`, `shader water`. `env_map` is drawn only if no `shader` line is read, and
+of several the last one. `terrain_scale` is not offered: an object does not use it. Files of more than 2000 lines are not
+opened in the builder. None of this is checked against the game.
+
 ## Code map
 
 | File | Holds |
 |---|---|
 | `src/lib.rs` | reader, size limit and model warnings, `rename_material`, joint posing, `draw_order` (the node walk) |
 | `src/mtl.rs` | `.mtl` reading (`parse`), writing back (`update`), gloss exponent |
+| `src/matdoc.rs` | the parameter table, a `.mtl` as lines (parts, `render_pass` blocks), edits, checks, presets |
+| `src/builder.rs` | the material builder's panel |
 | `src/main.rs` | options and key texts (`USAGE`, `KEYS`), texture lookup, material loading, save plan, painting and overlays (`draw_model`), side panel and top bar, the shader (`HWTL_VERTEX`, `HWTL_FRAGMENT`), drop rules, shot and turntable |
 | `src/drag.rs` | Windows: files dragged over and dropped on the window, the wheel |
 | `build.rs` | commit id, `imm32` |
