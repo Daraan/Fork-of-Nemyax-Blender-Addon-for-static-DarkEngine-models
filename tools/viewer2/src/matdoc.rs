@@ -777,8 +777,9 @@ pub fn split_renderers(text: &str) -> String {
     for (i, l) in parsed.iter().enumerate() {
         let Some(p) = l.param.filter(|_| l.pass.is_none() && l.cond.is_empty()) else { continue };
         let into = match p.group {
-            Shader if l.side != Side::Hwtl => &mut shader,
-            Layer if l.side != Side::Other => &mut layers,
+            // a line that is never read stays so
+            Shader if !matches!(l.side, Side::Hwtl | Side::Never) => &mut shader,
+            Layer if !matches!(l.side, Side::Other | Side::Never) => &mut layers,
             _ => continue,
         };
         into.extend(raw[i..=l.last].iter().map(|s| s.trim_start_matches('\u{feff}').trim_end_matches(['\r', '\n']).to_string()));

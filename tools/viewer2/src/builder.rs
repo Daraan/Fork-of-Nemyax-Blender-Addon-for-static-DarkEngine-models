@@ -85,6 +85,17 @@ fn write(seen_text: &str, i: usize, k: usize, value: Option<&str>, name: &str) -
     matdoc::set(seen_text, i, &words)
 }
 
+/// Where line `i` of `old` is in `new`: of equal lines (two render_pass blocks have many) the same one in order.
+fn moved(old: &[String], new: &[String], i: usize) -> Option<usize> {
+    let same = |r: &&String| old.get(i) == Some(*r);
+    let kept = new.iter().filter(same).count() >= old.iter().filter(same).count();
+    if new.len() == old.len() && (new.get(i) == old.get(i) || !kept) {
+        return Some(i);
+    }
+    let nth = old.get(..i)?.iter().filter(same).count();
+    new.iter().enumerate().filter(|x| same(&x.1)).nth(nth).filter(|_| kept).map(|x| x.0)
+}
+
 /// A material's own folder and name, as a new line writes them.
 fn own_name(tab: &Tab, slot: usize) -> String {
     let name: String = stem(&tab.model.materials[slot].name).chars().map(|c| if c.is_whitespace() || c == ';' || c == '"' { '_' } else { c }).collect();
@@ -176,6 +187,13 @@ impl Builder {
         };
         let a = &p.args[if listed(p) { 0 } else { k.min(p.args.len() - 1) }];
         let typed = typed.trim();
+        // left as it was: nothing to check, also a value from the file that could not be typed
+        let l = &seen.lines[i];
+        let at = if listed(p) { Some(k) } else { matdoc::bind(&seen.raw[i], l).get(k).copied().flatten() };
+        if typed == at.and_then(|n| l.args.get(n)).map_or("", |&a| matdoc::word_at(&seen.raw[i], a)) {
+            self.typing = None;
+            return Ok(());
+        }
         let value = if typed.is_empty() {
             if !a.optional {
                 return Err(format!("{}: a value is needed", a.name));
@@ -200,8 +218,7 @@ impl Builder {
     /// What was typed counts when the user clicks elsewhere, also if that click (`old` was the text before it) changed the file.
     fn leave_field(&mut self, tab: &mut Tab, old: &[String], (i, k, typed): (usize, usize, String)) -> Option<String> {
         let text = tab.shading[self.slot].as_ref()?.out();
-        let raw = matdoc::split(&text);
-        let at = if raw.get(i) == old.get(i) { i } else { raw.iter().position(|r| Some(r) == old.get(i)).or((raw.len() == old.len()).then_some(i))? };
+        let at = moved(old, &matdoc::split(&text), i)?;
         self.read(tab, text);
         let next = self.typing.replace((at, k, typed));
         let error = self.commit(tab).err();
@@ -269,7 +286,7 @@ impl Builder {
         self.thumbs.entry(file.to_path_buf()).or_insert_with(|| {
             let Ok(img) = read_image(file) else { return Vec::new() };
             let (w, h) = img.dimensions();
-            if w == 0 || h == 0 || w > 16384 || h > 16384 {
+            if w == 0 || h == 0 || w > 16384 || (h > 16384 && h != 6 * w) {
                 return Vec::new();
             }
             let img = if h == 6 * w { image::imageops::crop_imm(&img, 0, 4 * w, w, w).to_image() } else { img };
@@ -810,5 +827,17 @@ impl Builder {
         label(&fit(&title, w - 14.0, 13.0), x + 8.0, top + 14.0, 13.0, if bad == 0 { ACCENT } else { WARN });
         // cut off what reaches below
         draw_rectangle(x, bottom, w, 4.0, BAR_BG);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_typed_value_follows_its_own_line() {
+        let l = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
+        let old = l("{ alpha } { alpha }");
+        assert_eq!(super::moved(&old, &l("{ x alpha } { alpha }"), 4), Some(5)); // a line added above
+        assert_eq!(super::moved(&old, &l("{ alpha } { beta }"), 4), Some(4)); // changed in place
+        assert_eq!(super::moved(&old, &l("{ alpha } { }"), 4), None); // removed
     }
 }

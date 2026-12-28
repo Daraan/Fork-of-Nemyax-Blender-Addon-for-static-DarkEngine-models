@@ -331,6 +331,10 @@ fn load_env(file: &Path) -> Result<Texture2D, String> {
     if w == 0 || h == 0 {
         return Err("empty picture".into());
     }
+    // a cube map is six squares high
+    if w > 16384 || (h > 16384 && h != 6 * w) {
+        return Err(format!("{w}x{h} is too large"));
+    }
     let to = if h == 6 * w { 256 } else { 1024 * w / w.max(h) }.clamp(1, w);
     Ok(texture_from(&if to < w { image::imageops::thumbnail(&img, to, (h as u64 * to as u64 / w as u64).max(1) as u32) } else { img }))
 }
@@ -802,11 +806,25 @@ impl Tab {
     /// The builder's new text for slot `i`'s material.
     fn rewrite(&mut self, i: usize, text: String) {
         let Some(mut sh) = self.shading[i].take() else { return };
+        let maps = |m: &Mtl| [m.normal_map.clone(), m.specular_map.clone(), m.reflection().2.cloned()];
+        let read = |sh: &Shading| [Some(maps(&sh.mtl)), sh.shown.as_ref().map(maps)];
+        let was = read(&sh);
         sh.base = text;
         sh.mtl = read_mtl(&sh.file, &sh.base, true);
         sh.saved = sh.mtl.clone();
         if sh.shown.is_some() {
             sh.shown = Some(read_mtl(&sh.file, &sh.base, false));
+        }
+        // another map named: a picture chosen for this session must not hide it
+        for (was, now) in was.iter().zip(read(&sh)) {
+            let Some((was, now)) = was.as_ref().zip(now) else { continue };
+            for (k, _) in was.iter().zip(&now).enumerate().filter(|(_, (a, b))| a != b) {
+                for (j, over) in self.over.iter_mut().enumerate() {
+                    if j == i || self.shading[j].as_ref().is_some_and(|s| s.file == sh.file) {
+                        over[k + 1] = None;
+                    }
+                }
+            }
         }
         sh.notes = sh.mtl.notes.clone();
         self.load_maps(i, &mut sh);
@@ -2925,7 +2943,8 @@ async fn main() {
                     continue;
                 }
                 let Some(tab) = tabs.get_mut(active).filter(|_| modal.is_none()) else { continue };
-                if let Some(b) = &mut builder {
+                // not the builder of a tab that was left a moment ago: it closes below
+                if let Some(b) = builder.as_mut().filter(|b| b.is_for(tab)) {
                     messages.extend(b.dropped(tab, at, &f).map(|e| (e, Some(get_time() + 5.0))));
                     continue;
                 }
@@ -3109,7 +3128,7 @@ async fn main() {
                 view.green_up = !view.green_up;
             }
             if ctrl && pressed(KeyCode::Z) {
-                if let Some((b, tab)) = builder.as_mut().zip(tabs.get_mut(active)) {
+                if let Some((b, tab)) = builder.as_mut().zip(tabs.get_mut(active)).filter(|(b, t)| b.is_for(t)) {
                     b.undo(tab);
                 }
             }
@@ -3861,6 +3880,10 @@ mod tests {
         assert!(tab.dirty());
         tab.rewrite(iron, out);
         assert!(!tab.dirty() && tab.save_plan(&bin).is_empty());
+        tab.over[iron][1] = Some(far.join("glyph.png"));
+        let named = matdoc::insert(&tab.shading[iron].as_ref().unwrap().out(), Side::All, None, &["shader map normal gone".into()]).0;
+        tab.rewrite(iron, named);
+        assert!(tab.over[iron][1].is_none());
         // a picture in tex/envmaps is named where it is, one from elsewhere is copied
         std::fs::write(envs.join("sky.dds"), b"sky").unwrap();
         assert_eq!(tab.bring_picture(iron, true, &envs.join("sky.dds"), "").unwrap(), "tex/envmaps/sky");
