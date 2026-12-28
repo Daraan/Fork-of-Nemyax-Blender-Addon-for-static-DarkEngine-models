@@ -202,9 +202,10 @@ def picture(m, text, word, watch=None):
         if os.path.isdir(os.path.join(up, folder)):
             where.insert(0, os.path.join(up, folder))
             break
+    path = mi.find(where, stem, mf.IMAGE_EXTS)
     if watch is not None:
-        watch.update(where)
-    return mi.find(where, stem, mf.IMAGE_EXTS)
+        watch.update(filter(None, (*where, path)))
+    return path
 
 
 def pick(m, text, path, cube=False):

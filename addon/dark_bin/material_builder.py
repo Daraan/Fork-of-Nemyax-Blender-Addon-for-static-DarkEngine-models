@@ -425,33 +425,19 @@ class DARKBIN_FH_mtl(bpy.types.FileHandler):
                 and DARKBIN_OT_mtl_open.poll(context))
 
 
-ITEMS = {}  # Blender does not keep the strings of a dynamic menu
-
-
-def addable(self, context):
-    """The parameters that fit, with a heading for each group."""
-    m = active(context) if context else None
-    text = mt.of(m) if m else None
-    if text is None:
-        return []
-    have = mt.lines(text)
-    sides = {self.part, "ALL"} if self.part != "ALL" else {"ALL", "HWTL", "OTHER"}
+def addable(text, part, pass_line):
+    """[(heading, [numbers of the parameters that fit])] for a part, or for the render_pass at pass_line."""
+    have, sides = mt.lines(text), {part, "ALL"} if part != "ALL" else {"ALL", "HWTL", "OTHER"}
 
     def there(p):
-        return any(x["param"] == p and (x["pass"] == self.pass_line if self.pass_line >= 0 else
+        return any(x["param"] == p and (x["pass"] == pass_line if pass_line >= 0 else
                                         x["live"] and x["pass"] is None and x["side"] in sides) for x in have)
-    groups = [("pass", "In this layer")] if self.pass_line >= 0 else {
+    groups = [("pass", "In this layer")] if pass_line >= 0 else {
         "HWTL": [("shader", "HWTL (shader lines)"), ("general", "General")],
         "OTHER": [("layer", "Older material layers"), ("general", "General")]}.get(
-            self.part, [("general", "General"), ("layer", "Older material layers"), ("shader", "HWTL (shader lines)")])
-    out = []
-    for group, heading in groups:
-        out.append(("", heading, ""))
-        for p, param in enumerate(table()):
-            if param["group"] == group and not param["off"] and (param["many"] or not there(p)):
-                about = " ".join(filter(None, (param["help"], param["note"]))).replace("{n}", "name").rstrip(".")
-                out.append((str(p), TITLES.get(param["key"], param["key"]), about, 'NONE', p + 1))
-    return ITEMS.setdefault(repr(out), out)
+            part, [("general", "General"), ("layer", "Older material layers"), ("shader", "HWTL (shader lines)")])
+    return [(heading, [p for p, param in enumerate(table()) if param["group"] == group and not param["off"]
+                       and (param["many"] or not there(p))]) for group, heading in groups]
 
 
 class DARKBIN_OT_mtl_add(Edit, bpy.types.Operator):
@@ -461,15 +447,40 @@ class DARKBIN_OT_mtl_add(Edit, bpy.types.Operator):
 
     part: StringProperty(default="ALL", options={'SKIP_SAVE'})
     pass_line: IntProperty(default=-1, options={'SKIP_SAVE'})
-    what: EnumProperty(name="Parameter", items=addable)
+    what: IntProperty(default=-1, options={'SKIP_SAVE'})  # number of the parameter, -1: ask with a menu
+
+    @classmethod
+    def description(cls, context, props):
+        p = getattr(props, "what", -1)
+        return cls.__doc__ if p < 0 else " ".join(DARKBIN_OT_mtl_help.about(p)).rstrip(".")
+
+    def invoke(self, context, event):
+        text = mt.of(active(context))
+        if self.what >= 0 or text is None:
+            return self.execute(context)
+        part, pass_line = self.part, self.pass_line
+        groups = addable(text, part, pass_line)
+
+        def draw(popup, context):  # not operator_menu_enum: Blender makes its items with the defaults of part and pass_line
+            row = popup.layout.row()
+            for heading, params in groups:
+                for start in range(0, len(params), 18):
+                    col = row.column()
+                    col.label(text=heading if not start else "")
+                    for p in params[start:start + 18]:
+                        key = table()[p]["key"]
+                        op = col.operator(DARKBIN_OT_mtl_add.bl_idname, text=TITLES.get(key, key))
+                        op.part, op.pass_line, op.what = part, pass_line, p
+        context.window_manager.popup_menu(draw)
+        return {'INTERFACE'}
 
     def execute(self, context):
         m = active(context)
         text = mt.of(m)
-        if text is None or not self.what:
+        if text is None or self.what < 0:
             return {'CANCELLED'}
         try:
-            s, _ = mt.rules().add(text.as_string(), int(self.what), self.part, self.pass_line if self.pass_line >= 0 else None,
+            s, _ = mt.rules().add(text.as_string(), self.what, self.part, self.pass_line if self.pass_line >= 0 else None,
                                   mt.own_name(m, text))
         except ValueError as e:
             self.report({'ERROR'}, str(e))
@@ -568,7 +579,7 @@ class DARKBIN_OT_mtl_pick(Edit, bpy.types.Operator, ImportHelper):
 
 
 class DARKBIN_OT_mtl_save(Edit, bpy.types.Operator, ExportHelper):
-    """Write the text to its .mtl file, and pictures you picked elsewhere beside it. An old file that is not from this text is kept as .bak1"""
+    """Write the text to its .mtl file, and pictures you picked elsewhere beside it. A file made by hand, or built from another text, is kept as .bak1"""
     bl_idname = "dark_bin.mtl_save"
     bl_label = "Save .mtl"  # with UNDO: a later undo must not take back which file the text belongs to
 
@@ -872,10 +883,10 @@ class Builder:
                     if seen["lines"][j]["what"] == "code":
                         inner.separator(factor=0.5)
                         entry(inner, m, text, seen, j, width)
-                op = box.operator_menu_enum(DARKBIN_OT_mtl_add.bl_idname, "what", text="Add to this layer", icon='ADD')
+                op = box.operator(DARKBIN_OT_mtl_add.bl_idname, text="Add to this layer", icon='ADD')
                 op.part, op.pass_line = part, i
         row = layout.row(align=True)
-        op = row.operator_menu_enum(DARKBIN_OT_mtl_add.bl_idname, "what", text="Add a line", icon='ADD')
+        op = row.operator(DARKBIN_OT_mtl_add.bl_idname, text="Add a line", icon='ADD')
         op.part, op.pass_line = part, -1
         row.menu(DARKBIN_MT_mtl_sets.bl_idname, text="Start from")
         self.file(layout.column(), m, text, seen, width)

@@ -11,6 +11,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 
 import bpy
 
@@ -150,9 +151,19 @@ check(text.as_string() == "ani_mode WRAP REVERSE\nforce_opaque 0\nrender_pass\n{
       "    texture { a b c_ }\n}\nshader gloss 1 0\nani_rate fast\n", f"modes, switch, colour, word, frames, raw line: {text.as_string()!r}")
 
 text.from_string("env_map 0.3 1 *\n")
-check(op("mtl_add", part="HWTL", what=str(next(n for n, x in enumerate(adds) if x["key"] == "shader map normal"))) == {'FINISHED'}
+check(op("mtl_add", part="HWTL", what=next(n for n, x in enumerate(adds) if x["key"] == "shader map normal")) == {'FINISHED'}
       and "shader normal 1" in text.as_string(), "a first normal map brings its strength")
 check(op("mtl_edit", action="SPLIT") == {'FINISHED'} and mt.read(m, text)["mixed"] is False, "split by renderer")
+text.from_string("render_pass\n{\n    alpha 1\n}\nshader gloss 1 0\n")
+
+
+def offers(*args):
+    return {adds[p]["key"] for _, params in mb.addable(text, *args) for p in params}
+
+
+check({"texture", "blend"} <= offers("ALL", 0) and not {"alpha", "shader normal", "ani_frames"} & offers("ALL", 0), "in a layer: only what a layer can have, and lacks")
+check("env_map" not in offers("HWTL", -1) and "shader gloss" not in offers("HWTL", -1) and "shader normal" in offers("HWTL", -1), "HWTL: no layers")
+check("env_map" in offers("OTHER", -1) and not any(k.startswith("shader") for k in offers("OTHER", -1)), "Without HWTL: no shader lines")
 text.from_string("illum_map 1 a\nillum_map 0.5 b\n")
 op("mtl_edit", action="DOWN", line=0)
 op("mtl_edit", action="REMOVE", line=0)
@@ -492,6 +503,7 @@ check(shown in m.node_tree.nodes, "a picture from tex/envmaps")
 os.remove(sky)
 mp.tick()
 check(shown not in m.node_tree.nodes and any("no file" in x for _, x in mt.read(m, mt.of(m))["problems"]), "it is gone: seen, no error")
+time.sleep(0.05)  # the folder's time has steps
 picture(sky)
 mp.tick()
 check(shown in m.node_tree.nodes, "it is back: seen")

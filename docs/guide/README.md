@@ -38,7 +38,8 @@ Then your own model. It needs:
 Save your `.blend` too. The `.bin` does [not keep everything](#import-and-export-again).
 
 What next? [Which setting for what](#which-setting-for-what) if the file is too big,
-[Moving parts](#moving-parts) for doors, [Material files](materials.md) for bumps and glow,
+[Moving parts](#moving-parts) for doors, [Material files](materials.md) for bumps and glow, the
+[material builder](material-builder.md) to write a `.mtl` yourself,
 [If something is wrong](#if-something-is-wrong) if you are stuck.
 
 ## Install
@@ -166,6 +167,9 @@ The options that matter most:
 If one differs from its default, the closed line says so, for example *Expert options (1 changed)*, and lists it.
 *Reset to defaults* in the box sets them all back.
 
+One of the expert options is **Built .mtl files** (on): materials whose `.mtl` you wrote in the
+[material builder](material-builder.md#save-and-export) get it written into `txt16` beside the `.bin`.
+
 All options are in the [add-on reference](../dev/addon.md#export-dialog).
 
 ![Report after an export](media/report.png)
@@ -259,7 +263,8 @@ All of them keep the texture's name on export.
 To check a model without DromEd, see [Viewer2](viewer2.md).
 
 Normal and specular maps for NewDark 1.29 (`.mtl` files, experimental): see [Material files](materials.md). The import
-reads them too, if they lie beside the textures.
+reads them too, if they lie beside the textures. To write such a file yourself, with a control for every line, use
+the [material builder](material-builder.md).
 
 ## Many models at once
 
@@ -271,7 +276,8 @@ reads them too, if they lie beside the textures.
   Characters other than letters, digits, `_` and `-` become `_` (`chair.001` is `chair_001.bin`), and the name is cut
   to 15 characters. Two equal names get a number.
 - Existing `.bin` files are replaced, as with a single export, without a question. The export dialog marks them
-  *(replaces a file)*. Textures are never replaced. Material files are a separate export.
+  *(replaces a file)*. Textures are never replaced. Material files are a separate export, except the
+  [built `.mtl` files](material-builder.md#save-and-export).
 - A `bbox` object counts for the model that it is a child of. Without a parent it belongs to none, and the report
   says so.
 - A model that fails does not stop the others. An old file of that name stays as it was. The report names each file

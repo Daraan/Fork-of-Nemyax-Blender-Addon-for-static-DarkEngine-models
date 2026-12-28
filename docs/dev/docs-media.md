@@ -11,6 +11,7 @@ Everything was made with Blender 5.3.1 (the example models with 4.5.18) and the 
 | `split_planes.py` | Split planes, cut faces and new edges, from the core's result |
 | `make_examples.py` | The example models of the [user guide](../guide/README.md#examples), with painted textures |
 | `ui_capture.py` | Screenshots of a real Blender window, with simulated clicks |
+| `builder_pictures.py` | The screenshots of the [material builder](../guide/material-builder.md) |
 | `ui_clip.py` | Clip frames from those screenshots: pointer, click ring, caption |
 | `crop.py` | A cropped PNG |
 | `encode_clip.py` | An MP4 from PNG frames, with Blender's video output |
@@ -115,6 +116,20 @@ media crop "$OUT/ui/usage_04.png" docs/guide/media/import_dialog.png 984 88 296 
   `mtl_maps.png`.
 - A `.blend` can hold the path of your Documents folder: the default screens have a file browser. `make_examples.py`
   overwrites it. Look for your user name in every `.blend` before you commit it. It is compressed (Zstandard).
+
+## Material builder pictures
+
+One window, about half a minute, with the core built. It copies the chest to `C:/Users/Public/dark_bin_demo/mtl_builder`
+and writes `mtl_builder_*.png`:
+
+```bash
+run="$(cygpath -w -l "$TEMP")\\dark_bin_docs_builder"; mkdir -p "$run"   # not your profile, nor your quit.blend
+BLENDER_USER_RESOURCES="$run" TEMP="$run" TMP="$run" timeout 300 "$B53" --factory-startup \
+  --enable-event-simulate --no-window-focus --window-geometry 60 40 1280 800 \
+  --python tools/docs_media/builder_pictures.py -- docs/guide/media
+```
+
+Read every picture afterwards. The place of *Add a line* is in pixels (`ADD` in the script).
 
 ## What works in Blender and what does not
 

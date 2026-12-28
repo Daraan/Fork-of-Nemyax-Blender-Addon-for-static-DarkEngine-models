@@ -147,15 +147,17 @@ def steps():
     m = bpy.data.materials["Oak"]
     check(abs(m.node_tree.nodes[f"{mp.MARK} group"].inputs["Gloss"].default_value - 0.9) < 1e-6, "the timer follows typing")
 
-    # the menu
-    yield from click(ADD)
+    # the menu belongs to its tab: a line from Without HWTL goes into .else
+    text.dark_mtl.part = "OTHER"
+    yield from wait(5)
+    yield from click(ADD_EMPTY)
     yield from wait(5)
     shot()
     for key in ("DOWN_ARROW", "RET"):
-        event(key, "PRESS", ADD)
-        event(key, "RELEASE", ADD)
+        event(key, "PRESS", ADD_EMPTY)
+        event(key, "RELEASE", ADD_EMPTY)
         yield from wait(5)
-    check(len(bpy.data.texts["oak.mtl"].as_string().split("\n")) > 2, f"the menu adds a line: {bpy.data.texts['oak.mtl'].as_string()!r}")
+    check(".ifdef HWTL\n.else\n" in bpy.data.texts["oak.mtl"].as_string(), f"the menu adds a line: {bpy.data.texts['oak.mtl'].as_string()!r}")
     shot()
 
     # the Text Editor in a window of its own
@@ -229,7 +231,7 @@ def steps():
         check(off < 0.05, f"{engine}: mirror ball as in Viewer2, off by {off:.3f} {got}")
 
 
-GLOSS, ADD = (400, 632), (250, 672)
+GLOSS, ADD_EMPTY = (400, 632), (250, 620)
 G = steps()
 
 

@@ -32,6 +32,7 @@ nav:
       - Export and import: guide/export-import.md
       - Materials and textures: guide/materials-textures.md
       - Bumps and glow (.mtl files): guide/materials.md
+      - Material builder in Blender: guide/material-builder.md
       - Moving parts, examples, help: guide/extras.md
       - Viewer2 model viewer: guide/viewer2.md
   - Developers:
