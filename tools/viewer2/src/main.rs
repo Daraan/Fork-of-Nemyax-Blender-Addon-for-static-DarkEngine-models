@@ -12,7 +12,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use viewer2::matdoc::{self, Side};
 use viewer2::mtl::Mtl;
-use viewer2::{Model, SubObject, LIMIT};
+use viewer2::{Model, SubObject, LIMIT, NAME_MAX};
 
 const USAGE: &str = "\
 viewer2 [options] MODEL.bin [MORE.bin ...]
@@ -2087,10 +2087,13 @@ fn texture_row(ui: &mut Ui, tab: &Tab, view: &View, i: usize, rename: Option<&(u
             draw_rectangle_lines(x, ui.y, w, 22.0, 2.0, ACCENT);
             label(&fit(&format!("{typed}_"), w - 8.0, 15.0), x + 4.0, ui.y + 16.0, 15.0, INK);
             ui.y += 24.0;
-            ui.row("Enter: rename. Esc: cancel.", 50.0, 13.0, DIM);
+            if typed.len() >= NAME_MAX {
+                ui.row(&format!("{NAME_MAX} characters at most, extension included: no room for more."), 50.0, 13.0, WARN);
+            }
+            ui.row(&format!("Enter: rename. Esc: cancel. {}/{NAME_MAX}", typed.len()), 50.0, 13.0, DIM);
         } else {
             let hit = ui.hot(ui.x + 50.0, ui.w - 50.0, 20.0);
-            if ui.shown(20.0) && ui.chip(ui.x + 50.0, ui.y, "Rename…", CHIP, Some("A new name for this material, at most 16 characters.")).0 && hit {
+            if ui.shown(20.0) && ui.chip(ui.x + 50.0, ui.y, "Rename…", CHIP, Some("A new name for this material, at most 16 characters with the extension.")).0 && hit {
                 *act = Some(Act::Rename(i));
             }
             ui.y += 23.0;
@@ -2602,6 +2605,15 @@ fn labelled(key: KeyCode) -> KeyCode {
     key
 }
 
+/// Adds what was typed to a texture name, as far as the .bin has room for it.
+fn type_name(name: &mut String, typed: &[char]) {
+    for &c in typed.iter().filter(|c| !c.is_control()) {
+        if name.len() + c.len_utf8() <= NAME_MAX {
+            name.push(c);
+        }
+    }
+}
+
 /// Opens a .mtl with the program the user has for such files; Windows asks for one if there is none.
 fn open_in_editor(file: &Path) {
     let file = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
@@ -2899,7 +2911,7 @@ async fn main() {
                 }
             }
             if let Some((i, name)) = &mut rename {
-                name.extend(typed.iter().filter(|c| !c.is_control()));
+                type_name(name, &typed);
                 if is_key_pressed(KeyCode::Backspace) {
                     name.pop();
                 }
@@ -3654,6 +3666,13 @@ async fn main() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_typed_texture_name_stops_at_sixteen() {
+        let mut name = String::from("stonewall.png");
+        super::type_name(&mut name, &['a', 'b', 'c', 'd']);
+        assert_eq!(name, "stonewall.pngabc");
+    }
+
     #[cfg(windows)]
     #[test]
     fn keys_by_place_and_print() {
