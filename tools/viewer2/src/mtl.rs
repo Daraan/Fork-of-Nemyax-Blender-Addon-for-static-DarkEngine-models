@@ -243,6 +243,11 @@ impl Mtl {
         lines.join(line_end) + if text.ends_with('\n') || text.is_empty() { line_end } else { "" }
     }
 
+    /// Only the older material layers: NewDark cannot mix them with `shader` lines.
+    pub fn old_layers(&self) -> bool {
+        self.layers > 0 && !self.shader
+    }
+
     /// The reflection's numbers (as `environment`), the scale of a 2D picture, and the picture named.
     pub fn reflection(&self) -> ([f32; 4], f32, Option<&String>) {
         match &self.env_map {

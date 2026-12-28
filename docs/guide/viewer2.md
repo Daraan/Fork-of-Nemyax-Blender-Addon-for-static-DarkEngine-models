@@ -235,7 +235,8 @@ The exact list is on the [developer page](../dev/viewer2.md#material-files-mtl).
 - **Give a `.mtl` another normal, specular or reflection map:** click the map line or drop a picture onto it. Saving writes the name
   into the `.mtl` and copies a picture from another folder beside it. Viewer2 refuses names with spaces, `jpg` files, and
   a name that another picture beside the `.mtl` already has. A first map also gets strength 1, or it would do nothing.
-  A reflection map must be a cube map (`dds`).
+  A reflection map must be a cube map (`dds`). A `.mtl` with only older layers (`env_map`, `render_pass`) has no
+  numbers here: NewDark cannot mix them with `shader` lines.
 
 ![Edit mode with the values of the chest](media/viewer2_edit.png)
 

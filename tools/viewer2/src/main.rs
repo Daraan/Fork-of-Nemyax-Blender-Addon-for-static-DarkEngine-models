@@ -319,13 +319,16 @@ fn env_folder(dir: &Path) -> Option<PathBuf> {
     dir.ancestors().take(4).map(|a| a.join("tex").join("envmaps")).find(|p| p.is_dir())
 }
 
-/// The picture in `folder`, if there is just one.
-fn only_picture(folder: &Path) -> Option<PathBuf> {
-    let mut names: Vec<String> = std::fs::read_dir(folder).ok()?.flatten().map(|f| f.path())
+/// The picture in `folder` if there is just one, else how many there are.
+fn only_picture(folder: &Path) -> Result<PathBuf, usize> {
+    let mut names: Vec<String> = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|f| f.path())
         .filter(|f| f.is_file() && EXTENSIONS.contains(&extension(f).as_str())).map(|f| stem(&f.to_string_lossy())).collect();
     names.sort();
     names.dedup(); // one name with two extensions is one picture
-    if let [one] = names.as_slice() { find_in(folder, &format!("{one}.dds"), &EXTENSIONS) } else { None }
+    match names.as_slice() {
+        [one] => find_in(folder, &format!("{one}.dds"), &EXTENSIONS).ok_or(0),
+        _ => Err(names.len()),
+    }
 }
 
 /// NAME.mtl in `folder` for a material name. The name comes from the .bin: a path in it is not followed.
@@ -436,6 +439,7 @@ struct Tab {
     over: Vec<[Option<PathBuf>; 4]>, // chosen by hand: .mtl, then as MAPS
     around: Option<(Texture2D, PathBuf)>, // the surroundings for reflections; None: the built-in sky
     around_chosen: bool, // by hand or --env, not found
+    around_several: bool, // more than one could be meant, so none was taken
     around_error: Option<String>,
     expanded: Vec<bool>, // texture rows showing their material
     radius: f32,
@@ -656,7 +660,7 @@ impl Tab {
         let mut tab = Tab {
             path: path.to_path_buf(), model, disk: data.clone(), data, slots, shading: Vec::new(),
             over: vec![Default::default(); n], expanded: vec![false; n], radius, pivot, pick: None,
-            around: None, around_chosen: false, around_error: None,
+            around: None, around_chosen: false, around_several: false, around_error: None,
         };
         if job.materials {
             tab.set_around(job.env.clone());
@@ -675,15 +679,20 @@ impl Tab {
         }
     }
 
-    /// The surroundings for reflections: `file`, or the automatic ones.
+    /// The surroundings for reflections: `file` (if it cannot be read, they stay as they are), or the automatic ones.
     fn set_around(&mut self, file: Option<PathBuf>) {
-        self.around_chosen = file.is_some();
-        let file = file.or_else(|| only_picture(&env_folder(self.path.parent()?)?));
-        (self.around, self.around_error) = match file.map(|f| (load_env(&f), f)) {
-            Some((Ok(t), f)) => (Some((t, f)), None),
-            Some((Err(e), f)) => (None, Some(format!("surroundings {}: {}", file_name(&f), e.trim_start_matches(&format!("{}: ", f.display()))))),
-            None => (None, None),
-        };
+        let chosen = file.is_some();
+        self.around_error = None;
+        if !chosen {
+            (self.around, self.around_chosen) = (None, false);
+        }
+        let found = file.map_or_else(|| self.path.parent().and_then(env_folder).map_or(Err(0), |f| only_picture(&f)), Ok);
+        self.around_several = found.as_ref().is_err_and(|n| *n > 1);
+        let Ok(f) = found else { return };
+        match load_env(&f) {
+            Ok(t) => (self.around, self.around_chosen) = (Some((t, f)), chosen),
+            Err(e) => self.around_error = Some(format!("surroundings {}: {}", file_name(&f), e.trim_start_matches(&format!("{}: ", f.display())))),
+        }
     }
 
     /// Slot `i` takes the surroundings, not the picture its .mtl names: as the game does with a map of the mission.
@@ -769,7 +778,7 @@ impl Tab {
         if sh.text.is_none() {
             return Err(format!("{} cannot be edited", sh.file.display()));
         }
-        if sh.mtl.layers > 0 && !sh.mtl.shader {
+        if sh.mtl.old_layers() {
             return Err(format!("{} uses the older material layers: NewDark cannot mix them with shader lines", file_name(&sh.file)));
         }
         Ok(sh)
@@ -1776,12 +1785,13 @@ fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections, 
             let start = ui.y;
             let text = match &tab.around {
                 Some((_, f)) => format!("Surroundings: {} ({})", file_name(f), if tab.around_chosen { "chosen" } else { "found in envmaps" }),
+                None if tab.around_several => "Surroundings: plain sky (several pictures in envmaps: click to choose)".into(),
                 None => "Surroundings: plain sky (stand-in)".into(),
             };
             if let Some((t, _)) = tab.around.as_ref().filter(|_| ui.shown(24.0)) {
                 small_picture(t, ui.x + 8.0, start + 1.0);
             }
-            pick_line(ui, &text, if tab.around.is_some() { 36.0 } else { 8.0 }, INK, "What reflections show if the .mtl names no picture: the game draws the real place there. Click: a cube map (dds) or a picture. Right-click: the automatic one.", &mut act, Act::Around);
+            pick_line(ui, &text, if tab.around.is_some() { 36.0 } else { 8.0 }, INK, "What reflections show if the .mtl names no picture. Click: a cube map (dds) or a picture. Right-click: the automatic one.", &mut act, Act::Around);
             ui.y = ui.y.max(start + 25.0);
             ui.place(AROUND, start);
         }
@@ -1949,7 +1959,8 @@ fn texture_row(ui: &mut Ui, tab: &Tab, view: &View, i: usize, rename: Option<&(u
         return;
     }
     let mtl = sh.map(|s| &s.mtl);
-    let editable = view.edit && sh.is_none_or(|s| s.text.is_some()) && slot.file.is_some();
+    let old_layers = mtl.is_some_and(Mtl::old_layers);
+    let editable = view.edit && sh.is_none_or(|s| s.text.is_some()) && slot.file.is_some() && !old_layers;
     if sh.is_some() || editable {
         let map = |k: usize| sh.and_then(|s| s.maps[k].as_ref());
         for (k, (what, named)) in MAPS.into_iter().zip([mtl.and_then(|m| m.normal_map.as_ref()), mtl.and_then(|m| m.specular_map.as_ref()), mtl.and_then(|m| m.reflection().2)]).enumerate() {
@@ -2004,6 +2015,9 @@ fn texture_row(ui: &mut Ui, tab: &Tab, view: &View, i: usize, rename: Option<&(u
         }
         if m.force_opaque {
             ui.row("force_opaque", 24.0, 13.0, INK);
+        }
+        if view.edit && old_layers {
+            ui.row("older material layers: change them in the file (edit)", 24.0, 13.0, DIM);
         }
     }
     for note in sh.iter().flat_map(|s| &s.notes) {
@@ -2687,7 +2701,7 @@ async fn main() {
                 match drop_target(tab, &rows, at, &f, mtl) {
                     Some(AROUND) => {
                         tab.set_around(Some(f));
-                        messages.extend(tab.around_error.clone().map(|e| (e, None)));
+                        messages.extend(tab.around_error.take().map(|e| (e, None)));
                     }
                     Some((i, None)) if !mtl => tab.set_texture(i, Some(f), true),
                     Some((i, map)) if (map.is_none() || !view.edit) && tab.shading.get(i).and_then(Option::as_ref).is_some_and(|s| s.dirty) => {
@@ -3123,7 +3137,7 @@ async fn main() {
                     let near = env_folder(&dir).unwrap_or(dir);
                     if let Some(f) = rfd::FileDialog::new().set_title("Surroundings for reflections").set_directory(near).add_filter("Pictures", &EXTENSIONS).pick_file() {
                         tab.set_around(Some(f));
-                        messages.extend(tab.around_error.clone().map(|e| (e, None)));
+                        messages.extend(tab.around_error.take().map(|e| (e, None)));
                     }
                 }
                 Act::Discard => modal = Some(Modal::Reload),
@@ -3411,7 +3425,7 @@ mod tests {
         let mut tab = Tab {
             path: bin.clone(), model, disk: data.clone(), data: data.clone(), slots,
             shading: (0..n).map(|_| None).collect(), over: vec![Default::default(); n], expanded: vec![false; n], radius: 1.0, pivot: Vec3::ZERO, pick: None,
-            around: None, around_chosen: false, around_error: None,
+            around: None, around_chosen: false, around_several: false, around_error: None,
         };
         let oak_mtl = dir.join("txt16/oak.mtl");
         let oak_text = std::fs::read(&oak_mtl).unwrap();
@@ -3509,8 +3523,8 @@ mod tests {
         // the surroundings are found by themselves only if there is no doubt
         let envs = dir.join("tex/envmaps");
         std::fs::create_dir_all(envs.join("2d")).unwrap();
-        assert_eq!((env_folder(&dir.join("obj/more")), only_picture(&envs)), (Some(envs.clone()), None));
-        for (name, want) in [("Hall.dds", Some("Hall.dds")), ("hall.png", Some("Hall.dds")), ("readme.txt", Some("Hall.dds")), ("cave.tga", None)] {
+        assert_eq!((env_folder(&dir.join("obj/more")), only_picture(&envs)), (Some(envs.clone()), Err(0)));
+        for (name, want) in [("Hall.dds", Ok("Hall.dds")), ("hall.png", Ok("Hall.dds")), ("readme.txt", Ok("Hall.dds")), ("cave.tga", Err(2))] {
             std::fs::write(envs.join(name), b"").unwrap();
             assert_eq!(only_picture(&envs), want.map(|w| envs.join(w)), "{name}");
         }
