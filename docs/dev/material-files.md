@@ -548,10 +548,10 @@ The `.bin` stores a light normal per face corner, chosen by the option *Shading*
   test inside one object.
 - **DromEd test by the user (2026-12-24):** faces of one object are not depth-tested against each other.
 - **DromEd test of 2026-12-29 (NewDark 1.27, without HWTL):** they are, unless the object has the property Transparency (alpha).
+  With `force_alpha_key` even an unsorted tree with soft leaf pictures (`dds`) looked right.
   Glass, and textures with any alpha between 0 and 255, need the order even then. That fits the document. With HWTL it is not tested. `mt_ord_opq`, `mt_ord_key` and
   `mt_ord_full` have two panels in the wrong order to settle it, with HWTL on and off.
-- **DromEd test of 2026-12-29 with `dds`:** with `force_alpha_key` an unsorted tree looked right (1.27, ordinary object).
-- With HWTL or Transparency (alpha) keep the BSP tree with mode *Full*, also for `force_alpha_key`.
+- Until then keep the BSP tree with mode *Full*, also for `force_alpha_key`.
 - Mode *Partial* orders only faces whose *material* alpha is between 0 and 1. It does not know a texture with smooth
   alpha or `force_full_alpha`. **Inferred** from our code: do not use *Partial* for these.
 
