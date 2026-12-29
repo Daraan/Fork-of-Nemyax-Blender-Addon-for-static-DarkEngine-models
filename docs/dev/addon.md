@@ -79,7 +79,7 @@ If the search stops at the limit, the report says so: a higher level may give a 
 is more than 1.5 times over a size limit is not searched, because no search measured so far gains that much: the export
 raises the overhang anyway. The overhang builds of *Maximum* use the work limit of *Thorough*, so a model that is far too big
 gets the same file from both. Each build that is searched searches again from the start. The slowest export measured is skelc2
-with *Maximum*: 275 s, partly with other programs running.
+with *Maximum*: 251 s.
 
 ### Not quite flat faces
 
