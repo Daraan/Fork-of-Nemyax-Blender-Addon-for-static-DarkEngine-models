@@ -335,8 +335,8 @@ NewDark 1.27, Direct3D, 2026-12-29. The same in Viewer2 and in the game:
 - the size limit: a polygon that starts before byte 65,535 and ends after it is drawn.
 
 **Depth buffer.** With `Renderer > Transparency (alpha)` set, also to 1.0, the faces of an object are drawn in file order. Without it
-they were depth-tested, in the editor and in the game. The test of 2026-12-24 on another computer saw file order; whether
-that object had the property is not known. The order of an ordinary object (`gl_good`, `gl_bad`), which `--depth` follows:
+they were depth-tested, in the editor and in the game. The test of 2026-12-24 (`zwrong`) saw file order because
+that object had the property set. The order of an ordinary object (`gl_good`, `gl_bad`), which `--depth` follows:
 
 - a material with opacity below 1 writes depth like a solid one and hides what is stored after it,
 - a picture with alpha 0 or 255 leaves holes open, in any order,

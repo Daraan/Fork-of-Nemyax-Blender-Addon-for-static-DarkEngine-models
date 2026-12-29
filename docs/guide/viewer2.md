@@ -52,9 +52,7 @@ has to be right from every side. A far part painted over a near part is a fault 
 - An object with **Renderer > Transparency (alpha)** set is drawn in file order, also with the value 1.0. Every sorting
   mistake shows.
 - An ordinary object is drawn with a depth buffer. Mistakes between its solid faces do not show, and leaf textures with plain
-  holes are right in any order. **Glass still needs the right order:** it hides what the file stores after it. An earlier
-  test on another computer saw mistakes between solid faces too, and we do not know why. So a right file order is the
-  safe choice.
+  holes are right in any order. **Glass still needs the right order:** it hides what the file stores after it.
 
 Below is one small test model: a red square in front of a blue one, and on the right a red square behind a glass pane.
 The squares got plain colour textures for these pictures.
