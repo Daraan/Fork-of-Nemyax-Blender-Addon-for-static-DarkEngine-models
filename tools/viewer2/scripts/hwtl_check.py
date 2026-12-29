@@ -223,6 +223,33 @@ def main():
     check("blur mixes the sides", differ(pics["blur"], pics["noblur"]))
     check("a broken cube map: the plain sky", same(pics["sky"], pics["broken_cube"]))
 
+    # alpha of dds pictures, as seen in NewDark 1.27; the .mtl lines count with --hwtl and without
+    def picture(four, block):
+        head = struct.pack("<4s7I44x2I4s5I5I", b"DDS ", 124, 0x81007, 4, 4, len(block), 0, 0, 32, 4, four, 0, 0, 0, 0, 0, 0x1000, 0, 0, 0, 0)
+        return head + block
+
+    def alpha(name, dds, line, *more, hwtl=False):
+        model = variant(name, {"oak.dds": dds, "oak.mtl": line}, drop=("iron", "rune"))
+        return shot(name, model, "--back", "200,60,200", "--fullbright", *more, hwtl=hwtl)
+
+    dxt1 = picture(b"DXT1", struct.pack("<HHI", 0, 0, 0xFFFFFFFF))  # nothing but holes, black below them
+    soft = picture(b"DXT3", struct.pack("<QHHI", 0xF8, 0x07E0, 0x07E0, 0))  # holes, one pixel solid, one half
+    front = (105, 230, 155, 360)  # oak only
+    solid, keyed = alpha("dxt1", dxt1, ""), alpha("dxt1_key", dxt1, "force_alpha_key\n")
+    check("DXT1: the holes are solid", solid is not None and brightness(solid, *front) < 2)
+    check("DXT1: the same with --hwtl", same(solid, alpha("dxt1_hwtl", dxt1, "", hwtl=True)))
+    check("DXT1 with force_alpha_key: holes", keyed is not None and brightness(keyed, *front) > 20)
+    check("DXT1 with force_full_alpha: holes", differ(solid, alpha("dxt1_full", dxt1, "force_full_alpha\n")))
+    order = {n: alpha(n, soft, line, "--depth", "--no-cull", *more) for n, line, more in (
+        ("soft", "", ()), ("soft_rev", "", ("--reverse",)), ("key", "force_alpha_key\n", ()), ("key_rev", "force_alpha_key\n", ("--reverse",)))}
+    def changed(a, b):
+        step = a[2]
+        return sum(p[i:i + 3] != q[i:i + 3] for p, q in zip(a[1], b[1]) for i in range(0, len(p), step))
+
+    check("soft picture, depth buffer: the order shows", all(order.values()) and changed(order["soft"], order["soft_rev"]) > 10000)
+    # not 0: a few back faces of the iron lie in the plane of the oak
+    check("the same with force_alpha_key: it does not", all(order.values()) and changed(order["key"], order["key_rev"]) < 1000)
+
     broken = {
         "binary": bytes(range(256)) * 64,
         "huge": b"#x\n" * 700_000,
