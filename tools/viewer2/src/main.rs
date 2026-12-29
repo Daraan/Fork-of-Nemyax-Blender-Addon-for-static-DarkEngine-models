@@ -29,7 +29,7 @@ View:
   --joint-pos T                            hold the joints at T (0..1) of their range in the file
   --light HEADING,PITCH  --diffuse F  --fullbright
   --reverse                                paint in reversed order
-  --depth                                  use a depth buffer (the engine has none inside a model)
+  --depth                                  use a depth buffer, as the game does for an ordinary object
   --no-cull                                also paint polygons that face away
   --opaque                                 do not blend translucent materials
   --back R,G,B                             background, 0..255
@@ -185,6 +185,7 @@ struct Slot {
     texture: Option<Texture2D>,
     note: String,
     replaced: bool, // by hand, for this session
+    soft: bool,     // the picture has half-transparent pixels, not only holes
 }
 
 /// A texture's NewDark material file and its maps. Its new text is `base` with the side panel's numbers and maps.
@@ -470,7 +471,7 @@ impl Pick {
     fn text(self, model: &Model) -> String {
         match self {
             Pick::Part(p) => format!("part {p}"),
-            Pick::Joint(j) => format!("joint {j}"),
+            Pick::Joint(j) => format!("joint {j} ({})", dromed_joint(j)),
             Pick::Slot(n) => format!("slot {n}{}", model.materials.iter().find(|m| m.slot as u16 == n).map_or(String::new(), |m| format!(", {}", m.name))),
         }
     }
@@ -642,6 +643,7 @@ fn read_image(path: &Path) -> Result<image::RgbaImage, String> {
                 r.read_palette(&mut palette).map_err(|x| e(&x))?;
                 for (px, &i) in rgba.chunks_mut(4).zip(&index) {
                     px[..3].copy_from_slice(&palette[3 * i as usize..3 * i as usize + 3]);
+                    px[3] = if i == 0 { 0 } else { 255 }; // a hole in the game, as in a gif; not in a png
                 }
             } else {
                 let mut row = vec![0u8; w * 3];
@@ -653,6 +655,27 @@ fn read_image(path: &Path) -> Result<image::RgbaImage, String> {
                 }
             }
             image::RgbaImage::from_raw(w as u32, h as u32, rgba).ok_or_else(|| e(&"empty picture"))
+        }
+        "gif" => {
+            // not through `image`: it gives no palette numbers, and 0 is a hole in the game
+            let mut options = gif::DecodeOptions::new();
+            options.set_color_output(gif::ColorOutput::Indexed);
+            let mut r = options.read_info(std::io::BufReader::new(std::fs::File::open(path).map_err(|x| e(&x))?)).map_err(|x| e(&x))?;
+            let (w, h) = (r.width() as u32, r.height() as u32);
+            if w > 16384 || h > 16384 {
+                return Err(e(&"picture size not usable"));
+            }
+            let all = r.global_palette().map(<[u8]>::to_vec);
+            let frame = r.read_next_frame().map_err(|x| e(&x))?.ok_or_else(|| e(&"empty picture"))?;
+            let palette = frame.palette.as_ref().or(all.as_ref()).ok_or_else(|| e(&"no palette"))?;
+            let mut img = image::RgbaImage::new(w, h);
+            for (k, &i) in frame.buffer.iter().enumerate() {
+                let (x, y) = (frame.left as u32 + k as u32 % frame.width as u32, frame.top as u32 + k as u32 / frame.width as u32);
+                if let (Some(px), Some(c)) = (img.get_pixel_mut_checked(x, y), palette.get(3 * i as usize..3 * i as usize + 3)) {
+                    *px = image::Rgba([c[0], c[1], c[2], if i == 0 || frame.transparent == Some(i) { 0 } else { 255 }]);
+                }
+            }
+            Ok(img)
         }
         _ => Ok(image::open(path).map_err(|x| e(&x))?.to_rgba8()),
     }
@@ -667,13 +690,13 @@ fn texture_from(img: &image::RgbaImage) -> Texture2D {
 
 impl Slot {
     fn load(file: Option<PathBuf>) -> Slot {
-        let Some(path) = file else { return Slot { file: None, texture: None, note: "no file found".into(), replaced: false } };
+        let Some(path) = file else { return Slot { file: None, texture: None, note: "no file found".into(), replaced: false, soft: false } };
         match read_image(&path) {
             Ok(img) if img.width() > 0 && img.width() <= 16384 && img.height() > 0 && img.height() <= 16384 => {
-                Slot { note: format!("{}x{}", img.width(), img.height()), texture: Some(texture_from(&img)), file: Some(path), replaced: false }
+                Slot { note: format!("{}x{}", img.width(), img.height()), texture: Some(texture_from(&img)), file: Some(path), replaced: false, soft: img.pixels().any(|p| (1..255).contains(&p[3])) }
             }
-            Ok(_) => Slot { file: Some(path), texture: None, note: "picture size not usable".into(), replaced: false },
-            Err(e) => Slot { file: Some(path), texture: None, note: format!("cannot read: {e}"), replaced: false },
+            Ok(_) => Slot { file: Some(path), texture: None, note: "picture size not usable".into(), replaced: false, soft: false },
+            Err(e) => Slot { file: Some(path), texture: None, note: format!("cannot read: {e}"), replaced: false, soft: false },
         }
     }
 }
@@ -699,7 +722,7 @@ impl Tab {
         let dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
         let mut slots: Vec<Slot> = model.materials.iter().map(|m| {
             if m.kind != 0 {
-                return Slot { file: None, texture: None, note: "colour".into(), replaced: false };
+                return Slot { file: None, texture: None, note: "colour".into(), replaced: false, soft: false };
             }
             let given = job.textures.iter().find(|(n, _)| stem(n) == stem(&m.name)).map(|(_, f)| f.clone());
             Slot::load(given.or_else(|| find_texture(&dir, &m.name)))
@@ -1231,17 +1254,22 @@ fn hue(i: usize) -> Color {
     macroquad::color::hsl_to_rgb((i as f32 * 0.618_034).fract(), 0.65, 0.35 + 0.3 * (i as f32 * 0.37).fract())
 }
 
+/// DromEd's "Joint 1" drives joint 0 of the file, and "Joint 6" is its last (seen in DromEd, NewDark 1.27).
+fn dromed_joint(joint: i32) -> String {
+    if (0..6).contains(&joint) { format!("DromEd: Joint {}", joint + 1) } else { "not in DromEd".into() }
+}
+
 fn part_kind(s: &SubObject) -> String {
     match s.kind {
         0 => "fixed".into(),
-        1 => format!("rotates {:.0}..{:.0} deg, joint {}", s.min.to_degrees(), s.max.to_degrees(), s.joint),
-        2 => format!("slides {:.2}..{:.2}, joint {}", s.min, s.max, s.joint),
+        1 => format!("rotates {:.0}..{:.0} deg, joint {}, {}", s.min.to_degrees(), s.max.to_degrees(), s.joint, dromed_joint(s.joint)),
+        2 => format!("slides {:.2}..{:.2}, joint {}, {}", s.min, s.max, s.joint, dromed_joint(s.joint)),
         k => format!("type {k}?"),
     }
 }
 
 /// Paints the model and returns labels for the overlay as (screen x, screen y, text, colour).
-fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, area: (f32, f32), pick: Option<Pick>) -> Vec<(f32, f32, String, Color)> {
+fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, holes: Option<&Material>, hwtl: Option<&Hwtl>, area: (f32, f32), pick: Option<Pick>) -> Vec<(f32, f32, String, Color)> {
     let (m, r) = (&tab.model, tab.radius);
     let eye = vec3(-1.5 * r, 0.0, 0.0);
     let aspect = area.0 / area.1;
@@ -1272,6 +1300,27 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, 
     if view.reverse {
         order.reverse();
     }
+    if view.depth && view.mode == 0 {
+        // a see-through face ends the waiting of those it covers on the screen, by their bounding rectangles
+        let faces: Vec<_> = order.iter().map(|&(p, s)| {
+            let poly = &m.polys[p];
+            let slot = m.materials.iter().position(|mt| mt.slot as u16 == poly.data);
+            let soft = poly.kind & 7 == 3 && slot.is_some_and(|i| tab.slots[i].soft);
+            let glass = slot.is_some_and(|i| m.materials[i].trans > 0.0 && m.materials[i].trans < 1.0);
+            let area = (soft || glass).then(|| {
+                let corners: Vec<Vec3> = poly.verts.iter().map(|&v| world[s].transform_point3(m.verts[v])).collect();
+                let hidden = viewer2::fan(&corners, view.cull.then_some(eye)).is_empty();
+                (!hidden).then(|| corners.iter().fold((Vec2::INFINITY, Vec2::NEG_INFINITY), |(low, high), &c| {
+                    let (c, near) = (c - eye, camera.z_near);
+                    // a corner beside or behind the camera has no place on the screen: the face counts as covering all
+                    if c.x < near { (Vec2::NEG_INFINITY, Vec2::INFINITY) } else { (low.min(c.yz() / c.x), high.max(c.yz() / c.x)) }
+                }))
+            }).flatten();
+            ((p, s), soft && area.is_some(), area)
+        }).collect();
+        let covers = |a: Option<(Vec2, Vec2)>, b: Option<(Vec2, Vec2)>| a.zip(b).is_some_and(|(a, b)| a.0.cmplt(b.1).all() && b.0.cmplt(a.1).all());
+        order = viewer2::held_back(&faces, |f| f.1, |f, h| covers(f.2, h.2)).iter().map(|f| f.0).collect();
+    }
 
     let sun = vec3(view.light.1.cos() * view.light.0.cos(), view.light.1.cos() * view.light.0.sin(), view.light.1.sin());
     let (ambient, diffuse) = if view.fullbright { (1.0, 0.0) } else { (1.0 - view.diffuse, view.diffuse) };
@@ -1286,11 +1335,17 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, 
         if mesh.indices.is_empty() {
             return;
         }
-        let Some((h, sh, i)) = shading(batch) else { return draw_mesh(mesh) };
+        let Some((h, sh, i)) = shading(batch) else {
+            // a half-transparent picture hides what comes after it even in its holes
+            if let (true, Some(program), false) = (view.depth, holes, batch.is_some_and(|i| i > 0 && tab.slots[i - 1].soft)) {
+                gl_use_material(program);
+            }
+            draw_mesh(mesh);
+            return gl_use_default_material();
+        };
         let mat = &m.materials[i];
         let (program, t) = (if view.depth { &h.depth } else { &h.paint }, sh.drawn());
-        // tile_factor: "negative means fewer tiles"
-        let tile = t.tile_factor.map(|f| if f < 0.0 { -1.0 / f } else if f == 0.0 { 1.0 } else { f });
+        let tile = t.tiles();
         program.set_uniform("Eye", eye);
         program.set_uniform("Sun", sun);
         program.set_uniform("Light", vec4(ambient, diffuse, if sh.maps[0].is_some() { t.normal } else { 0.0 }, if view.green_up { -1.0 } else { 1.0 }));
@@ -1304,7 +1359,7 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, 
         let env = sh.maps[2].as_ref().filter(|_| !tab.takes_around(i)).or(tab.around.as_ref()).map_or(&h.sky, |e| &e.0);
         let (numbers, scale, _) = t.reflection();
         program.set_uniform("Env", Vec4::from_array(numbers));
-        program.set_uniform("Around", vec4(if is_cube(env) { env.width() } else { 0.0 }, scale, 0.0, 0.0));
+        program.set_uniform("Around", vec4(if is_cube(env) { env.width() } else { 0.0 }, scale, (t.env_map.is_some() && !t.shader) as u8 as f32, (view.depth && !tab.slots[i].soft) as u8 as f32));
         program.set_texture("EnvMap", env.clone());
         gl_use_material(program);
         draw_mesh(mesh);
@@ -1317,7 +1372,10 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, 
     for &(p, s) in &order {
         let (poly, x) = (&m.polys[p], &world[s]);
         let n = poly.verts.len();
-        if n < 3 {
+        let corners: Vec<Vec3> = poly.verts.iter().map(|&v| x.transform_point3(m.verts[v])).collect();
+        // wireframe hides by the stored plane only, as View.exe does (np_cull)
+        let fan = viewer2::fan(&corners, (view.cull && view.mode != 4).then_some(eye));
+        if fan.is_empty() {
             continue;
         }
         let mat = m.materials.iter().position(|mt| mt.slot as u16 == poly.data);
@@ -1353,7 +1411,7 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, 
         let base = if marked == Some(false) { Color::new(base.r * 0.3, base.g * 0.3, base.b * 0.3, base.a) } else { base };
         if marked == Some(true) {
             for c in 0..n {
-                outline.push((x.transform_point3(m.verts[poly.verts[c]]), x.transform_point3(m.verts[poly.verts[(c + 1) % n]])));
+                outline.push((corners[c], corners[(c + 1) % n]));
             }
         }
         let alpha = match material {
@@ -1365,7 +1423,7 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, 
         let first = mesh.vertices.len() as u16;
         let shaded = shading(want).is_some();
         for c in 0..n {
-            let at = x.transform_point3(m.verts[poly.verts[c]]);
+            let at = corners[c];
             let normal = poly.lights.get(c).and_then(|&l| m.lights.get(l)).map(|&l| x.transform_vector3(l).normalize_or_zero());
             let bright = match normal {
                 Some(nm) if lit => (ambient + diffuse * nm.dot(sun).max(0.0)).max(glow).min(1.0),
@@ -1390,10 +1448,7 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, 
             }
             mesh.vertices.truncate(first as usize);
         } else {
-            // a fan from the first stored corner, like the engine's library
-            for c in 1..n as u16 - 1 {
-                mesh.indices.extend([first, first + c, first + c + 1]);
-            }
+            mesh.indices.extend(fan.iter().flatten().map(|&c| first + c as u16));
         }
     }
     emit(&mesh, current);
@@ -1801,8 +1856,8 @@ fn part_motion(view: &View, radius: f32, s: &SubObject) -> String {
     let (min, max, test) = (at(0.0), at(1.0), if view.joints == 2 { " (test range)" } else { "" });
     match s.kind {
         0 => "does not move".into(),
-        1 => format!("turns {:.0} to {:.0}°, now {:.0}°{test}", min.to_degrees(), max.to_degrees(), value.to_degrees()),
-        2 => format!("slides {min:.2} to {max:.2}, now {value:.2}{test}"),
+        1 => format!("{}, turns {:.0} to {:.0}°, now\u{a0}{:.0}°{test}", dromed_joint(s.joint), min.to_degrees(), max.to_degrees(), value.to_degrees()),
+        2 => format!("{}, slides {min:.2} to {max:.2}, now\u{a0}{value:.2}{test}", dromed_joint(s.joint)),
         k => format!("type {k}?"),
     }
 }
@@ -1825,7 +1880,7 @@ fn part_row(ui: &mut Ui, tab: &Tab, view: &View, s: usize) {
     }
     if on_joint {
         ui.hovered = Some(Pick::Joint(sub.joint));
-        ui.hint = Some("All parts that move with this joint id. Click to keep them highlighted, again to stop.".into());
+        ui.hint = Some("All parts that move with this joint id of the file; DromEd counts from 1. Click to keep them highlighted, again to stop.".into());
     } else if ui.hover(height, "Highlights this part. Click to keep it highlighted, again to stop.") {
         ui.hovered = Some(Pick::Part(s));
     }
@@ -1895,7 +1950,7 @@ fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections, 
         }
         for (text, name, on, key, hint) in [
             ("Reverse paint order", "r", view.reverse, KeyCode::R, "Paints back to front reversed. If the picture changes, order matters in this view."),
-            ("Depth buffer", "0", view.depth, KeyCode::Key0, "The engine has no depth buffer inside a model. On = how it would look with perfect sorting."),
+            ("Depth buffer", "0", view.depth, KeyCode::Key0, "On = how the game draws an ordinary object: glass and soft-edged pictures hide what comes after them. Off = one with Transparency (alpha) set: in file order."),
             ("Show back faces", "g", !view.cull, KeyCode::G, "Also paints polygons that face away (key g)."),
             ("See-through glass", "space", view.blend, KeyCode::Space, "Blends translucent materials (key space)."),
         ] {
@@ -2391,15 +2446,18 @@ uniform vec4 GlossIllum; // gloss intensity, factor, illumination intensity, fac
 uniform vec4 Height;     // scale, centre, force_opaque, channel to show
 uniform vec4 Diffuse;    // intensity, factor, tile u, tile v
 uniform vec4 Env;        // reflection intensity, factor, incidence, blur
-uniform vec4 Around;     // pixels of a cube map's side (0: a 2D picture), scale of a 2D picture
-vec3 around(vec3 r) {
+uniform vec4 Around;     // pixels of a cube map's side (0: a 2D picture), scale of a 2D picture, 1: the older env_map, 1: a pixel of the texture is there or not
+vec3 around(vec3 r, vec3 face) {
     if (Around.x == 0.0) {
-        // like a mirrored ball seen from the eye
-        vec3 e = vec3(-r.y, -r.z, 1.0 - r.x);
-        return texture2D(EnvMap, e.xy / (2.0 * max(length(e), 1e-4)) * Around.y + 0.5).rgb;
+        // seen in DromEd (NewDark 1.27): along the axis the face looks to most, wherever the eye is. u goes with the
+        // smaller of the normal's x and z, v against the smaller of the other one and y
+        vec3 a = abs(face);
+        bool x = a.x < a.z - 0.001;
+        float u = x ? r.x : r.z, v = (x ? a.z : a.x) < a.y ? (x ? r.z : r.x) : r.y;
+        return texture2D(EnvMap, vec2(u, -v) * 0.5 * Around.y + 0.5).rgb;
     }
-    // Direct3D's sides: X+ west, Y+ up, Z+ south; the viewer's x is taken as east, y as north
-    vec3 d = vec3(-r.x, r.z, -r.y), a = abs(d);
+    // Direct3D's sides as seen in DromEd (NewDark 1.27): X+ toward -y, Y+ up, Z+ toward +x
+    vec3 d = vec3(-r.y, r.z, r.x), a = abs(d);
     float side; vec2 p;
     if (a.x >= a.y && a.x >= a.z) { side = d.x > 0.0 ? 0.0 : 1.0; p = vec2(d.x > 0.0 ? -d.z : d.z, -d.y) / a.x; }
     else if (a.y >= a.z) { side = d.y > 0.0 ? 2.0 : 3.0; p = vec2(d.x, d.y > 0.0 ? d.z : -d.z) / a.y; }
@@ -2428,6 +2486,7 @@ void main() {
     }
     vec4 tex = texture2D(Texture, st); vec4 s = texture2D(SpecMap, st);
     float alpha = mix(tex.a * tint.a, 1.0, Height.z);
+    if (Around.w > 0.0 && Height.z == 0.0) { if (tex.a < 0.5) discard; alpha = tint.a; }
     vec3 albedo = Diffuse.x * mix(vec3(1.0), tex.rgb, Diffuse.y) * tint.rgb;
     float strength = Spec.x * mix(1.0, s.r, Spec.y);
     float gloss = GlossIllum.x * mix(1.0, s.g, GlossIllum.y);
@@ -2440,15 +2499,18 @@ void main() {
     float mirror = Env.x * mix(1.0, s.b, Env.y) * mix(1.0, 1.0 - clamp(dot(n, V), 0.0, 1.0), Env.z);
     vec3 seen = vec3(0.0);
     if (mirror > 0.0) {
-        vec3 r = reflect(-V, n);
+        // env_map: one direction per face, not smooth (seen in DromEd, NewDark 1.27)
+        vec3 face = cross(dp1, dp2);
+        face = dot(face, face) > 0.0 ? normalize(face) : n;
+        vec3 r = reflect(-V, Around.z > 0.0 ? face : n);
         float soft = Env.w * clamp(1.0 - gloss, 0.0, 1.0);
-        if (soft < 0.004) seen = around(r);
+        if (soft < 0.004) seen = around(r, face);
         else {
             // the mean of a cone around the mirrored direction
             vec3 a1 = normalize(cross(r, abs(r.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0))), a2 = cross(r, a1);
             for (int k = 0; k < 32; k++) {
                 float f = float(k) + 0.5, turn = f * 2.39996;
-                seen += around(r + (a1 * cos(turn) + a2 * sin(turn)) * soft * sqrt(f / 32.0)) / 32.0;
+                seen += around(r + (a1 * cos(turn) + a2 * sin(turn)) * soft * sqrt(f / 32.0), face) / 32.0;
             }
         }
     }
@@ -2464,13 +2526,33 @@ void main() {
     gl_FragColor = vec4(colour, alpha);
 }";
 
+/// The usual drawing with a depth buffer for pictures with plain holes: a pixel is there or not, so order does not matter.
+fn load_holes() -> Option<Material> {
+    let program = ShaderSource::Glsl {
+        vertex: "#version 100
+attribute vec3 position; attribute vec2 texcoord; attribute vec4 color0;
+uniform mat4 Model; uniform mat4 Projection;
+varying lowp vec4 tint; varying highp vec2 uv;
+void main() { gl_Position = Projection * Model * vec4(position, 1.0); tint = color0 / 255.0; uv = texcoord; }",
+        fragment: "#version 100
+varying lowp vec4 tint; varying highp vec2 uv;
+uniform sampler2D Texture;
+void main() { vec4 t = texture2D(Texture, uv); if (t.a < 0.5) discard; gl_FragColor = tint * vec4(t.rgb, 1.0); }",
+    };
+    let pipeline_params = PipelineParams { color_blend: Some(alpha_blend()), depth_test: Comparison::LessOrEqual, depth_write: true, ..Default::default() };
+    load_material(program, MaterialParams { pipeline_params, ..Default::default() }).inspect_err(|e| eprintln!("error: holes hide what is behind them in depth buffer mode: {e}")).ok()
+}
+
+fn alpha_blend() -> BlendState {
+    BlendState::new(Equation::Add, BlendFactor::Value(BlendValue::SourceAlpha), BlendFactor::OneMinusValue(BlendValue::SourceAlpha))
+}
+
 fn load_hwtl() -> Option<Hwtl> {
     let program = |depth: bool| {
         let uniforms = ["Light", "Spec", "GlossIllum", "Height", "Diffuse", "Env", "Around"].iter().map(|n| UniformDesc::new(n, UniformType::Float4))
             .chain(["Eye", "Sun"].iter().map(|n| UniformDesc::new(n, UniformType::Float3))).collect();
-        let blend = BlendState::new(Equation::Add, BlendFactor::Value(BlendValue::SourceAlpha), BlendFactor::OneMinusValue(BlendValue::SourceAlpha));
         let pipeline_params = PipelineParams {
-            color_blend: Some(blend),
+            color_blend: Some(alpha_blend()),
             depth_test: if depth { Comparison::LessOrEqual } else { Comparison::Always },
             depth_write: depth,
             ..Default::default()
@@ -2843,6 +2925,7 @@ async fn main() {
         if (x / 4 + y / 4) % 2 == 0 { image::Rgba([230, 40, 200, 255]) } else { image::Rgba([40, 40, 40, 255]) }
     }));
     checker.set_filter(FilterMode::Nearest);
+    let holes = load_holes();
     let mut hwtl = if job.hwtl { load_hwtl() } else { None };
     let mut tried_hwtl = job.hwtl;
     if job.hwtl && hwtl.is_none() {
@@ -3257,7 +3340,7 @@ async fn main() {
         clear_background(view.back);
         let mut labels = Vec::new();
         if let Some(tab) = tabs.get(active) {
-            labels = draw_model(tab, &view, &checker, hwtl.as_ref(), area, hovered.or(tab.pick));
+            labels = draw_model(tab, &view, &checker, holes.as_ref(), hwtl.as_ref(), area, hovered.or(tab.pick));
         }
 
         // names on the model, each kept inside the model's area
@@ -3736,6 +3819,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn palette_colour_0_is_a_hole_in_pcx_and_gif() {
+        let dir = std::env::temp_dir().join(format!("viewer2_holes_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // colours 0 and 1 are the same red: only the number counts
+        let (index, palette) = ([0u8, 1, 2, 0], [200u8, 0, 0, 200, 0, 0, 0, 90, 0]);
+        let mut full = palette.to_vec();
+        full.resize(768, 0);
+        let mut w = pcx::WriterPaletted::create_file(dir.join("a.pcx"), (2, 2), (72, 72)).unwrap();
+        index.chunks(2).for_each(|row| w.write_row(row).unwrap());
+        w.write_palette(&full).unwrap();
+        gif::Encoder::new(std::fs::File::create(dir.join("a.gif")).unwrap(), 2, 2, &palette).unwrap()
+            .write_frame(&gif::Frame::from_indexed_pixels(2, 2, index.to_vec(), None)).unwrap();
+        for name in ["a.pcx", "a.gif"] {
+            let img = read_image(&dir.join(name)).unwrap();
+            assert_eq!(img.as_raw()[..], [200, 0, 0, 0, 200, 0, 0, 255, 0, 90, 0, 255, 200, 0, 0, 0], "{name}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn highlight_takes_a_part_a_joint_or_a_slot() {
         let doors = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide/examples/doors/doors.bin");
         let mut m = Model::read(&std::fs::read(doors).unwrap()).unwrap();
@@ -3743,6 +3846,7 @@ mod tests {
         let of = |p: &str| { let p = Pick::parse(p).unwrap(); m.subs.iter().enumerate().map(|(s, sub)| p.holds(s, Some(sub), 7)).collect::<Vec<_>>() };
         assert_eq!((of("part=2"), of("joint=1"), of("joint=-1")), (vec![false, false, true], vec![false, true, true], vec![false; 3]));
         assert_eq!((of("slot=7"), of("slot=1")), (vec![true; 3], vec![false; 3]));
+        assert_eq!([-1, 0, 5, 6].map(dromed_joint), ["not in DromEd", "DromEd: Joint 1", "DromEd: Joint 6", "not in DromEd"]);
         assert!(part_colour(&m, 1, 5) == part_colour(&m, 2, 5) && part_colour(&m, 0, 5) == GRAY);
         assert!(["part", "part=x", "slot=-1", "polygon=1", ""].iter().all(|s| Pick::parse(s).is_none()));
     }
@@ -3855,7 +3959,7 @@ mod tests {
         let model = Model::read(&data).unwrap();
         let n = model.materials.len();
         let slots = model.materials.iter()
-            .map(|m| Slot { file: Some(dir.join("txt16").join(&m.name)), texture: None, note: String::new(), replaced: false }).collect();
+            .map(|m| Slot { file: Some(dir.join("txt16").join(&m.name)), texture: None, note: String::new(), replaced: false, soft: false }).collect();
         let at = |name: &str| model.materials.iter().position(|m| m.name == name).unwrap();
         let (oak, iron, rune) = (at("oak.png"), at("iron.png"), at("rune.png"));
         let name_at = model.mat_off + 26 * iron;

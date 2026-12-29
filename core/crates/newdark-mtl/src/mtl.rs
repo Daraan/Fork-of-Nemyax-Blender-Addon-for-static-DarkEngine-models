@@ -230,6 +230,12 @@ impl Mtl {
         self.shader || self.env_map.is_some() || self.force_opaque || self.tile_factor != [1.0; 2]
     }
 
+    /// How often the picture repeats where the base texture would lie once. A factor of 4 says that the picture holds
+    /// 4 tiles of the original, so a quarter of it is seen; -4 repeats it 4 times (seen in DromEd, NewDark 1.27).
+    pub fn tiles(&self) -> [f32; 2] {
+        self.tile_factor.map(|f| if f < 0.0 { -f } else if f == 0.0 { 1.0 } else { 1.0 / f.max(1e-3) }) // not infinite: JSON has no such number
+    }
+
     /// The highlight's exponent for a gloss value: hwtl_variant.txt, `s = 2 / (1 - gloss)^4 - 2`.
     pub fn exponent(gloss: f32) -> f32 {
         2.0 / (1.0 - gloss).clamp(0.01, 1.0).powi(4) - 2.0
@@ -318,6 +324,14 @@ mod tests {
         edited.gloss = [0.25, 0.0];
         assert_eq!(edited.update(outer, &read), "include base.mtl\n.ifdef HWTL\nshader gloss 0.25 0\n.endif\n");
         assert_eq!(plain, "force_opaque\n.ifndef HWTL\nshader normal 0.3\n.endif\n.ifdef HWTL\nshader normal 1\n.endif\n");
+    }
+
+    #[test]
+    fn a_tile_factor_counts_the_tiles_in_the_picture() {
+        let tiles = |text: &str| Mtl::parse(text, &mut |_| None).tiles();
+        assert_eq!((tiles("tile_factor 4"), tiles("tile_factor -4")), ([0.25; 2], [4.0; 2]));
+        assert_eq!((tiles("tile_factor 2 -3"), tiles("tile_factor 0"), tiles("")), ([0.5, 3.0], [1.0; 2], [1.0; 2]));
+        assert!(tiles("tile_factor 1e-40")[0].is_finite());
     }
 
     #[test]

@@ -205,7 +205,7 @@ def model(ob, sorting="none", export_with={}, mtl=True, **options):
 
 
 model(box("mt_plain", material("mt_plain"), *CUBE), mtl=False)
-model(box("mt_flag", material("mt_flag"), *CUBE), maps="FLAGS", tile_factor=4)
+model(box("mt_flag", material("mt_flag"), *CUBE), maps="FLAGS", tile_factor=-4)
 model(box("mt_num", material("mt_num", **{"Roughness": 0.7, "Specular IOR Level": 1.0}), *CUBE))
 model(box("mt_up", material("mt_up", links=NM), *CUBE))
 model(box("mt_down", material("mt_down", links=NM), *CUBE), green="DOWN")
@@ -294,7 +294,7 @@ The yellow arrow on each side of a model points to the top of its texture (`mt_u
 | Model | What is in it | Question |
 |---|---|---|
 | `mt_plain` | no .mtl | The control: a flat grey cube |
-| `mt_flag` | .mtl with `tile_factor 4`, no HWTL needed | 4 x 4 arrows per side? If only one, the .mtl files are not found: check the folder first, the rest means nothing |
+| `mt_flag` | .mtl with `tile_factor -4`, no HWTL needed | 4 x 4 arrows per side? If only one, the .mtl files are not found: check the folder first, the rest means nothing |
 | `mt_num` | `shader specular` and `shader gloss` as numbers, no maps | Does it shine under light B, unlike `mt_plain`? Then `shader` lines work on objects |
 | `mt_up`, `mt_down` | the same bumps; green turned round | Two domes and a raised frame? With light B above, the domes must be bright on the side of the light. Which of the two is right? |
 | `mt_uv` | front, from left: normal, mirrored, turned by 90 degrees, upside down | Do the big domes of all four get the light from the same side? A wrong one shows that such UVs fail |

@@ -11,6 +11,7 @@ macroquad = { version = "0.4.16", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "tga", "bmp"] }
 image_dds = { version = "0.7", default-features = false, features = ["ddsfile", "image"] }
 pcx = "0.2"
+gif = "0.14"
 rfd = "0.15"
 
 [dev-dependencies]

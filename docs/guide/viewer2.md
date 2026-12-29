@@ -64,6 +64,15 @@ names (`TXT16/IRON.PCX` for `iron.pcx`). What differs from Windows:
 The polygons are painted one after the other. What is painted later covers what is there. So the order in the `.bin`
 has to be right from every side. A far part painted over a near part is a fault of the file.
 
+**When you see it in the game** (DromEd, NewDark 1.27, tested 2026-12-29):
+
+- An object with **Renderer > Transparency (alpha)** set is drawn in file order, also with the value 1.0. Every sorting
+  mistake shows.
+- An ordinary object is drawn with a depth buffer. Mistakes between its solid faces do not show, and leaf textures with plain
+  holes are right in any order. **Glass still needs the right order:** it hides what the file stores after it.
+- **Leaf textures with soft edges** need it too. If a single pixel has an alpha between 1 and 254, the whole face can hide
+  what comes after it, also in its holes. Use only 0 and 255 where you can.
+
 Below is one small test model: a red square in front of a blue one, and on the right a red square behind a glass pane.
 The squares got plain colour textures for these pictures.
 
@@ -76,9 +85,9 @@ third picture, the fault is invisible.
 
 Two switches in the panel help:
 
-- **Depth buffer** (`0`): how the model would look with perfect sorting. If the picture of an opaque model changes when
-  you switch it on, the file order is wrong in this view. Glass and other see-through materials also change with it,
-  because a depth buffer hides what lies behind them.
+- **Depth buffer** (`0`): how the game draws an ordinary object, and how the model would look with perfect sorting. If the picture of an opaque model changes when
+  you switch it on, the file order is wrong in this view. Something missing behind glass or behind a soft-edged
+  texture is missing in the game too.
 - **Reverse paint order** (`` ` `` or `r`): paints the polygons backwards. If the picture changes, order matters in this
   view.
 
@@ -130,6 +139,7 @@ The names keep clear of each other. In a narrow window they are shortened to num
 - **FILE CUT OFF:** the file is shorter than its header says. Parts of the model are missing. Export or copy it again.
 - **TOO LARGE:** polygons or nodes start after byte 65535 of their part of the file, where the game cannot reach them.
   Reduce polygons. *Engine limit: N% used* under MODEL shows how close you are.
+- **More than 64 corners:** DromEd crashed on a polygon with 128 corners; 64 worked. Split such faces.
 - A texture that is missing or cannot be read.
 - Other faults of the file, such as polygons that are in no node.
 
@@ -144,6 +154,9 @@ Several parts can have the same joint id. They belong to the same joint and move
 
 Open **PARTS** to see which is which. Each row shows the part number, its name, `joint N` (moving parts only) and how it
 moves. In the [add-on](README.md#moving-parts), `@s01door` is joint 1.
+
+**DromEd counts from 1:** its *Joint 2* moves joint 1 of the file. PARTS shows both numbers, for example `joint 1` and
+*DromEd: Joint 2*. DromEd has *Joint 1* to *Joint 6*. A moving part with joint -1, or with joint 6 or more, cannot be moved there.
 
 - Move the mouse over a row: that part gets a yellow outline and the rest is dimmed. Click to keep it. Click again to stop.
 - Do the same on `joint N`: all parts with that joint id are highlighted.
@@ -237,8 +250,8 @@ The game reflects the real place around the object, a map of the mission, or a p
 - **chosen**: click the row, or drop a picture onto it, for example the environment map of your mission. Right click goes back to the
   automatic one. On the command line it is `--env FILE`.
 
-A cube map (`dds`) is drawn with all six sides. An ordinary picture works too, but looks more like a mirrored ball. The
-row **reflection map** of a material names its own picture.
+A cube map (`dds`) is drawn with all six sides, for `env_map` as in the game (compared with NewDark 1.27). So is an ordinary
+picture: each face shows a part of it, so it breaks at the edges of a round shape. The row **reflection map** of a material names its own picture.
 
 ![The iron bands reflect the plain sky](media/viewer2_reflection.png)
 
@@ -459,10 +472,7 @@ y. The same goes for `+` and `-` on Windows ([Linux](#linux)). On macOS all are 
 ## Limits
 
 - Not NewDark and not DromEd: no mission lights, no game settings, nothing about how the game loads files.
-- View.exe also hides faces by the order of their corners on the screen. Viewer2 does not. A wrongly wound face that
-  View.exe hides stays visible in Viewer2. What the game does here has not been checked.
 - One model at a time, without the models the game attaches to it.
 - All joints move at once. You cannot move one joint alone.
-- Colour index 0 of `pcx` and `gif` textures is not made transparent.
 - The NewDark rendering is experimental, as said above.
 - Only the Windows build has been tried by hand.
