@@ -135,7 +135,7 @@ use Group::{General, Layer, Pass, Shader};
 /// Every parameter. The builder's controls, its checks and the tests all come from here.
 pub static PARAMS: &[Param] = &[
     p("include", General, &[arg("file", Type::Include)], "{n}.inc", "none", "Reads another material file of the same folder here: settings many textures share.").drawn().many(),
-    p("tile_factor", General, &[int("u", -16.0, 16.0, 1.0), opt(int("v", -16.0, 16.0, 1.0))], "2", "not described", "A replacement texture holding N tiles of the original; -2: half as many.").on("Not on characters. Meant for texture upgrades.").drawn(),
+    p("tile_factor", General, &[int("u", -16.0, 16.0, 1.0), opt(int("v", -16.0, 16.0, 1.0))], "2", "not described", "The picture holds N tiles of the original: 2 shows it twice as large, -2 repeats it twice.").on("Not on characters. Meant for texture upgrades.").drawn(),
     p("force_opaque", General, ON, "", "not described", "Treat the texture as having no alpha.").drawn(),
     p("force_full_alpha", General, ON, "", "not described", "Blend an alpha keyed (cut out) texture smoothly instead."),
     p("force_alpha_key", General, ON, "", "not described", "Treat a texture with smooth alpha as cut out."),

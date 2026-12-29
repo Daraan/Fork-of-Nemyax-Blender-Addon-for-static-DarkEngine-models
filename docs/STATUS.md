@@ -611,3 +611,5 @@ this).
   (own decoder), "One file per model" batch export, merged with the background export. Full suite, zip and installed-zip
   tests pass in 4.5.18 and 5.3.1. Window tests: D ran gui_export_dialog only. Not tried in DromEd. Stale:
   docs/guide/media/export_dialog.png, ui_capture click positions below "Objects".
+- 2026-12-29, user: the export gets an option "sort only see-through faces" (off by default). Proven in DromEd 1.27 with
+  hand-made files; rules and limits: docs/dev/dromed-findings.md. It is built in another session.

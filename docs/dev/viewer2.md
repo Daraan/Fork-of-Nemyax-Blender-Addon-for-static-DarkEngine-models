@@ -36,8 +36,12 @@ core's workspace, from the repository root:
 |---|---|
 | `reads_every_fixture_as_the_header_says` | the reader, on every file in `tests/fixtures` |
 | `same_order_as_order_check` | the draw order does not drift from `tools/order_check` ([below](#kept-in-step-with-the-checker)) |
+| `palette_colour_0_is_a_hole_in_pcx_and_gif` | those pixels are see-through, by number and not by colour |
 | `renaming_a_material_changes_only_its_name` | edit mode touches the 16 name bytes and nothing else |
 | `doors_open_a_quarter_turn` | joint posing |
+| `a_face_shows_only_if_plane_and_corner_order_agree` | hidden faces: every face of the fixtures shows from its front only; a folded face |
+| `half_transparent_pictures_wait_until_another_covers_them` | the draw order of `--depth` for half-transparent pictures |
+| `many_corners_give_a_warning` | the warning above 64 corners (128 crash DromEd) |
 | `broken_files_do_not_panic` | damaged `.bin` files |
 | `a_cut_off_file_says_so` | a shortened `.bin` loads with a warning |
 | `highlight_takes_a_part_a_joint_or_a_slot` | `--highlight`, parts that share a joint id |
@@ -45,7 +49,7 @@ core's workspace, from the repository root:
 | `dragging_moves_the_near_side_with_the_mouse` | turning by mouse, from every side |
 | `the_window_stays_above_the_taskbar` | the place and size of the window at the start (Windows) |
 | `a_drag_is_seen_before_and_after_the_drop` | the OLE drop target (`drag.rs`), called as OLE does |
-| `newdark-mtl`: `mtl::tests` (7) | `.mtl` reading (`.ifdef`, `include`, byte order mark, both kinds of reflections), writing back only what changed, hostile text, the gloss exponent |
+| `newdark-mtl`: `mtl::tests` (8) | `.mtl` reading (`.ifdef`, `include`, byte order mark, both kinds of reflections), writing back only what changed, hostile text, the gloss exponent, `tile_factor` |
 | `saving_keeps_backups_and_changes_only_what_was_edited` | the list of changes, where a dropped file goes, the save plan: backups, save as, a file changed by someone else, no temporary files left; which picture in `tex/envmaps` is taken; the builder's and the side panel's changes in one save |
 | `newdark-mtl`: `matdoc::tests` (10) | every parameter of the table written, read back and passing its own check; a text kept byte for byte, an edit changing only its line; the HWTL / other parts and the split; the problems per line; presets; a list of pictures and a first normal map; values taken from nodes; hostile text |
 | `builder::tests` (1) | a typed value follows its own line when the click elsewhere moved lines |
@@ -178,7 +182,6 @@ systems go by the key's place on a US keyboard.
 - More texture formats: `dds`, `png`, `bmp`, `jpg` and compressed `tga`.
 - No palette, no `:` commands, no Direct3D, no `.cmp` files.
 - Textures are always perspective-correct; there is no linear mode (`[`).
-- Back faces are found by the stored plane only. A test by corner order is not done.
 
 When the two viewers disagree, View.exe is the reference. When View.exe and DromEd disagree, DromEd wins.
 
@@ -193,7 +196,8 @@ texture folders: a path in the file is not followed. Files of 1 MB or more are n
 |---|---|
 | `shader map normal`, `shader map specular` | drawn (normal: RGB, height in alpha; specular: strength, gloss, reflection, glow) |
 | `shader normal`, `height`, `specular`, `gloss`, `illumination`, `diffuse` | drawn |
-| `tile_factor`, `force_opaque` | drawn |
+| `tile_factor` | drawn: 4 shows a quarter of the picture, -4 repeats it 4 times (seen in DromEd, NewDark 1.27) |
+| `force_opaque` | drawn |
 | `.ifdef HWTL` / `.ifndef` / `.else` / `.endif`, `include` | followed (HWTL set, DX6 and variables not; include 4 deep) |
 | `shader environment`, `shader map environment`, `shader use_location_envtex` | drawn, [below](#reflections) |
 | `env_map` | drawn like `shader environment` with only a strength, if there are no `shader` lines; of several, the last one |
@@ -208,7 +212,7 @@ guesses**, not from any document:
 - glow added to the light,
 - the viewer's one sun as the only light,
 - green in a normal map points up (switch: `f3`, `--mtl-green down`),
-- how reflections blur, are added to the light, and how a 2D picture is laid around the object ([below](#reflections)).
+- how reflections blur and are added to the light ([below](#reflections)).
 
 ### Reflections
 
@@ -226,12 +230,18 @@ model or up to three folders above; the name is just the example in NewDark's do
 `.mis` files are not read.
 
 - A **cube map** is a picture six times as high as wide, which is how `image_dds` gives the six sides. The shader
-  (`around` in `HWTL_FRAGMENT`) picks the side as Direct3D does. NewDark's table says X+ west, Y+ top, Z+ south; that the
-  model's x is east and y is north is **our guess**. The surroundings stand still when the model turns, like the light.
-- A **2D picture** is laid out like the picture of a mirrored ball. **Our guess.** NewDark's document does not say how.
+  (`around` in `HWTL_FRAGMENT`) picks the side as Direct3D does. **Seen in DromEd** (NewDark 1.27, `env_map`, 2026-12-29): X+
+  lies toward -y, X- toward +y, Z+ toward +x, Z- toward -x, Y+ up. The surroundings stand still when the model turns, like the light.
+- `env_map` takes **one normal per face**, also on a smooth face: each facet of a ball mirrors nearly one spot, as in DromEd.
+  `shader environment` takes the smooth normals and the normal map, which is **our guess**.
+- A **2D picture** is laid along one axis per face. With `n` the face's normal and `r` the mirrored direction (both in the
+  world, z up): `i` is the one of x and z with the smaller `|n|` (z if equal), `j` the one of the other two with the smaller
+  `|n|`, then `u = 0.5 + 0.5 * scale * r[i]` and `v = 0.5 - 0.5 * scale * r[j]`, repeated outside 0 to 1. **Read from DromEd pictures**
+  (NewDark 1.27) of a ball that mirrors a colour ramp: 353 views of faces, at most 0.02 off. The rule for `j` when y is the largest is the
+  simplest one that fits; the ball has no face that could tell it from a fixed limit for `|n.z|`.
 - **Blur** is the mean of 32 directions in a cone as wide as `blur * (1 - gloss)`. **Our guess**: the document says only
   that both matter.
-- The reflection is added to the lit colour. For `env_map` the document says so, for `shader environment` it is **our guess**.
+- The reflection is added to the lit colour. For `env_map` DromEd shows it, for `shader environment` it is **our guess**.
 - Pictures are made smaller to 256 pixels a side (2D: 1024), the game's own default for live surroundings.
 - `--channel reflection` shows the reflection alone.
 
@@ -290,7 +300,7 @@ typed value may lie outside it.
 `chroma_key_to_alpha`, `force_local_pal`, `no_mipmap`, `uv_clamp`, `edge_padding`, `render_material_only`,
 `render_pass` with all inside it, `illum_map`, `shader water`. `env_map` is drawn only if no `shader` line is read, and
 of several the last one. `terrain_scale` is not offered: an object does not use it. Files of more than 2000 lines are not
-opened in the builder. None of this is checked against the game.
+opened in the builder. Checked against the game (1.27) are only `tile_factor` and `env_map`.
 
 ## Code map
 
@@ -306,7 +316,6 @@ opened in the builder. None of this is checked against the game.
 
 ## Known limits
 
-- Palette index 0 of `pcx` and `gif` textures is not made transparent as a colour key.
 - `vcall` nodes (models attached by the game) are skipped.
 - No mipmaps.
 - Linux and macOS builds have not been tried by hand. [What Linux lacks](../guide/viewer2.md#linux) follows from the
@@ -323,10 +332,43 @@ opened in the builder. None of this is checked against the game.
   frame. Look at it again when miniquad is updated.
 - A texture chosen by hand or dropped is for the session. So is a map, unless edit mode is on (`name_map`).
 
+## Checked in DromEd
+
+NewDark 1.27, Direct3D, 2026-12-29. The same in Viewer2 and in the game:
+
+- which texture wins: `txt16` before `txt`, before the file type; `png` with alpha; a 48 x 48 picture,
+- colour 0 of a `pcx` and a `gif` is a hole, of an 8-bit `png` it is not (8-bit `bmp` and `tga`: not tested),
+- the opacity of a material (0 and 1 are both solid), the lit bits of the polygon type,
+- the directions in which doors and drawers move,
+- the size limit: a polygon that starts before byte 65,535 and ends after it is drawn.
+
+**Depth buffer.** With `Renderer > Transparency (alpha)` set, also to 1.0, the faces of an object are drawn in file order. Without it
+they were depth-tested, in the editor and in the game. The test of 2026-12-24 (`zwrong`) saw file order because
+that object had the property set. The order of an ordinary object (`gl_good`, `gl_bad`), which `--depth` follows:
+
+- a material with opacity below 1 writes depth like a solid one and hides what is stored after it,
+- a picture with alpha 0 or 255 leaves holes open, in any order,
+- one pixel with a value between them (`Slot::soft`) is enough, and the whole face hides what is drawn after it, holes
+  included (`lf_good`, `lf_bad`). Such faces are not drawn in file order. `held_back` keeps each one until another
+  see-through face (such a picture or glass) covers one of them on the screen, or the end. **Inferred** from pictures: it is
+  the only rule tried that gives the game's picture for `gl_*`, `lf_*`, `pl_*`, `tx_u` and `lv_bad` (`lf_bad` with two faces
+  moved). Refuted: waiting for another picture (`lv_bad`), at most two faces wait (`tx_u`). Not known: how the game measures
+  "covers" (here: bounding rectangles), and whether glass ends the waiting of faces it does not cover,
+- without such a pixel, a pixel of the picture is drawn fully or not at all. The limit, alpha 0.5, is **our guess**,
+- all of this was seen with `png` only. For `dds` nobody has looked. NewDark's `modders_notes.txt` says a DXT1 picture is
+  solid unless its `.mtl` has `force_alpha_key` or `force_full_alpha`; Viewer2 shows its holes.
+
+DromEd's Joint Positions has Joint 1 to Joint 6 (joints 0 to 5 of the file).
+
+Viewer2 starts without a depth buffer because it is there to find sorting mistakes.
+
 ## Kept in step with the checker
 
 `tools/order_check` has its own node walk. The test `same_order_as_order_check` (`cargo test --release` in
 `tools/viewer2`) compares both on every fixture, from 24 eye points. Files with dummy splits are left out:
 those splits only branch to child parts and store normal number 0 with d = 0. The checker gives them no order.
 Viewer2 follows View.exe: it orders the children by that plane, seen from the part that owns the normal.
-What NewDark does is open (DromEd probe `fork_a` / `fork_b`).
+NewDark 1.27 does the same (`fork_a` / `fork_b` in DromEd, 2026-12-29).
+
+The checker hides faces by the stored plane only. Viewer2 also hides each triangle that appears counter-clockwise (`fan`
+in `lib.rs`), as View.exe and NewDark 1.27 do (`np_cull`). Wireframe goes by the stored plane only, as in View.exe. For the exporter's flat faces both give the same picture.

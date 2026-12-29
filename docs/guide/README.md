@@ -12,6 +12,8 @@ Contents: [Getting started](#getting-started) · [Install](#install) · [Import]
 [Texture names](#texture-names) · [Moving parts](#moving-parts) · [Vhots](#vhots) · [Examples](#examples) ·
 [If something is wrong](#if-something-is-wrong)
 
+How to build a model that needs few cuts and draws right: [Building models that draw right](modelling.md).
+
 To look at an exported `.bin` without DromEd, there is a separate program: [Viewer2](viewer2.md).
 
 ## Getting started
@@ -346,6 +348,7 @@ A part that turns or slides is its own object and a child of the main object.
 
 1. Select the part, then the main object, and press Ctrl P, *Object*.
 2. Name it with its joint number: `@s01door` is joint 1. Parts with the same number move together.
+   DromEd counts from 1: this part is its *Joint 2*. DromEd has *Joint 1* to *Joint 6*, so use the numbers 0 to 5.
 3. Put its origin on the hinge. A part turns around, or slides along, **its own X axis**. The axis of a door points up.
 4. Add an object constraint, owner *Local Space*:
    - *Limit Rotation* for a part that turns, with Min X and Max X
@@ -396,7 +399,7 @@ Each folder has the Blender file, the exported `.bin` and its textures.
 | A black texture, and "... texture Blender cannot read" | It is a PCX or a damaged file. Save a PNG copy beside it and import again |
 | "Faces of ... have no material" | Give those objects a material |
 | "... faces are not flat" "... not convex" or "... have over 64 edges" | Turn on *Repair bad faces* (Expert options) |
-| "Model too big" | Use fewer faces, or split the model |
+| "Model too big" | Look for [parts that run through each other](modelling.md#parts-that-touch), use fewer faces, or split the model |
 | "The model only fits with an allowed overhang" | The file is written. Check the model in the game. If the errors bother you, use fewer faces or split the model. After Fast or Custom, *Search effort* Thorough may need less overhang |
 | "Cannot write ..." | The file or folder is read-only, or another program has the file open. An old file stays as it was |
 | "Texture ... not copied: the game cannot read .jpg files, save it as PNG" (or another type) | Save the image as PNG, choose that file in the *Image Texture* node and export again |
@@ -406,6 +409,8 @@ Each folder has the Blender file, the exported `.bin` and its textures.
 | "Batch export: 5 of 6 models written ... Failed: chair_001.bin" | The other files are fine. The line "chair_001.bin ... failed: ..." in the report has the reason. Repair that model and export again |
 | "Left out, as they belong to no model: bbox" | Make the `bbox` object a child of its model |
 | Wrong faces drawn in front | Export with *Draw order: Automatic (BSP tree)* and *Mode* *Full* (Expert options; the default). *Partial* lets solid faces show through each other |
+| Something behind glass or leaves is missing | See [Leaves, grates and glass](modelling.md#leaves-grates-and-glass). Often a leaf texture with soft edges |
+| Two surfaces speckle or flicker | They lie [in the same plane](modelling.md#faces-in-the-same-plane). Move one a little |
 | "... has no UV map" | Unwrap the object: *Edit Mode > U* |
 | The new object is grey after an import | Switch the 3D view to *Material Preview* |
 | Wrong texture name in the game | See [Texture names](#texture-names) |

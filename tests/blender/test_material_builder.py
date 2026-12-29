@@ -466,6 +466,13 @@ check(abs(m.node_tree.nodes[f"{mp.MARK} group"].inputs["Glow"].default_value - 0
 mt.of(m).from_string(mt.of(m).as_string().replace("illumination 0.75", "illumination 0.1"))
 mp.tick()
 check(abs(m.node_tree.nodes[f"{mp.MARK} group"].inputs["Glow"].default_value - 0.1) < 1e-6, "typing is followed by the timer")
+kept = mt.of(m).as_string()
+for line, tiles in (("tile_factor 4", 0.25), ("tile_factor -4", 4.0)):  # as seen in DromEd: 4 magnifies, -4 repeats
+    mt.of(m).from_string(f"{line}\n{kept}")
+    mp.tick()
+    check(tuple(m.node_tree.nodes[f"{mp.MARK} place"].inputs["Scale"].default_value) == (tiles, tiles, 1.0), f"{line} in the preview")
+mt.of(m).from_string(kept)
+mp.tick()
 updates = []
 bpy.app.handlers.depsgraph_update_post.append(lambda *a: updates.append(1))
 bpy.context.view_layer.update()

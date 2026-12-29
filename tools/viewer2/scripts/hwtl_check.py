@@ -154,6 +154,9 @@ def main():
 
     check("tile_factor -2 = 0.5", same(tiled("-2"), tiled("0.5")))
     check("tile_factor 2 differs from 1", differ(tiled("2"), tiled("1")))
+    # NewDark: -2 repeats the picture, 2 magnifies it. More repeats, more changes of brightness from pixel to pixel
+    detail = [sum(abs(a - b) for row in rows for a, b in zip(row, row[step:])) for _, rows, step in map(tiled, ("-2", "1", "2"))]
+    check("tile_factor -2 repeats, 2 magnifies", detail[0] > detail[1] > detail[2])
 
     half = "shader diffuse 0.5 0\n"
     direct = shot("direct", variant("direct", {"oak.mtl": half}, drop=("iron", "rune")))
@@ -195,19 +198,27 @@ def main():
     with ThreadPoolExecutor(4) as pool:
         pics = dict(zip(shots, pool.map(lambda n: mirror(f"mirror_{n}", *shots[n]), shots)))
     seen = {n: colour(p) for n, p in pics.items()}
-    check("cube map: a surface facing the camera mirrors what is behind the camera (X+)", seen["cube"] == SIDES["X+"])
+    check("cube map: a surface facing the camera mirrors what is behind the camera (Z-)", seen["cube"] == SIDES["Z-"])
     # an edge towards the camera: the oak above it looks up, the oak below it down
     pixel = lambda pic, x, y: tuple(pic[1][y][x * pic[2]:x * pic[2] + 3]) if pic else None
     check("cube map: faces looking up mirror the sky (Y+), looking down the floor (Y-)",
           (pixel(pics["tilted"], 230, 200), pixel(pics["tilted"], 230, 300)) == (SIDES["Y+"], SIDES["Y-"]))
-    check("env_map draws the same cube map", same(pics["cube"], pics["layer"]))
-    check("env_map 0.5 is half as strong", seen["layer_half"] is not None and all(abs(h - c / 2) < 2 for h, c in zip(seen["layer_half"], SIDES["X+"])))
+    check("env_map: the same on a flat face, facets on a smooth one", seen["cube"] == seen["layer"] and differ(pics["cube"], pics["layer"]))
+    check("env_map 0.5 is half as strong", seen["layer_half"] is not None and all(abs(h - c / 2) < 2 for h, c in zip(seen["layer_half"], SIDES["Z-"])))
     check("the only picture in tex/envmaps is found", same(pics["cube"], pics["found"]))
     check("of two pictures none is taken: the plain sky", same(pics["sky"], pics["two"]) and differ(pics["sky"], pics["cube"]))
     check("--env goes before the one found", seen["env"] == (9, 99, 199))
     check("--env does not go before the one named", same(pics["env_named"], pics["cube"]))
     check("--env goes first with use_location_envtex", same(pics["env_mission"], pics["env"]))
     check("a 2D picture is drawn too", differ(pics["flat2d"], pics["sky"]) and differ(pics["flat2d"], pics["incidence"]))
+    # a flat picture that gets redder to the right and greener downwards: on the oak front redder is up, greener is right
+    row = b"\0" + bytes(b for x in range(256) for b in (x, 0, 0))
+    ramp = b"".join(row[:1] + bytes(v if k % 3 != 1 else y for k, v in enumerate(row[1:])) for y in range(256))
+    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 256, 256, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(ramp)) + chunk(b"IEND", b"")
+    laid = mirror("mirror_ramp", "env_map 1 1 tex/envmaps/ramp\n", {"tex/envmaps/ramp.png": png})
+    up, down, left, right = (pixel(laid, *at) for at in ((240, 220), (240, 360), (130, 300), (510, 300)))
+    check("a 2D picture lies as in NewDark", laid and up[0] > down[0] + 20 and right[1] > left[1] + 20 and abs(up[1] - down[1]) < 6 and abs(left[0] - right[0]) < 6)
     check("incidence 1: next to nothing from the front", differ(pics["incidence"], pics["found"]) and max(seen["incidence"]) < 40)
     check("blur mixes the sides", differ(pics["blur"], pics["noblur"]))
     check("a broken cube map: the plain sky", same(pics["sky"], pics["broken_cube"]))

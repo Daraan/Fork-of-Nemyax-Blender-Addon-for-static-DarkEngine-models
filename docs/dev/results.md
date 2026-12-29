@@ -71,7 +71,7 @@ How to read the simulations:
 
 - Left: a file from before commit `1fb3060`, ordered for the shut pose. The frame is painted over the open
   leaves. The user saw this in DromEd.
-- Right: a file with the fix, ordered for the whole swing. DromEd has not confirmed it yet.
+- Right: a file with the fix, ordered for the whole swing. DromEd shows it right, shut and at 40 and 90 degrees (2026-12-29).
 
 ## Relaxed order
 

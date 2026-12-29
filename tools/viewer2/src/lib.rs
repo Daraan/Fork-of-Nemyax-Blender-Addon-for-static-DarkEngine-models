@@ -17,6 +17,33 @@ pub const NAME_MAX: usize = 16;
 
 /// A polygon or node the engine uses must start at or below this offset in its chunk (u16 references).
 pub const LIMIT: usize = 65535;
+/// DromEd (NewDark 1.27) draws a polygon with 64 corners and crashes on one with 128; between them nothing was tried.
+pub const CORNERS: usize = 64;
+
+/// The triangles of a polygon, as corner numbers: a fan from the first stored corner. With an `eye`, only those that
+/// appear clockwise from there: NewDark and View.exe hide the others, besides those whose stored plane faces away.
+pub fn fan(corners: &[Vec3], eye: Option<Vec3>) -> Vec<[usize; 3]> {
+    (1..corners.len().saturating_sub(1)).map(|c| [0, c, c + 1])
+        .filter(|t| {
+            let [a, b, c] = t.map(|i| corners[i]);
+            eye.is_none_or(|eye| (b - a).cross(c - a).dot(eye - a) <= 0.0)
+        })
+        .collect()
+}
+
+/// The order in which NewDark 1.27 seems to draw an ordinary object: a face that `waits` (half-transparent picture) is
+/// drawn when one comes that `ends` the waiting of any held face, or last. Inferred: it fits every case tested.
+pub fn held_back<T: Copy>(order: &[T], waits: impl Fn(T) -> bool, ends: impl Fn(T, T) -> bool) -> Vec<T> {
+    let (mut out, mut held) = (Vec::with_capacity(order.len()), Vec::new());
+    for &face in order {
+        if held.iter().any(|&h| ends(face, h)) {
+            out.append(&mut held);
+        }
+        if waits(face) { held.push(face) } else { out.push(face) }
+    }
+    out.append(&mut held);
+    out
+}
 
 pub struct SubObject {
     pub name: String,
@@ -389,6 +416,11 @@ impl Model {
                 m.pgon_bytes, m.node_bytes
             ));
         }
+        let many = m.polys.iter().filter(|p| p.verts.len() > CORNERS).count();
+        if many > 0 {
+            let most = m.polys.iter().map(|p| p.verts.len()).max().unwrap_or(0);
+            m.warnings.push(format!("{many} polygons have more than {CORNERS} corners (up to {most}). DromEd crashed on a polygon with 128: split them"));
+        }
         if !m.unreferenced.is_empty() {
             m.warnings.push(format!("{} polygons are in no node: the engine never draws them (shown here, drawn last)", m.unreferenced.len()));
         }
@@ -629,6 +661,54 @@ mod tests {
     }
 
     #[test]
+    fn a_face_shows_only_if_plane_and_corner_order_agree() {
+        // the exporter's faces: from the front of the stored plane every triangle shows, from behind none
+        let mut triangles = 0;
+        for path in bins() {
+            let m = Model::read(&std::fs::read(&path).unwrap()).unwrap();
+            for p in &m.polys {
+                let corners: Vec<Vec3> = p.verts.iter().map(|&v| m.verts[v]).collect();
+                let far = p.normal * 10.0 * m.radius;
+                let middle = corners.iter().sum::<Vec3>() / corners.len() as f32;
+                let area = |t: &[usize; 3]| (corners[t[1]] - corners[t[0]]).cross(corners[t[2]] - corners[t[0]]).length();
+                let solid = fan(&corners, None).iter().filter(|t| area(t) > 1e-5 * m.radius * m.radius).count();
+                let seen = |eye| fan(&corners, Some(eye)).iter().filter(|t| area(t) > 1e-5 * m.radius * m.radius).count();
+                assert_eq!((seen(middle + far), seen(middle - far)), (solid, 0), "{path:?} polygon at {}", p.offset);
+                triangles += solid;
+            }
+        }
+        assert!(triangles > 1000, "{triangles}");
+        // a folded quad: from the side only the near half
+        let roof = [vec3(0.0, -1.0, 1.0), vec3(-1.0, 0.0, 0.0), vec3(0.0, 1.0, 1.0), vec3(1.0, 0.0, 0.0)];
+        assert_eq!((fan(&roof, Some(vec3(0.0, 0.0, 9.0))).len(), fan(&roof, Some(vec3(9.0, 0.0, 1.0)))), (2, vec![[0, 2, 3]]));
+        assert!(fan(&roof[..2], None).is_empty() && fan(&[], None).is_empty());
+    }
+
+    #[test]
+    fn half_transparent_pictures_wait_until_another_covers_them() {
+        // the faces of lf_bad and lv_bad (DromEd): three per place on the screen, front one first
+        let soft = |f: usize| [3, 6, 7, 9, 10].contains(&f);
+        let drawn = |file: &[usize]| held_back(file, soft, |f, h| soft(f) && f / 3 == h / 3);
+        let hides = |file: &[usize], front: usize, back: usize| {
+            let at = |f| drawn(file).iter().position(|&x| x == f).unwrap();
+            at(front) < at(back)
+        };
+        let lf_bad: Vec<usize> = (0..12).collect();
+        let lv_bad = [0, 1, 2, 3, 9, 4, 5, 6, 8, 7, 10, 11];
+        assert_eq!([(3, 4), (3, 5), (3, 8), (6, 7), (6, 8), (9, 10), (9, 11)].map(|(f, b)| hides(&lf_bad, f, b)), [false, false, true, true, true, true, true]);
+        assert_eq!([(3, 4), (3, 5), (6, 7), (6, 8)].map(|(f, b)| hides(&lv_bad, f, b)), [false, false, true, false]);
+    }
+
+    #[test]
+    fn many_corners_give_a_warning() {
+        let mut nodes = vec![SUBOBJ, 0, 0, RAW];
+        nodes.extend([0u8; 16]);
+        nodes.extend([1u8, 0, 0, 0]);
+        let warned = |corners: usize| Model::read(&polygon(&nodes, corners)).unwrap().warnings.iter().any(|w| w.contains("corners"));
+        assert!(warned(65) && !warned(64));
+    }
+
+    #[test]
     fn renaming_a_material_changes_only_its_name() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide/examples/doors/doors.bin");
         let data = std::fs::read(path).unwrap();
@@ -660,6 +740,11 @@ mod tests {
 
     /// One sub-object, `nodes` as its node chunk, one triangle.
     fn tiny(nodes: &[u8]) -> Vec<u8> {
+        polygon(nodes, 3)
+    }
+
+    /// The same with one polygon of so many corners, on three vertices.
+    fn polygon(nodes: &[u8], corners: usize) -> Vec<u8> {
         let mut f = vec![0u8; 122];
         f[..4].copy_from_slice(b"LGMD");
         f[4] = 4;
@@ -667,9 +752,11 @@ mod tests {
         let mut sub = vec![0u8; 93];
         sub[69..73].copy_from_slice(&[255; 4]); // no child, no sibling
         let verts = [[0f32, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]].concat().iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
-        let mut poly = vec![0u8; 25];
-        poly[5] = 3;
-        poly[12..18].copy_from_slice(&[0, 0, 1, 0, 2, 0]);
+        let mut poly = vec![0u8; 13 + 4 * corners];
+        poly[5] = corners as u8;
+        for c in 0..corners {
+            poly[12 + 2 * c] = (c % 3) as u8;
+        }
         // sections in file order; uv, vhot, light, normal and material are empty
         let parts: [(usize, &[u8]); 4] = [(0, &sub), (4, &verts), (7, &poly), (8, nodes)];
         let mut at = [0usize; 9];

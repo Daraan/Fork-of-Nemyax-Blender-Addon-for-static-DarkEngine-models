@@ -237,8 +237,7 @@ def wanted(m, text):
         if len(lines.get("illum_map", ())) == 2:
             strength, word = lines["illum_map"]
             values["Glow"] = number(strength) if file("Glow picture", word, "sRGB") else 0.0
-    tiles = [-1.0 / f if f < 0 else f or 1.0 for f in v["tile_factor"]]
-    return kind, values, files, tiles, on("uv_clamp"), scale
+    return kind, values, files, v["tiles"], on("uv_clamp"), scale
 
 
 # --- the nodes in the material ------------------------------------------------------------------

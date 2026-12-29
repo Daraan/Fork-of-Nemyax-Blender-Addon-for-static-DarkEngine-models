@@ -30,6 +30,7 @@ nav:
   - User guide:
       - Getting started: guide/README.md
       - Export and import: guide/export-import.md
+      - Building models that draw right: guide/modelling.md
       - Materials and textures: guide/materials-textures.md
       - Bumps and glow (.mtl files): guide/materials.md
       - Material builder in Blender: guide/material-builder.md
@@ -43,6 +44,7 @@ nav:
       - Releases: dev/release.md
       - Helper tools: dev/tools.md
       - Results side by side: dev/results.md
+      - What DromEd showed: dev/dromed-findings.md
       - Shading: dev/shading.md
       - Merging and non-flat faces: dev/nonplanar.md
       - Material file export: dev/material-files.md
