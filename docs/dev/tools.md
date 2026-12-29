@@ -45,7 +45,7 @@ Exit code: 0 = right, 1 = wrong, 2 = unreadable file.
 |---|---|
 | `--sweep` | Tests all eight combinations of plane sign, child order and list order. Run it on stock files to find the engine's convention |
 | `--d-sign -1`, `--front-first`, `--list-reverse` | Select one combination |
-| `--zbuffer-opaque` | Treats opaque faces as depth-tested. *Partial* assumes this, but NewDark does not do it |
+| `--zbuffer-opaque` | Treats opaque faces as depth-tested. *Partial* assumes this. NewDark does it only for objects without the Transparency (alpha) property |
 | `--epsilon X` | Tolerance |
 | `--verbose` | Lists the violations |
 

@@ -25,7 +25,8 @@ makes them parameters of one "engine traversal model". Every correctness result 
 relative to the traversal model it was checked against. **A zero-error result against a guessed
 traversal model proves nothing about the engine.** Only stock LGS-built files or DromEd tests can
 settle the model (section 6.4). A first DromEd probe (2026-12-24) settled the list order inside a
-raw node and the missing depth test; the rest is still open (section 2, "Probe result").
+raw node. Its other result, no depth test, holds only for objects with the Transparency property (section 2,
+"Correction"). The rest is still open.
 
 Contents: 1 overview · 2 engine traversal model · 3 interface · 4 crate layout and tests ·
 5 algorithms and approaches · 6 checker · 7 benchmark · 8 robustness · 9 milestones · 10 risks ·
@@ -75,7 +76,7 @@ raw node and `depth`, which a DromEd probe settled on 2026-12-24 ("Probe result"
 | `on_plane` | `facing_child`, `node_before`, `node_after` | Where polygons lying on a split plane go. `facing_child` is safe under back-face culling (5.2). The others exist to mimic LGS files once we can read some. | stock files |
 | `empty_child` | `raw0`, `offset0`, `offsetFFFF` | How a split node with one empty side is encoded. The builder never produces one (5.2); the reader and checker need it for stock files. | stock files; DromEd test 4 |
 | `backface_cull` | `true`, `false` | Polygons are single-sided (`format.md` 2.6). | — |
-| `depth` | `auto`, `painter`, `zbuffer_opaque` | Which pairs are order-sensitive (below). `auto` follows `Options.mode`: `painter` for full, `zbuffer_opaque` for partial. | `painter` is what NewDark does, by the probe of 2026-12-24 (below); `zbuffer_opaque` does not describe it |
+| `depth` | `auto`, `painter`, `zbuffer_opaque` | Which pairs are order-sensitive (below). `auto` follows `Options.mode`: `painter` for full, `zbuffer_opaque` for partial. | `painter` is what NewDark does for an object with the Transparency (alpha) property. An ordinary object is depth-tested (below, "Correction") |
 
 Order-sensitive pairs, for a nearer fragment N and a farther fragment F on the same ray:
 
@@ -109,6 +110,12 @@ What it settles:
 - A raw node's polygon list is drawn in file order and a later polygon paints over an earlier
   one: `list_order = "forward"`.
 - Full mode is required for a correct picture. Partial mode is not safe in NewDark (5.4).
+
+**Correction (DromEd, NewDark 1.27, 2026-12-29, from a test report).** An ordinary object is depth-tested: a wrong order of
+opaque faces does not show. File order shows only if the object has the property Renderer > Transparency (alpha), also at
+1.0. The probe above would fit if its object had that property. So `painter` and full mode are needed for objects that have it or may
+get it. Whether see-through faces (glass, textures with alpha) on ordinary objects need the order is not tested yet, and full
+mode stays the default until then. Statements about the missing depth test further down mean objects with the property.
 
 What it does not settle: which child of a split node is drawn first (`eye_front_first`), the sign
 of d (`plane_d_sign`), `own_lists`, `on_plane`, `empty_child`, and the order across subobjects.
