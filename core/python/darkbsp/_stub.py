@@ -57,7 +57,7 @@ def _poly_check(pts, plane, eps, planar_tol):
     n = len(pts)
     if n < 3:
         return "DEGENERATE", 0.0, None
-    if n > 255:
+    if n > 64:  # MAX_CORNERS of the core's validate.rs
         return "TOO_MANY_CORNERS", 0.0, None
     if not all(math.isfinite(c) for p in pts for c in p) or (
             plane is not None and not all(math.isfinite(c) for c in plane)):

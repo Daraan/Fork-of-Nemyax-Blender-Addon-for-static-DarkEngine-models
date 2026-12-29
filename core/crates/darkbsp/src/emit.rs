@@ -40,7 +40,7 @@ pub struct Emitted {
     pub sub_depth: Vec<u64>,
     pub leaves: u64,
     pub leaf_depth_sum: u64,
-    /// Input polygons with a fragment of more than 255 corners.
+    /// Input polygons with a fragment of more than `MAX_CORNERS` corners.
     pub too_many_corners: Vec<u32>,
 }
 
@@ -212,7 +212,7 @@ pub fn emit(m: &Mesh, t: &Traversal, geo: &Geo, planes: &[[f32; 4]], trees: &[Tr
             e.pgon_bytes += size;
             e.sub_pgon[r.sub] += size;
             e.sub_polys[r.sub] += 1;
-            if p.verts.len() > 255 {
+            if p.verts.len() > crate::validate::MAX_CORNERS {
                 e.too_many_corners.push(p.src);
             }
         }

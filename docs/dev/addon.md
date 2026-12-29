@@ -154,7 +154,7 @@ Expert options of *Automatic (BSP tree)*:
 | Merge faces | Off | *Flat* merges faces in one plane where material, UV map and light fit, and removes corners on straight edges. The smaller of the trees with and without merging is written, so the build takes about twice as long. *Folded* also merges faces that meet at a small angle; not checked in the game; the 1998 viewer leaves thin gaps at the outline of such polygons ([details](nonplanar.md)) |
 | Fold angle | 12° | Only with *Folded*: how far a face may turn away from the folded polygon it becomes part of |
 | Mode | Full | *Full* orders every face. *Partial* orders only translucent faces: smaller file, but NewDark does not depth-test faces inside an object (DromEd test 2026-12-24), so solid faces can show through each other |
-| Repair bad faces | on | Triangulates warped or non-convex faces on a copy, then builds again. Your mesh stays unchanged. Cost: more faces and a second build. Off: such faces cancel the export |
+| Repair bad faces | on | Triangulates warped or non-convex faces and those with over 64 corners on a copy, then builds again. Your mesh stays unchanged. Cost: more faces and a second build. Off: such faces cancel the export |
 | Planarity tolerance | 0.010 | Allowed warp: distance off the plane / face diameter. 0 is strict. Higher: fewer triangles from Repair, but a warped face can be drawn in the wrong order (see [Not quite flat faces](#not-quite-flat-faces)) |
 | Allowed overhang (`bsp_graze`) | 0 % | A face is not cut if its piece across a split plane is no larger than a square with this share of the model's size (the largest side of the sub-object's bounding box) as its side (`params.graze`, [core.md 8.1](../design/core.md)). Smaller file, but such pieces may be drawn in the wrong order. 0 to 5 %. A model that is too big raises it by itself ([below](#models-that-are-too-big)) |
 | Free split planes | on | Also tries planes that pass between two faces, where that avoids a cut (below) |
@@ -221,7 +221,7 @@ For a BSP tree, `_tree_steps` does this:
 1. `extract_ir` turns the objects into the [IR](../model_ir.md): a root, child subobjects with joints,
    materials and faces. It remembers the Blender face behind each polygon, and refuses faces without a material.
 2. `bsp_adapter.build_steps` sends flat buffers to the core. It gets a result and a report back.
-3. Did the core report `NOT_PLANAR` or `NOT_CONVEX`? With *Repair bad faces* on, those faces are triangulated
+3. Did the core report `NOT_PLANAR`, `NOT_CONVEX` or `TOO_MANY_CORNERS`? With *Repair bad faces* on, those faces are triangulated
    on a copy and the core runs again.
 4. Is the tree over a size limit? Then the [fallbacks](#models-that-are-too-big) run: allowed overhang, then relaxed order.
 5. `bsp_encode.encode` applies the cuts to the IR. New corners get a position, UV and light normal.

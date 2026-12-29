@@ -423,7 +423,7 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
         errors.push(entry("PIECES_MISMATCH", &mismatch, format!("the pieces of {} face(s) do not add up to the face: they overlap or leave a gap (a bug in the core)", mismatch.len())));
     }
     if !e.too_many_corners.is_empty() {
-        errors.push(entry("TOO_MANY_CORNERS", &e.too_many_corners, "a fragment has more than 255 corners".into()));
+        errors.push(entry("TOO_MANY_CORNERS", &e.too_many_corners, format!("{} face(s) with a fragment of more than {} corners", e.too_many_corners.len(), crate::validate::MAX_CORNERS)));
     }
     if e.pgon_bytes > o.pgon_limit as u64 {
         let before = if over_before_cuts { ", over before any cut" } else { "" };

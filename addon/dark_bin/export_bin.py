@@ -1140,7 +1140,7 @@ def _tree_steps(file_path, options):
         res, report = yield from build(f"again, {len(tri)} bad face(s) triangulated")
         repaired = {
             "code": "REPAIRED", "polys": [i for i, f in enumerate(face_ids) if f in tri],
-            "msg": f"triangulated {len(tri)} non-planar / non-convex face(s) on a temporary copy"}
+            "msg": f"triangulated {len(tri)} non-planar / non-convex / many-edged face(s) on a temporary copy"}
     level = options.get('bsp_merge', merge_faces.LEVELS[0])
     fold = (merge_faces.Fold(options.get('bsp_fold_angle', merge_faces.FOLD_ANGLE))
             if level == "FOLDED" else None)

@@ -80,7 +80,7 @@ RESULT_FIELDS = (
     "node_type", "node_offset", "node_a", "node_b", "node_plane", "node_plane_poly",
     "node_sphere", "node_list_start", "node_list", "node_before", "subobj_node")
 # report error codes the wrapper repairs by triangulating the faces (core.md 3.3 "Codes")
-REPAIRABLE = ("NOT_CONVEX", "NOT_PLANAR")
+REPAIRABLE = ("NOT_CONVEX", "NOT_PLANAR", "TOO_MANY_CORNERS")
 HINTS = {
     "NOT_CONVEX": "triangulate (Repair bad faces)",
     "NOT_PLANAR": "triangulate (Repair bad faces), or raise Planarity tolerance",
@@ -90,7 +90,7 @@ HINTS = {
     # the cut pieces of these faces would overlap or leave a hole in the file
     "PIECES_MISMATCH": ("bug in the exporter, please report it; until it is fixed, triangulate"
                         " or flatten these faces by hand"),
-    "TOO_MANY_CORNERS": "split faces with more than 255 corners",
+    "TOO_MANY_CORNERS": "triangulate (Repair bad faces); the game crashes on faces with very many corners",
     "MODE_UNSUPPORTED": "partial mode needs a traversal other than H0-untrusted",
     "PGON_BUDGET": "too many polygon bytes: fewer or merged faces",
     "NODE_BUDGET": "too many node bytes",
@@ -404,11 +404,11 @@ PLAIN = {
     "NOT_CONVEX": ("{n} faces are not convex", "faces that are not convex"),
     "DEGENERATE": ("{n} faces have no area. Dissolve or delete them", "faces without area"),
     "NON_FINITE": ("{n} faces have invalid coordinates (NaN or infinite)", "faces with invalid coordinates"),
-    "TOO_MANY_CORNERS": ("{n} faces have more than 255 corners. Split them", "faces with too many corners"),
+    "TOO_MANY_CORNERS": ("{n} faces have over 64 edges", "faces with too many edges"),
     "OFF_PLANE": ("{n} slightly warped faces were kept whole", "warped faces"),
     "SLIVER": ("{n} pieces left by cuts are very thin (under 1 % of their face)", "thin pieces"),
     "T_JUNCTION": ("{n} corners made by cuts lie inside an edge of another face", "T-junctions"),
-    "REPAIRED": ("{n} warped or non-convex faces were split into triangles on a copy (your mesh is not"
+    "REPAIRED": ("{n} warped, non-convex or many-edged faces were split into triangles on a copy (your mesh is not"
                  " changed)", "repaired faces"),
 }
 
@@ -522,13 +522,13 @@ def failure(first, report, repair):
                 if b.get("over_before_cuts") else "after the cuts its faces need")
         return (f"Model too big: {what} {space}. Nothing written. Reduce the faces (Decimate, lower"
                 " Subdivision level) or split the model.")
-    if code in ("NOT_PLANAR", "NOT_CONVEX"):
-        bad = "not flat" if code == "NOT_PLANAR" else "not convex"
+    bad = {"NOT_PLANAR": "are not flat", "NOT_CONVEX": "are not convex", "TOO_MANY_CORNERS": "have over 64 edges"}.get(code)
+    if bad:
         cure = ("They could not be repaired: triangulate them by hand." if repair
                 else "Turn on Expert options > Repair bad faces, or triangulate them.")
         if n == 1:
             cure = cure.replace("They", "It")
-        return counted(f"{{n}} faces are {bad}. Nothing written. {cure} The panel can select them.", n)
+        return counted(f"{{n}} faces {bad}. Nothing written. {cure} The panel can select them.", n)
     if code == "DEGENERATE":
         return counted("{n} faces have no area. Nothing written. Dissolve or delete them (Mesh > Clean Up)."
                        " The panel can select them.", n)

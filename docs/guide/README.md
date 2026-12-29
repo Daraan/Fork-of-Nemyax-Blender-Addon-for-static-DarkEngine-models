@@ -207,8 +207,8 @@ Each setting trades something. What it changes, measured on the test models (Sea
 | A file to compare with the old exporter | *Draw order* Old exporter (for comparing) | The old exporter's sort. Its exact bytes also need `fix_zero_normals=False`, from a script only | The order is wrong from some sides |
 
 Settings to leave alone: *Free split planes* (on) and *Sweep planes* (1): both save cuts where a split plane can
-pass between faces. A few small models get a slightly bigger file. *Repair bad faces* (on): warped and concave faces
-are split on a copy; your mesh is not changed.
+pass between faces. A few small models get a slightly bigger file. *Repair bad faces* (on): warped and concave faces,
+and those with over 64 edges (the game crashes on faces with very many), are split on a copy; your mesh is not changed.
 
 ### A model that is too big
 
@@ -391,7 +391,7 @@ Each folder has the Blender file, the exported `.bin` and its textures.
 | A test grid instead of the texture | The texture is not in `txt16` or `txt`. Put it there and import again |
 | A black texture, and "... texture Blender cannot read" | It is a PCX or a damaged file. Save a PNG copy beside it and import again |
 | "Faces of ... have no material" | Give those objects a material |
-| "... faces are not flat" or "... not convex" | Turn on *Repair bad faces* (Expert options) |
+| "... faces are not flat" "... not convex" or "... have over 64 edges" | Turn on *Repair bad faces* (Expert options) |
 | "Model too big" | Use fewer faces, or split the model |
 | "The model only fits with an allowed overhang" | The file is written. Check the model in the game. If the errors bother you, use fewer faces or split the model. *Search effort* Thorough may need less overhang |
 | "Cannot write ..." | The file or folder is read-only, or another program has the file open. An old file stays as it was |

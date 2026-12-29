@@ -199,4 +199,5 @@ What View.exe showed. View.exe is the 1998 viewer, **not NewDark**.
 - If NewDark does the same, folded merging either accepts small jumps at the screen edge or is dropped.
 - The checks with the test models `np_cull` and `np_crown` (from `tools/nonplanar/probes.py`, questions in
   `probes_readme.txt`) come first.
-- The corner limit also matters without merging: the exporter writes the user's own faces with up to 255 corners.
+- The corner limit also matters without merging: the exporter writes the user's own faces with up to 64 corners
+  (255 until 2026-12-29). DromEd draws 64 and crashes on 128; nothing between was tried.

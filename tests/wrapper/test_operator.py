@@ -355,7 +355,7 @@ check("CANCELLED" in result and not os.path.exists(path) and calls == [{}, STEP2
       f"encoder over a limit on every step: cancelled {result}")
 result, path, calls = ladder("cube_opaque", [], [export_bin.bsp_adapter.bsp_encode.EncodeError("bad node")])
 check("CANCELLED" in result and calls == [{}], f"encoder inconsistency: not retried {calls}")
-for codes in (["DEGENERATE"], ["PGON_BUDGET", "TOO_MANY_CORNERS"]):  # a size error among others too
+for codes in (["DEGENERATE"], ["PGON_BUDGET", "NON_FINITE"]):  # a size error among others too
     def fail(rep, codes=codes):
         rep.update(ok=False, errors=[{"code": c, "polys": [0], "msg": ""} for c in codes])
     result, path, calls = ladder("cube_opaque", [fail])
@@ -623,6 +623,28 @@ check(result == {"FINISHED"} and any(c == "REPAIRED" and len(p) == 4 for c, p in
 result, path = export("concave", bsp_repair=False)
 check("CANCELLED" in result and ("NOT_CONVEX", [0]) in report()["items"],
       f"concave hexagon, no repair: NOT_CONVEX {report()['items']}")
+
+# a disc with 128 corners crashes DromEd: over 64 it is triangulated, 64 stay whole
+def disc(n):
+    def setup():
+        load_model.clear_scene()
+        me = bpy.data.meshes.new("disc")
+        me.from_pydata([(math.cos(math.tau * k / n), math.sin(math.tau * k / n), 0) for k in range(n)], [], [range(n)])
+        me.materials.append(bpy.data.materials.new("plain"))
+        bpy.context.collection.objects.link(bpy.data.objects.new("disc", me))
+    return setup
+
+
+for n, faces in ((64, 1), (65, 63), (128, 126)):
+    by_name[f"disc{n}"] = (disc(n), {})
+    result, path = export(f"disc{n}")
+    with open(path, "rb") as f:
+        polys = export_bin.binreader.read_bin(f.read())["polygons"]
+    check(result == {"FINISHED"} and len(polys) == faces and ("REPAIRED" in dict(report()["items"])) == (n > 64),
+          f"disc with {n} corners: {len(polys)} faces {report()['items']}")
+result, path = export("disc65", bsp_repair=False)
+check("CANCELLED" in result and ("TOO_MANY_CORNERS", [0]) in report()["items"],
+      f"disc with 65 corners, no repair: refused {report()['items']}")
 
 # warped quads in child subobjects (gen2 "arm", gen3 "arma"), whose meshes are not combined with
 # the root's: the repair must work there too, and the triangles must carry their own planes

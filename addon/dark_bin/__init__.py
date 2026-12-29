@@ -214,7 +214,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
     bsp_repair: BoolProperty(
         name="Repair bad faces",
         default=True,
-        description="Splits warped or non-convex faces into triangles on a copy (your mesh is not"
+        description="Splits warped or non-convex faces, and those with over 64 edges, into triangles on a copy (your mesh is not"
                     " changed). Off: such faces cancel the export")
     bsp_planar_tol: FloatProperty(
         name="Planarity tolerance",

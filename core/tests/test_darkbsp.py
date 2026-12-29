@@ -571,6 +571,16 @@ class SameBytesAsBefore(unittest.TestCase):
 
 
 @unittest.skipUnless(darkbsp.BACKEND == "native", "needs the native module")
+class Corners(unittest.TestCase):
+    def test_a_face_with_over_64_corners_is_refused(self):
+        # DromEd draws 64 corners and crashes on 128
+        for n, want in ((64, {}), (65, {"TOO_MANY_CORNERS": [0]})):
+            disc = [(math.cos(math.tau * k / n), math.sin(math.tau * k / n), 0) for k in range(n)]
+            with self.subTest(corners=n):
+                rep = darkbsp.build(quad_mesh([disc]), darkbsp.Options(strategy="greedy")).report
+                self.assertEqual(codes(rep["errors"]), want)
+
+
 class Grazing(unittest.TestCase):
     """params.graze (core.md 8.1): a floor 10 across, and a card, 6 wide, that reaches 0.005
     through it: a piece as large as a square with 1.7 % of the size."""

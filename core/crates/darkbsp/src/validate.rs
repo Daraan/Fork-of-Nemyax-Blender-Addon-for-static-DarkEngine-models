@@ -50,6 +50,10 @@ pub fn check_input(m: &Mesh, o: &Options) -> Result<(), InputError> {
     Ok(())
 }
 
+/// The most corners a written polygon may have. The format allows 255, but DromEd (NewDark 1.27)
+/// crashes on 128 and draws 64 (2026-12-29; nothing between was tried).
+pub const MAX_CORNERS: usize = 64;
+
 pub const ERROR_ORDER: [&str; 6] =
     ["NON_FINITE", "DEGENERATE", "TOO_MANY_CORNERS", "NOT_PLANAR", "PLANE_MISMATCH", "NOT_CONVEX"];
 
@@ -73,7 +77,7 @@ fn poly_check(pts: &[V3], plane: Option<[f32; 4]>, eps: f64, planar_tol: f64) ->
     if n < 3 {
         return Err("DEGENERATE");
     }
-    if n > 255 {
+    if n > MAX_CORNERS {
         return Err("TOO_MANY_CORNERS");
     }
     if pts.iter().flatten().any(|c| !c.is_finite()) || plane.is_some_and(|p| p.iter().any(|c| !c.is_finite())) {
