@@ -29,7 +29,7 @@ View:
   --joint-pos T                            hold the joints at T (0..1) of their range in the file
   --light HEADING,PITCH  --diffuse F  --fullbright
   --reverse                                paint in reversed order
-  --depth                                  use a depth buffer (the engine has none inside a model)
+  --depth                                  use a depth buffer, as the game does for an ordinary object
   --no-cull                                also paint polygons that face away
   --opaque                                 do not blend translucent materials
   --back R,G,B                             background, 0..255
@@ -615,6 +615,7 @@ fn read_image(path: &Path) -> Result<image::RgbaImage, String> {
                 r.read_palette(&mut palette).map_err(|x| e(&x))?;
                 for (px, &i) in rgba.chunks_mut(4).zip(&index) {
                     px[..3].copy_from_slice(&palette[3 * i as usize..3 * i as usize + 3]);
+                    px[3] = if i == 0 { 0 } else { 255 }; // a hole in the game, as in a gif; not in a png
                 }
             } else {
                 let mut row = vec![0u8; w * 3];
@@ -626,6 +627,27 @@ fn read_image(path: &Path) -> Result<image::RgbaImage, String> {
                 }
             }
             image::RgbaImage::from_raw(w as u32, h as u32, rgba).ok_or_else(|| e(&"empty picture"))
+        }
+        "gif" => {
+            // not through `image`: it gives no palette numbers, and 0 is a hole in the game
+            let mut options = gif::DecodeOptions::new();
+            options.set_color_output(gif::ColorOutput::Indexed);
+            let mut r = options.read_info(std::io::BufReader::new(std::fs::File::open(path).map_err(|x| e(&x))?)).map_err(|x| e(&x))?;
+            let (w, h) = (r.width() as u32, r.height() as u32);
+            if w > 16384 || h > 16384 {
+                return Err(e(&"picture size not usable"));
+            }
+            let all = r.global_palette().map(<[u8]>::to_vec);
+            let frame = r.read_next_frame().map_err(|x| e(&x))?.ok_or_else(|| e(&"empty picture"))?;
+            let palette = frame.palette.as_ref().or(all.as_ref()).ok_or_else(|| e(&"no palette"))?;
+            let mut img = image::RgbaImage::new(w, h);
+            for (k, &i) in frame.buffer.iter().enumerate() {
+                let (x, y) = (frame.left as u32 + k as u32 % frame.width as u32, frame.top as u32 + k as u32 / frame.width as u32);
+                if let (Some(px), Some(c)) = (img.get_pixel_mut_checked(x, y), palette.get(3 * i as usize..3 * i as usize + 3)) {
+                    *px = image::Rgba([c[0], c[1], c[2], if i == 0 || frame.transparent == Some(i) { 0 } else { 255 }]);
+                }
+            }
+            Ok(img)
         }
         _ => Ok(image::open(path).map_err(|x| e(&x))?.to_rgba8()),
     }
@@ -1275,7 +1297,7 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, 
         let env = sh.maps[2].as_ref().filter(|_| !tab.takes_around(i)).or(tab.around.as_ref()).map_or(&h.sky, |e| &e.0);
         let (numbers, scale, _) = t.reflection();
         program.set_uniform("Env", Vec4::from_array(numbers));
-        program.set_uniform("Around", vec4(if is_cube(env) { env.width() } else { 0.0 }, scale, 0.0, 0.0));
+        program.set_uniform("Around", vec4(if is_cube(env) { env.width() } else { 0.0 }, scale, (t.env_map.is_some() && !t.shader) as u8 as f32, 0.0));
         program.set_texture("EnvMap", env.clone());
         gl_use_material(program);
         draw_mesh(mesh);
@@ -1289,7 +1311,8 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, 
         let (poly, x) = (&m.polys[p], &world[s]);
         let n = poly.verts.len();
         let corners: Vec<Vec3> = poly.verts.iter().map(|&v| x.transform_point3(m.verts[v])).collect();
-        let fan = viewer2::fan(&corners, view.cull.then_some(eye));
+        // wireframe hides by the stored plane only, as View.exe does (np_cull)
+        let fan = viewer2::fan(&corners, (view.cull && view.mode != 4).then_some(eye));
         if fan.is_empty() {
             continue;
         }
@@ -1859,7 +1882,7 @@ fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections, 
         }
         for (text, name, on, key, hint) in [
             ("Reverse paint order", "r", view.reverse, KeyCode::R, "Paints back to front reversed. If the picture changes, order matters in this view."),
-            ("Depth buffer", "0", view.depth, KeyCode::Key0, "The engine has no depth buffer inside a model. On = how it would look with perfect sorting."),
+            ("Depth buffer", "0", view.depth, KeyCode::Key0, "On = how the game draws an ordinary object. Off = how it draws one with Transparency (alpha) set: in file order."),
             ("Show back faces", "g", !view.cull, KeyCode::G, "Also paints polygons that face away (key g)."),
             ("See-through glass", "space", view.blend, KeyCode::Space, "Blends translucent materials (key space)."),
         ] {
@@ -2355,15 +2378,15 @@ uniform vec4 GlossIllum; // gloss intensity, factor, illumination intensity, fac
 uniform vec4 Height;     // scale, centre, force_opaque, channel to show
 uniform vec4 Diffuse;    // intensity, factor, tile u, tile v
 uniform vec4 Env;        // reflection intensity, factor, incidence, blur
-uniform vec4 Around;     // pixels of a cube map's side (0: a 2D picture), scale of a 2D picture
+uniform vec4 Around;     // pixels of a cube map's side (0: a 2D picture), scale of a 2D picture, 1: the older env_map
 vec3 around(vec3 r) {
     if (Around.x == 0.0) {
         // like a mirrored ball seen from the eye
         vec3 e = vec3(-r.y, -r.z, 1.0 - r.x);
         return texture2D(EnvMap, e.xy / (2.0 * max(length(e), 1e-4)) * Around.y + 0.5).rgb;
     }
-    // Direct3D's sides: X+ west, Y+ up, Z+ south; the viewer's x is taken as east, y as north
-    vec3 d = vec3(-r.x, r.z, -r.y), a = abs(d);
+    // Direct3D's sides as seen in DromEd (NewDark 1.27): X+ toward -y, Y+ up, Z+ toward +x
+    vec3 d = vec3(-r.y, r.z, r.x), a = abs(d);
     float side; vec2 p;
     if (a.x >= a.y && a.x >= a.z) { side = d.x > 0.0 ? 0.0 : 1.0; p = vec2(d.x > 0.0 ? -d.z : d.z, -d.y) / a.x; }
     else if (a.y >= a.z) { side = d.y > 0.0 ? 2.0 : 3.0; p = vec2(d.x, d.y > 0.0 ? d.z : -d.z) / a.y; }
@@ -2404,7 +2427,9 @@ void main() {
     float mirror = Env.x * mix(1.0, s.b, Env.y) * mix(1.0, 1.0 - clamp(dot(n, V), 0.0, 1.0), Env.z);
     vec3 seen = vec3(0.0);
     if (mirror > 0.0) {
-        vec3 r = reflect(-V, n);
+        // env_map: one direction per face, not smooth (seen in DromEd, NewDark 1.27)
+        vec3 face = cross(dp1, dp2);
+        vec3 r = reflect(-V, Around.z > 0.0 && dot(face, face) > 0.0 ? normalize(face) : n);
         float soft = Env.w * clamp(1.0 - gloss, 0.0, 1.0);
         if (soft < 0.004) seen = around(r);
         else {
@@ -3689,6 +3714,26 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn palette_colour_0_is_a_hole_in_pcx_and_gif() {
+        let dir = std::env::temp_dir().join(format!("viewer2_holes_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // colours 0 and 1 are the same red: only the number counts
+        let (index, palette) = ([0u8, 1, 2, 0], [200u8, 0, 0, 200, 0, 0, 0, 90, 0]);
+        let mut full = palette.to_vec();
+        full.resize(768, 0);
+        let mut w = pcx::WriterPaletted::create_file(dir.join("a.pcx"), (2, 2), (72, 72)).unwrap();
+        index.chunks(2).for_each(|row| w.write_row(row).unwrap());
+        w.write_palette(&full).unwrap();
+        gif::Encoder::new(std::fs::File::create(dir.join("a.gif")).unwrap(), 2, 2, &palette).unwrap()
+            .write_frame(&gif::Frame::from_indexed_pixels(2, 2, index.to_vec(), None)).unwrap();
+        for name in ["a.pcx", "a.gif"] {
+            let img = read_image(&dir.join(name)).unwrap();
+            assert_eq!(img.as_raw()[..], [200, 0, 0, 0, 200, 0, 0, 255, 0, 90, 0, 255, 200, 0, 0, 0], "{name}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn highlight_takes_a_part_a_joint_or_a_slot() {

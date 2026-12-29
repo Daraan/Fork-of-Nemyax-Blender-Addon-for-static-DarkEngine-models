@@ -233,7 +233,7 @@ impl Mtl {
     /// How often the picture repeats where the base texture would lie once. A factor of 4 says that the picture holds
     /// 4 tiles of the original, so a quarter of it is seen; -4 repeats it 4 times (seen in DromEd, NewDark 1.27).
     pub fn tiles(&self) -> [f32; 2] {
-        self.tile_factor.map(|f| if f < 0.0 { -f } else if f == 0.0 { 1.0 } else { 1.0 / f })
+        self.tile_factor.map(|f| if f < 0.0 { -f } else if f == 0.0 { 1.0 } else { 1.0 / f.max(1e-3) }) // not infinite: JSON has no such number
     }
 
     /// The highlight's exponent for a gloss value: hwtl_variant.txt, `s = 2 / (1 - gloss)^4 - 2`.
@@ -331,6 +331,7 @@ mod tests {
         let tiles = |text: &str| Mtl::parse(text, &mut |_| None).tiles();
         assert_eq!((tiles("tile_factor 4"), tiles("tile_factor -4")), ([0.25; 2], [4.0; 2]));
         assert_eq!((tiles("tile_factor 2 -3"), tiles("tile_factor 0"), tiles("")), ([0.5, 3.0], [1.0; 2], [1.0; 2]));
+        assert!(tiles("tile_factor 1e-40")[0].is_finite());
     }
 
     #[test]

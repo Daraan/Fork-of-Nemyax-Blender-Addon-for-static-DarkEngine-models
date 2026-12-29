@@ -198,13 +198,13 @@ def main():
     with ThreadPoolExecutor(4) as pool:
         pics = dict(zip(shots, pool.map(lambda n: mirror(f"mirror_{n}", *shots[n]), shots)))
     seen = {n: colour(p) for n, p in pics.items()}
-    check("cube map: a surface facing the camera mirrors what is behind the camera (X+)", seen["cube"] == SIDES["X+"])
+    check("cube map: a surface facing the camera mirrors what is behind the camera (Z-)", seen["cube"] == SIDES["Z-"])
     # an edge towards the camera: the oak above it looks up, the oak below it down
     pixel = lambda pic, x, y: tuple(pic[1][y][x * pic[2]:x * pic[2] + 3]) if pic else None
     check("cube map: faces looking up mirror the sky (Y+), looking down the floor (Y-)",
           (pixel(pics["tilted"], 230, 200), pixel(pics["tilted"], 230, 300)) == (SIDES["Y+"], SIDES["Y-"]))
-    check("env_map draws the same cube map", same(pics["cube"], pics["layer"]))
-    check("env_map 0.5 is half as strong", seen["layer_half"] is not None and all(abs(h - c / 2) < 2 for h, c in zip(seen["layer_half"], SIDES["X+"])))
+    check("env_map: the same on a flat face, facets on a smooth one", seen["cube"] == seen["layer"] and differ(pics["cube"], pics["layer"]))
+    check("env_map 0.5 is half as strong", seen["layer_half"] is not None and all(abs(h - c / 2) < 2 for h, c in zip(seen["layer_half"], SIDES["Z-"])))
     check("the only picture in tex/envmaps is found", same(pics["cube"], pics["found"]))
     check("of two pictures none is taken: the plain sky", same(pics["sky"], pics["two"]) and differ(pics["sky"], pics["cube"]))
     check("--env goes before the one found", seen["env"] == (9, 99, 199))

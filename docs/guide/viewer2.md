@@ -47,6 +47,13 @@ is away from its origin is shown centred and turns about its middle.
 The polygons are painted one after the other. What is painted later covers what is there. So the order in the `.bin`
 has to be right from every side. A far part painted over a near part is a fault of the file.
 
+**When you see it in the game** (DromEd, NewDark 1.27, tested 2026-12-29):
+
+- An object with **Renderer > Transparency (alpha)** set is drawn in file order, also with the value 1.0. Every sorting
+  mistake shows.
+- An ordinary object is drawn with a depth buffer. Mistakes between its solid faces do not show. An earlier test on another
+  computer saw them there too, and we do not know why. So a right file order is the safe choice.
+
 Below is one small test model: a red square in front of a blue one, and on the right a red square behind a glass pane.
 The squares got plain colour textures for these pictures.
 
@@ -59,7 +66,7 @@ third picture, the fault is invisible.
 
 Two switches in the panel help:
 
-- **Depth buffer** (`0`): how the model would look with perfect sorting. If the picture of an opaque model changes when
+- **Depth buffer** (`0`): how the game draws an ordinary object, and how the model would look with perfect sorting. If the picture of an opaque model changes when
   you switch it on, the file order is wrong in this view. Glass and other see-through materials also change with it,
   because a depth buffer hides what lies behind them.
 - **Reverse paint order** (`` ` `` or `r`): paints the polygons backwards. If the picture changes, order matters in this
@@ -224,8 +231,8 @@ The game reflects the real place around the object, a map of the mission, or a p
 - **chosen**: click the row, or drop a picture onto it, for example the environment map of your mission. Right click goes back to the
   automatic one. On the command line it is `--env FILE`.
 
-A cube map (`dds`) is drawn with all six sides. An ordinary picture works too, but looks more like a mirrored ball. The
-row **reflection map** of a material names its own picture.
+A cube map (`dds`) is drawn with all six sides, for `env_map` as in the game (compared with NewDark 1.27). An ordinary picture works
+too, but the game lays it out differently. The row **reflection map** of a material names its own picture.
 
 ![The iron bands reflect the plain sky](media/viewer2_reflection.png)
 
@@ -448,6 +455,5 @@ y. On macOS and Linux they are where a US keyboard has them.
 - Not NewDark and not DromEd: no mission lights, no game settings, nothing about how the game loads files.
 - One model at a time, without the models the game attaches to it.
 - All joints move at once. You cannot move one joint alone.
-- Colour index 0 of `pcx` and `gif` textures is not made transparent.
 - The NewDark rendering is experimental, as said above.
 - Only the Windows build has been tried by hand.
