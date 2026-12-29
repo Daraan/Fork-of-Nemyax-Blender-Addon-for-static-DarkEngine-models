@@ -403,19 +403,21 @@ impl<'a> Node<'a> {
         let mut cand = Candidate { member: 0, cut_bytes: 0, cuts: 0, kept: 0, neg: 0, pos: 0, facing: 0, on_plane: Vec::new(), free: None };
         let mut side = vec![0i8; set.len()];
         for &m in &self.middle {
-            let poly = &geo.polys[set[m] as usize];
-            let signs = geo.signs_at(&plane, geo.width(0.0, poly, env.eps), poly);
-            side[m] = match (signs.contains(&1), signs.contains(&-1)) {
-                (true, true) if !cutting || self.child[m] => return None,
-                (true, true) => {
+            let (poly, both) = (&geo.polys[set[m] as usize], FRONT | BACK);
+            // the signs only for a face that is cut: most trial planes are refused at a straddler
+            let w = geo.width(0.0, poly, env.eps);
+            side[m] = match geo.classify_at(&plane, w, poly) {
+                b if b == both && (!cutting || self.child[m]) => return None,
+                b if b == both => {
+                    let signs = geo.signs_at(&plane, w, poly);
                     cand.cut_bytes += Geo::cut_plan(&signs).map_or(UNCUTTABLE, |plan| cut_bytes(poly.verts.len(), &plan, env.flags[poly.src as usize] & FLAG_UNTEXTURED != 0));
                     cand.cuts += 1;
                     0
                 }
-                (true, false) => 1,
-                (false, true) => -1,
+                FRONT => 1,
+                BACK => -1,
                 // lies in the plane: to the side it faces, as for polygon planes
-                (false, false) => {
+                _ => {
                     let pl = &geo.planes[poly.src as usize];
                     if dot(&[plane[0], plane[1], plane[2]], &[pl[0], pl[1], pl[2]]) >= 0.0 { 1 } else { -1 }
                 }
