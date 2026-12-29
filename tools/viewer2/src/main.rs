@@ -1268,8 +1268,9 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, holes: Option<&Materi
         order.reverse();
     }
     if view.depth && view.mode == 0 {
-        // as NewDark draws an ordinary object (seen in DromEd, 1.27): faces with a half-transparent picture come last
-        order.sort_by_key(|&(p, _)| m.polys[p].kind & 7 == 3 && m.materials.iter().position(|mt| mt.slot as u16 == m.polys[p].data).is_some_and(|i| tab.slots[i].soft));
+        order = viewer2::held_back(&order, |(p, _)| {
+            m.materials.iter().position(|mt| mt.slot as u16 == m.polys[p].data).filter(|&i| m.polys[p].kind & 7 == 3 && tab.slots[i].soft)
+        });
     }
 
     let sun = vec3(view.light.1.cos() * view.light.0.cos(), view.light.1.cos() * view.light.0.sin(), view.light.1.sin());
@@ -1286,7 +1287,8 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, holes: Option<&Materi
             return;
         }
         let Some((h, sh, i)) = shading(batch) else {
-            if let (true, Some(program)) = (view.depth, holes) {
+            // a half-transparent picture hides what comes after it even in its holes
+            if let (true, Some(program), false) = (view.depth, holes, batch.is_some_and(|i| i > 0 && tab.slots[i - 1].soft)) {
                 gl_use_material(program);
             }
             draw_mesh(mesh);
@@ -1308,7 +1310,7 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, holes: Option<&Materi
         let env = sh.maps[2].as_ref().filter(|_| !tab.takes_around(i)).or(tab.around.as_ref()).map_or(&h.sky, |e| &e.0);
         let (numbers, scale, _) = t.reflection();
         program.set_uniform("Env", Vec4::from_array(numbers));
-        program.set_uniform("Around", vec4(if is_cube(env) { env.width() } else { 0.0 }, scale, (t.env_map.is_some() && !t.shader) as u8 as f32, 0.0));
+        program.set_uniform("Around", vec4(if is_cube(env) { env.width() } else { 0.0 }, scale, (t.env_map.is_some() && !t.shader) as u8 as f32, (view.depth && !tab.slots[i].soft) as u8 as f32));
         program.set_texture("EnvMap", env.clone());
         gl_use_material(program);
         draw_mesh(mesh);
@@ -1893,7 +1895,7 @@ fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections, 
         }
         for (text, name, on, key, hint) in [
             ("Reverse paint order", "r", view.reverse, KeyCode::R, "Paints back to front reversed. If the picture changes, order matters in this view."),
-            ("Depth buffer", "0", view.depth, KeyCode::Key0, "On = how the game draws an ordinary object: glass hides what is stored after it. Off = one with Transparency (alpha) set: in file order."),
+            ("Depth buffer", "0", view.depth, KeyCode::Key0, "On = how the game draws an ordinary object: glass and soft-edged pictures hide what comes after them. Off = one with Transparency (alpha) set: in file order."),
             ("Show back faces", "g", !view.cull, KeyCode::G, "Also paints polygons that face away (key g)."),
             ("See-through glass", "space", view.blend, KeyCode::Space, "Blends translucent materials (key space)."),
         ] {
@@ -2389,7 +2391,7 @@ uniform vec4 GlossIllum; // gloss intensity, factor, illumination intensity, fac
 uniform vec4 Height;     // scale, centre, force_opaque, channel to show
 uniform vec4 Diffuse;    // intensity, factor, tile u, tile v
 uniform vec4 Env;        // reflection intensity, factor, incidence, blur
-uniform vec4 Around;     // pixels of a cube map's side (0: a 2D picture), scale of a 2D picture, 1: the older env_map
+uniform vec4 Around;     // pixels of a cube map's side (0: a 2D picture), scale of a 2D picture, 1: the older env_map, 1: a pixel of the texture is there or not
 vec3 around(vec3 r, vec3 face) {
     if (Around.x == 0.0) {
         // seen in DromEd (NewDark 1.27): along the axis the face looks to most, wherever the eye is. u goes with the
@@ -2429,7 +2431,7 @@ void main() {
     }
     vec4 tex = texture2D(Texture, st); vec4 s = texture2D(SpecMap, st);
     float alpha = mix(tex.a * tint.a, 1.0, Height.z);
-    if (alpha <= 0.0) discard; // a hole must not hide what is behind it from the depth buffer
+    if (Around.w > 0.0 && Height.z == 0.0) { if (tex.a < 0.5) discard; alpha = tint.a; }
     vec3 albedo = Diffuse.x * mix(vec3(1.0), tex.rgb, Diffuse.y) * tint.rgb;
     float strength = Spec.x * mix(1.0, s.r, Spec.y);
     float gloss = GlossIllum.x * mix(1.0, s.g, GlossIllum.y);
@@ -2469,7 +2471,7 @@ void main() {
     gl_FragColor = vec4(colour, alpha);
 }";
 
-/// The usual drawing with a depth buffer, but a hole in the picture does not hide what is behind it.
+/// The usual drawing with a depth buffer for pictures with plain holes: a pixel is there or not, so order does not matter.
 fn load_holes() -> Option<Material> {
     let program = ShaderSource::Glsl {
         vertex: "#version 100
@@ -2480,7 +2482,7 @@ void main() { gl_Position = Projection * Model * vec4(position, 1.0); tint = col
         fragment: "#version 100
 varying lowp vec4 tint; varying highp vec2 uv;
 uniform sampler2D Texture;
-void main() { gl_FragColor = tint * texture2D(Texture, uv); if (gl_FragColor.a <= 0.0) discard; }",
+void main() { vec4 t = texture2D(Texture, uv); if (t.a < 0.5) discard; gl_FragColor = tint * vec4(t.rgb, 1.0); }",
     };
     let pipeline_params = PipelineParams { color_blend: Some(alpha_blend()), depth_test: Comparison::LessOrEqual, depth_write: true, ..Default::default() };
     load_material(program, MaterialParams { pipeline_params, ..Default::default() }).inspect_err(|e| eprintln!("error: holes hide what is behind them in depth buffer mode: {e}")).ok()

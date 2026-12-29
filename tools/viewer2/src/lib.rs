@@ -31,6 +31,25 @@ pub fn fan(corners: &[Vec3], eye: Option<Vec3>) -> Vec<[usize; 3]> {
         .collect()
 }
 
+/// The order in which NewDark 1.27 seems to draw an ordinary object: faces with a half-transparent picture (`soft` gives
+/// the picture's number) wait until one with another such picture comes, or the end. Inferred: it fits every case tested.
+pub fn held_back<T: Copy>(order: &[T], soft: impl Fn(T) -> Option<usize>) -> Vec<T> {
+    let (mut out, mut held, mut picture) = (Vec::with_capacity(order.len()), Vec::new(), None);
+    for &face in order {
+        let Some(s) = soft(face) else {
+            out.push(face);
+            continue;
+        };
+        if picture != Some(s) {
+            out.append(&mut held);
+            picture = Some(s);
+        }
+        held.push(face);
+    }
+    out.append(&mut held);
+    out
+}
+
 pub struct SubObject {
     pub name: String,
     /// 0 fixed, 1 rotates about its x axis (radians), 2 slides along it
@@ -668,6 +687,17 @@ mod tests {
         let roof = [vec3(0.0, -1.0, 1.0), vec3(-1.0, 0.0, 0.0), vec3(0.0, 1.0, 1.0), vec3(1.0, 0.0, 0.0)];
         assert_eq!((fan(&roof, Some(vec3(0.0, 0.0, 9.0))).len(), fan(&roof, Some(vec3(9.0, 0.0, 1.0)))), (2, vec![[0, 2, 3]]));
         assert!(fan(&roof[..2], None).is_empty() && fan(&[], None).is_empty());
+    }
+
+    #[test]
+    fn half_transparent_pictures_wait_for_another_one() {
+        // upper case: solid or with plain holes; a, b: two half-transparent pictures
+        let drawn = |file: &str| {
+            let faces: Vec<char> = file.chars().collect();
+            held_back(&faces, |c| c.is_lowercase().then_some(c as usize)).iter().collect::<String>()
+        };
+        assert_eq!((drawn("aRS").as_str(), drawn("aRaS").as_str()), ("RSa", "RSaa"));
+        assert_eq!((drawn("aRbSaT").as_str(), drawn("RS").as_str(), drawn("").as_str()), ("RaSbTa", "RS", ""));
     }
 
     #[test]

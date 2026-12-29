@@ -39,6 +39,7 @@ core's workspace, from the repository root:
 | `renaming_a_material_changes_only_its_name` | edit mode touches the 16 name bytes and nothing else |
 | `doors_open_a_quarter_turn` | joint posing |
 | `a_face_shows_only_if_plane_and_corner_order_agree` | hidden faces: every face of the fixtures shows from its front only; a folded face |
+| `half_transparent_pictures_wait_for_another_one` | the draw order of `--depth` for half-transparent pictures |
 | `many_corners_give_a_warning` | the warning above 64 corners (128 crash DromEd) |
 | `broken_files_do_not_panic` | damaged `.bin` files |
 | `a_cut_off_file_says_so` | a shortened `.bin` loads with a warning |
@@ -340,8 +341,11 @@ that object had the property set. The order of an ordinary object (`gl_good`, `g
 
 - a material with opacity below 1 writes depth like a solid one and hides what is stored after it,
 - a picture with alpha 0 or 255 leaves holes open, in any order,
-- a picture with values between them came right over a solid face, but hid another such face stored after it. So Viewer2
-  draws these faces last (`Slot::soft`). Pictures with soft rims, and glass together with such pictures, are not tested.
+- one pixel with a value between them (`Slot::soft`) is enough, and the whole face hides what is drawn after it, holes
+  included (`lf_good`, `lf_bad`). Such faces are not drawn in file order. `held_back` keeps each one until a face with
+  another such picture comes, or the end. **Inferred:** it gives the game's picture for `gl_*` and `lf_*`; whether glass also ends the
+  waiting is not known (`models_mixed_order_127_v2.zip`, `pl_f`),
+- without such a pixel, a pixel of the picture is drawn fully or not at all. The limit, alpha 0.5, is **our guess**.
 
 DromEd's Joint Positions has Joint 1 to Joint 6 (joints 0 to 5 of the file).
 

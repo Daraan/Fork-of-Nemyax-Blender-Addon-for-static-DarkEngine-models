@@ -53,6 +53,8 @@ has to be right from every side. A far part painted over a near part is a fault 
   mistake shows.
 - An ordinary object is drawn with a depth buffer. Mistakes between its solid faces do not show, and leaf textures with plain
   holes are right in any order. **Glass still needs the right order:** it hides what the file stores after it.
+- **Leaf textures with soft edges** need it too. If a single pixel has an alpha between 1 and 254, the whole face can hide
+  what comes after it, also in its holes. Use only 0 and 255 where you can.
 
 Below is one small test model: a red square in front of a blue one, and on the right a red square behind a glass pane.
 The squares got plain colour textures for these pictures.
@@ -67,8 +69,8 @@ third picture, the fault is invisible.
 Two switches in the panel help:
 
 - **Depth buffer** (`0`): how the game draws an ordinary object, and how the model would look with perfect sorting. If the picture of an opaque model changes when
-  you switch it on, the file order is wrong in this view. Something missing behind glass is missing in the game too: the
-  glass is stored before it.
+  you switch it on, the file order is wrong in this view. Something missing behind glass or behind a soft-edged
+  texture is missing in the game too.
 - **Reverse paint order** (`` ` `` or `r`): paints the polygons backwards. If the picture changes, order matters in this
   view.
 
