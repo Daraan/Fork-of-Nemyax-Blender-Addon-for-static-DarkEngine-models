@@ -180,6 +180,10 @@ Wrong area is the share of the model's picture over 64 views, the patch the shar
   at 1.85 %.
 - Seven times the search work gave the same tree on 4aTree (783 cuts, 928 s against 175 s) and on skelc2.
 
+All engine tests below: DromEd, object with the property Renderer > Transparency (alpha) = 1.0. The same report says that
+without this property the engine depth-tests opaque faces, and then none of these errors shows. Whether see-through faces need the
+order there too is still open (2026-12-29).
+
 **In the engine, depth rule** (NewDark 1.27, simple models): a chair in exact order had no wrong pixel in 48 views. At
 0.5 % it had hairlines, at 1 and 2 % visible strips, at the faces the simulation names.
 

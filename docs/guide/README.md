@@ -160,7 +160,7 @@ The options that matter most:
 | Shading | *Smooth*: everything smooth, sharp edges stay. *Flat*: every face flat. *From Blender*: as you see it in Blender |
 | Double-sided materials (DBL) | On: materials with the custom property `DBL` are seen from both sides |
 | Draw order | *Automatic (BSP tree)*, the default |
-| Search effort | *Normal*. *Thorough* and *Maximum* run four different searches side by side and keep the best: a longer export, often fewer cuts. The same .blend gives the same file |
+| Search effort | *Normal*. *Thorough* and *Maximum* run four different searches side by side and keep the best: a longer export, often fewer cuts. A model that is too big with Normal goes on as Thorough by itself. The same .blend gives the same file |
 | Not quite flat faces | *Smaller file*. *Better order* orders the faces next to slightly warped faces exactly, for a bigger file (about 11 % on a rock). A model without warped faces gives the same file with both |
 
 *Expert options* opens the rest. Leave them unless a case in [Which setting for what](#which-setting-for-what) applies.
@@ -197,13 +197,13 @@ Each setting trades something. What it changes, measured on the test models (Sea
 
 | You want | Setting | Gain | Cost |
 |---|---|---|---|
-| A better file from a model that is too big | *Search effort* Thorough or Maximum | Often fewer cuts. A model only just over the limit may then fit in exact order. DTrees: 5 % fewer bytes than with Normal, the same overhang ([measured](../dev/addon.md#search-effort)) | DTrees: about twice as long as Normal. Maximum can take over ten minutes on a model that is just too big. You cannot work in Blender meanwhile; Esc cancels |
+| Fewer cuts in a model that fits, or exact order for one just over the limit | *Search effort* Thorough or Maximum | Often fewer cuts ([measured](../dev/addon.md#search-effort)). A model that is too big gets Thorough with Normal too | A longer export. Maximum can take over ten minutes on a model that is just too big. You cannot work in Blender meanwhile; Esc cancels |
 | A fast export while you work | *Search effort* Fast | DTrees (849 faces, the largest test model): about a quarter of the time | More cuts; a big model needs a larger overhang |
 | A smaller file, and small spots drawn wrong are all right | *Allowed overhang* (Expert options), for example 1 % | Fewer cuts | A face is not cut if its piece across a split plane is no larger than a square of this size. Such pieces can be drawn in the wrong order |
 | No wrong order next to slightly warped faces | *Not quite flat faces* Better order, or *Planarity tolerance* lower (0 = exact) | A rock: 156 instead of 1251 doubtful face pairs | About 11 % bigger file there; tolerance 0 splits every warped face into triangles |
 | Fewer faces on a triangulated or tessellated model | *Merge faces* Flat | A triangulated crate: about 30 % smaller file | The tree is built twice. Nothing changes on models without such faces |
 | Round shapes with fewer polygons | *Merge faces* Folded | A barrel: 15 % smaller file | In the game such faces change shape where the edge of the screen cuts them. The 1998 viewer shows thin gaps at the outline |
-| A smaller file, and order inside the object does not matter | *Mode* Partial | Far fewer cuts | NewDark does not depth-test inside an object: solid faces can show through each other |
+| A smaller file, and order inside the object does not matter | *Mode* Partial | Far fewer cuts | If the object has the property Transparency (alpha), solid faces can show through each other in the game |
 | A file to compare with the old exporter | *Draw order* Old exporter (for comparing) | The old exporter's sort. Its exact bytes also need `fix_zero_normals=False`, from a script only | The order is wrong from some sides |
 
 Settings to leave alone: *Free split planes* (on) and *Sweep planes* (1): both save cuts where a split plane can
@@ -222,7 +222,11 @@ The report says what it did.
    be drawn in the wrong order.
 3. If that is not enough either, nothing is written. Use fewer faces or split the model.
 
-The export builds the tree up to 14 times for this. A big model then takes some minutes. Esc cancels.
+With *Search effort* Normal the export goes on as Thorough here. It builds the tree up to 15 times. A big model then takes some
+minutes. Esc cancels.
+
+Above 2 % overhang the report warns that the errors can be easy to see near the player. In the game, a tree with 2.1 % looked
+acceptable; on a house with 3.4 % the rafters showed through the roof. Plain walls and roofs show errors most.
 
 The report names the overhang in percent and in model units. *Select these faces* selects the faces it may affect; close
 to the size limit that is nearly all of them, however small the errors are. You can also set *Allowed overhang* yourself (Expert options). The export then starts at your value; only the
@@ -393,7 +397,7 @@ Each folder has the Blender file, the exported `.bin` and its textures.
 | "Faces of ... have no material" | Give those objects a material |
 | "... faces are not flat" "... not convex" or "... have over 64 edges" | Turn on *Repair bad faces* (Expert options) |
 | "Model too big" | Use fewer faces, or split the model |
-| "The model only fits with an allowed overhang" | The file is written. Check the model in the game. If the errors bother you, use fewer faces or split the model. *Search effort* Thorough may need less overhang |
+| "The model only fits with an allowed overhang" | The file is written. Check the model in the game. If the errors bother you, use fewer faces or split the model. After Fast or Custom, *Search effort* Thorough may need less overhang |
 | "Cannot write ..." | The file or folder is read-only, or another program has the file open. An old file stays as it was |
 | "Texture ... not copied: the game cannot read .jpg files, save it as PNG" (or another type) | Save the image as PNG, choose that file in the *Image Texture* node and export again |
 | "Not copied, no picture file in Blender: ..." | The material has no image, the image has no file, or its file was moved. Put the texture into `txt16` yourself. If the mission has it already, all is well |

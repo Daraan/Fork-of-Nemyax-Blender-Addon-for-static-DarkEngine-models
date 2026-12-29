@@ -1129,8 +1129,9 @@ def _tree_steps(file_path, options):
     def build(step):
         say(step)
         return (yield from bsp_adapter.build_steps(ir, *args, progress=True))
-    res, report = yield from build("build 1 of up to "
-                                   f"{bsp_adapter.most_builds(options['bsp_strategy'], options.get('bsp_graze', 0.0))}")
+    most = bsp_adapter.most_builds(options['bsp_strategy'], options.get('bsp_graze', 0.0),
+                                   options.get('bsp_work_limit'), options.get('bsp_portfolio', False))
+    res, report = yield from build(f"build 1 of up to {most}")
     bad = bsp_adapter.repairable_polys(report)
     repaired = None
     if bad and options['bsp_repair']:

@@ -59,7 +59,8 @@ The core first builds two quick trees (greedy), then searches for one with fewer
 counted work, not time, so the same model gives the same file on every PC; a faster PC only finishes sooner.
 *Fast* builds one quick tree only. *Normal* and *Custom* run one search. *Thorough* and *Maximum* run four different
 searches side by side (`params.portfolio`, [core.md 5.3](../design/core.md)), each with the whole work limit, on several
-processor cores.
+processor cores. If a model does not fit in exact order with *Normal*, the export goes on as *Thorough*
+([below](#models-that-are-too-big)).
 
 Whole exports of DTrees (849 faces in), which does not fit in exact order and gets an
 [allowed overhang](#models-that-are-too-big). Measured 2026-12-29 on the development PC, one export each, with other
@@ -69,7 +70,7 @@ finish their whole search at every level in well under a second:
 | Search effort | Work limit | Export time | Overhang | Faces | Polygon + node bytes | Wrong pairs (order_check) |
 |---|---|---|---|---|---|---|
 | Fast | none, quick tree only | 30 s | 1.56 % | 1681 | 77377 | 72300 |
-| Normal | 250 million | 112 s | 0.81 % | 1792 | 84270 | 25798 |
+| Normal, not raised to Thorough | 250 million | 112 s | 0.81 % | 1792 | 84270 | 25798 |
 | Thorough | 700 million, four searches | 202 s | 0.81 % | 1773 | 79829 | 27481 |
 | Maximum | 5000 million, four searches | as Thorough | as Thorough | | | |
 | Custom | *Work limit (millions)* | | | | | |
@@ -153,7 +154,7 @@ Expert options of *Automatic (BSP tree)*:
 |---|---|---|
 | Merge faces | Off | *Flat* merges faces in one plane where material, UV map and light fit, and removes corners on straight edges. The smaller of the trees with and without merging is written, so the build takes about twice as long. *Folded* also merges faces that meet at a small angle; in the game such faces change shape where the edge of the screen cuts them, and the 1998 viewer leaves thin gaps at the outline of such polygons ([details](nonplanar.md)) |
 | Fold angle | 12° | Only with *Folded*: how far a face may turn away from the folded polygon it becomes part of |
-| Mode | Full | *Full* orders every face. *Partial* orders only translucent faces: smaller file, but NewDark does not depth-test faces inside an object (DromEd test 2026-12-24), so solid faces can show through each other |
+| Mode | Full | *Full* orders every face. *Partial* orders only translucent faces: smaller file, but on an object with the property Transparency (alpha) NewDark does not depth-test, so solid faces can show through each other there ([core.md 2](../design/core.md)) |
 | Repair bad faces | on | Triangulates warped or non-convex faces and those with over 64 corners on a copy, then builds again. Your mesh stays unchanged. Cost: more faces and a second build. Off: such faces cancel the export |
 | Planarity tolerance | 0.010 | Allowed warp: distance off the plane / face diameter. 0 is strict. Higher: fewer triangles from Repair, but a warped face can be drawn in the wrong order (see [Not quite flat faces](#not-quite-flat-faces)) |
 | Allowed overhang (`bsp_graze`) | 0 % | A face is not cut if its piece across a split plane is no larger than a square with this share of the model's size (the largest side of the sub-object's bounding box) as its side (`params.graze`, [core.md 8.1](../design/core.md)). Smaller file, but such pieces may be drawn in the wrong order. 0 to 5 %. A model that is too big raises it by itself ([below](#models-that-are-too-big)) |
@@ -346,6 +347,11 @@ needs `--gpu-backend vulkan` there, or its screenshots come out grey.
 A `.bin` has 65535 bytes for polygons and 65535 for nodes. If the tree is over one of them, `bsp_adapter.fit_steps`
 tries these, and takes the first result that fits. "Fits" is judged on the written bytes, after *Merge faces*.
 
+With *Search effort* Normal everything from here on runs as *Thorough* (`RAISED_EFFORT`), starting with the exact order. That
+build is left out if the quick tree is out of reach of any search. *Custom* at 250 million is the same as Normal. The report
+says that the effort was raised. Why: of 11 such models Thorough had less wrong area on 8, the same on 2 and more on one (4aTree,
+1.42 instead of 1.29 %), in 1 to 2.6 times the time (simulated, 2026-12-29). SyrKitFL_flat then fits in exact order.
+
 1. **Allowed overhang** (`params.graze`). A face is not cut if its piece across a split plane is no larger than a square of this
    size; such pieces may be drawn in the wrong order (`ORDER_GRAZED`).
    - One build at 5 % without search. If that does not fit (or the option is already at 5 %), go on to step 2.
@@ -357,7 +363,7 @@ tries these, and takes the first result that fits. "Fits" is judged on the writt
    lies on the plane.
 3. **Relaxed order, min part 5 %.** It also stays whole if the smaller piece is under 5 % of its area.
 
-So such an export makes up to 14 builds; the status bar, the panel and the console name each one. If step 3 is still too
+So such an export makes up to 14 builds, 15 with Normal; the status bar, the panel and the console name each one. If step 3 is still too
 big, the export is cancelled ("Model too big: ... A relaxed drawing order did not fit either."). The add-on stops
 earlier in two cases:
 
@@ -366,13 +372,15 @@ earlier in two cases:
 
 The report of a file from step 1 says "The model only fits with an allowed overhang: a face was not cut if its piece
 across a split plane is no larger than a square of N % of the model's size (M units) a side; such pieces may be drawn in
-the wrong order", with a *Select* button. A file from step 2 or 3 carries a warning with the share and number of face pairs.
+the wrong order", with a *Select* button. Above 2 % (`VISIBLE_GRAZE`) it adds that the errors can be easy to see near the
+player. The limit comes from six models in DromEd ([plane-choice.md, section 4](../research/plane-choice.md)): 2.1 % was
+acceptable on a tree, 3.4 % was not on a house. A file from step 2 or 3 carries a warning with the share and number of face pairs.
 
 ![Report of a tree that only fits with the relaxed order](media/ui_relaxed.png)
 
 *Blender 5.3.1, from before the allowed overhang: the DTrees test tree now gets an overhang instead of this message.*
 
-Measured on DTrees (849 faces), Search effort Normal (2026-12-29):
+Measured on DTrees (849 faces) with the work limit of Normal, not raised to Thorough (2026-12-29):
 
 | Build | Overhang | Polygon bytes (limit 65535) |
 |---|---|---|

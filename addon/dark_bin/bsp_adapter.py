@@ -40,6 +40,9 @@ DEFAULT_EFFORT = "normal"
 # params.portfolio (core.md 5.3): four different searches side by side, each with the whole work
 # limit; the best tree is kept
 PORTFOLIO_EFFORTS = ("thorough", "maximum")
+# Normal goes on as Thorough if the model does not fit in exact order (user, 2026-12-29): less wrong
+# area on 8 of 11 such models, more on one (simulated)
+RAISED_EFFORT = {"work_limit": EFFORTS["thorough"], "portfolio": True}
 # no search if the quick tree is over a size limit by more than this factor: the best gain
 # measured is -27 %, so the export would raise the overhang anyway
 SEARCH_REACH = 1.5
@@ -61,6 +64,7 @@ MAX_SWEEP_PLANES = 2
 # found, until one fits (a searched tree usually fits with less). These use at most Thorough's work
 # limit: Maximum took 916 s instead of 256 s on skelc2 for the same file (2026-12-29).
 MAX_GRAZE = 0.05  # also the export option's maximum
+VISIBLE_GRAZE = 0.02  # above it the report warns more strongly; plane-choice.md 4 (user, 2026-12-29)
 GRAZE_LOW = 0.0001
 GRAZE_STEPS = 7
 GRAZE_MARGINS = (0.76, 0.84, 0.92, 1.0)
@@ -225,6 +229,7 @@ def build_steps(ir, mode=None, strategy="auto", work_limit=None, preset="H0",
     report = dict(res.report)
     report.setdefault("backend", bsp.BACKEND)
     report["wall_ms"] = wall_ms
+    report["portfolio"] = bool(portfolio)
     report["free_planes"] = bool(free_planes)
     report["sweep_planes"] = int(sweep_planes)
     if relaxed:
@@ -243,15 +248,21 @@ def largest_side(ir):
                 for c in zip(*(sub["vertices"][i] for p in sub["polygons"] for i in p["v"]))), default=0.0)
 
 
-def most_builds(strategy="auto", graze=0.0):
+def raises_effort(strategy="auto", work_limit=None, portfolio=False):
+    """True for Search effort Normal (or Custom with the same limit): see RAISED_EFFORT."""
+    return strategy == "auto" and not portfolio and work_limit in (None, EFFORTS["normal"])
+
+
+def most_builds(strategy="auto", graze=0.0, work_limit=None, portfolio=False):
     """The most tree builds fit_steps can need."""
     overhang = strategy in GRAZE_STRATEGIES and max(graze, GRAZE_LOW) < MAX_GRAZE
-    return 1 + len(RELAXED_STEPS) + overhang * (GRAZE_STEPS + len(GRAZE_MARGINS))
+    return (1 + raises_effort(strategy, work_limit, portfolio) + len(RELAXED_STEPS)
+            + overhang * (GRAZE_STEPS + len(GRAZE_MARGINS)))
 
 
 def fit_steps(ir, *args, built=None, fold=None, say=None):
-    """Steps for `drive`: build(), encode, and while the result is over a size limit: first raise the
-    allowed overhang (graze) until it fits, then, if MAX_GRAZE does not, the relaxed steps without
+    """Steps for `drive`: build(), encode, and while the result is over a size limit: go on with
+    RAISED_EFFORT if the effort is Normal, raise the allowed overhang (graze) until it fits, then, if MAX_GRAZE does not, the relaxed steps without
     overhang. built: (result, report) of a build already made with these arguments.
     fold: merge_faces.Fold, applied to every tree before it is written. Sizes count after it,
     so a tree the core calls too big is written if it fits once folded.
@@ -259,7 +270,9 @@ def fit_steps(ir, *args, built=None, fold=None, say=None):
     Returns (result, report, .bin bytes or None, writer / encode error or None, relaxed steps tried)."""
     opts = inspect.signature(build_steps).bind_partial(ir, *args).arguments
     strategy, graze = opts.get("strategy", "auto"), opts.get("graze", 0.0)
-    most, made = most_builds(strategy, graze), 1 if built else 0
+    effort = strategy, opts.get("work_limit"), opts.get("portfolio", False)
+    raisable, raised = raises_effort(*effort), False
+    most, made = most_builds(strategy, graze, *effort[1:]), 1 if built else 0
 
     def run(why="", **kw):
         nonlocal made
@@ -270,6 +283,8 @@ def fit_steps(ir, *args, built=None, fold=None, say=None):
 
     def encoded(res, report):
         bin_bytes = err = None
+        if raised:
+            report["effort_raised"] = True
         if report.get("ok") or fold and report.get("built") and size_failed(report):
             try:
                 bin_bytes = bsp_encode.encode(ir, res, fold)
@@ -331,6 +346,12 @@ def fit_steps(ir, *args, built=None, fold=None, say=None):
             if no_overhang:
                 report["overhang_failed"] = MAX_GRAZE
             return res, report, bin_bytes, err, tried
+        if raisable and not raised:
+            raised = True
+            opts.update(RAISED_EFFORT)
+            if not (report.get("search") or {}).get("out_of_reach"):  # else the same tree again
+                res, report = yield from run(": over the size limit, Search effort Thorough")
+                continue
         if not tried and strategy in GRAZE_STRATEGIES:
             fitted = yield from overhang()
             if fitted:
@@ -370,8 +391,13 @@ def overhang_plain(report):
     head = "The model only fits with an allowed overhang" if raised else "Allowed overhang"
     text = (f"{head}: a face was not cut if its piece across a split plane is no larger than a square of"
             f" {o['share'] * 100:.3g} % of the model's size ({o['units']:.3g} units) a side; {wrong}")
+    if pairs and o["share"] > VISIBLE_GRAZE:
+        text += (f". Over {VISIBLE_GRAZE * 100:g} % the errors can be easy to see near the player, most of all on plain"
+                 " walls and roofs: check the model in the game")
     if raised and pairs:
-        text += ". Fewer faces give a clean result, Search effort Thorough often a smaller overhang"
+        text += ". Fewer faces give a clean result"
+        if not report.get("portfolio"):
+            text += ", Search effort Thorough often a smaller overhang"
     return {"level": "WARNING" if pairs else "INFO", "text": text, "polys": polys,
             "button": f"Select these faces ({len(polys)})"}
 
@@ -588,6 +614,8 @@ def report_lines(report, summary=None):
     if report.get("warp_fallback") is not None:
         lines.append("not quite flat faces: Better order applies to the strict tree only; it did not fit,"
                      " so the relaxed order used the Smaller file rule")
+    if report.get("effort_raised"):
+        lines.append("search effort: raised to Thorough, the model did not fit in exact order with Normal")
     overhang = overhang_plain(report)
     if overhang:
         lines.append(f"{overhang['level'].lower()}: {overhang['text']}")

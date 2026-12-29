@@ -189,7 +189,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
     bsp_effort: EnumProperty(
         name="Search effort",
         items=(("fast", "Fast", "Quick tree, no search: the shortest export, often with more cuts"),
-               ("normal", "Normal", "One search for fewer cuts"),
+               ("normal", "Normal", "One search for fewer cuts. A model that is too big goes on as Thorough"),
                ("thorough", "Thorough", "Four different searches side by side, the best tree is kept. Longer export,"
                                         " more processor cores"),
                ("maximum", "Maximum", "As Thorough, with a much higher work limit for the exact order. The longest export"),
