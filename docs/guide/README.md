@@ -199,7 +199,7 @@ Each setting trades something. What it changes, measured on the test models (Sea
 
 | You want | Setting | Gain | Cost |
 |---|---|---|---|
-| Fewer cuts in a model that fits, or exact order for one just over the limit | *Search effort* Thorough or Maximum | Often fewer cuts ([measured](../dev/addon.md#search-effort)). A model that is too big gets Thorough with Normal too | A longer export: up to three minutes on the test models. You cannot work in Blender meanwhile; Esc cancels |
+| Fewer cuts in a model that fits, or exact order for one just over the limit | *Search effort* Thorough or Maximum | Often fewer cuts ([measured](../dev/addon.md#search-effort)). A model that is too big gets Thorough with Normal too | A longer export: up to about four minutes on the test models. You cannot work in Blender meanwhile; Esc cancels |
 | A fast export while you work | *Search effort* Fast | DTrees (849 faces, a tree that is too big): 9 to 16 s instead of 41 to 88 s | More cuts; a big model needs a larger overhang |
 | A smaller file, and small spots drawn wrong are all right | *Allowed overhang* (Expert options), for example 1 % | Fewer cuts | A face is not cut if its piece across a split plane is no larger than a square of this size. Such pieces can be drawn in the wrong order |
 | No wrong order next to slightly warped faces | *Not quite flat faces* Better order, or *Planarity tolerance* lower (0 = exact) | A rock: 156 instead of 1251 doubtful face pairs | About 11 % bigger file there; tolerance 0 splits every warped face into triangles |
