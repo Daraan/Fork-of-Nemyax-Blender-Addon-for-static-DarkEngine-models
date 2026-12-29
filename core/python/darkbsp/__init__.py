@@ -9,7 +9,7 @@ import json
 import os
 
 from . import _stub
-from ._types import (DEFAULT_MODE, FLAG_TRANSLUCENT, FLAG_UNTEXTURED, MAX_PLANAR_TOL,
+from ._types import (DEFAULT_MODE, FLAG_NO_COVER, FLAG_TRANSLUCENT, FLAG_UNTEXTURED, MAX_PLANAR_TOL,
                      MAX_TIME_BUDGET_MS, DEFAULT_WORK_LIMIT, MODES, STRATEGIES, Mesh, Options, Result, Traversal,
                      check_options, make_result, mesh_views, options_json, result_from_bytes)
 
@@ -22,7 +22,7 @@ except ImportError:
     _native = None
     BACKEND = "stub"
 
-__all__ = ["BACKEND", "DEFAULT_MODE", "FLAG_TRANSLUCENT", "FLAG_UNTEXTURED", "MAX_PLANAR_TOL",
+__all__ = ["BACKEND", "DEFAULT_MODE", "FLAG_NO_COVER", "FLAG_TRANSLUCENT", "FLAG_UNTEXTURED", "MAX_PLANAR_TOL",
            "MAX_TIME_BUDGET_MS", "DEFAULT_WORK_LIMIT", "MODES", "STRATEGIES", "Mesh", "Options", "Result", "Traversal",
            "build", "make_result", "start", "version"]
 

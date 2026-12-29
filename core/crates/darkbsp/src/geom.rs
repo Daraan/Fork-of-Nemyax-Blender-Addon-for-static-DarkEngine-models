@@ -70,6 +70,8 @@ pub struct Geo {
     /// `params.graze` as a length in the subobject being ordered, 0: off. A face that crosses a
     /// plane with a piece no larger than a square with this side counts as wholly on the other side.
     pub graze: f64,
+    /// `params.hidden`: the solids of the subobject being ordered; pieces inside them are left out.
+    pub hidden: Option<std::sync::Arc<crate::hidden::Hidden>>,
     /// Positions of all vertices, input then new, as the f32 values that get written.
     pub pos: Vec<V3>,
     /// Plane and off-plane distance (warp) per input polygon.
@@ -77,6 +79,8 @@ pub struct Geo {
     pub dev: Vec<f64>,
     /// Arena: the first P entries are the input polygons, fragments follow.
     pub polys: Vec<Poly>,
+    /// The polygons and fragments left out because they lie inside a solid (hidden.rs), by id.
+    pub dropped: Vec<PolyId>,
     /// Corner points of the child volumes, apart from `pos` so that vertex ids stay the file's.
     pub cloud: Vec<V3>,
     /// A child volume is the arena entry and the plane slot `first_child + k`, right after
@@ -108,6 +112,7 @@ impl Geo {
         Geo {
             plane_warp: crate::DEFAULT_WARP_BAND,
             graze: 0.0,
+            hidden: None,
             n_in_verts: pos.len(),
             n_in_loops,
             pos,
@@ -117,6 +122,7 @@ impl Geo {
             first_child: polys.len() as u32,
             children: Vec::new(),
             polys,
+            dropped: Vec::new(),
             new_vertices: Vec::new(),
             new_vert_src: Vec::new(),
             new_vert_t: Vec::new(),
@@ -146,6 +152,15 @@ impl Geo {
     /// The child volume behind a polygon entry, if it is one.
     pub fn child(&self, poly: &Poly) -> Option<&Child> {
         self.children.get(poly.src.wrapping_sub(self.first_child) as usize)
+    }
+
+    /// Whether polygon `id` lies inside a solid and can be left out (hidden.rs).
+    pub fn hides(&self, id: PolyId) -> bool {
+        let poly = &self.polys[id as usize];
+        self.hidden.as_ref().is_some_and(|h| {
+            let p = self.planes[poly.src as usize];
+            h.hides(poly, &[p[0], p[1], p[2]], self.dev[poly.src as usize], &self.pos)
+        })
     }
 
     /// The positions that `poly.verts` index.
@@ -505,6 +520,7 @@ impl Geo {
         self.planes.truncate(planes);
         self.dev.truncate(planes);
         self.polys.truncate(polys);
+        self.dropped.retain(|&p| (p as usize) < polys);
         self.new_vertices.truncate(verts);
         self.new_vert_src.truncate(verts);
         self.new_vert_t.truncate(verts);

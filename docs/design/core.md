@@ -109,7 +109,7 @@ What it settles:
   `zbuffer_opaque` is not.
 - A raw node's polygon list is drawn in file order and a later polygon paints over an earlier
   one: `list_order = "forward"`.
-- Full mode is required for a correct picture. Partial mode is not safe in NewDark (5.4).
+- Full mode is right for every object, partial mode only without the Transparency (alpha) property (5.4).
 
 **Correction (DromEd, NewDark 1.27, 2026-12-29, from a test report).** An ordinary object is depth-tested: a wrong order of
 opaque faces does not show. An object with the property Renderer > Transparency (alpha), also at 1.0, is not. The probe above would
@@ -166,6 +166,7 @@ Each model has a `name`. Reports and benchmark rows carry the name and the full 
 ```python
 FLAG_TRANSLUCENT = 1   # order-sensitive in partial mode
 FLAG_UNTEXTURED  = 2   # polygon record is 13 + 4n bytes instead of 13 + 6n
+FLAG_NO_COVER    = 4   # hides nothing behind it: its texture has holes (5.4a)
 
 @dataclass(frozen=True, slots=True)
 class Mesh:
@@ -213,7 +214,7 @@ class Options:
     node_limit: int = 65535
     self_check: bool = True  # run the static certificate (6.1) on the result
     traversal: Traversal = Traversal()
-    params: Mapping[str, float] = field(default_factory=dict)   # restarts, top_k, temperature, lookahead_width, lookahead_depth, free_planes, sweep_planes, cut_rule, min_part, search_reach, progress, portfolio (5.3); child_order (5.4); warp_band, graze (8.1)
+    params: Mapping[str, float] = field(default_factory=dict)   # restarts, top_k, temperature, lookahead_width, lookahead_depth, free_planes, sweep_planes, cut_rule, min_part, search_reach, progress, portfolio (5.3); child_order (5.4); hidden (5.4a); warp_band, graze (8.1)
 
 def build(mesh: Mesh, options: Options = Options()) -> Result: ...
 def start(mesh: Mesh, options: Options = Options()) -> Job: ...   # build on a native thread; not in the stub
@@ -401,7 +402,7 @@ often no polygon plane).
   "budgets": { "pgon_bytes": 1924, "pgon_limit": 65535,
                "node_bytes": 214,  "node_limit": 65535,
                "verts": 208, "vert_limit": 65535, "fits": true,
-               "over_before_cuts": false },   // true: the input's own polygon bytes exceed pgon_limit, no cut rule can help
+               "over_before_cuts": false },   // true: the input's own polygon bytes, without what is hidden (5.4a), exceed pgon_limit, no cut rule can help
   "counts": { "polys_in": 50, "polys_out": 52, "cuts": 2, "verts_new": 4,
               "split_nodes": 3, "fork_nodes": 0, "raw_nodes": 4, "call_nodes": 0,
               "depth_max": 3, "depth_mean": 2.1, "conflict_edges": 17, "cyclic_sccs": 1,
@@ -501,7 +502,7 @@ and all geometry errors of the whole model are listed in that one call, not only
   `depth = "auto"`, changing that one line switches builder and checker together.
 - **Mapping from A's IR** (`dark-bin-ir/1`, `docs/model_ir.md`; the test-model schema maps the
   same way): concatenate the subobjects' vertex arrays and offset the indices;
-  `FLAG_TRANSLUCENT` = `materials[mat].transparent`; `subobj_anchor` = the translation of
+  `FLAG_TRANSLUCENT` = `materials[mat].see_through` or `transparent`; `FLAG_NO_COVER` = `materials[mat].holes`; `subobj_anchor` = the translation of
   `matrix`; `subobj_basis` = its upper-left 3×3, row by row; `subobj_motion` and `subobj_range`
   = `motion.type` (none 0, rotate 1, slide 2), `motion.min`, `motion.max`; `subobj_sphere` = the bounding-box sphere the writer computes; `poly_planes` = the
   polygon's `normal` and the d the writer's `find_d` gives. UVs and vertex normals are not passed.
@@ -917,8 +918,8 @@ which fit anyway; it is a fallback, not a default.
   the probe of 2026-12-24 (section 2) showed that NewDark does not depth-test the faces of one
   object against each other, so only full mode gives a correct picture from every side. The
   earlier plan, to make `partial` the default once a z-buffer was confirmed, is dropped.
-- **Partial mode.** A weaker option, kept by the user's decision of 2026-12-24 (section 11,
-  row 11). Opaque polygons are not ordered and never cut. The tree covers translucent
+- **Partial mode.** An option for objects without the Transparency (alpha) property (section 2, "Correction"; the
+  add-on's *Only see-through faces*, checked in DromEd 2026-12-29). Opaque polygons are not ordered and never cut. The tree covers translucent
   polygons only, and the opaque ones are drawn before it:
 
   ```
@@ -927,13 +928,13 @@ which fit anyway; it is a fallback, not a default.
   ```
 
   This follows `format.md` section 5 and needs no extra node. It is valid only if opaque polygons
-  are depth-tested and write depth, and in NewDark they are not. So a partial-mode file can show
-  a far face over a near one wherever an opaque face of the object can hide another of its faces
+  are depth-tested and write depth. NewDark does that for an ordinary object, not for one with the
+  Transparency (alpha) property. There a partial-mode file shows a far face over a near one wherever an opaque face of the object can hide another of its faces
   or stand in front of a translucent one; the translucent faces are still ordered among
   themselves. What it buys is size: no opaque face is cut. Nothing in the builder or the checker
   changes: `depth = "auto"` still checks a partial tree under `zbuffer_opaque`, which says the
-  tree is what partial mode promises, not that NewDark draws it right. Check it with
-  `depth = "painter"` to count what NewDark would get wrong. Partial mode also relies on "a
+  tree is what partial mode promises. Check it with `depth = "painter"` to count what NewDark gets
+  wrong with the property. Partial mode also relies on "a
   split node draws `pgons_before` before its children". The old exporter writes such lists (on
   its dummy-plane split nodes) and they do get drawn in the game, but nothing proves they are
   drawn *before* the children. With `own_lists = "untrusted"` partial mode is refused with an
@@ -1048,6 +1049,25 @@ exists. The planes tried between a child and the faces around it have the same d
 In the poses where a child does pass the face that limits it (the door's corner in the lintel),
 the part beyond the face is drawn in the wrong order.
 The engine facts this rests on are listed in section 12.
+
+### 5.4a Hidden faces (`params.hidden = 1`, off by default)
+
+`hidden.rs`. Faces and cut pieces that lie inside a closed solid part of the same subobject are left out of the tree and of
+the file. Nobody outside a solid sees them, but for an edge up to about 4 ε wide.
+
+- **Solid.** A group of opaque faces (no `FLAG_TRANSLUCENT`, no `FLAG_NO_COVER`) connected by edges, in which every edge is used
+  as often in one direction as in the other and the volume is positive. An edge ends at every corner that lies on it, because cut
+  models have a long edge on one side and several short ones on the other. A closed group with normals inward is a cavity.
+- **Hidden.** The piece, moved 4 ε to its front and shrunk as much, has a winding number over 0.5 in a solid,
+  no face of that solid crosses it, and no cavity is near. With warped faces the same must hold for a copy moved by the warps
+  too; that copy alone would jump over a visible gap. Everything else is kept: a gap in a mesh costs bytes, not a hole.
+- **When.** Whole input faces before the tree, pieces after each cut. If a cut leaves one side empty that way, no split node is
+  written and the rest is ordered anew. The rollouts of the search subtract the bytes saved.
+- **Report.** `hidden: {solids, faces}`: closed parts found, faces left out whole. `over_before_cuts` counts only the corners
+  of a face that lie in no solid. `PIECES_MISMATCH` counts the pieces left out with the written ones.
+- A subobject hides nothing of another one, since either may move.
+- **Checked** (2026-12-29): sampled points of all removed surface of house_l, yard_large, wagon_m, DCart2, skelc2 and SyrKitFL_flat
+  lie in a solid, except single points within 0.001 units of an edge.
 
 ### 5.5 Emission
 
@@ -1278,7 +1298,7 @@ since; `auto` at that limit writes 186114 polygon and node bytes, −27 %).
   against the limit of 65.5 kB. The bound alone leaves it open (29.7 kB of input plus 1319 cuts at
   the smallest possible 25 bytes is 62.7 kB), but a real cut through two edges costs 37 bytes,
   which gives 78.5 kB. In partial mode it needs no cut and fits (849 faces, 29.7 kB), because
-  its leaf material counts as opaque; but partial mode is not safe in NewDark (5.4).
+  its leaf material counts as opaque; that holds only without the Transparency (alpha) property (5.4).
 - **Where the cuts come from** (`internal.cuts_touching`): with `greedy`, 196 of 293 cuts on
   foliage_cluster and 1977 of 4335 on DTrees are cuts where the face that gave the plane really
   touches the face it cut. The rest, 33 % and 54 %, are cuts by the infinite plane of a face
@@ -1614,10 +1634,8 @@ milestones. The stock-file half of M7 waits for the user's files and does not bl
 2. **Before/after lists with real planes were never exercised** by the old exporter (it writes
    after = 0 everywhere, and its split nodes carry a dummy plane). If they misbehave,
    `own_lists = "before_only"` or `"untrusted"` works but costs cuts.
-3. **Partial mode is not safe in NewDark.** It rested on a z-buffer for opaque polygons, and the
-   probe of 2026-12-24 showed there is none inside an object (section 2). `full` is the default;
-   `partial` stays as a weaker option (5.4). Models that fit only in partial mode, DTrees among
-   them, therefore have no correct single-object export.
+3. **Partial mode is wrong for an object with the Transparency (alpha) property** (section 2), and the file cannot
+   tell. `full` is the default; `partial` is an option for the other objects (5.4).
 4. **Order across subobjects.** Since 2026-12-24 a child is ordered against its parent's faces
    and against its siblings (5.4), and the checker covers that for the rest pose. What is left:
    poses other than rest are covered by the builder's swept volume but by no check; the joint
@@ -1672,8 +1690,7 @@ core's side. What remains open is listed in section 12.
 
 - Every field of the traversal model (section 2) except `depth` and the `list_order` of a raw
   node, and therefore every "correct" in this document for a tree with a split node.
-- The z-buffer hypothesis behind partial mode is refuted for NewDark (probe of 2026-12-24,
-  section 2), on one model and one installation.
+- Partial mode with moving parts that have see-through faces (the add-on sorts these in full).
 - Whether a `subobj` node may be the callee of a `call` node inside a deeper tree. The old
   exporter only calls it from the root. The child ordering of 5.4 relies on it.
 - That a call node draws its after-list after the called subobject has been drawn, and that

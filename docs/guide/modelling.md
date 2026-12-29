@@ -38,6 +38,9 @@ A solid texture, or one with only alpha 0 and 255, is not see-through in this se
 The `.bin` does not say which property the object will get in DromEd. That is why the export sorts every face by default. Keep
 it that way unless you are sure.
 
+If you are sure that the object will never get the property, *Expert options* > *Faces to sort* > **Only see-through faces**
+gives a much smaller file: solid faces are not cut at all.
+
 ## Parts that touch
 
 Where two parts run through each other, faces must be cut. Each cut makes the file bigger, and each piece can be cut again.
@@ -55,6 +58,9 @@ More faces in Blender can therefore give a smaller file.
 - **Hidden faces:** delete ends inside a wall, the underside of a floor plate, the back of a sign on a wall. They cost bytes
   even without a cut. A garden shed went from 277 to 233 cuts when its hidden faces were removed, although it had gained some
   cloths and posters.
+- *Expert options* > **Leave out hidden faces** does this for you, also for the hidden part of a face. It needs closed parts: a
+  box without its bottom hides nothing. Not for a closed body that the player can get into, and not for an object that
+  becomes see-through in the game.
 - **Do not divide without a reason.** The same shed with every box divided into two halves that touch or slightly overlap needed 477 cuts.
 - **Crossing leaf cards** need cuts and that is fine: 2, 4 and 6 cuts for 2, 3 and 4 double-sided cards through one line.
 
@@ -87,8 +93,7 @@ This happens easily:
 
 Tested with PNG. DDS and TGA were not tested; compression may add values in between.
 
-If you want soft edges, leave *Mode* on Full, the default. *Partial* looks at the material's alpha only and does not notice soft
-edges in the texture.
+If you want soft edges, the export must sort these faces. Both settings of *Faces to sort* do.
 
 **Glass** hides whatever is stored after it, solid things too. The default export takes care of that. Give a pane a front and a
 back face only if both sides can be seen, and avoid panes that cross.
@@ -119,7 +124,7 @@ All faces together have 65535 bytes. A face costs 13 bytes and 6 more for each c
 - **At most 64 corners.** DromEd crashed on a face with 128 corners; 64 worked.
 - **Flat and convex** faces are safe. A hollow (concave) face changed its shape in the game when the edge of the screen cut it.
   *Repair bad faces* splits those for you.
-- If the model does not fit, look for parts that cross before you remove detail.
+- If the model does not fit, look for parts that cross before you remove detail, or try *Leave out hidden faces*.
 
 If the export allows an **overhang** to make a model fit, small pieces may be drawn in the wrong order. How bad that looks
 depends on the model:

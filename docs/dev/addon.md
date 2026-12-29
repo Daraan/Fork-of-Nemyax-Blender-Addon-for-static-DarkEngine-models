@@ -156,7 +156,8 @@ Expert options of *Automatic (BSP tree)*:
 |---|---|---|
 | Merge faces | Off | *Flat* merges faces in one plane where material, UV map and light fit, and removes corners on straight edges. The smaller of the trees with and without merging is written, so the build takes about twice as long. *Folded* also merges faces that meet at a small angle; in the game such faces change shape where the edge of the screen cuts them, and the 1998 viewer leaves thin gaps at the outline of such polygons ([details](nonplanar.md)) |
 | Fold angle | 12° | Only with *Folded*: how far a face may turn away from the folded polygon it becomes part of |
-| Mode | Full | *Full* orders every face. *Partial* orders only translucent faces: smaller file, but on an object with the property Transparency (alpha) NewDark does not depth-test, so solid faces can show through each other there. It knows only the material's opacity, not a half-transparent texture, which needs an order too ([core.md 2](../design/core.md)) |
+| Faces to sort (`bsp_mode`) | All faces | *Only see-through faces* writes the solid faces first, uncut and unsorted: a smaller file, only for objects without the property Transparency (alpha) ([below](#only-see-through-faces)) |
+| Leave out hidden faces (`bsp_hidden`) | off | Faces and pieces inside a closed solid part are not written ([below](#leave-out-hidden-faces)) |
 | Repair bad faces | on | Triangulates warped or non-convex faces and those with over 64 corners on a copy, then builds again. Your mesh stays unchanged. Cost: more faces and a second build. Off: such faces cancel the export |
 | Planarity tolerance | 0.010 | Allowed warp: distance off the plane / face diameter. 0 is strict. Higher: fewer triangles from Repair, but a warped face can be drawn in the wrong order (see [Not quite flat faces](#not-quite-flat-faces)) |
 | Allowed overhang (`bsp_graze`) | 0 % | A face is not cut if its piece across a split plane is no larger than a square with this share of the model's size (the largest side of the sub-object's bounding box) as its side (`params.graze`, [core.md 8.1](../design/core.md)). Smaller file, but such pieces may be drawn in the wrong order. 0 to 5 %. A model that is too big raises it by itself ([below](#models-that-are-too-big)) |
@@ -191,8 +192,39 @@ Materials:
 - Every face needs a material. An empty slot or no slot cancels the export, with any sort.
 - Exception: if no exported face has a material, the export still works.
 
-*Partial* gives smaller files. In NewDark it is wrong wherever opaque faces overlap
-([picture](results.md#unsorted-partial-full)).
+### Only see-through faces
+
+*Faces to sort* > *Only see-through faces* (`bsp_mode="partial"`). The game compares the depth of solid faces, unless the object
+has the property Transparency (alpha) ([What DromEd showed](dromed-findings.md)). So the solid faces go first into the file,
+uncut, and the tree holds only the see-through ones. With the property such a file is wrong
+([picture](results.md#unsorted-partial-full)), and the `.bin` cannot tell which it will be. Hence it is off by default.
+
+See-through is a face whose material has an opacity below 1, or whose texture has a texel with alpha 1 to 254, or cannot be
+read in Blender. The report lists these materials with the reason. `.mtl` files are not read.
+
+- A model with moving parts **and** see-through faces is sorted in full, because that was not tested in the game (`SORTED_ALL`).
+- Solid faces of different materials that overlap in one plane can flicker (`SOLID_OVERLAP`).
+
+### Leave out hidden faces
+
+`bsp_hidden`, `params.hidden` of the core ([core.md 5.4a](../design/core.md)). A face is left out where it lies inside a closed
+part, for example the end of a beam in a wall. Closed means: every edge has a face on both sides, and the normals point outward.
+Glass, textures with holes and open parts hide nothing. Neither do `.gif` and `.pcx` textures, whose colour 0 is a hole in the
+game, nor textures that Blender cannot read. The report lists these materials. A moving part hides nothing of another part, and the other way round.
+
+The whole export of models that are too big, *Normal*, without and with the option (simulated, 2026-12-29):
+
+| Model | Overhang needed, off / on |
+|---|---|
+| wagon_m | 0.45 % / none |
+| yard_large | 0.37 % / none |
+| skelc2 | 0.05 % / none |
+| house_l | 2.58 / 1.31 % |
+| DCart2 | 1.41 / 1.17 % |
+| SyrKitFL_flat | none / none, 65.1 / 61.5 kB of polygons |
+
+Trees and bushes gain nothing: their leaves are open. Off by default, because two things are wrong with it: a closed body seen
+from inside has no walls, and an object that becomes see-through in the game shows that its inside is missing.
 
 ### Texture names
 
@@ -299,6 +331,8 @@ report has one entry per model, a failed one as an error, each followed by the m
 | `SUBOBJECT_ORDER` | A child at rest is drawn in the wrong order with faces of its parent or of another child |
 | `ORDER_RELAXED` | The relaxed order was used. Some face pairs can be drawn in the wrong order (information if the self-check found none) |
 | `ORDER_GRAZED` | Faces with only a small piece across a plane were not cut (*Allowed overhang*, or a model that is too big). Some faces may be drawn in the wrong order. The panel says it in one line with the overhang used; information if the self-check found no such face |
+| `SOLID_OVERLAP` | *Only see-through faces*: solid faces of different materials overlap in one plane and can flicker. Move one a little away, or sort all faces |
+| `SORTED_ALL` | *Only see-through faces* was not used: the model has moving parts and see-through faces |
 | `EPSILON_BAND` | Next to slightly warped faces the order is right only up to their warp. To reduce it: *Not quite flat faces* > *Better order*, or a lower *Planarity tolerance* (0 = exact) |
 | File name over 15 characters | DromEd does not load the file. It is written anyway |
 | "Texture name too long: ... was cut to ..." | The .bin holds 16 characters of the texture name, extension included. Rename the image or material |

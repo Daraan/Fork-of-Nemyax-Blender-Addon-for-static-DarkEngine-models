@@ -13,6 +13,7 @@ import traceback
 import bmesh
 import bpy
 import mathutils as mu
+import numpy as np
 
 from . import binreader, bsp_adapter, merge_faces, writer
 
@@ -737,6 +738,25 @@ def scene_warnings(objs, materials, options):
     return out
 
 
+def texture_alpha(image):
+    """(any texel with alpha 1 to 254, any the game may show as a hole) of the texture; None if it cannot be read."""
+    if image is None or not len(image.pixels):
+        return None
+    if image.source == 'GENERATED' and not image.is_dirty and not image.packed_file:
+        return None  # a placeholder of the import: the game shows another picture
+    # colour 0 of a GIF or PCX is a hole in the game (docs/dev/viewer2.md); Blender does not show it. The file
+    # counts too: the game finds it whatever extension the name has. An imported GIF has the path <file>.gif.png
+    keyed = any(n.lower().endswith((".gif", ".pcx", ".gif.png")) for n in (texture_name(image.name), image.filepath))
+    if image.alpha_mode == 'NONE' and image.depth in (16, 32, 64, 128):  # 16: grey with alpha, in Blender 5
+        return None  # Blender hides the file's alpha
+    if image.channels < 4:
+        return False, keyed
+    px = np.empty(len(image.pixels), np.float32)
+    image.pixels.foreach_get(px)
+    a = np.rint(px[3::4] * 255)
+    return bool(((a > 0) & (a < 255)).any()), keyed or bool((a < 255).any())
+
+
 def material_ir(m, options):
     """Name, alpha, emission and flags of a material. Principled values as main read them;
     without a Principled-like shader (no 'Emission Color' input) the NewDark Toolkit custom
@@ -779,6 +799,12 @@ def material_ir(m, options):
         # Alpha = 1 is fully visible, as is alpha = 0! Low values are more transparent.
         alpha = shaders["Alpha"].default_value
         ir = {"name": name, "alpha": alpha, "emission": emission, "transparent": 0.0 < alpha < 1.0}
+    if options.get('bsp_mode') == 'partial' or options.get('bsp_hidden'):
+        alphas = texture_alpha(_base_image(m, options))
+        if alphas is None or alphas[0]:
+            ir["see_through"] = "texture not readable in Blender" if alphas is None else "soft alpha in the texture"
+        if alphas is None or alphas[1]:
+            ir["holes"] = True
     # WIP branch material switches; the keys are only present when true (docs/model_ir.md)
     if options.get('double_sided', True) and _flag(m, 'DBL'):
         ir["double_sided"] = True
@@ -864,6 +890,8 @@ def extract_ir(options, face_ids=None, triangulate=()):
         "materials": [material_ir(m, options) for m in materials],
         "subobjects": [subobject_ir(s) for s in subs],
     }
+    if options.get('bsp_hidden'):
+        ir["leave_out_hidden"] = True
     ir["subobjects"][0]["matrix"] = [[float(i == j) for j in range(4)] for i in range(4)]
     for s in subs:
         s.mesh.free()

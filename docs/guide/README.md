@@ -205,7 +205,8 @@ Each setting trades something. What it changes, measured on the test models (Sea
 | No wrong order next to slightly warped faces | *Not quite flat faces* Better order, or *Planarity tolerance* lower (0 = exact) | A rock: 156 instead of 1251 doubtful face pairs | About 11 % bigger file there; tolerance 0 splits every warped face into triangles |
 | Fewer faces on a triangulated or tessellated model | *Merge faces* Flat | A triangulated crate: about 30 % smaller file | The tree is built twice. Nothing changes on models without such faces |
 | Round shapes with fewer polygons | *Merge faces* Folded | A barrel: 15 % smaller file | In the game such faces change shape where the edge of the screen cuts them. The 1998 viewer shows thin gaps at the outline |
-| A smaller file, and order inside the object does not matter | *Mode* Partial | Far fewer cuts | If the object has the property Transparency (alpha), solid faces can show through each other in the game. *Partial* orders glass by the material's alpha only: a half-transparent texture can hide what is behind it, also one that you add later under the same name |
+| A smaller file for a model whose parts run into each other | *Leave out hidden faces* (Expert options) | A wagon and a yard that were too big fit in exact order | Not for a closed body that the player can get into (its walls are missing from inside), nor for an object that becomes see-through in the game |
+| A smaller file for an object that never gets the property Transparency (alpha) | *Faces to sort* Only see-through faces | Far fewer cuts, none in a model without glass or soft-edged textures | With the property the model looks wrong. Faces of different materials in one plane can flicker; the report warns. A texture you change later needs a new export |
 | A file to compare with the old exporter | *Draw order* Old exporter (for comparing) | The old exporter's sort. Its exact bytes also need `fix_zero_normals=False`, from a script only | The order is wrong from some sides |
 
 Settings to leave alone: *Free split planes* (on) and *Sweep planes* (1): both save cuts where a split plane can
@@ -223,6 +224,9 @@ The report says what it did.
 2. **Relaxed order.** If 5 % is not enough, a face is cut only where it really crosses another face. Then whole faces may
    be drawn in the wrong order.
 3. If that is not enough either, nothing is written. Use fewer faces or split the model.
+
+If parts of the model run into each other, turn on *Leave out hidden faces* (Expert options) first: a file without the buried
+faces needs a smaller overhang or none.
 
 With *Search effort* Normal the export goes on as Thorough here. It builds the tree up to 15 times. That took up to three
 minutes on the test models. Esc cancels.
@@ -408,7 +412,7 @@ Each folder has the Blender file, the exported `.bin` and its textures.
 | "Unsaved paint changes are not in the copy of ..." | Save the image, delete the copy in `txt16` and export again |
 | "Batch export: 5 of 6 models written ... Failed: chair_001.bin" | The other files are fine. The line "chair_001.bin ... failed: ..." in the report has the reason. Repair that model and export again |
 | "Left out, as they belong to no model: bbox" | Make the `bbox` object a child of its model |
-| Wrong faces drawn in front | Export with *Draw order: Automatic (BSP tree)* and *Mode* *Full* (Expert options; the default). *Partial* lets solid faces show through each other |
+| Wrong faces drawn in front | Export with *Draw order: Automatic (BSP tree)* and *Faces to sort: All faces* (Expert options; the default). *Only see-through faces* is wrong for an object with the property Transparency (alpha) |
 | Something behind glass or leaves is missing | See [Leaves, grates and glass](modelling.md#leaves-grates-and-glass). Often a leaf texture with soft edges |
 | Two surfaces speckle or flicker | They lie [in the same plane](modelling.md#faces-in-the-same-plane). Move one a little |
 | "... has no UV map" | Unwrap the object: *Edit Mode > U* |
