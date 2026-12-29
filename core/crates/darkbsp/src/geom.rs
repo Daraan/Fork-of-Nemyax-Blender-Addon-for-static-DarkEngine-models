@@ -234,19 +234,27 @@ impl Geo {
 
     /// `signs` against any plane, with half-width `w`.
     pub fn signs_at(&self, pl: &[f64; 4], w: f64, poly: &Poly) -> Vec<i8> {
+        let mut signs = vec![0; poly.verts.len()];
+        self.fill_signs(pl, w, poly, &mut signs);
+        signs
+    }
+
+    /// `signs_at` into `out`, which has one entry per corner.
+    fn fill_signs(&self, pl: &[f64; 4], w: f64, poly: &Poly, out: &mut [i8]) {
         let (pos, lost) = (self.points(poly), self.grazed(pl, w, poly));
-        poly.verts
-            .iter()
-            .map(|&v| {
-                let d = dist(pl, &pos[v as usize]);
-                if d > w && lost != FRONT { 1 } else if d < -w && lost != BACK { -1 } else { 0 }
-            })
-            .collect()
+        for (s, &v) in out.iter_mut().zip(&poly.verts) {
+            let d = dist(pl, &pos[v as usize]);
+            *s = if d > w && lost != FRONT { 1 } else if d < -w && lost != BACK { -1 } else { 0 };
+        }
     }
 
     /// FRONT | BACK bits of the polygon against the plane; 0 = on the plane.
     pub fn classify(&self, plane_src: u32, poly: &Poly, eps: f64) -> u8 {
-        let (pl, w) = (&self.planes[plane_src as usize], self.width_of(plane_src, poly, eps));
+        self.classify_at(&self.planes[plane_src as usize], self.width_of(plane_src, poly, eps), poly)
+    }
+
+    /// `classify` against any plane, with half-width `w`: which signs `signs_at` would give.
+    pub fn classify_at(&self, pl: &[f64; 4], w: f64, poly: &Poly) -> u8 {
         let (pos, mut c) = (self.points(poly), 0);
         for &v in &poly.verts {
             let d = dist(pl, &pos[v as usize]);
@@ -286,18 +294,48 @@ impl Geo {
 
     /// Corner counts a cut would produce. None: not a straddler, or not cuttable. For a warped
     /// face it can count a few corners too many (`cut` shares only one band vertex per side).
+    ///
+    /// The counts of `membership` without its allocations (planes are rated by the million):
+    /// one walk around the outline from a corner off the plane, where a run of corners on the
+    /// plane joins the arc on each side of it. The test `cut_plan_counts_as_membership_does`
+    /// checks it against `membership`.
     pub fn cut_plan(signs: &[i8]) -> Option<CutPlan> {
-        if !signs.contains(&1) || !signs.contains(&-1) {
+        let n = signs.len();
+        let start = signs.iter().position(|&s| s != 0)?;
+        let side = |s: i8| (s < 0) as usize; // 0: front, 1: back
+        let (mut count, mut changes, mut run, mut cur) = ([0usize; 2], 0, 0, signs[start]);
+        count[side(cur)] += 1;
+        for k in 1..=n {
+            let s = signs[(start + k) % n];
+            if s == 0 {
+                run += 1;
+                continue;
+            }
+            if s == cur {
+                count[side(s)] += run;
+            } else {
+                changes += 1;
+                (count[0], count[1]) = (count[0] + run, count[1] + run);
+            }
+            (run, cur) = (0, s);
+            if k < n {
+                count[side(s)] += 1;
+            }
+        }
+        // 0 changes: all on one side; more than 2: the outline crosses the plane too often
+        if changes != 2 {
             return None;
         }
-        let m = Geo::membership(signs)?;
-        let n = signs.len();
         let crossings = (0..n).filter(|&i| signs[i] * signs[(i + 1) % n] < 0).count();
-        Some(CutPlan {
-            front: m.iter().filter(|&&b| b & FRONT != 0).count() + crossings,
-            back: m.iter().filter(|&&b| b & BACK != 0).count() + crossings,
-            crossings,
-        })
+        Some(CutPlan { front: count[0] + crossings, back: count[1] + crossings, crossings })
+    }
+
+    /// `cut_plan(&signs(..))` without allocating for faces of up to 64 corners.
+    pub fn plan(&self, plane_src: u32, poly: &Poly, eps: f64) -> Option<CutPlan> {
+        let mut buf = [0i8; 64];
+        let Some(signs) = buf.get_mut(..poly.verts.len()) else { return Geo::cut_plan(&self.signs(plane_src, poly, eps)) };
+        self.fill_signs(&self.planes[plane_src as usize], self.width_of(plane_src, poly, eps), poly, signs);
+        Geo::cut_plan(signs)
     }
 
     /// The vertex where edge (va, vb) meets the plane, and the derived corner for it.
@@ -725,6 +763,28 @@ mod tests {
         // a child's volume is never grazed
         let child = g.add_child(1, &[[0.0, 0.0, -0.01], [0.0, 0.0, 1.0], [1.0, 1.0, 1.0]], Vec::new());
         assert_eq!(g.classify(0, &g.polys[child as usize].clone(), 1e-6), FRONT | BACK);
+    }
+
+    #[test]
+    fn cut_plan_counts_as_membership_does() {
+        // the counts as they were taken from `membership`, before `cut_plan` had its own walk
+        let reference = |signs: &[i8]| -> Option<CutPlan> {
+            if !signs.contains(&1) || !signs.contains(&-1) {
+                return None;
+            }
+            let m = Geo::membership(signs)?;
+            let n = signs.len();
+            let crossings = (0..n).filter(|&i| signs[i] * signs[(i + 1) % n] < 0).count();
+            let count = |bit: u8| m.iter().filter(|&&b| b & bit != 0).count() + crossings;
+            Some(CutPlan { front: count(FRONT), back: count(BACK), crossings })
+        };
+        // every outline of 1 to 8 corners, each corner in front, behind or on the plane
+        for n in 1..=8u32 {
+            for code in 0..3u32.pow(n) {
+                let signs: Vec<i8> = (0..n).map(|k| (code / 3u32.pow(k) % 3) as i8 - 1).collect();
+                assert_eq!(Geo::cut_plan(&signs), reference(&signs), "{signs:?}");
+            }
+        }
     }
 
     #[test]

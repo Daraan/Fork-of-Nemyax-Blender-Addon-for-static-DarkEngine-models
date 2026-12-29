@@ -233,8 +233,7 @@ impl<'a> Node<'a> {
                     _ if clean || node.child[m] => return None,
                     _ => {
                         let poly = &env.geo.polys[set[m] as usize];
-                        let signs = env.geo.signs(src, poly, env.eps);
-                        cand.cut_bytes += match Geo::cut_plan(&signs) {
+                        cand.cut_bytes += match env.geo.plan(src, poly, env.eps) {
                             Some(plan) => cut_bytes(poly.verts.len(), &plan, env.flags[poly.src as usize] & FLAG_UNTEXTURED != 0),
                             None => UNCUTTABLE,
                         };
