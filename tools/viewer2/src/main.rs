@@ -802,7 +802,7 @@ impl Tab {
         }
     }
 
-    /// What slot `i`'s `.mtl` forces: `force_alpha_key`, `force_full_alpha`. Both: not described, the first counts here.
+    /// What slot `i`'s `.mtl` forces: `force_alpha_key`, `force_full_alpha`. Both: the second wins (seen in the game).
     fn forced(&self, i: usize) -> (bool, bool) {
         self.shading.get(i).and_then(Option::as_ref).map_or((false, false), |s| (s.drawn().force_alpha_key, s.drawn().force_full_alpha))
     }
@@ -810,7 +810,7 @@ impl Tab {
     /// Slot `i`'s picture blends, so it hides what is drawn after it.
     fn soft(&self, i: usize) -> bool {
         let (key, full) = self.forced(i);
-        !key && (full && self.slots[i].holes || self.slots[i].soft)
+        if full { self.slots[i].holes } else { !key && self.slots[i].soft }
     }
 
     /// Slot `i`'s picture as the game draws it.

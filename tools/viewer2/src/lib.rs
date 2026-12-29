@@ -32,14 +32,15 @@ pub fn fan(corners: &[Vec3], eye: Option<Vec3>) -> Vec<[usize; 3]> {
 }
 
 /// The order in which NewDark 1.27 seems to draw an ordinary object: a face that `waits` (half-transparent picture) is
-/// drawn when one comes that `ends` the waiting of any held face, or last. Inferred: it fits every case tested.
+/// drawn when one comes that `ends` the waiting of any held face, or last. The first face of all never waits. Inferred: it
+/// fits every case tested, but a second rule does too (docs/dev/viewer2.md, "Checked in DromEd").
 pub fn held_back<T: Copy>(order: &[T], waits: impl Fn(T) -> bool, ends: impl Fn(T, T) -> bool) -> Vec<T> {
     let (mut out, mut held) = (Vec::with_capacity(order.len()), Vec::new());
     for &face in order {
         if held.iter().any(|&h| ends(face, h)) {
             out.append(&mut held);
         }
-        if waits(face) { held.push(face) } else { out.push(face) }
+        if waits(face) && !(out.is_empty() && held.is_empty()) { held.push(face) } else { out.push(face) }
     }
     out.append(&mut held);
     out
@@ -697,6 +698,8 @@ mod tests {
         let lv_bad = [0, 1, 2, 3, 9, 4, 5, 6, 8, 7, 10, 11];
         assert_eq!([(3, 4), (3, 5), (3, 8), (6, 7), (6, 8), (9, 10), (9, 11)].map(|(f, b)| hides(&lf_bad, f, b)), [false, false, true, true, true, true, true]);
         assert_eq!([(3, 4), (3, 5), (6, 7), (6, 8)].map(|(f, b)| hides(&lv_bad, f, b)), [false, false, true, false]);
+        // cv_none, cs_away: the soft face is the first of the file, alone or with another one elsewhere
+        assert!(hides(&[3, 5], 3, 5) && hides(&[3, 6, 5], 3, 5));
     }
 
     #[test]
