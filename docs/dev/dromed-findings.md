@@ -72,6 +72,12 @@ a gate with four moving parts and a cabinet with door and drawer, 56 to 124 view
 - From inside a closed body its walls are missing. So it is not for a house that the player can get into if its body is one
   closed box.
 
+The finished option was checked the same day with a skeleton (`skelc2`):
+
+- No missing surface was found. With Transparency (alpha) 1.0, 5 of 48 views have wrong pixels, 0.01 % on average.
+- The test build could leave out a face that is visible through a narrow gap. That is fixed, but only the simulation shows
+  it: the skeleton has no such gap that can be seen from open space.
+
 ## Faces and the tree
 
 | Question | Answer | How sure |
