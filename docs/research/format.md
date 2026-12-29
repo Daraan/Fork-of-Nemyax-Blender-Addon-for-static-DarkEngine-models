@@ -169,7 +169,9 @@ What is established:
 - **call**: draws `pgons_before` polygons, then the subtree at `node_call`, then `pgons_after` polygons. [I] from field names ("render before/after call"). Exercised by the exporter with after = 0, and it works in practice.
 - **split**: plane = (`normals[norm]`, `d`) in the current subobject's space. It draws `pgons_before` polygons, then the two children `node_behind` and `node_front` in a viewpoint-dependent order, then `pgons_after` polygons. [I] from field names. Original LGS objects were "sorted using a BSP tree" (SB) [S].
 
-Unverified, and needed for the core's order checker:
+**Update 2026-12-28:** files built with the original `BSP.exe` agree with 1, answer 2 (n·p + d = 0, no reversal) and 3 (same direction: *behind* child, opposite: *front* child), and never hold an empty child (4). Its node spheres are tight per subtree (5). See [bsp-exe.md](bsp-exe.md). This is what LGS wrote; how the engine reads it is still not tested.
+
+Unverified in the engine, and needed for the core's order checker:
 1. **Which child is drawn first.** For a painter's-algorithm engine (the original had no z-buffer; SB [S]), the child on the far side of the plane must be drawn first: camera in front ⇒ `node_behind` first, then `node_front`. [I], not confirmed.
 2. **Sign convention of the plane test.** Polygons use n·p + d = 0 with d = −n·c [C]. The WIP author noted "split planes seem to be packed with −d / normal reversed" (`dev:io_scene_dark_bin.py:1281-1292`; `dev:testing/Nodes.py:242-244`). Not resolved. The WIP's `NodeMaker` also puts the split polygon itself into the *behind* child (`dev:testing/Nodes.py:414-425`).
 3. **On-plane polygons.** No source shows where BSP.exe puts them. A layout that is safe under (1) [I]:
@@ -251,6 +253,8 @@ subobj(i) → split/call node with pgons_before = ALL opaque + alpha-keyed polys
 
 ## 6. BSP.exe (LGS `.e` → `.bin` converter)
 
+**Superseded 2026-12-28** by the analysis of the program itself, [bsp-exe.md](bsp-exe.md). In particular `-l1` to `-l3` give identical files. The text below is what public sources say.
+
 - **Pipeline** [S]: 3DS → `n3ds2e` → `.e` (text) → `bsp.exe` → `.bin` (DX workflow page; Totality guide). RS writes `.e` and invokes, verbatim from RS `export_bin.py:247-263`:
   `BSP.exe <in.e> <out.bin> [-ep<coplanar>] -l<opt 0..3> -V [-o] -M<cos(smooth angle)> <extra>`
 - **Options known** [SS T14576 help text; S RS/DX]:
@@ -284,6 +288,8 @@ Implication [I]: reading format facts from GPL code is fine. Copying RS or OPDE 
 ---
 
 ## 8. Open questions / unverified
+
+Items 1, 3 and 8: `BSP.exe` output now shows what LGS wrote ([bsp-exe.md](bsp-exe.md)). The engine test is still open.
 
 1. **Split traversal order and the d sign convention** (§3 items 1–2). Blocks the order checker. Resolve with DromEd test 3, or by reading split nodes in a BSP.exe/stock `.bin`.
 2. **Do translucent polygons write depth? Are opaque object polygons depth-tested in NewDark?** (DromEd tests 1–2). Decides whether "opaque first, BSP over translucent only" holds.

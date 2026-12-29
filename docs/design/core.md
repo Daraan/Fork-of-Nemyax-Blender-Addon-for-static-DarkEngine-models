@@ -115,6 +115,11 @@ of d (`plane_d_sign`), `own_lists`, `on_plane`, `empty_child`, and the order acr
 The probe had no split node. It is one model on one installation; the reading of the picture is
 the orchestrator's and mine, from the user's description.
 
+**Files from the original `BSP.exe` (2026-12-28).** 11 bench models converted with it have no wrong
+pair under H0. Every other combination of `--sweep` gives wrong pairs (`docs/research/bsp-exe.md`).
+LGS wrote its trees for `plane_d_sign +1`, `behind` first and `before_children_after`, and places
+on-plane faces in the children. That supports H0; it does not replace a test in DromEd.
+
 Each model has a `name`. Reports and benchmark rows carry the name and the full field values.
 
 ---
