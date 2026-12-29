@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -95,6 +96,33 @@ class RoundTrip(unittest.TestCase):
                 model_ir = ir(name)
                 res, _ = bsp_adapter.build(model_ir, mode="full", strategy="greedy")
                 self.assertEqual(ray_errors(bin2json.convert(bsp_encode.encode(model_ir, res))), 0)
+
+
+class Forks(unittest.TestCase):
+    """Which split nodes with a child subobject directly behind them have a plane."""
+
+    def planes(self, **change):
+        with open(os.path.join(FIXTURES, "subobjects.none.bin"), "rb") as f:
+            m = bin2json.binreader.read_bin(f.read())
+        splits = [n for n in m["nodes"] if n["type"] == bin2json.binreader.NODE_SPLIT]
+        self.assertTrue(splits)
+        splits[-1].update(change)
+        with unittest.mock.patch.object(bin2json.binreader, "read_bin", return_value=m):
+            nodes = bin2json.convert(b"")["nodes"]
+        return [n["plane"] for n in nodes if n["type"] == bin2json.binreader.NODE_SPLIT], m
+
+    def test_our_fork_chain_has_no_plane(self):
+        self.assertEqual({tuple(p) for p in self.planes()[0]}, {(0.0,) * 4})
+
+    def test_a_real_plane_in_front_of_a_child_is_kept_as_bsp_exe_writes_it(self):
+        planes, m = self.planes(d=0.5)
+        self.assertEqual(planes[-1], [*m["normals"][0], 0.5])
+
+    def test_a_plane_through_the_origin_with_faces_in_front_is_kept(self):
+        with open(os.path.join(FIXTURES, "subobjects.none.bin"), "rb") as f:
+            raw = next(n["offset"] for n in bin2json.binreader.read_bin(f.read())["nodes"] if n["type"] == bin2json.binreader.NODE_RAW)
+        planes, m = self.planes(front=raw)
+        self.assertEqual(planes[-1], [*m["normals"][0], 0.0])
 
 
 class Look(unittest.TestCase):

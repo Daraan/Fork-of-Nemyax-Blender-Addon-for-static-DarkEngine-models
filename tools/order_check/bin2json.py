@@ -6,8 +6,9 @@
 Reads the file with the add-on's bpy-free reader. Stdlib only.
 
 - Every polygon is marked translucent: the file is checked as if nothing were depth-tested.
-- A split node whose `behind` child is a subobject node is a fork (core.md 3.3) and gets an
-  all-zero plane; it carries no order.
+- A split node with normal index 0 and d 0 whose branches lead to nothing but subobject nodes
+  is a fork (core.md 3.3) and gets an all-zero plane; it carries no order. Any other plane is
+  kept, also when a child subobject lies directly behind it, as BSP.exe writes it.
 - "subobjects" gives each subobject's parent (from the child / next links) and its stored
   transform as a row-major 3x4 matrix into the parent's space; a root gets the identity. With
   it the checker follows calls into child subobjects, all joints at rest.
@@ -38,6 +39,12 @@ def convert(data):
     polygons = [{"verts": p["verts"], "plane": [*normals[p["norm"]], d_sign * p["d"]], "translucent": True}
                 for p in m["polygons"]]
 
+    def is_fork(n):
+        if n["type"] != binreader.NODE_SPLIT or n["norm"] or n["d"]:
+            return False
+        behind, front = (m["nodes"][node_at[n[k]]] for k in ("behind", "front"))
+        return behind["type"] == binreader.NODE_SUBOBJ and (front["type"] == binreader.NODE_SUBOBJ or is_fork(front))
+
     nodes = []
     for n in m["nodes"]:
         t = n["type"]
@@ -49,8 +56,7 @@ def convert(data):
             out["before"] = n["before"]
             if t == binreader.NODE_SPLIT:
                 out["a"], out["b"] = node_at[n["behind"]], node_at[n["front"]]
-                fork = m["nodes"][out["a"]]["type"] == binreader.NODE_SUBOBJ
-                out["plane"] = [0.0] * 4 if fork else [*normals[n["norm"]], n["d"]]
+                out["plane"] = [0.0] * 4 if is_fork(n) else [*normals[n["norm"]], n["d"]]
             elif t == binreader.NODE_CALL:
                 out["a"] = node_at[n["call"]]
         nodes.append(out)
