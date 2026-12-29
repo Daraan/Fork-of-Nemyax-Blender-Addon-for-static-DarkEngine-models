@@ -371,7 +371,7 @@ impl<'a> Node<'a> {
         }
         let points = |i: usize| geo.polys[set[i] as usize].verts.iter().map(|&v| geo.pos[v as usize]).collect::<Vec<V3>>();
         let span = |pts: &[V3], axis: &V3| pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(dot(axis, p)), hi.max(dot(axis, p))));
-        let (mut seen, mut found) = (HashSet::new(), Vec::new());
+        let (mut seen, mut found, mut last) = (HashSet::new(), Vec::new(), usize::MAX);
         for &(i, j) in pairs.iter().step_by(pairs.len().div_ceil(FREE_PAIRS).max(1)) {
             let (a, b) = (points(i), points(j));
             let gap = 4.0 * (env.eps + geo.dev[geo.polys[set[i] as usize].src as usize] + geo.dev[geo.polys[set[j] as usize].src as usize]);
@@ -395,7 +395,8 @@ impl<'a> Node<'a> {
                     // the f32 values that get written are the plane; "+ 0.0" turns -0.0 into 0.0,
                     // so the writer's byte-wise normal table does not get (-0, 1, -0) next to (0, 1, 0)
                     let plane = [n[0], n[1], n[2], d].map(|x| (x as f32) as f64 + 0.0);
-                    if !seen.insert(plane.map(f64::to_bits)) {
+                    // (a plane cut by a face is refused each time it comes up, so `seen` needs only the others)
+                    if self.straddled(&plane, env, &mut last) || !seen.insert(plane.map(f64::to_bits)) {
                         continue;
                     }
                     // a whole face on each side, so both children are smaller than this set
@@ -404,6 +405,21 @@ impl<'a> Node<'a> {
             }
         }
         self.keep_free(found);
+    }
+
+    /// Whether the plane cuts a member of the middle, so that `free_candidate` without `cutting`
+    /// refuses it. Most trial planes are refused, and planes tried one after the other are alike:
+    /// the member that refused the last one (`last`) is asked first.
+    fn straddled(&self, plane: &[f64; 4], env: &Env<'_>, last: &mut usize) -> bool {
+        let geo = &*env.geo;
+        let cuts = |m: usize| {
+            let poly = &geo.polys[self.set[m] as usize];
+            geo.classify_at(plane, geo.width(0.0, poly, env.eps), poly) == FRONT | BACK
+        };
+        if *last < self.set.len() && cuts(*last) {
+            return true;
+        }
+        self.middle.iter().find(|&&m| cuts(m)).inspect(|&&m| *last = m).is_some()
     }
 
     /// A plane that is no polygon's plane as a candidate: the side of every member of the
@@ -467,7 +483,7 @@ impl<'a> Node<'a> {
             }
         });
         let dirs: Vec<V3> = normals.filter(|_| level > 1).chain(census::fixed_directions()).filter(|n| seen.insert(n.map(f64::to_bits)) && seen.insert(n.map(|x| (-x).to_bits()))).collect();
-        let (mut planes, mut found) = (HashSet::new(), Vec::new());
+        let (mut planes, mut found, mut last) = (HashSet::new(), Vec::new(), usize::MAX);
         for n in dirs {
             let spans: Vec<(f64, f64, bool)> = self
                 .middle
@@ -480,7 +496,7 @@ impl<'a> Node<'a> {
             let Some(t) = census::gap(&spans) else { continue };
             // the f32 values that get written are the plane, without negative zeros
             let plane = [n[0], n[1], n[2], -t].map(|x| (x as f32) as f64 + 0.0);
-            if !planes.insert(plane.map(f64::to_bits)) {
+            if self.straddled(&plane, env, &mut last) || !planes.insert(plane.map(f64::to_bits)) {
                 continue;
             }
             // after rounding it must still cut nothing and leave a cyclic face on each side
