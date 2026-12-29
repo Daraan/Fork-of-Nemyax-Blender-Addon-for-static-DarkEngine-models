@@ -1301,9 +1301,25 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, holes: Option<&Materi
         order.reverse();
     }
     if view.depth && view.mode == 0 {
-        let slot = |p: usize| m.materials.iter().position(|mt| mt.slot as u16 == m.polys[p].data);
-        let soft = |(p, _): (usize, usize)| slot(p).filter(|&i| m.polys[p].kind & 7 == 3 && tab.slots[i].soft);
-        order = viewer2::held_back(&order, soft, |(p, _)| slot(p).is_some_and(|i| m.materials[i].trans > 0.0 && m.materials[i].trans < 1.0));
+        // a see-through face ends the waiting of those it covers on the screen, by their bounding rectangles
+        let faces: Vec<_> = order.iter().map(|&(p, s)| {
+            let poly = &m.polys[p];
+            let slot = m.materials.iter().position(|mt| mt.slot as u16 == poly.data);
+            let soft = poly.kind & 7 == 3 && slot.is_some_and(|i| tab.slots[i].soft);
+            let glass = slot.is_some_and(|i| m.materials[i].trans > 0.0 && m.materials[i].trans < 1.0);
+            let area = (soft || glass).then(|| {
+                let corners: Vec<Vec3> = poly.verts.iter().map(|&v| world[s].transform_point3(m.verts[v])).collect();
+                let hidden = viewer2::fan(&corners, view.cull.then_some(eye)).is_empty();
+                (!hidden).then(|| corners.iter().fold((Vec2::INFINITY, Vec2::NEG_INFINITY), |(low, high), &c| {
+                    let (c, near) = (c - eye, camera.z_near);
+                    // a corner beside or behind the camera has no place on the screen: the face counts as covering all
+                    if c.x < near { (Vec2::NEG_INFINITY, Vec2::INFINITY) } else { (low.min(c.yz() / c.x), high.max(c.yz() / c.x)) }
+                }))
+            }).flatten();
+            ((p, s), soft && area.is_some(), area)
+        }).collect();
+        let covers = |a: Option<(Vec2, Vec2)>, b: Option<(Vec2, Vec2)>| a.zip(b).is_some_and(|(a, b)| a.0.cmplt(b.1).all() && b.0.cmplt(a.1).all());
+        order = viewer2::held_back(&faces, |f| f.1, |f, h| covers(f.2, h.2)).iter().map(|f| f.0).collect();
     }
 
     let sun = vec3(view.light.1.cos() * view.light.0.cos(), view.light.1.cos() * view.light.0.sin(), view.light.1.sin());

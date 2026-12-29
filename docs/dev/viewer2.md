@@ -349,10 +349,11 @@ that object had the property set. The order of an ordinary object (`gl_good`, `g
 - a material with opacity below 1 writes depth like a solid one and hides what is stored after it,
 - a picture with alpha 0 or 255 leaves holes open, in any order,
 - one pixel with a value between them (`Slot::soft`) is enough, and the whole face hides what is drawn after it, holes
-  included (`lf_good`, `lf_bad`). Such faces are not drawn in file order. `held_back` keeps each one until a face with
-  another such picture or glass comes, or the end. **Inferred** from pictures: made to fit `lf_bad` and `pl_f` (soft leaves
-  behind glass stay visible), it then also gave the game's picture for `tx_u`, seen from behind and below. A face with both a
-  soft picture and an opacity below 1 was not tested; it waits like a soft one,
+  included (`lf_good`, `lf_bad`). Such faces are not drawn in file order. `held_back` keeps each one until another
+  see-through face (such a picture or glass) covers one of them on the screen, or the end. **Inferred** from pictures: it is
+  the only rule tried that gives the game's picture for `gl_*`, `lf_*`, `pl_*`, `tx_u` and `lv_bad` (`lf_bad` with two faces
+  moved). Refuted: waiting for another picture (`lv_bad`), at most two faces wait (`tx_u`). Not known: how the game measures
+  "covers" (here: bounding rectangles), and whether glass ends the waiting of faces it does not cover,
 - without such a pixel, a pixel of the picture is drawn fully or not at all. The limit, alpha 0.5, is **our guess**.
 
 DromEd's Joint Positions has Joint 1 to Joint 6 (joints 0 to 5 of the file).

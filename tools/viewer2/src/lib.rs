@@ -31,24 +31,15 @@ pub fn fan(corners: &[Vec3], eye: Option<Vec3>) -> Vec<[usize; 3]> {
         .collect()
 }
 
-/// The order in which NewDark 1.27 seems to draw an ordinary object: faces with a half-transparent picture (`soft` gives
-/// the picture's number) wait until one with another such picture comes, or `glass`, or the end. Inferred: it fits every
-/// case tested.
-pub fn held_back<T: Copy>(order: &[T], soft: impl Fn(T) -> Option<usize>, glass: impl Fn(T) -> bool) -> Vec<T> {
-    let (mut out, mut held, mut picture) = (Vec::with_capacity(order.len()), Vec::new(), None);
+/// The order in which NewDark 1.27 seems to draw an ordinary object: a face that `waits` (half-transparent picture) is
+/// drawn when one comes that `ends` the waiting of any held face, or last. Inferred: it fits every case tested.
+pub fn held_back<T: Copy>(order: &[T], waits: impl Fn(T) -> bool, ends: impl Fn(T, T) -> bool) -> Vec<T> {
+    let (mut out, mut held) = (Vec::with_capacity(order.len()), Vec::new());
     for &face in order {
-        let Some(s) = soft(face) else {
-            if glass(face) {
-                out.append(&mut held);
-            }
-            out.push(face);
-            continue;
-        };
-        if picture != Some(s) {
+        if held.iter().any(|&h| ends(face, h)) {
             out.append(&mut held);
-            picture = Some(s);
         }
-        held.push(face);
+        if waits(face) { held.push(face) } else { out.push(face) }
     }
     out.append(&mut held);
     out
@@ -694,15 +685,18 @@ mod tests {
     }
 
     #[test]
-    fn half_transparent_pictures_wait_for_another_one() {
-        // upper case: solid or with plain holes, G: glass; a, b: two half-transparent pictures
-        let drawn = |file: &str| {
-            let faces: Vec<char> = file.chars().collect();
-            held_back(&faces, |c| c.is_lowercase().then_some(c as usize), |c| c == 'G').iter().collect::<String>()
+    fn half_transparent_pictures_wait_until_another_covers_them() {
+        // the faces of lf_bad and lv_bad (DromEd): three per place on the screen, front one first
+        let soft = |f: usize| [3, 6, 7, 9, 10].contains(&f);
+        let drawn = |file: &[usize]| held_back(file, soft, |f, h| soft(f) && f / 3 == h / 3);
+        let hides = |file: &[usize], front: usize, back: usize| {
+            let at = |f| drawn(file).iter().position(|&x| x == f).unwrap();
+            at(front) < at(back)
         };
-        assert_eq!((drawn("aRS").as_str(), drawn("aRaS").as_str()), ("RSa", "RSaa"));
-        assert_eq!((drawn("RaGS").as_str(), drawn("aRGaS").as_str()), ("RaGS", "RaGSa"));
-        assert_eq!((drawn("aRbSaT").as_str(), drawn("RS").as_str(), drawn("").as_str()), ("RaSbTa", "RS", ""));
+        let lf_bad: Vec<usize> = (0..12).collect();
+        let lv_bad = [0, 1, 2, 3, 9, 4, 5, 6, 8, 7, 10, 11];
+        assert_eq!([(3, 4), (3, 5), (3, 8), (6, 7), (6, 8), (9, 10), (9, 11)].map(|(f, b)| hides(&lf_bad, f, b)), [false, false, true, true, true, true, true]);
+        assert_eq!([(3, 4), (3, 5), (6, 7), (6, 8)].map(|(f, b)| hides(&lv_bad, f, b)), [false, false, true, false]);
     }
 
     #[test]
