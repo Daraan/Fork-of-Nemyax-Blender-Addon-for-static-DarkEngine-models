@@ -55,6 +55,7 @@ nav:
       - Intermediate model: model_ir.md
       - .bin format research: research/format.md
       - Original BSP.exe: research/bsp-exe.md
+      - Choosing split planes: research/plane-choice.md
       - BSP algorithms: research/algorithms.md
       - Non-flat faces research: research/nonplanar.md
       - Non-flat faces in View.exe: research/nonplanar-view.md
