@@ -45,11 +45,11 @@ core's workspace, from the repository root:
 | `dragging_moves_the_near_side_with_the_mouse` | turning by mouse, from every side |
 | `the_window_stays_above_the_taskbar` | the place and size of the window at the start (Windows) |
 | `a_drag_is_seen_before_and_after_the_drop` | the OLE drop target (`drag.rs`), called as OLE does |
-| `names_are_found_in_any_case` | `TXT16/IRON.PCX` is found for `iron.pcx`, also as a path with `\`; says something only on Linux |
 | `newdark-mtl`: `mtl::tests` (7) | `.mtl` reading (`.ifdef`, `include`, byte order mark, both kinds of reflections), writing back only what changed, hostile text, the gloss exponent |
 | `saving_keeps_backups_and_changes_only_what_was_edited` | the list of changes, where a dropped file goes, the save plan: backups, save as, a file changed by someone else, no temporary files left; which picture in `tex/envmaps` is taken; the builder's and the side panel's changes in one save |
 | `newdark-mtl`: `matdoc::tests` (10) | every parameter of the table written, read back and passing its own check; a text kept byte for byte, an edit changing only its line; the HWTL / other parts and the split; the problems per line; presets; a list of pictures and a first normal map; values taken from nodes; hostile text |
 | `builder::tests` (1) | a typed value follows its own line when the click elsewhere moved lines |
+| `names_are_found_in_any_case` | `TXT16/IRON.PCX` is found for `iron.pcx`, also as a path with `\`; says something only on Linux |
 
 `ci.yml` runs them on Windows and Linux. On Linux it also takes a `--shot` on a virtual screen (`xvfb-run`): the only
 test there that opens a window. It checks that a picture comes out, not what is on it.
