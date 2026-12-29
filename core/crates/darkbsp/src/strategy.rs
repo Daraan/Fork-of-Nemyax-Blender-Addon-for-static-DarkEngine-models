@@ -588,8 +588,9 @@ impl<'a> Node<'a> {
                 (1, _) => pos.push(set[m], m),
                 (-1, _) => neg.push(set[m], m),
                 (_, Some((f, b))) => {
-                    pos.push(f, m);
-                    neg.push(b, m);
+                    for (part, id) in [(&mut pos, f), (&mut neg, b)] {
+                        if env.geo.hides(id) { part.dropped.push(env.geo.polys[id as usize].verts.len()) } else { part.push(id, m) }
+                    }
                 }
                 (_, None) => {
                     if env.geo.centroid_side(plane, &env.geo.polys[set[m] as usize]) >= 0.0 { pos.push(set[m], m) } else { neg.push(set[m], m) }
@@ -609,7 +610,7 @@ impl<'a> Node<'a> {
     /// to `Node::new` (commit d6b8ff7 did so everywhere). Nothing here is kept past a
     /// `Geo::rollback`, which gives fragment ids out again.
     pub fn inherit(&self, geo: &Geo, part: &Part, eps: f64) -> Vec<u8> {
-        let (n, old, Part { ids, from }) = (part.ids.len(), self.graph.n, part);
+        let (n, old, Part { ids, from, .. }) = (part.ids.len(), self.graph.n, part);
         let kept: Vec<bool> = (0..n).map(|k| ids[k] == self.set[from[k] as usize]).collect();
         let mut cls = vec![0u8; n * n];
         for (a, out) in cls.chunks_exact_mut(n.max(1)).enumerate().take(n) {
@@ -635,6 +636,8 @@ impl<'a> Node<'a> {
 pub struct Part {
     pub ids: Vec<PolyId>,
     from: Vec<u32>,
+    /// Corner counts of the pieces on this side that lie inside a solid and were left out.
+    dropped: Vec<usize>,
 }
 
 impl Part {
@@ -792,6 +795,12 @@ fn grow(set: Vec<PolyId>, cls: Option<Vec<u8>>, env: &mut Env<'_>, top: bool, st
     let (plane, neg, pos) = node.partition(cand, env);
     env.stats.census.seconds[3] += t.elapsed().as_secs_f64();
     if neg.ids.is_empty() || pos.ids.is_empty() {
+        if neg.dropped.len() + pos.dropped.len() > 0 {
+            // all of one side was inside solids: no plane needed, order what is left anew
+            let rest = node.before.iter().chain(&node.after).map(|&i| set[i]).chain(neg.ids).chain(pos.ids).collect();
+            drop(node);
+            return grow(rest, None, env, false, stop, pick);
+        }
         stuck(&node, env);
         return Tree::List(node.order(env, &all));
     }
@@ -1189,6 +1198,11 @@ impl Lookahead {
         if self.counts && c.cut_bytes < UNCUTTABLE { 10 * (c.cuts + c.kept) as u64 + 1 } else { c.cut_bytes }
     }
 
+    /// What a split saves by the pieces it leaves out (hidden.rs), in the units of `charge`.
+    fn saved(&self, neg: &Part, pos: &Part) -> u64 {
+        neg.dropped.iter().chain(&pos.dropped).map(|&n| if self.counts { 10 } else { 15 + 6 * n as u64 }).sum()
+    }
+
     /// What greedy spends on `set` within `depth` further levels. Cuts stay in `env.geo`;
     /// the caller rolls them back. `cls`: the set's classification, if known (`Node::new`).
     /// `limit`: the cost at which the plane has lost. The rollout ends there, with at least that much.
@@ -1217,7 +1231,8 @@ impl Lookahead {
         }
         let (_, neg, pos) = node.partition(cand, env);
         // a straddler that could not be cut left everything on one side: `conflict_driven` stops here
-        if neg.ids.is_empty() || pos.ids.is_empty() {
+        let own = own.saturating_sub(self.saved(&neg, &pos));
+        if (neg.ids.is_empty() || pos.ids.is_empty()) && neg.dropped.len() + pos.dropped.len() == 0 {
             return own;
         }
         let (neg_cls, pos_cls) = (node.inherit(env.geo, &neg, env.eps), kept(&node, env, &pos));
@@ -1250,7 +1265,7 @@ impl Strategy for Lookahead {
                 let mark = env.geo.mark();
                 let (_, neg, pos) = node.partition(cand, env);
                 // the node lives on, so each side's classification is taken when its turn comes
-                let mut cost = self.charge(cand);
+                let mut cost = self.charge(cand).saturating_sub(self.saved(&neg, &pos));
                 for side in [&neg, &pos] {
                     if cost < best_cost {
                         cost += self.greedy_cost(&side.ids, Some(node.inherit(env.geo, side, env.eps)), env, self.depth, best_cost - cost);

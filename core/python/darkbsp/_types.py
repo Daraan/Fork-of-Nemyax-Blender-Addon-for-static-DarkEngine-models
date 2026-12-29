@@ -7,9 +7,10 @@ from dataclasses import asdict, dataclass, field
 
 FLAG_TRANSLUCENT = 1   # order-sensitive in partial mode
 FLAG_UNTEXTURED = 2    # polygon record is 13 + 4n bytes instead of 13 + 6n
+FLAG_NO_COVER = 4      # hides nothing behind it: its texture has holes (params.hidden)
 
-# NewDark does not depth-test faces inside an object (DromEd probe, 2026-12-24; core.md
-# section 2), so only full mode is correct there. Partial stays as a weaker option.
+# NewDark does not depth-test the faces of an object with the property Transparency (alpha) (DromEd,
+# 2026-12-29; core.md section 2), so only full mode is right for every object.
 DEFAULT_MODE = "full"
 
 MODES = ("full", "partial")

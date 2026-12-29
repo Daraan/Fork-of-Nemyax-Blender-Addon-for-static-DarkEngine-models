@@ -174,6 +174,7 @@ What to expect:
 | `lookahead_width` | 8 (16 in a portfolio) | Planes tried per node | No |
 | `portfolio` | 0 | 1 = `auto` runs five different searches on several threads, each with the whole work limit | Search effort Thorough and Maximum |
 | `graze` | 0 (off) | 0 to 0.1: a face is not cut if its piece across a plane is no larger than a square with this share of the model's size as its side | Allowed overhang; raised for a model that is too big |
+| `hidden` | 0 (off) | 1 = faces and pieces inside a closed solid part are not written ([core.md 5.4a](../design/core.md)) | Leave out hidden faces |
 | `search_reach` | 0 (off) | `auto` does not search if greedy's tree is over a size limit by more than this factor | 1.5, always |
 | `progress` | 0 | 1 = print the search's progress to stderr | 1, always |
 | `lookahead_depth` | to the leaves | Levels looked ahead | No |

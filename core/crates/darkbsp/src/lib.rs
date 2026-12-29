@@ -17,6 +17,7 @@ mod cover;
 mod emit;
 pub mod generate;
 pub mod geom;
+pub mod hidden;
 pub mod model_json;
 mod report;
 pub mod strategy;
@@ -24,6 +25,8 @@ mod validate;
 
 pub const FLAG_TRANSLUCENT: u8 = 1;
 pub const FLAG_UNTEXTURED: u8 = 2;
+/// The face hides nothing behind it: its texture has holes (`params.hidden`, hidden.rs).
+pub const FLAG_NO_COVER: u8 = 4;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_TIME_BUDGET_MS: u64 = 120_000;
 pub const MAX_PLANAR_TOL: f64 = 0.1;

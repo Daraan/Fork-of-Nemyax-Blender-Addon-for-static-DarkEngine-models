@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use crate::geom::{Geo, Poly, PolyId, V3, dot, len, sub};
 use crate::strategy::{BaselineOld, BaselineQbsp, Env, Greedy, Lookahead, NoSort, Progress, Restarts, Score, Stats, Strategy, Tree};
+use crate::hidden::Hidden;
 use crate::{Depth, FLAG_TRANSLUCENT, FLAG_UNTEXTURED, InputError, MAX_TIME_BUDGET_MS, Mesh, Mode, Options, Output, OwnLists, StrategyName, VERSION, child, control, emit, validate};
 
 fn entry(code: &str, polys: &[u32], msg: String) -> Value {
@@ -259,6 +260,19 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
         child::Blocked::default()
     };
 
+    let hidden: Vec<Option<Arc<Hidden>>> = (0..s_count).map(|s| (param(o, "hidden", 0.0) >= 1.0).then(|| Arc::new(Hidden::new(m, &by_sub[s], val.eps[s], &val.dev)))).collect();
+    // faces that are left out whole do not count
+    let over_before_cuts = over_before_cuts && {
+        let pos: Vec<V3> = m.vertices.iter().map(|v| v.map(|x| x as f64)).collect();
+        let left_out = |p: usize| {
+            hidden[m.poly_subobject[p] as usize].as_ref().is_some_and(|h| {
+                let verts = m.loop_vertex[m.poly_loop_start[p] as usize..m.poly_loop_start[p + 1] as usize].to_vec();
+                h.hides(&Poly { verts, corners: Vec::new(), src: p as u32 }, &[0, 1, 2].map(|k| val.planes[p][k] as f64), val.dev[p], &pos)
+            })
+        };
+        (0..p_count).filter(|&p| !left_out(p)).map(rec_size).sum::<u64>() > o.pgon_limit as u64
+    };
+
     let attempt = |strategy: &dyn Strategy, at_rest: &[(u32, Vec<u32>)]| -> Built {
         let mut loop_id = 0u32;
         let polys: Vec<Poly> = (0..p_count)
@@ -288,6 +302,8 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
         }
         let (mut trees, mut opaque, mut sub_cuts): (Vec<Tree>, Vec<Vec<PolyId>>, Vec<u64>) = (Vec::new(), Vec::new(), Vec::new());
         for (s, polys) in by_sub.iter().enumerate() {
+            geo.hidden = hidden[s].clone();
+            let polys: Vec<u32> = polys.iter().filter(|&&p| !geo.hides(p)).copied().collect();
             // partial mode: opaque polygons are drawn first, unordered and uncut; the tree
             // covers the translucent ones only
             let set: Vec<PolyId> = polys.iter().filter(ordered).copied().chain(kids[s].iter().copied()).collect();
@@ -423,7 +439,8 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     let n_type = |t: u8| out.node_type.iter().filter(|&&x| x == t).count() as u64;
     let forks = (0..out.node_type.len()).filter(|&i| out.node_type[i] == 1 && out.node_plane[i] == [0.0; 4]).count() as u64;
 
-    let mismatch = pieces_mismatch(m, &out, &val.planes);
+    let mut mismatch = pieces_mismatch(m, &out, &val.planes);
+    mismatch.retain(|&p| hidden[m.poly_subobject[p as usize] as usize].as_ref().is_none_or(|h| !h.may_hide(p)));
     if !mismatch.is_empty() {
         errors.push(entry("PIECES_MISMATCH", &mismatch, format!("the pieces of {} face(s) do not add up to the face: they overlap or leave a gap (a bug in the core)", mismatch.len())));
     }
@@ -509,6 +526,11 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
             "cover_lower": c.cover.0, "cover_upper": c.cover.1,
             "picks": c.picks, "seconds": c.seconds,
         });
+    }
+    if hidden.iter().any(|h| h.is_some()) {
+        let mut written = vec![false; p_count];
+        out.poly_source.iter().for_each(|&p| written[p as usize] = true);
+        out.report["hidden"] = json!({ "solids": hidden.iter().flatten().map(|h| h.solids()).sum::<usize>(), "faces": written.iter().filter(|w| !**w).count() });
     }
     out.report["strategy_used"] = json!(used);
     if o.strategy == StrategyName::Auto {
