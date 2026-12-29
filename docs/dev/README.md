@@ -108,6 +108,7 @@ Files in `addon/dark_bin/`:
   interface
 - [The BSP core](bsp-core.md): how it orders and cuts, strategies, parameters, joints
 - [Results side by side](results.md): pictures, numbers, missing DromEd screenshots
+- [What DromEd showed](dromed-findings.md): how the game draws, how sure we are, how to build test models
 - [Helper tools](tools.md): checker, `.bin` inspection, benchmark
 - [Checking a model with View.exe](viewer.md): the original 1998 `.bin` viewer as a quick look before DromEd
 - [Checking a model with Viewer2](viewer2.md): our newer viewer, with textures, tabs and pictures by command line
@@ -127,13 +128,17 @@ Seen in DromEd:
 - There is no depth test inside an object that has the Transparency (alpha) property. An ordinary object has one, but its glass and
   half-transparent textures still need the right order.
 - A plain list is drawn in file order.
-- The `bottles` files look right, with and without free planes. They contain split nodes, so this fits H0.
+- Trees with split nodes give the right picture: the `bottles` files, and a chair and a signpost with no wrong pixel in 48 views
+  each. This fits H0.
+- Open doors (`twin_doors`) are right within the limits of their joints.
+- Models written with an allowed overhang: small errors, on plain walls visible.
+
+All answers, how sure they are, and how to build a test model: [What DromEd showed](dromed-findings.md).
 
 Not yet seen in DromEd:
 
-- Which side of a split node is drawn first. This has no test of its own.
-- Two fixes that only our checker confirms: a child drawn over a nearer face (`features`), and open doors
-  (`twin_doors`). The user saw both errors in DromEd.
+- One fix that only our checker confirms: a child drawn over a nearer face (`features`). The user saw the error in DromEd.
 - The relaxed order for models that are too big.
+- Moving parts with glass on an object without the Transparency property.
 
 Tested on Windows only, in Blender 4.2.23 LTS, 4.5.18 LTS and 5.3.1. 4.5 LTS is recommended.

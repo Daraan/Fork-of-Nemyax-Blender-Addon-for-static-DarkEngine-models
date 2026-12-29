@@ -6,6 +6,7 @@ orders the faces with a BSP tree, so that transparency is drawn correctly.
 It builds on nemyax's *Dark Engine model importer-exporter*.
 
 - [User guide](guide/README.md): install, import, export, examples and videos
+- [Building models that draw right](guide/modelling.md): fewer cuts, leaves and glass, checks in DromEd
 - [Material files](guide/materials.md): normal, glow and specular maps for NewDark
 - [Material builder](guide/material-builder.md): write a `.mtl` in Blender, with and without HWTL
 - [Viewer2](guide/viewer2.md): our model viewer; see sorting mistakes, parts and joints of a `.bin`

@@ -129,7 +129,7 @@ fit if its object had that property. Statements about the missing depth test fur
 - The game can load another texture under the same name, or a `.mtl`. The `.bin` does not show that.
 - Not tested: DDS and TGA textures (compression may add values in between), animated opacity, opacity from a `.mtl`, HWTL (NewDark 1.29), moving parts with glass.
 
-Full mode stays the default.
+Full mode stays the default. All results and what is only inferred: [What DromEd showed](../dev/dromed-findings.md).
 
 What it does not settle: which child of a split node is drawn first (`eye_front_first`), the sign
 of d (`plane_d_sign`), `own_lists`, `on_plane`, `empty_child`, and the order across subobjects.

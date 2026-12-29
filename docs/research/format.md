@@ -210,6 +210,10 @@ A useful property for minimal cuts [S]: SB says LGS's object BSP (by James Flemi
 
 ## 5. Hypothesis verdict
 
+**Update 2026-12-29:** answered in DromEd (NewDark 1.27) for objects without the Transparency property. The hypothesis holds if
+"transparent" includes every texture with a texel of alpha 1 to 254: [What DromEd showed](../dev/dromed-findings.md).
+The text below is the state before that test.
+
 > "Only transparent faces (and whatever must be ordered against them) need strict BSP ordering; opaque faces are handled by the z-buffer."
 
 **Verdict: plausible for NewDark, false for the original software engine, and not confirmed for either.**
