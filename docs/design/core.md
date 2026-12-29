@@ -402,7 +402,7 @@ often no polygon plane).
   "budgets": { "pgon_bytes": 1924, "pgon_limit": 65535,
                "node_bytes": 214,  "node_limit": 65535,
                "verts": 208, "vert_limit": 65535, "fits": true,
-               "over_before_cuts": false },   // true: the input's own polygon bytes, without faces left out whole (5.4a), exceed pgon_limit, no cut rule can help
+               "over_before_cuts": false },   // true: the input's own polygon bytes, without what is hidden (5.4a), exceed pgon_limit, no cut rule can help
   "counts": { "polys_in": 50, "polys_out": 52, "cuts": 2, "verts_new": 4,
               "split_nodes": 3, "fork_nodes": 0, "raw_nodes": 4, "call_nodes": 0,
               "depth_max": 3, "depth_mean": 2.1, "conflict_edges": 17, "cyclic_sccs": 1,
@@ -1058,12 +1058,13 @@ the file. Nobody outside a solid sees them, but for an edge up to about 4 ε wid
 - **Solid.** A group of opaque faces (no `FLAG_TRANSLUCENT`, no `FLAG_NO_COVER`) connected by edges, in which every edge is used
   as often in one direction as in the other and the volume is positive. An edge ends at every corner that lies on it, because cut
   models have a long edge on one side and several short ones on the other. A closed group with normals inward is a cavity.
-- **Hidden.** The piece, moved to its front and shrunk by 4 ε plus the warps involved, has a winding number over 0.5 in a solid,
-  no face of that solid crosses it, and no cavity is near. Everything else is kept: a gap in a mesh costs bytes, not a hole.
+- **Hidden.** The piece, moved 4 ε to its front and shrunk as much, has a winding number over 0.5 in a solid,
+  no face of that solid crosses it, and no cavity is near. With warped faces the same must hold for a copy moved by the warps
+  too; that copy alone would jump over a visible gap. Everything else is kept: a gap in a mesh costs bytes, not a hole.
 - **When.** Whole input faces before the tree, pieces after each cut. If a cut leaves one side empty that way, no split node is
   written and the rest is ordered anew. The rollouts of the search subtract the bytes saved.
-- **Report.** `hidden: {solids, faces}`: closed parts found, faces left out whole. Such faces do not count for
-  `over_before_cuts`, and faces that may be hidden are exempt from `PIECES_MISMATCH`.
+- **Report.** `hidden: {solids, faces}`: closed parts found, faces left out whole. `over_before_cuts` counts only the corners
+  of a face that lie in no solid. `PIECES_MISMATCH` counts the pieces left out with the written ones.
 - A subobject hides nothing of another one, since either may move.
 - **Checked** (2026-12-29): sampled points of all removed surface of house_l, yard_large, wagon_m, DCart2, skelc2 and SyrKitFL_flat
   lie in a solid, except single points within 0.001 units of an edge.

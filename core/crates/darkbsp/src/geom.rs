@@ -79,6 +79,8 @@ pub struct Geo {
     pub dev: Vec<f64>,
     /// Arena: the first P entries are the input polygons, fragments follow.
     pub polys: Vec<Poly>,
+    /// The polygons and fragments left out because they lie inside a solid (hidden.rs), by id.
+    pub dropped: Vec<PolyId>,
     /// Corner points of the child volumes, apart from `pos` so that vertex ids stay the file's.
     pub cloud: Vec<V3>,
     /// A child volume is the arena entry and the plane slot `first_child + k`, right after
@@ -120,6 +122,7 @@ impl Geo {
             first_child: polys.len() as u32,
             children: Vec::new(),
             polys,
+            dropped: Vec::new(),
             new_vertices: Vec::new(),
             new_vert_src: Vec::new(),
             new_vert_t: Vec::new(),
@@ -517,6 +520,7 @@ impl Geo {
         self.planes.truncate(planes);
         self.dev.truncate(planes);
         self.polys.truncate(polys);
+        self.dropped.retain(|&p| (p as usize) < polys);
         self.new_vertices.truncate(verts);
         self.new_vert_src.truncate(verts);
         self.new_vert_t.truncate(verts);

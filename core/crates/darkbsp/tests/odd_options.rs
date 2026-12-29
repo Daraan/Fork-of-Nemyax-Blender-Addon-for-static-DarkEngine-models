@@ -75,3 +75,16 @@ fn children_without_faces_change_nothing_for_their_siblings() {
     };
     assert_eq!(warnings(&bar_and_empties(2)), warnings(&bar_and_empties(0)));
 }
+
+#[test]
+fn a_child_without_faces_does_not_move_its_sibling_behind_the_faces_after_it() {
+    // floor, child, roof, all facing up: one list with the child in the middle, no split
+    let square = |z: f32| vec![[-1.0, -1.0, z], [1.0, -1.0, z], [1.0, 1.0, z], [-1.0, 1.0, z]];
+    let mut m = OwnedMesh::from_polygons(&[square(0.0), square(3.0), square(1.0)], &[0; 3]);
+    m.poly_subobject[2] = 1;
+    m.subobjects.push(Subobject::fixed(0, [0.0; 4], [0.0; 3]));
+    let o = opts(Mode::Full, StrategyName::Greedy);
+    assert_clean(&m, &run(&m, &o), &o);
+    m.subobjects.push(Subobject::fixed(0, [0.0; 4], [0.0; 3]));
+    assert_clean(&m, &run(&m, &o), &o);
+}

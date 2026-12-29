@@ -128,8 +128,9 @@ fn defects(m: &Mesh, out: &Output, eps: &[f64]) -> [(u64, Vec<u32>); 2] {
 /// Input polygons whose pieces do not add up to them: the area of the pieces, seen along the
 /// face's normal, is not the area of the face. Pieces that overlap give too much (seen
 /// 2026-12-26 on a warped face: a stretch of its outline went into both pieces of a cut).
-/// Allowed: 1e-4 of the area, and the f32 rounding of the cut vertices.
-fn pieces_mismatch(m: &Mesh, out: &Output, planes: &[[f32; 4]]) -> Vec<u32> {
+/// Allowed: 1e-4 of the area, and the f32 rounding of the cut vertices. The pieces in `geo.dropped` count
+/// although they are not written.
+fn pieces_mismatch(m: &Mesh, out: &Output, geo: &Geo, planes: &[[f32; 4]]) -> Vec<u32> {
     let pos = |v: u32| if (v as usize) < m.vertices.len() { m.vertices[v as usize] } else { out.new_vertices[v as usize - m.vertices.len()] }.map(|x| x as f64);
     // (area along n, perimeter)
     let measure = |verts: &[u32], n: &[f32; 4]| {
@@ -146,6 +147,9 @@ fn pieces_mismatch(m: &Mesh, out: &Output, planes: &[[f32; 4]]) -> Vec<u32> {
     let mut sum = vec![0.0; planes.len()];
     for (q, &s) in out.poly_source.iter().enumerate() {
         sum[s as usize] += measure(&out.loop_vertex[out.poly_loop_start[q] as usize..out.poly_loop_start[q + 1] as usize], &planes[s as usize]).0;
+    }
+    for poly in geo.dropped.iter().map(|&p| &geo.polys[p as usize]) {
+        sum[poly.src as usize] += measure(&poly.verts, &planes[poly.src as usize]).0;
     }
     (0..planes.len())
         .filter(|&p| {
@@ -261,16 +265,16 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     };
 
     let hidden: Vec<Option<Arc<Hidden>>> = (0..s_count).map(|s| (param(o, "hidden", 0.0) >= 1.0).then(|| Arc::new(Hidden::new(m, &by_sub[s], val.eps[s], &val.dev)))).collect();
-    // faces that are left out whole do not count
+    // what is surely left out does not count
     let over_before_cuts = over_before_cuts && {
         let pos: Vec<V3> = m.vertices.iter().map(|v| v.map(|x| x as f64)).collect();
-        let left_out = |p: usize| {
-            hidden[m.poly_subobject[p] as usize].as_ref().is_some_and(|h| {
-                let verts = m.loop_vertex[m.poly_loop_start[p] as usize..m.poly_loop_start[p + 1] as usize].to_vec();
-                h.hides(&Poly { verts, corners: Vec::new(), src: p as u32 }, &[0, 1, 2].map(|k| val.planes[p][k] as f64), val.dev[p], &pos)
-            })
+        let least = |p: usize| {
+            let Some(h) = &hidden[m.poly_subobject[p] as usize] else { return rec_size(p) };
+            let verts = m.loop_vertex[m.poly_loop_start[p] as usize..m.poly_loop_start[p + 1] as usize].to_vec();
+            let left = h.corners_left(&Poly { verts, corners: Vec::new(), src: p as u32 }, &[0, 1, 2].map(|k| val.planes[p][k] as f64), val.dev[p], &pos) as u64;
+            if left == 0 { 0 } else { rec_size(p) * (13 + 6 * left) / (13 + 6 * corners(p)) }
         };
-        (0..p_count).filter(|&p| !left_out(p)).map(rec_size).sum::<u64>() > o.pgon_limit as u64
+        (0..p_count).map(least).sum::<u64>() > o.pgon_limit as u64
     };
 
     let attempt = |strategy: &dyn Strategy, at_rest: &[(u32, Vec<u32>)]| -> Built {
@@ -303,7 +307,8 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
         let (mut trees, mut opaque, mut sub_cuts): (Vec<Tree>, Vec<Vec<PolyId>>, Vec<u64>) = (Vec::new(), Vec::new(), Vec::new());
         for (s, polys) in by_sub.iter().enumerate() {
             geo.hidden = hidden[s].clone();
-            let polys: Vec<u32> = polys.iter().filter(|&&p| !geo.hides(p)).copied().collect();
+            let (left_out, polys): (Vec<u32>, Vec<u32>) = polys.iter().partition(|&&p| geo.hides(p));
+            geo.dropped.extend(left_out);
             // partial mode: opaque polygons are drawn first, unordered and uncut; the tree
             // covers the translucent ones only
             let set: Vec<PolyId> = polys.iter().filter(ordered).copied().chain(kids[s].iter().copied()).collect();
@@ -439,8 +444,7 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     let n_type = |t: u8| out.node_type.iter().filter(|&&x| x == t).count() as u64;
     let forks = (0..out.node_type.len()).filter(|&i| out.node_type[i] == 1 && out.node_plane[i] == [0.0; 4]).count() as u64;
 
-    let mut mismatch = pieces_mismatch(m, &out, &val.planes);
-    mismatch.retain(|&p| hidden[m.poly_subobject[p as usize] as usize].as_ref().is_none_or(|h| !h.may_hide(p)));
+    let mismatch = pieces_mismatch(m, &out, &geo, &val.planes);
     if !mismatch.is_empty() {
         errors.push(entry("PIECES_MISMATCH", &mismatch, format!("the pieces of {} face(s) do not add up to the face: they overlap or leave a gap (a bug in the core)", mismatch.len())));
     }

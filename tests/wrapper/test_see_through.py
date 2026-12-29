@@ -2,9 +2,11 @@
     blender -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_see_through.py"""
 import json
 import os
+import struct
 import subprocess
 import sys
 import tempfile
+import zlib
 
 import bpy
 import mathutils as mu
@@ -13,7 +15,7 @@ import mathutils.geometry
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path[:0] = [os.path.join(ROOT, "addon"), os.path.join(ROOT, "core", "python")]
 import dark_bin  # noqa: E402
-from dark_bin import binreader, export_bin  # noqa: E402
+from dark_bin import binreader, export_bin, import_bin  # noqa: E402
 
 dark_bin.register()
 out, bad = tempfile.mkdtemp(prefix="dark_bin_see"), []
@@ -125,5 +127,20 @@ check("cannot read): a.gif" in export("gif", bsp_hidden=True)[1], "colour 0 of a
 cross(solid, lambda: material("later", [255]))
 bpy.data.materials["later"].node_tree.nodes["Image Texture"].image = bpy.data.images.new("later.png", 8, 8)
 check("later.png (texture not readable" in export("placeholder", bsp_mode="partial")[1], "a placeholder picture is not read")
+# Blender hides the alpha of a grey picture too (5.x: 16 bits for a pixel)
+chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+with open(os.path.join(out, "grey.png"), "wb") as f:  # 2 x 1, grey with alpha 0 and 255
+    f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 1, 8, 4, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(bytes([0, 200, 0, 200, 255]))) + chunk(b"IEND", b""))
+grey = bpy.data.images.load(os.path.join(out, "grey.png"))
+check(export_bin.texture_alpha(grey) == (False, True), "grey picture with alpha: its holes are seen")
+grey.alpha_mode = 'NONE'
+check(export_bin.texture_alpha(grey) is None, "grey picture with its alpha switched off: not read")
+# the .bin says leaf.png, the only file is leaf.gif, which the game loads: red (colour 0), then green
+os.makedirs(os.path.join(out, "txt16"))
+with open(os.path.join(out, "txt16", "leaf.gif"), "wb") as f:
+    f.write(bytes.fromhex("474946383961 0200 0100 80 00 00 ff0000 00ff00 2c 0000 0000 0200 0100 00 02 02 44 0a 00 3b"))
+leaf = import_bin.load_img(os.path.join(out, "x.bin"), "leaf.png", {"fancy_txtrepl": False}, [])
+check(leaf.name == "leaf.png" and export_bin.texture_alpha(leaf) == (False, True), "a GIF under another name keeps its hole colour")
 print(f"{len(bad)} failed")
 sys.exit(bool(bad))

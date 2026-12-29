@@ -589,7 +589,12 @@ impl<'a> Node<'a> {
                 (-1, _) => neg.push(set[m], m),
                 (_, Some((f, b))) => {
                     for (part, id) in [(&mut pos, f), (&mut neg, b)] {
-                        if env.geo.hides(id) { part.dropped.push(env.geo.polys[id as usize].verts.len()) } else { part.push(id, m) }
+                        if env.geo.hides(id) {
+                            part.dropped.push(env.geo.polys[id as usize].verts.len());
+                            env.geo.dropped.push(id);
+                        } else {
+                            part.push(id, m)
+                        }
                     }
                 }
                 (_, None) => {

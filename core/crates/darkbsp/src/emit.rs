@@ -113,12 +113,18 @@ impl Emitter<'_> {
                 self.e.leaves += 1;
                 self.e.leaf_depth_sum += depth;
                 self.e.sub_depth[self.sub] = self.e.sub_depth[self.sub].max(depth);
-                if let (true, &[(at, child)]) = (kids.is_empty(), &called[..]) {
+                if let &[(at, child)] = &called[..] {
+                    // children without faces draw nothing: they hang on forks above the call
+                    let first = self.rows.len();
+                    for (i, &kid) in kids.iter().enumerate() {
+                        self.row(1, Ref::Sub(kid), Ref::Row(first + i + 1), Vec::new(), 0);
+                    }
                     // one child: the polygons before it, the call, the polygons after it
                     let before = self.ordered(extra.into_iter().chain(polys[..at].iter().copied()).collect());
                     let nb = before.len() as u32;
                     let list = before.into_iter().chain(self.ordered(polys[at..].to_vec())).collect();
-                    return self.row(2, Ref::Sub(child), Ref::None, list, nb);
+                    self.row(2, Ref::Sub(child), Ref::None, list, nb);
+                    return first;
                 }
                 // several children in one list: the builder found no order (it says so), and
                 // they hang on a fork chain after all polygons, as in the legacy layout

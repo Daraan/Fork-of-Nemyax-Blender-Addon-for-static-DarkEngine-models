@@ -5,7 +5,8 @@
 //! used as often in one direction as in the other, with the normals outward (positive volume). A closed group with
 //! its normals inward is a cavity: nothing in it counts as hidden. A piece is hidden if a copy of
 //! it, moved a hair to its front and shrunk by a hair, lies in a solid, no face of that solid runs
-//! through the copy, and no cavity comes near it. Everything else is kept, so an open mesh or a
+//! through the copy, and no cavity comes near it. With warped faces a second copy, moved by the warps too, must
+//! lie there as well. Everything else is kept, so an open mesh or a
 //! gap costs bytes, not a hole.
 
 use std::collections::HashMap;
@@ -169,19 +170,37 @@ impl Hidden {
         self.groups.iter().filter(|g| g.solid).count()
     }
 
-    /// Whether pieces of input polygon `p` can be hidden.
-    pub fn may_hide(&self, p: u32) -> bool {
-        self.near.get(p as usize).is_some_and(|n| !n.is_empty())
-    }
-
     /// Whether the piece lies inside a solid. `normal`: its input face's. `pos`: all positions.
     pub fn hides(&self, poly: &Poly, normal: &V3, dev: f64, pos: &[V3]) -> bool {
         let Some(near) = self.near.get(poly.src as usize).filter(|n| !n.is_empty()) else { return false };
         let n = poly.verts.len();
-        let l = len(normal);
-        let step = (self.margin + dev + self.warp) / l;
-        let mid = [0, 1, 2].map(|k| poly.verts.iter().map(|&v| pos[v as usize][k]).sum::<f64>() / n as f64 + step * normal[k]);
-        let q: Vec<V3> = poly
+        // the near copy first: the far one alone would jump over a visible gap narrower than the warps
+        let slack = dev + self.warp;
+        let near_copy = (slack > self.margin).then(|| self.moved(poly, normal, self.margin, pos));
+        let copies: Vec<(V3, Vec<V3>, (V3, V3))> = near_copy.into_iter().chain([self.moved(poly, normal, self.margin + slack, pos)])
+            .map(|(mid, q)| { let b = bounds(q.iter()); (mid, q, b) })
+            .collect();
+        // a warped piece is judged by its triangles
+        let flat = dev <= self.margin;
+        let cut_by = |g: &Group, q: &[V3], b: &(V3, V3)| {
+            g.tris.iter().any(|t| {
+                boxes_meet(b, &bounds(t.iter()), 0.0)
+                    && if flat { crosses(t, q, normal) } else {
+                        (1..n - 1).any(|i| { let x = [q[0], q[i], q[i + 1]]; crosses(t, &x, &cross(&sub(&x[1], &x[0]), &sub(&x[2], &x[0]))) })
+                    }
+            })
+        };
+        let groups = |solid: bool| near.iter().map(|&g| &self.groups[g as usize]).filter(move |g| g.solid == solid);
+        let met = |g: &Group, b: &(V3, V3)| boxes_meet(b, &(g.lo, g.hi), 0.0);
+        groups(true).any(|g| copies.iter().all(|(mid, q, b)| met(g, b) && !cut_by(g, q, b) && winding(&g.tris, mid) > 0.5))
+            && groups(false).all(|g| copies.iter().all(|(mid, q, b)| !met(g, b) || !cut_by(g, q, b) && winding(&g.tris, mid) > -0.5))
+    }
+
+    /// The piece moved `by` to its front and shrunk by a hair: its middle and its corners.
+    fn moved(&self, poly: &Poly, normal: &V3, by: f64, pos: &[V3]) -> (V3, Vec<V3>) {
+        let step = by / len(normal);
+        let mid = [0, 1, 2].map(|k| poly.verts.iter().map(|&v| pos[v as usize][k]).sum::<f64>() / poly.verts.len() as f64 + step * normal[k]);
+        let q = poly
             .verts
             .iter()
             .map(|&v| {
@@ -191,20 +210,16 @@ impl Hidden {
                 [0, 1, 2].map(|k| p[k] + s * d[k])
             })
             .collect();
-        let b = bounds(q.iter());
-        let met = |g: &Group| boxes_meet(&b, &(g.lo, g.hi), 0.0);
-        // a warped piece is judged by its triangles
-        let flat = dev <= self.margin;
-        let cut_by = |g: &Group| {
-            g.tris.iter().any(|t| {
-                boxes_meet(&b, &bounds(t.iter()), 0.0)
-                    && if flat { crosses(t, &q, normal) } else {
-                        (1..n - 1).any(|i| { let x = [q[0], q[i], q[i + 1]]; crosses(t, &x, &cross(&sub(&x[1], &x[0]), &sub(&x[2], &x[0]))) })
-                    }
-            })
-        };
-        let groups = || near.iter().map(|&g| &self.groups[g as usize]).filter(|g| met(g));
-        groups().filter(|g| g.solid).any(|g| !cut_by(g) && winding(&g.tris, &mid) > 0.5) && groups().filter(|g| !g.solid).all(|g| !cut_by(g) && winding(&g.tris, &mid) > -0.5)
+        (mid, q)
+    }
+
+    /// The fewest corners the face has in the file, whatever the cuts: those outside every solid, at least 3 if there
+    /// is one. Several solids can hide a face together that none hides alone.
+    pub fn corners_left(&self, poly: &Poly, normal: &V3, dev: f64, pos: &[V3]) -> usize {
+        let Some(near) = self.near.get(poly.src as usize).filter(|n| !n.is_empty()) else { return poly.verts.len() };
+        let inside = |p: &V3| near.iter().map(|&g| &self.groups[g as usize]).any(|g| g.solid && winding(&g.tris, p) > 0.5);
+        let left = self.moved(poly, normal, self.margin + dev + self.warp, pos).1.iter().filter(|p| !inside(p)).count();
+        if left > 0 { left.max(3) } else { 0 }
     }
 }
 
@@ -289,5 +304,38 @@ mod tests {
     fn two_boxes_side_by_side_lose_the_faces_between_them_and_flush_faces_stay() {
         let m = boxes(&[([0.0; 3], [1.0; 3], false, 0), ([1.0, 0.0, 0.0], [2.0, 1.0, 1.0], false, 0)]);
         assert_eq!(polys_out(&m, 1.0), 10);
+    }
+
+    #[test]
+    fn a_face_behind_a_visible_gap_stays_although_the_other_solid_is_warped() {
+        // the gap (0.03) is smaller than the warp of the first box's top (0.05)
+        let mut m = boxes(&[([0.0; 3], [4.0; 3], false, 0), ([4.03, 1.0, 1.0], [8.0, 3.0, 3.0], false, 0)]);
+        for v in m.vertices.iter_mut().filter(|v| **v == [4.0; 3]) {
+            v[2] += 0.2;
+        }
+        // turned, so that the boxes around them meet
+        m.vertices.iter_mut().for_each(|v| *v = [0.8 * v[0] - 0.6 * v[1], 0.6 * v[0] + 0.8 * v[1], v[2]]);
+        assert_eq!(polys_out(&m, 1.0), 12);
+    }
+
+    #[test]
+    fn faces_that_two_solids_hide_together_do_not_count_as_over_the_limit() {
+        // a beam from one block into the next: no block hides its sides alone, but the plane between the blocks cuts
+        // them and both halves are left out. The first block's face there is a frame around the second block.
+        let of = |list: &[([f32; 3], [f32; 3], bool, u8)]| {
+            let b = boxes(list);
+            (0..b.poly_flags.len()).map(|p| b.loop_vertex[b.poly_loop_start[p] as usize..b.poly_loop_start[p + 1] as usize].iter().map(|&v| b.vertices[v as usize]).collect()).collect::<Vec<Vec<[f32; 3]>>>()
+        };
+        let mut faces = of(&[([0.0; 3], [4.0; 3], false, 0), ([4.0, 0.5, 0.5], [8.0, 3.5, 3.5], false, 0), ([2.0, 1.0, 1.0], [6.0, 3.0, 3.0], false, 0)]);
+        faces.remove(5);
+        for (y0, z0, y1, z1) in [(0.0, 0.0, 4.0, 0.5), (0.0, 3.5, 4.0, 4.0), (0.0, 0.5, 0.5, 3.5), (3.5, 0.5, 4.0, 3.5), (0.5, 0.5, 3.5, 3.5)] {
+            faces.push(vec![[4.0, y0, z0], [4.0, y1, z0], [4.0, y1, z1], [4.0, y0, z1]]);
+        }
+        let m = OwnedMesh::from_polygons(&faces, &vec![0; faces.len()]);
+        let mut o = Options::new(Mode::Full, StrategyName::Auto);
+        o.params.insert("hidden".into(), 1.0);
+        o.pgon_limit = 600;
+        let r = crate::build(&m.as_mesh(), &o).unwrap().report;
+        assert_eq!((&r["ok"], &r["budgets"]["over_before_cuts"]), (&true.into(), &false.into()), "{} {}", r["budgets"], r["hidden"]);
     }
 }
