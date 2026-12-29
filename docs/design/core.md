@@ -839,7 +839,7 @@ of its area.
   and the decal stays on top. The edges inside a cycle are ignored: breaking the cycle at the
   innermost face and following the edges from there was worse than input order (DTrees, wrong rays
   773 with input order, 789 that way, 747 as built).
-  - A child on a cycle is taken out of such a list and placed where the fewest faces are wrong
+  - A child on a cycle is taken out of such a list and placed where it costs least
     (`place_child`, 5.4).
   - Measured on the written files with 600 eyes and 64 x 64 rays, input order against outer later,
     sizes equal. Wrong rays seen from outside / from inside the bounding box: DTrees 25384 to
@@ -968,10 +968,16 @@ The rule (for `greedy`, `lookahead`, `restarts`, `auto`):
      list would break the parent's order anyway; and not under `cut_rule` 1, which saves cuts.
   2. *Set aside* (`set_aside`, `place_child`): if a face does run through it, the faces get their
      tree without the child, and the child goes into the leaf list, at the index, where the
-     fewest faces are in the wrong order with it. It gets `SUBOBJECT_UNORDERED`, unless that
-     number is 0 and it is the only child there.
-
-  A stuck list that keeps the order of the parent's faces stays as it was (the knob and the door).
+     faces in the wrong order with it cost least. It gets `SUBOBJECT_UNORDERED`, unless that
+     cost is 0 and it is the only child there.
+     - A face drawn before the child costs the share of the child's depth that lies behind the
+       face, one drawn after it the share in front (`sides`). A plain count cannot decide about the
+       face the child sticks out of, as either place counts as one wrong face.
+     - The leaf's faces are sorted around the child as far as their own order allows
+       (`around_child`).
+     - Since 2026-12-29 also where one list would keep the order of the parent's faces. Before, the
+       child then came last and showed through the parent: a box pushed 4 cm into a post had 214
+       wrong rays, now 95, the least of all orders (simulated).
 
   Measured with a cube of a tenth of the model's width at 60 random places in `foliage_cluster`
   (greedy): exports 38 of 60 before, 60 of 60 after. Wrong pairs between cube and foliage, all
@@ -985,9 +991,9 @@ between subobjects, joints at rest):
 | Model | Before | After |
 |---|---|---|
 | features (the exported file's IR, 7 faces) | stone, card, ghost, card, lamp, then flap. Across 2: the flap against the card's far side and against the lamp | stone, ghost, card, **flap**, card, lamp. Across 0. Node bytes 62, unchanged |
-| subobjects, subobjects_joints | forks 3, call 1; node bytes 297; across 413 | splits 3 (free planes), forks 0, calls 6; node bytes 412; across 21 |
+| subobjects, subobjects_joints | forks 3, call 1; node bytes 297; across 413 | splits 3 (free planes), forks 0, calls 6; node bytes 412; across 4 (21 before 2026-12-29) |
 
-The 21 left on subobjects are all between the door and its knob: the knob sticks through the
+The 4 left on subobjects are all between the door and its knob: the knob sticks through the
 door's face, which no order can draw right (`SUBOBJECT_UNORDERED`). With the joints passed, the
 arm and the lever get `SUBOBJECT_MOTION`: their turn dips 0.03 and 0.01 into the top of the
 base, so they are ordered for every pose above it (same tree as for the rest pose, 412 node

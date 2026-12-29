@@ -41,10 +41,10 @@ def check(model, *args):
 @unittest.skipUnless(os.path.exists(TOOL), "build tools/order_check first")
 class RoundTrip(unittest.TestCase):
     def test_a_written_greedy_tree_is_correct_at_file_level(self):
-        # subobjects: its knob sticks through its door, so 21 pairs of the two have no right
+        # subobjects: its knob sticks through its door, so 4 pairs of the two have no right
         # order. The file-level check must find exactly what the core's self-check found.
         for name, across in (("crossing_planes", 0), ("cyclic_quads", 0), ("nested_glass_boxes", 0), ("mixed", 0),
-                             ("foliage_cluster", 0), ("features", 0), ("subobjects", 21)):
+                             ("foliage_cluster", 0), ("features", 0), ("subobjects", 4)):
             with self.subTest(model=name):
                 model_ir = ir(name)
                 res, rep = bsp_adapter.build(model_ir, mode="full", strategy="greedy")

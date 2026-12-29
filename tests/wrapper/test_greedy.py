@@ -341,7 +341,7 @@ def check_children():
     check(bool(calls_with_after(res)), f"children_features: flap not last (calls with an after-list "
                                        f"{calls_with_after(res)})")
 
-    # subobjects: arm and lever sweep into the base; the knob runs through the door (21 left)
+    # subobjects: arm and lever sweep into the base; the knob runs through the door (4 left)
     for name in ("subobjects", "subobjects_joints"):
         check_subobjects(name, warned)
     check_rotated_child(calls_with_after)
@@ -350,7 +350,7 @@ def check_children():
 def check_subobjects(name, warned):
     ir = ir_for(name)
     names = [s["name"] for s in ir["subobjects"]]
-    res, rep, m, _ = run(f"children_{name}", ir, cuts=0, across=21)
+    res, rep, m, _ = run(f"children_{name}", ir, cuts=0, across=4)
     # free-plane splits between children come with free_planes / sweep_planes off
     nodes, owners = check_free_nodes(f"children_{name}:", ir, res, m)
     check(bool(nodes), f"children_{name}: {len(nodes)} free-plane splits with the options off (subobjects {owners})")

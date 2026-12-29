@@ -278,7 +278,7 @@ impl<'a> Node<'a> {
         // Every plane left runs through a child. Cut faces to give it a region of its own, if
         // that makes its order right, or if the faces need more planes anyway. Not under the
         // relaxed cut rule, which is there to save cuts.
-        if stop && child_cycle && node.candidates.is_empty() && env.relaxed.is_none() && (node.children_are_clear(env) || node.set_aside(env).is_some()) {
+        if stop && child_cycle && node.candidates.is_empty() && env.relaxed.is_none() && (node.children_are_clear(env) || node.set_aside(env).is_some_and(|s| s.broken)) {
             node.add_child_planes(env);
         }
         node
@@ -326,10 +326,9 @@ impl<'a> Node<'a> {
     }
 
     /// For a set that no plane splits any further: the children on its cycles and everything
-    /// else, if one list of all would break the order of the faces (always under the relaxed cut
-    /// rule). The faces then get their own tree and the children are placed in it
-    /// (`place_child`).
-    fn set_aside(&self, env: &Env<'_>) -> Option<(Vec<PolyId>, Vec<PolyId>)> {
+    /// else. The faces get their own tree and the children are placed in it (`place_child`).
+    /// None without such a child.
+    fn set_aside(&self, env: &Env<'_>) -> Option<Aside> {
         let held = |m: usize| self.child[m] && self.cyclic[m];
         if !(0..self.set.len()).any(held) {
             return None;
@@ -342,7 +341,7 @@ impl<'a> Node<'a> {
         }
         let broken = env.relaxed.is_some() || all.iter().any(|&i| !held(i) && self.graph.succ[i].iter().any(|&j| !held(j as usize) && rank[j as usize] < rank[i]));
         let ids = |kids: bool| all.iter().filter(|&&m| held(m) == kids).map(|&m| self.set[m]).collect();
-        broken.then(|| (ids(true), ids(false)))
+        Some(Aside { children: ids(true), rest: ids(false), broken })
     }
 
     /// Adds planes that cut nothing and pass between two faces on a cycle which straddle each
@@ -659,7 +658,7 @@ pub fn conflict_driven(set: Vec<PolyId>, env: &mut Env<'_>, top: bool, stop: boo
     if node.candidates.is_empty() {
         // acyclic, or stuck
         if node.sccs > 0 {
-            if let Some((children, rest)) = node.set_aside(env) {
+            if let Some(Aside { children, rest, .. }) = node.set_aside(env) {
                 let alone = node.child.iter().filter(|&&c| c).count() == 1;
                 drop(node);
                 let mut tree = conflict_driven(rest, env, false, stop, pick);
@@ -708,6 +707,14 @@ pub fn conflict_driven(set: Vec<PolyId>, env: &mut Env<'_>, top: bool, stop: boo
     }
 }
 
+/// `Node::set_aside`. `broken`: one list of all would break the order of the faces (always so under
+/// the relaxed cut rule).
+struct Aside {
+    children: Vec<PolyId>,
+    rest: Vec<PolyId>,
+    broken: bool,
+}
+
 /// `Env::outer` for the faces of `set`. A count, not a distance, so that a decal and the wall it
 /// lies on tie whatever the rounding, and keep their input order.
 fn outerness(set: &[PolyId], env: &Env<'_>) -> Vec<u32> {
@@ -722,9 +729,28 @@ fn outerness(set: &[PolyId], env: &Env<'_>) -> Vec<u32> {
     out
 }
 
+/// What it costs to draw the child `poly` after face `f`, and before it: the share of the child's
+/// depth that lies behind the face, and in front of it, in thousandths (0 only if nothing does).
+/// A part pushed a little into a face so goes after that face, which hides only its inner end.
+fn sides(f: PolyId, poly: &Poly, env: &Env<'_>) -> (usize, usize) {
+    let geo = &*env.geo;
+    let src = geo.polys[f as usize].src;
+    let bits = geo.classify(src, poly, env.eps);
+    let (back, front) = poly.verts.iter().map(|&v| dist(&geo.planes[src as usize], &geo.points(poly)[v as usize])).fold((0.0f64, 0.0f64), |(b, f), d| (b.max(-d), f.max(d)));
+    match bits {
+        0 => (0, 0),
+        FRONT => (0, 1000),
+        BACK => (1000, 0),
+        _ => {
+            let behind = ((1000.0 * back / (back + front)) as usize).clamp(1, 999);
+            (behind, 1000 - behind)
+        }
+    }
+}
+
 /// Puts a child that no order fits into the tree of the other members, at the place where the
-/// fewest faces are drawn on the wrong side of it from somewhere. Ties: the side its centre is
-/// on, then late in the list. Returns the number of those faces; 0: the order is right.
+/// faces drawn on the wrong side of it cost least (`sides`). Ties: the side its centre is on,
+/// then late in the list. Returns that cost; 0: the order is right.
 fn place_child(tree: &mut Tree, id: PolyId, env: &Env<'_>) -> usize {
     let (cost, path, at) = child_spot(tree, id, env);
     let mut t = tree;
@@ -732,6 +758,7 @@ fn place_child(tree: &mut Tree, id: PolyId, env: &Env<'_>) -> usize {
     loop {
         match t {
             Tree::List(list) => {
+                *list = around_child(list, id, env);
                 list.insert(at, id);
                 return cost;
             }
@@ -740,20 +767,42 @@ fn place_child(tree: &mut Tree, id: PolyId, env: &Env<'_>) -> usize {
     }
 }
 
-/// The best spot for the child in the tree: the number of faces it is in the wrong order with,
+/// A leaf's list in an order that is as right for its faces and better for the child: the faces it
+/// is mostly in front of, with all that has to be drawn before them, then the others.
+fn around_child(list: &[PolyId], id: PolyId, env: &Env<'_>) -> Vec<PolyId> {
+    let geo = &*env.geo;
+    let bits = |f: PolyId, of: PolyId| geo.classify(geo.polys[f as usize].src, &geo.polys[of as usize], env.eps);
+    if env.own_lists != OwnLists::BeforeChildrenAfter || list.iter().any(|&f| geo.child(&geo.polys[f as usize]).is_some()) {
+        return list.to_vec();
+    }
+    let mut first = vec![false; list.len()];
+    for i in (0..list.len()).rev() {
+        // it must stay before a later face that can hide it
+        let (after, before) = sides(list[i], &geo.polys[id as usize], env);
+        first[i] = after < before || (i + 1..list.len()).any(|j| first[j] && bits(list[j], list[i]) & BACK != 0 && bits(list[i], list[j]) & FRONT != 0);
+    }
+    let part = |want: bool| list.iter().zip(&first).filter(move |x| *x.1 == want).map(|x| *x.0);
+    part(true).chain(part(false)).collect()
+}
+
+/// The best spot for the child in the tree: what the faces it is in the wrong order with cost,
 /// the way there from the leaf up (true: the positive side), and the index in the leaf's list.
 fn child_spot(tree: &Tree, id: PolyId, env: &Env<'_>) -> (usize, Vec<bool>, usize) {
     let geo = &*env.geo;
     let poly = &geo.polys[id as usize];
     let cloud: Vec<V3> = poly.verts.iter().map(|&v| geo.points(poly)[v as usize]).collect();
     // a face drawn first is wrong if it can hide the child, one drawn later if it can be hidden
-    let wrong = |list: &[PolyId], bit: u8| list.iter().filter(|&&f| geo.child(&geo.polys[f as usize]).is_none() && geo.classify(geo.polys[f as usize].src, poly, env.eps) & bit != 0).count();
+    let wrong = |list: &[PolyId], bit: u8| -> usize {
+        let cost = list.iter().filter(|&&f| geo.child(&geo.polys[f as usize]).is_none()).map(|&f| sides(f, poly, env));
+        cost.map(|(after, before)| if bit == BACK { after } else { before }).sum()
+    };
     match tree {
         Tree::List(list) => {
             // a second child in a list costs the first its place: both hang behind all faces
             if list.iter().any(|&f| geo.child(&geo.polys[f as usize]).is_some()) {
-                return (list.len(), Vec::new(), list.len());
+                return (1000 * list.len(), Vec::new(), list.len());
             }
+            let list = around_child(list, id, env);
             let first = if env.own_lists == OwnLists::BeforeChildrenAfter { 0 } else { list.len() };
             let (cost, Reverse(at)) = (first..=list.len()).map(|k| (wrong(&list[..k], BACK) + wrong(&list[k..], FRONT), Reverse(k))).min().unwrap();
             (cost, Vec::new(), at)
@@ -778,7 +827,7 @@ fn child_spot(tree: &Tree, id: PolyId, env: &Env<'_>) -> (usize, Vec<bool>, usiz
                     // seen from there the child is in front of the face, or from here behind it
                     geo.child(f).is_none() && past.iter().any(|&(x, far)| dist(own, x) > band || (dist(own, x) < -band && near < far))
                 };
-                faces.iter().filter(bad).count()
+                1000 * faces.iter().filter(bad).count()
             };
             let fixed = wrong(before, BACK) + wrong(after, FRONT);
             let centre: f64 = cloud.iter().map(|x| dist(&pl, x)).sum();
@@ -1043,11 +1092,11 @@ impl Lookahead {
                 return 0;
             }
             return match node.set_aside(env) {
-                Some((_, rest)) => {
+                Some(Aside { rest, broken: true, .. }) => {
                     drop(node);
                     UNCUTTABLE + self.greedy_cost(&rest, env, depth)
                 }
-                None => stuck_cost(&node, env, if self.counts { 10 } else { 37 }),
+                _ => stuck_cost(&node, env, if self.counts { 10 } else { 37 }),
             };
         }
         let cand = &node.candidates[greedy_pick(&node, env, self.score)];
