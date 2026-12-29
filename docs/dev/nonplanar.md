@@ -33,8 +33,8 @@ Your mesh in Blender stays unchanged.
 2. If something merges, the tree is built again from the merged faces.
 3. The better result is written. Order of comparison:
    1. a file that fits the limits;
-   2. the drawing order: the exact order before a relaxed one, then fewer face pairs the relaxed order may draw
-      wrong, then fewer pairs the self-check can place only within the plane width;
+   2. the drawing order: the exact order before a relaxed one, then the smaller allowed overhang, then fewer face
+      pairs the relaxed order or the overhang may draw wrong, then fewer pairs the self-check can place only within the plane width;
    3. fewer faces;
    4. the smaller file.
 

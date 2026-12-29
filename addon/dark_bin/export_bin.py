@@ -1116,7 +1116,8 @@ def _tree_steps(file_path, options):
     args = (None if options['bsp_mode'] == 'default' else options['bsp_mode'],
             options['bsp_strategy'], options.get('bsp_work_limit'), options['bsp_traversal'],
             options['bsp_planar_tol'], options['bsp_free_planes'], options['bsp_sweep_planes'],
-            bsp_adapter.WARP_BANDS[options.get('bsp_warp', 'SMALL')])
+            bsp_adapter.WARP_BANDS[options.get('bsp_warp', 'SMALL')],
+            options.get('bsp_portfolio', False), options.get('bsp_graze', 0.0))  # graze: a share, not percent
     face_ids = []
     ir, msg = extract_ir(ir_options, face_ids)
     if ir is None:
@@ -1128,7 +1129,8 @@ def _tree_steps(file_path, options):
     def build(step):
         say(step)
         return (yield from bsp_adapter.build_steps(ir, *args, progress=True))
-    res, report = yield from build(f"build 1 of up to {1 + len(bsp_adapter.RELAXED_STEPS)}")
+    res, report = yield from build("build 1 of up to "
+                                   f"{bsp_adapter.most_builds(options['bsp_strategy'], options.get('bsp_graze', 0.0))}")
     bad = bsp_adapter.repairable_polys(report)
     repaired = None
     if bad and options['bsp_repair']:

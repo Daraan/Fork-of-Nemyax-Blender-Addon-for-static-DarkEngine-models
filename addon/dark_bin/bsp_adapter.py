@@ -6,9 +6,11 @@ or from the pure-Python stub wheel of a stub-only build (tools/build_zip.py). It
 call time, so the add-on registers and the legacy sorts work without it.
 """
 
+import inspect
 import math
 import re
 import time
+import traceback
 from array import array
 from struct import unpack
 
@@ -30,25 +32,39 @@ PRESETS = {
 }
 # Search effort: the core's lookahead work limit (Options.work_limit), counted, so the same
 # model gives the same file on any PC. "fast" is plain greedy. Whole exports of dtrees_3b_lod
-# (2026-12-26, relaxed order included): fast 6 s, normal 36 s (-6 % bytes), thorough 47 s (fits
-# one relaxed step earlier, +1 % bytes), maximum 3 min (one step earlier, -15 %). The small
-# models finish their whole search far under normal. Tuned on DTrees alone.
+# (2026-12-29, allowed overhang included, busy PC): fast 30 s (1.56 %), normal 112 s (0.81 %),
+# thorough and maximum 202 s (-5 % bytes). The small models finish their whole search far
+# under normal. Tuned on DTrees alone.
 EFFORTS = {"fast": 0, "normal": 250_000_000, "thorough": 700_000_000, "maximum": 5_000_000_000}
 DEFAULT_EFFORT = "normal"
+# params.portfolio (core.md 5.3): four different searches side by side, each with the whole work
+# limit; the best tree is kept
+PORTFOLIO_EFFORTS = ("thorough", "maximum")
 # no search if the quick tree is over a size limit by more than this factor: the best gain
-# measured is -27 %, so the export would relax the order anyway
+# measured is -27 %, so the export would raise the overhang anyway
 SEARCH_REACH = 1.5
 # Options.planar_tol (core.md 8.1): allowed warp, off-plane distance / face diameter. The core's
 # test decides; the wrapper runs no planarity test of its own.
 DEFAULT_PLANAR_TOL = 0.01
 MAX_PLANAR_TOL = 0.1
 # params.free_planes (core.md 5.3): also split on planes that are no polygon's plane and cut
-# nothing. Default open with the user (2026-12-24).
-DEFAULT_FREE_PLANES = False
+# nothing. Default of the export option.
+DEFAULT_FREE_PLANES = True
 # params.sweep_planes: cut-free planes along 13 fixed directions (1), also along the node's face
 # normals (2, slower). 0 = off; the core has no level above MAX_SWEEP_PLANES.
-DEFAULT_SWEEP_PLANES = 0
+DEFAULT_SWEEP_PLANES = 1
 MAX_SWEEP_PLANES = 2
+# params.graze (core.md 8.1): a face is not cut if its piece across the split plane is no larger
+# than a square with this share of its subobject's largest side. A model over the size limits gets
+# the smallest share found that fits, from GRAZE_LOW (or the export option) to MAX_GRAZE:
+# GRAZE_STEPS builds without search, then with search at each of GRAZE_MARGINS times the share
+# found, until one fits (a searched tree usually fits with less). These use at most Thorough's work
+# limit: Maximum took 916 s instead of 256 s on skelc2 for the same file (2026-12-29).
+MAX_GRAZE = 0.05  # also the export option's maximum
+GRAZE_LOW = 0.0001
+GRAZE_STEPS = 7
+GRAZE_MARGINS = (0.76, 0.84, 0.92, 1.0)
+GRAZE_STRATEGIES = ("auto", "greedy", "lookahead", "restarts")  # the others ignore graze
 # Automatic fallback when the tree is over the size budgets (user, 2026-12-25): retry with
 # params.cut_rule 1 (cut a face only where it really crosses another one; a face lying across a
 # split plane stays whole), then also min_part (no cut leaving a piece under this area share).
@@ -166,21 +182,28 @@ def fit(ir, *args, **kw):
 
 
 def build_steps(ir, mode=None, strategy="auto", work_limit=None, preset="H0",
-                planar_tol=DEFAULT_PLANAR_TOL, free_planes=DEFAULT_FREE_PLANES,
-                sweep_planes=DEFAULT_SWEEP_PLANES, warp_band=None, relaxed=None, progress=False):
+                planar_tol=DEFAULT_PLANAR_TOL, free_planes=False, sweep_planes=0, warp_band=None,
+                portfolio=False, graze=0.0, relaxed=None, progress=False):
     """Steps for `drive`: run darkbsp.build on the IR. Returns (result as a dict of lists, report dict).
     `relaxed`: one of RELAXED_STEPS, or None for today's cut rule. `work_limit`: the search's
     counted work (Options.work_limit), None for the core's default. `progress`: the core prints
     its search progress to the terminal (stderr); the tree does not change. `warp_band`: None
     for the core's rule for warped faces (1, smaller files), 0 to order flat faces exactly
     (WARP_BANDS); a relaxed step always uses the core's rule (on DTrees 0 made it worse).
-    Raises ImportError if darkbsp is missing."""
+    `portfolio`: PORTFOLIO_EFFORTS. `graze`: the allowed overhang as a share (0 = exact order);
+    with it the report has "overhang": {share, units}.
+    `free_planes`, `sweep_planes`: off here as in the core; the export passes its options
+    (default DEFAULT_FREE_PLANES, DEFAULT_SWEEP_PLANES). Raises ImportError if darkbsp is missing."""
     bsp = load()
     if bsp is None:
         raise ImportError("darkbsp is not installed (extension built without the core)")
     params = {"free_planes": 1.0} if free_planes else {}
     if sweep_planes:  # key omitted at 0: default output unchanged
         params["sweep_planes"] = float(sweep_planes)
+    if portfolio:
+        params["portfolio"] = 1.0
+    if graze:
+        params["graze"] = float(graze)
     params.update(relaxed or {})  # keys omitted on the first build: default output unchanged
     if warp_band is not None and not (relaxed or {}).get("cut_rule"):
         params["warp_band"] = float(warp_band)
@@ -206,29 +229,46 @@ def build_steps(ir, mode=None, strategy="auto", work_limit=None, preset="H0",
     report["sweep_planes"] = int(sweep_planes)
     if relaxed:
         report["relaxed"] = dict(relaxed)
+    if float(report.get("graze") or 0.0) > 0:  # the core's echo: what was applied
+        report["overhang"] = {"share": report["graze"], "units": report["graze"] * largest_side(ir)}
     for w in report.get("warnings", []):  # SUBOBJECT_MOTION / _UNORDERED / _BASIS name them
         if "subobjects" in w:
             w["names"] = [ir["subobjects"][s]["name"] for s in w["subobjects"]]
     return out, report
 
 
+def largest_side(ir):
+    """The longest side of any subobject's bounding box: graze is a share of its subobject's."""
+    return max((max(c) - min(c) for sub in ir["subobjects"]
+                for c in zip(*(sub["vertices"][i] for p in sub["polygons"] for i in p["v"]))), default=0.0)
+
+
+def most_builds(strategy="auto", graze=0.0):
+    """The most tree builds fit_steps can need."""
+    overhang = strategy in GRAZE_STRATEGIES and max(graze, GRAZE_LOW) < MAX_GRAZE
+    return 1 + len(RELAXED_STEPS) + overhang * (GRAZE_STEPS + len(GRAZE_MARGINS))
+
+
 def fit_steps(ir, *args, built=None, fold=None, say=None):
-    """Steps for `drive`: build(), encode, and while the result is over a size limit, again with the next relaxed
-    step. built: (result, report) of a build already made with these arguments.
+    """Steps for `drive`: build(), encode, and while the result is over a size limit: first raise the
+    allowed overhang (graze) until it fits, then, if MAX_GRAZE does not, the relaxed steps without
+    overhang. built: (result, report) of a build already made with these arguments.
     fold: merge_faces.Fold, applied to every tree before it is written. Sizes count after it,
     so a tree the core calls too big is written if it fits once folded.
     say: called with a line before each build made here; those builds print their progress.
-    Returns (result, report, .bin bytes or None, writer / encode error or None, steps tried)."""
-    most = 1 + len(RELAXED_STEPS)
+    Returns (result, report, .bin bytes or None, writer / encode error or None, relaxed steps tried)."""
+    opts = inspect.signature(build_steps).bind_partial(ir, *args).arguments
+    strategy, graze = opts.get("strategy", "auto"), opts.get("graze", 0.0)
+    most, made = most_builds(strategy, graze), 1 if built else 0
 
-    def run(step, **kw):
+    def run(why="", **kw):
+        nonlocal made
+        made += 1
         if say:
-            say(step)
-        return (yield from build_steps(ir, *args, progress=bool(say), **kw))
-    res, report = built or (yield from run(f"build 1 of up to {most}"))
-    strict_warp = args[7] if len(args) > 7 and args[7] is not None else None
-    tried = []  # relaxed steps run because the tree was over a size limit
-    while True:
+            say(f"build {made} of up to {most}{why}")
+        return (yield from build_steps(**{**opts, **kw}, progress=bool(say)))
+
+    def encoded(res, report):
         bin_bytes = err = None
         if report.get("ok") or fold and report.get("built") and size_failed(report):
             try:
@@ -238,6 +278,47 @@ def fit_steps(ir, *args, built=None, fold=None, say=None):
             if bin_bytes and fold:
                 report.update(ok=True, errors=[], fold=fold.line)  # only size errors were there
                 report["counts"]["polys_written"] = fold.faces
+        return res, report, bin_bytes, err
+
+    def overhang():
+        """encoded() of the tree that fits with the smallest overhang found; None if none fits."""
+        low = max(graze, GRAZE_LOW)
+
+        def attempt(share, note="", **kw):
+            why = f": over the size limit, allowed overhang {share * 100:.3g} %{note}"
+            cand = encoded(*(yield from run(why, graze=share, **kw)))
+            return cand if cand[2] else None
+        if low >= MAX_GRAZE:
+            return None
+        less_work = {"work_limit": EFFORTS["thorough"]} if opts.get("portfolio") else {}
+        best = yield from attempt(MAX_GRAZE, ", no search", work_limit=0)
+        if not best:
+            return None
+        lo, hi = low, MAX_GRAZE
+        for _ in range(GRAZE_STEPS - 1):  # bisection in log space
+            mid = math.sqrt(lo * hi)
+            cand = yield from attempt(mid, ", no search", work_limit=0)
+            if cand:
+                hi, best = mid, cand
+            else:
+                lo = mid
+        for share in dict.fromkeys(max(m * hi, low) for m in GRAZE_MARGINS):
+            if share <= graze:  # the first build, which did not fit
+                continue
+            try:
+                cand = yield from attempt(share, **less_work)
+            except Exception:  # a tree that fits is in hand: write that one
+                traceback.print_exc()
+                break
+            if cand:
+                return cand
+        return best
+    res, report = built or (yield from run())
+    strict_warp = opts.get("warp_band")
+    tried = []  # relaxed steps run because the tree was over a size limit
+    no_overhang = False  # even MAX_GRAZE did not fit
+    while True:
+        res, report, bin_bytes, err = encoded(res, report)
         # only the chunk budgets: other overflows (over 255 materials, vhots or subobjects) do
         # not shrink with fewer cuts
         too_big = size_failed(report) or isinstance(err, writer.BudgetError)
@@ -247,16 +328,52 @@ def fit_steps(ir, *args, built=None, fold=None, say=None):
                 or tried and float(report.get("cut_rule", 0.0)) != tried[-1]["cut_rule"]):
             if tried and strict_warp is not None and float(report.get("warp_band", 1.0)) != strict_warp:
                 report["warp_fallback"] = strict_warp  # the relaxed steps used the core's rule
+            if no_overhang:
+                report["overhang_failed"] = MAX_GRAZE
             return res, report, bin_bytes, err, tried
+        if not tried and strategy in GRAZE_STRATEGIES:
+            fitted = yield from overhang()
+            if fitted:
+                fitted[1]["overhang_raised"] = True
+                return (*fitted, tried)
+            no_overhang = True
         tried.append(RELAXED_STEPS[len(tried)])
-        res, report = yield from run(f"build {len(tried) + 1} of up to {most}: over the size limit, relaxed"
-                                     f" order, min part {tried[-1]['min_part'] * 100:g} %", relaxed=tried[-1])
+        res, report = yield from run(f": over the size limit, relaxed order, min part"
+                                     f" {tried[-1]['min_part'] * 100:g} %", relaxed=tried[-1], graze=0.0)
 
 
 def size_failed(report):
     """True if the build failed on the size budgets alone (then the relaxed cut rule may help)."""
     codes = {e.get("code") for e in report.get("errors", [])}
     return not report.get("ok") and bool(codes) and codes <= set(SIZE_CODES)
+
+
+def warning(report, code):
+    return next((w for w in report.get("warnings", []) if w.get("code") == code), {})
+
+
+def grazed_pairs(report):
+    """Face pairs that may be drawn in the wrong order because of the allowed overhang."""
+    return warning(report, "ORDER_GRAZED").get("pairs", 0)
+
+
+def overhang_plain(report):
+    """The allowed overhang in plain words, as a panel message; None for a tree built without."""
+    o = report.get("overhang")
+    if not o or not report.get("built", True):
+        return None
+    pairs, polys = grazed_pairs(report), list(warning(report, "ORDER_GRAZED").get("polys", []))
+    n, what = (len(polys), "face") if polys else (pairs, "face pair")
+    wrong = (f"{n} {what}{'s' * (n != 1)} may be drawn in the wrong order" if pairs else
+             "the self-check found no face drawn in the wrong order because of it")
+    raised = report.get("overhang_raised")
+    head = "The model only fits with an allowed overhang" if raised else "Allowed overhang"
+    text = (f"{head}: a face was not cut if its piece across a split plane is no larger than a square of"
+            f" {o['share'] * 100:.3g} % of the model's size ({o['units']:.3g} units) a side; {wrong}")
+    if raised and pairs:
+        text += ". Fewer faces give a clean result"
+    return {"level": "WARNING" if pairs else "INFO", "text": text, "polys": polys,
+            "button": f"Select these faces ({len(polys)})"}
 
 
 def relaxed_rule(step):
@@ -271,8 +388,8 @@ def relaxed_line(report):
     if float(report.get("cut_rule", 0.0)) != step["cut_rule"]:  # core without the echo
         return ("Order relaxed to fit the size limit, but the core did not confirm the relaxed"
                 f" cut rule: face pairs drawn in the wrong order unknown ({relaxed_rule(step)})")
-    w = next((w for w in report.get("warnings", []) if w.get("code") == "ORDER_RELAXED"), {})
-    pairs = w.get("pairs", "an unknown number of")
+    pairs = warning(report, "ORDER_RELAXED").get("pairs")
+    pairs = "an unknown number of" if pairs is None else pairs + grazed_pairs(report)
     if pairs == 0:  # ORDER_RELAXED comes on every cut_rule 1 report
         return ("Order relaxed to fit the size limit: the self-check found no face pair drawn in"
                 f" the wrong order ({relaxed_rule(step)})")
@@ -316,8 +433,8 @@ INFO_CODES = {"T_JUNCTION", "SLIVER", "OFF_PLANE", "REPAIRED", "WORK_LIMIT_REACH
 def relaxed_clean(report):
     """True if the relaxed order was confirmed by the core and its self-check found no wrong pair."""
     step = report.get("relaxed")
-    w = next((w for w in report.get("warnings", []) if w.get("code") == "ORDER_RELAXED"), {})
-    return bool(step) and float(report.get("cut_rule", 0.0)) == step["cut_rule"] and w.get("pairs") == 0
+    return (bool(step) and float(report.get("cut_rule", 0.0)) == step["cut_rule"]
+            and warning(report, "ORDER_RELAXED").get("pairs") == 0 and not grazed_pairs(report))
 
 
 def level(e, kind, report):
@@ -336,16 +453,17 @@ def relaxed_plain(report):
     step = report.get("relaxed")
     if not step:
         return None
-    w = next((w for w in report.get("warnings", []) if w.get("code") == "ORDER_RELAXED"), None)
+    w = warning(report, "ORDER_RELAXED")
     faces = report.get("counts", {}).get("polys_out") or 0
-    if w is None or float(report.get("cut_rule", 0.0)) != step["cut_rule"] or faces < 2:
+    if not w or float(report.get("cut_rule", 0.0)) != step["cut_rule"] or faces < 2:
         return ("The model only just fits. To save space, some face pairs may be drawn in the wrong order"
                 " (how many is unknown). Fewer faces give a clean result")
-    if not w.get("pairs"):
+    pairs = (w.get("pairs") or 0) + grazed_pairs(report)
+    if not pairs:
         return ("The model only just fits. To save space, a relaxed order was used; the self-check found no"
                 " face pair in the wrong order")
-    share = 100 * w["pairs"] / (faces * (faces - 1) / 2)
-    return (f"The model only just fits. To save space, {share:.2g} % of its face pairs ({w['pairs']}) may be"
+    share = 100 * pairs / (faces * (faces - 1) / 2)
+    return (f"The model only just fits. To save space, {share:.2g} % of its face pairs ({pairs}) may be"
             " drawn in the wrong order. Fewer faces give a clean result")
 
 
@@ -355,6 +473,8 @@ def messages(report):
     for kind in ("errors", "warnings"):
         for e in report.get(kind, []):
             code, msg, polys = e.get("code"), e.get("msg", ""), list(e.get("polys", []))
+            if code == "ORDER_GRAZED" and report.get("overhang"):
+                continue  # overhang_plain says it
             text, noun = PLAIN.get(code, (None, None))
             n = re.search(r"\d+", msg)
             if e.get("names"):  # "subobject(s) [1, 2]: ..." from the core: the names, not the numbers
@@ -377,6 +497,9 @@ def messages(report):
                 text += f". {hint[:1].upper() + hint[1:]}" if hint else ""
             out.append({"level": level(e, kind, report), "text": text, "polys": polys,
                         "button": f"Select {noun or 'these faces'} ({len(polys)})"})
+    overhang = overhang_plain(report)
+    if overhang:
+        out.append(overhang)
     return sorted(out, key=lambda m: ("ERROR", "WARNING", "INFO").index(m["level"]))
 
 
@@ -465,6 +588,12 @@ def report_lines(report, summary=None):
     if report.get("warp_fallback") is not None:
         lines.append("not quite flat faces: Better order applies to the strict tree only; it did not fit,"
                      " so the relaxed order used the Smaller file rule")
+    overhang = overhang_plain(report)
+    if overhang:
+        lines.append(f"{overhang['level'].lower()}: {overhang['text']}")
+    if report.get("overhang_failed"):
+        lines.append(f"allowed overhang: even {report['overhang_failed'] * 100:g} % of the model's size did not fit"
+                     + ("; the relaxed order is used without overhang" if report.get("relaxed") else ""))
     for kind in ("errors", "warnings"):
         for e in report.get(kind, []):
             polys = e.get("polys", [])

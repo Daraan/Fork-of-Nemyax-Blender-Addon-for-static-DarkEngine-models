@@ -188,18 +188,20 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         description="Which faces the tree orders")
     bsp_effort: EnumProperty(
         name="Search effort",
-        items=(("fast", "Fast", "Quick tree, no search. Largest test model: file 5 % bigger than Normal"),
-               ("normal", "Normal", "Searches for fewer cuts"),
-               ("thorough", "Thorough", "Searches longer. Largest test model: file 7 % bigger than Normal, as it fits with a less relaxed order"),
-               ("maximum", "Maximum", "Full search. Largest test model: file 8 % smaller than Normal"),
-               ("custom", "Custom", "Set the work limit yourself")),
+        items=(("fast", "Fast", "Quick tree, no search: the shortest export, often with more cuts"),
+               ("normal", "Normal", "One search for fewer cuts"),
+               ("thorough", "Thorough", "Four different searches side by side, the best tree is kept. Longer export,"
+                                        " more processor cores"),
+               ("maximum", "Maximum", "As Thorough, with a much higher work limit for the exact order. The longest export"),
+               ("custom", "Custom", "One search with a work limit that you set")),
         default=bsp_adapter.DEFAULT_EFFORT,
-        description="More effort: fewer cuts, longer export. Simple models: under a second. Rough"
-                    " or dense ones: several seconds to over a minute")
+        description="How long the export searches for a tree with fewer cuts, which gives a smaller file."
+                    " The same model and settings give the same file on every PC")
     bsp_work_millions: IntProperty(
         name="Work limit (millions)",
         default=bsp_adapter.EFFORTS[bsp_adapter.DEFAULT_EFFORT] // 1_000_000, min=0, max=100_000,
-        description="Normal 250, Thorough 700, Maximum 5000; 0 = no search")
+        description="Work of one search. Normal 250, Thorough 700, Maximum 5000 (the last two per each of"
+                    " their four searches); 0 = no search")
     bsp_strategy: EnumProperty(  # tests and comparisons; the dialog shows Search effort
         name="Strategy",
         items=[(s, s, "") for s in bsp_adapter.STRATEGIES],
@@ -228,8 +230,14 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
     bsp_sweep_planes: IntProperty(
         name="Sweep planes",
         default=bsp_adapter.DEFAULT_SWEEP_PLANES, min=0, max=bsp_adapter.MAX_SWEEP_PLANES,
-        description="More planes that cut nothing (1 = 13 directions, 2 = also the faces'"
-                    " directions; 0 = off). Usually a bigger file; 2: up to 3x build time")
+        description="Also splits along fixed directions where that avoids a cut. 0 = off, 1 = 13 directions,"
+                    " 2 = also the faces' own directions (up to 3x build time). A few models get a bigger file")
+    bsp_graze: FloatProperty(
+        name="Allowed overhang",
+        default=0.0, min=0.0, max=bsp_adapter.MAX_GRAZE * 100, precision=3, step=1, subtype='PERCENTAGE',
+        description="Percent of the model's size. A face is not cut if its piece across a split plane is no larger"
+                    " than a square of this size: smaller file, but such pieces can be drawn in the wrong order."
+                    " 0 = exact order. A model that is too big raises it by itself, up to 5 %")
     bsp_warp: EnumProperty(
         name="Not quite flat faces",
         items=(("SMALL", "Smaller file",
@@ -320,7 +328,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
                 if self.bsp_merge == "FOLDED":
                     box.prop(self, 'bsp_fold_angle')
                 labelled(box, self.properties, 'bsp_mode')
-                for prop in ('bsp_repair', 'bsp_planar_tol', 'bsp_free_planes', 'bsp_sweep_planes'):
+                for prop in ('bsp_repair', 'bsp_planar_tol', 'bsp_graze', 'bsp_free_planes', 'bsp_sweep_planes'):
                     box.prop(self, prop)
                 if export_run.available():
                     box.prop(self, 'background')
@@ -367,6 +375,8 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             'bsp_strategy': 'greedy' if self.bsp_effort == 'fast' and self.bsp_strategy == 'auto' else self.bsp_strategy,
             'bsp_work_limit': (self.bsp_work_millions * 1_000_000 if self.bsp_effort == 'custom'
                                else bsp_adapter.EFFORTS[self.bsp_effort]),
+            'bsp_portfolio': self.bsp_effort in bsp_adapter.PORTFOLIO_EFFORTS,
+            'bsp_graze': self.bsp_graze / 100,
             'bsp_traversal': self.bsp_traversal,
             'bsp_repair': self.bsp_repair,
             'bsp_planar_tol': self.bsp_planar_tol,
@@ -418,7 +428,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
 
 
 EXPERT = ('clear', 'bright', 'custom_props', 'bright_faces', 'mtl_files', 'fix_zero_normals', 'bsp_merge', 'bsp_fold_angle',
-          'bsp_mode', 'bsp_repair', 'bsp_planar_tol', 'bsp_free_planes', 'bsp_sweep_planes', 'bsp_traversal',
+          'bsp_mode', 'bsp_repair', 'bsp_planar_tol', 'bsp_graze', 'bsp_free_planes', 'bsp_sweep_planes', 'bsp_traversal',
           'background')
 
 

@@ -10,7 +10,8 @@ Default: registers addon/dark_bin from the repo. --installed: uses the installed
 The features cases cover the WIP material switches (DBL copies go through the core; operator
 switches off); material_ir is checked on linked-emission and custom-property materials. Also: report fields, over-budget refusal, relaxed-order fallback (darkbsp.build wrapped; DTrees end to end with the real core and
 order_check), non-planar repair (on / off), face selection by
-polygon id, and a clean refusal when darkbsp is missing.
+polygon id, the allowed overhang (option, automatic raise for a model that is too big, report texts),
+and a clean refusal when darkbsp is missing.
 """
 
 import json
@@ -98,16 +99,19 @@ for name in ("cube_opaque", "mixed", "crossing_planes", "nested_glass_boxes", "s
 load_model.build_scene(os.path.join(REPO, "bench", "models", "bottles_in_crate.json"))
 for free, cuts in ((False, 4), (True, 0)):
     bpy.ops.export_scene.dark_bin(filepath=os.path.join(out_dir, f"bottles_{free}.bin"),
-                                  **dict(cases.options("tree"), bsp_strategy="greedy", bsp_free_planes=free))
+                                  **dict(cases.options("tree"), bsp_strategy="greedy", bsp_free_planes=free,
+                                         bsp_sweep_planes=0))
     text = "\n".join(report()["lines"])
     check(f"cuts: {cuts}," in text and ("free split planes" in text) == free,
           f"bottles_in_crate free planes {free}: {report()['lines'][3:]}")
-# "Sweep planes": default 0, level 1 needs no cut on bottles_in_crate either
+# "Sweep planes": level 1 needs no cut on bottles_in_crate either. Defaults: free planes on, sweep 1
 sweep = bpy.ops.export_scene.dark_bin.get_rna_type().properties["bsp_sweep_planes"]
+free = bpy.ops.export_scene.dark_bin.get_rna_type().properties["bsp_free_planes"]
 result = bpy.ops.export_scene.dark_bin(filepath=os.path.join(out_dir, "bottles_sweep1.bin"),
-                                       **dict(cases.options("tree"), bsp_strategy="greedy", bsp_sweep_planes=1))
+                                       **dict(cases.options("tree"), bsp_strategy="greedy", bsp_sweep_planes=1,
+                                              bsp_free_planes=False))
 text = "\n".join(report()["lines"])
-check(sweep.default == 0 and sweep.hard_max == 2 and result == {"FINISHED"} and "cuts: 0," in text
+check(free.default is True and sweep.default == 1 and sweep.hard_max == 2 and result == {"FINISHED"} and "cuts: 0," in text
       and "sweep planes 1" in text, f"bottles_in_crate sweep planes 1 (default {sweep.default}): "
                                     f"{result} {report()['lines'][3:]}")
 # "Partial" is labelled weaker (no depth test inside an object in NewDark); default stays Full
@@ -164,6 +168,7 @@ def ladder(name, plan, encode_errors=(), setup=True, **props):
     real_build, real_encode, calls, encodes = darkbsp.build, export_bin.bsp_adapter.bsp_encode.encode, [], []
 
     def build(mesh, options):
+        ladder.work.append(options.work_limit)
         t0 = time.perf_counter()
         res = real_build(mesh, options)
         ladder.seconds.append(time.perf_counter() - t0)
@@ -173,7 +178,9 @@ def ladder(name, plan, encode_errors=(), setup=True, **props):
         ladder.progress.append(options.params.get("progress"))  # terminal progress, every build
         ladder.warp.append(rep.get("warp_band"))  # the rule for warped faces the core used
         ladder.reach.append((options.params.get("search_reach"), rep.get("search", {}).get("out_of_reach")))
-        calls.append({k: v for k, v in options.params.items() if k not in ("progress", "search_reach")})
+        ladder.planes.append((options.params.get("free_planes"), options.params.get("sweep_planes")))
+        calls.append({k: v for k, v in options.params.items()
+                      if k not in ("progress", "search_reach", "free_planes", "sweep_planes")})
         ladder.kept.append((options.strategy, str(options.mode), options.work_limit,
                             options.planar_tol, options.traversal.name,
                             sorted((k, v) for k, v in options.params.items() if k not in STEP3 and k not in ("progress", "search_reach"))))
@@ -187,6 +194,7 @@ def ladder(name, plan, encode_errors=(), setup=True, **props):
         return real_encode(ir, res, fold)
 
     ladder.kept, ladder.seconds, ladder.progress, ladder.reach, ladder.warp = [], [], [], [], []
+    ladder.planes, ladder.work = [], []
     darkbsp.build, export_bin.bsp_adapter.bsp_encode.encode = build, encode
     try:
         result, path = export(name, setup, **props)
@@ -216,6 +224,7 @@ def relaxed(pairs=None, echo=True):
 
 
 STEP2, STEP3 = {"cut_rule": 1.0, "min_part": 0.0}, {"cut_rule": 1.0, "min_part": 0.05}
+MAXG = {"graze": 0.05}  # the first build of the overhang search; strategy none has no such search
 result, path, calls = ladder("cube_opaque", [over, relaxed(7)])
 s = report()
 line = ("warning: Order relaxed to fit the size limit: 7 face pairs may be drawn in the wrong order"
@@ -306,20 +315,28 @@ check(panics() == "darkbsp: the build panicked: boom", f"a panic of the core is 
 result, path, calls = ladder("cube_opaque", [lambda rep: rep.update(ok=False, errors=[
     {"code": "NODE_BUDGET", "polys": [], "msg": "70000/65535 bytes"}]), relaxed(2)])
 check(result == {"FINISHED"} and calls == [{}, STEP2], f"NODE_BUDGET: retried {calls}")
-result, path, calls = ladder("subobjects", [over, over, relaxed(4)], bsp_strategy="greedy", bsp_mode="partial",
-                             bsp_free_planes=True, bsp_sweep_planes=1, bsp_effort="custom", bsp_work_millions=3)
+result, path, calls = ladder("subobjects", [over, over, over_echo, relaxed(4)], bsp_strategy="greedy",
+                             bsp_mode="partial", bsp_free_planes=True, bsp_sweep_planes=1, bsp_effort="custom",
+                             bsp_work_millions=3)
 kept = ladder.kept
-check(result == {"FINISHED"} and len(kept) == 3 and kept[0] == kept[1] == kept[2] and kept[0][0] == "greedy"
-      and "partial" in kept[0][1].lower() and kept[0][2] == 3_000_000
+strict = [k[:5] + ([p for p in k[5] if p[0] != "graze"],) for k in kept]
+check(result == {"FINISHED"} and calls == [{}, MAXG, STEP2, STEP3] and ladder.work == [3_000_000, 0, 3_000_000, 3_000_000]
+      and strict[0] == strict[2] == strict[3] and strict[1][:2] + strict[1][3:] == strict[0][:2] + strict[0][3:]
+      and kept[0][0] == "greedy" and "partial" in kept[0][1].lower()
       and kept[0][5] == [("free_planes", 1.0), ("sweep_planes", 1.0)],
-      f"other options kept on every step: {kept}")
-check(ladder.progress == [1.0] * 3, f"every build prints its progress: {ladder.progress}")
+      f"other options kept on every step: {calls} {ladder.work} {kept}")
+check(ladder.progress == [1.0] * 4, f"every build prints its progress: {ladder.progress}")
+check(any(ln == "allowed overhang: even 5 % of the model's size did not fit; the relaxed order is used without overhang"
+          for ln in report()["lines"]), f"5 % did not fit, said so: {report()['lines']}")
 # Search effort: Fast is greedy, the others auto with their work limit; Normal by default
 for effort, want in [(None, ("auto", 250_000_000)), ("fast", ("greedy", 0)),
                      ("thorough", ("auto", 700_000_000)), ("maximum", ("auto", 5_000_000_000))]:
-    ladder("cube_opaque", [], bsp_strategy="auto", **({"bsp_effort": effort} if effort else {}))
-    check([k[0] for k in ladder.kept] == [want[0]] and (want[1] == 0 or ladder.kept[0][2] == want[1]),
-          f"Search effort {effort or 'default'}: {want}, got {ladder.kept}")
+    _, _, calls = ladder("cube_opaque", [], bsp_strategy="auto", **({"bsp_effort": effort} if effort else {}))
+    portfolio = {"portfolio": 1.0} if effort in ("thorough", "maximum") else {}
+    check([k[0] for k in ladder.kept] == [want[0]] and (want[1] == 0 or ladder.kept[0][2] == want[1])
+          and calls == [portfolio],
+          f"Search effort {effort or 'default'}: {want}, {portfolio}, got {calls} {ladder.kept}")
+    check(ladder.planes == [(1.0, 1.0)], f"free split planes and sweep planes 1 by default: {ladder.planes}")
 result, path, calls = ladder("cube_opaque", [over, relaxed()])
 check(result == {"FINISHED"} and "an unknown number of face pairs" in report()["relaxed"],
       f"no ORDER_RELAXED warning: pairs unknown: {report()['relaxed']}")
@@ -353,36 +370,129 @@ check(result == {"FINISHED"} and calls == [{}, {}, STEP2]
 export("cube_opaque")
 check(report()["relaxed"] is None, "next export: relaxed warning reset")
 
-# 1e. end to end, real core, no report edits: DTrees (full mode, auto, default budget) fits only at
-# min_part 0.05 (C's numbers). The written file through order_check: no broken structure, nothing
-# across subobjects, and its wrong-pair count is the report's.
+# 1d2. "Allowed overhang" (params.graze): the option in percent, the core takes a share
+def overhang_messages():
+    return [m for m in report()["messages"] if "llowed overhang" in m["text"]]
+
+
+result, path, calls = ladder("cube_opaque", [], bsp_strategy="greedy")
+check(result == {"FINISHED"} and calls == [{}] and not overhang_messages()
+      and not any("overhang" in ln for ln in report()["lines"]),
+      f"a model that fits gets no overhang: {calls} {report()['lines']}")
+result, path, calls = ladder("cube_opaque", [], bsp_strategy="greedy", bsp_graze=0.5)
+msgs = overhang_messages()
+check(result == {"FINISHED"} and calls == [{"graze": 0.005}] and len(msgs) == 1 and msgs[0]["level"] == "INFO"
+      and "no larger than a square of 0.5 % of the model's size (" in msgs[0]["text"]
+      and "info: " + msgs[0]["text"] in report()["lines"],
+      f"Allowed overhang 0.5 %: graze 0.005, named in the report: {calls} {msgs}")
+# too big: 5 % fits, then bisection down to the user's value, then the user's effort
+result, path, calls = ladder("cube_opaque", [over], bsp_strategy="greedy", bsp_graze=1.0)
+shares, msgs = [c.get("graze") for c in calls], overhang_messages()
+check(result == {"FINISHED"} and len(calls) == 9 and shares[:2] == [0.01, 0.05] and min(shares[2:]) > 0.01
+      and shares[2:8] == sorted(shares[2:8], reverse=True) and shares[8] == shares[7]
+      and ladder.work[1:8] == [0] * 7 and ladder.work[8] == ladder.work[0],
+      f"the user's value is the lower end: {shares} {ladder.work}")
+check(len(msgs) == 1 and msgs[0]["text"].startswith("The model only fits with an allowed overhang: a face was not cut")
+      and f"a square of {shares[8] * 100:.3g} % of" in msgs[0]["text"] and report()["relaxed"] is None
+      and any(ln.startswith("faces: ") for ln in report()["lines"]), f"raised overhang named: {msgs}")
+result, path, calls = ladder("cube_opaque", [over], bsp_strategy="greedy", bsp_graze=5.0)
+check(result == {"FINISHED"} and calls == [MAXG, STEP2], f"at the option's maximum: no search, relaxed: {calls}")
+result, path, calls = ladder("cube_opaque", [over, over], bsp_strategy="auto")
+check(result == {"FINISHED"} and calls == [{}, MAXG, STEP2] and ladder.work[1] == 0
+      and (report()["relaxed"] or "").startswith("Order relaxed") and not overhang_messages(),
+      f"nothing fits at 5 %: the relaxed steps as before, without overhang: {calls} {ladder.work}")
+# the builds with the user's effort fail (three: the two smallest shares are both the lower end): the tree without search is written
+for what, fail in (("over", over), ("raising", lambda rep: (_ for _ in ()).throw(RuntimeError("boom")))):
+    result, path, calls = ladder("cube_opaque", [over] + [None] * 7 + [fail] * 3, bsp_strategy="auto")
+    shares = [c.get("graze") for c in calls]
+    check(result == {"FINISHED"} and os.path.exists(path) and ladder.work[1:8] == [0] * 7
+          and ladder.work[8:] == [ladder.work[0]] * (3 if what == "over" else 1)
+          and f"a square of {min(shares[1:8]) * 100:.3g} % of" in overhang_messages()[0]["text"],
+          f"user effort {what}: the fitting tree without search is kept: {result} {shares} {ladder.work}")
+# no bisection step fits: the user's effort at 0.76 of the limit
+result, path, calls = ladder("cube_opaque", [over, None] + [over] * 6, bsp_strategy="auto")
+check(result == {"FINISHED"} and len(calls) == 9 and abs(calls[8]["graze"] - 0.76 * 0.05) < 1e-12,
+      f"user effort at 0.76 of the limit found: {[c.get('graze') for c in calls]}")
+# 0.76 of it is too little: the next larger share that fits, not the limit itself
+result, path, calls = ladder("cube_opaque", [over, None] + [over] * 7, bsp_strategy="auto")
+check(result == {"FINISHED"} and len(calls) == 10 and abs(calls[9]["graze"] - 0.84 * 0.05) < 1e-12,
+      f"then 0.84 of it: {[c.get('graze') for c in calls]}")
+# Maximum searches the exact order with its own work limit, the overhang builds with Thorough's
+result, path, calls = ladder("cube_opaque", [over], bsp_strategy="auto", bsp_effort="maximum")
+check(result == {"FINISHED"} and ladder.work[0] == 5_000_000_000 and ladder.work[8:] == [700_000_000],
+      f"Maximum, too big: {ladder.work}")
+# report texts and counting
+grazed = {"built": True, "overhang": {"share": 0.01, "units": 0.25}, "overhang_raised": True,
+          "warnings": [{"code": "ORDER_GRAZED", "pairs": 4, "polys": [2, 3], "msg": "x"}]}
+msgs = adapter.messages(grazed)
+check(msgs == [{"level": "WARNING", "polys": [2, 3], "button": "Select these faces (2)", "text":
+                "The model only fits with an allowed overhang: a face was not cut if its piece across a split"
+                " plane is no larger than a square of 1 % of the model's size (0.25 units) a side; 2 faces may be drawn in the wrong order."
+                " Fewer faces give a clean result"}], f"overhang message: {msgs}")
+grazed["warnings"][0]["polys"] = []
+check("4 face pairs may be drawn in the wrong order" in adapter.messages(grazed)[0]["text"],
+      "no face to name: the pairs are counted")
+both = {"relaxed": STEP2, "cut_rule": 1.0, "counts": {"polys_out": 10},
+        "warnings": [{"code": "ORDER_RELAXED", "pairs": 0}, {"code": "ORDER_GRAZED", "pairs": 3}]}
+check(not adapter.relaxed_clean(both) and adapter.relaxed_line(both).startswith(
+      "Order relaxed to fit the size limit: 3 face pairs may be drawn")
+      and "face pairs (3) may be drawn" in adapter.relaxed_plain(both),
+      f"ORDER_GRAZED pairs count as wrong: {adapter.relaxed_line(both)}")
+
+# 1e. end to end, real core, no report edits: DTrees (full mode, auto, default budget) is over the
+# budget in exact order and fits with an allowed overhang. The written file through order_check with
+# the same limit: no broken structure, nothing across subobjects, nothing wrong beyond the limit.
 t0 = time.perf_counter()
 result, path, calls = ladder("dtrees_3b_lod", [], bsp_strategy="auto")
 total = time.perf_counter() - t0
-m = re.search(r"Order relaxed to fit the size limit: (\d+) face pairs may be drawn in the wrong order"
-              r" \(cut rule: crossing only, min part 5 %\)", report()["relaxed"] or "")
-print(f"[op] dtrees ladder seconds per step {[round(t, 2) for t in ladder.seconds]}, export total {total:.2f}")
-check(result == {"FINISHED"} and calls == [{}, STEP2, STEP3] and m and os.path.exists(path),
-      f"dtrees_3b_lod fits at min part 5 %: {result} {calls} {report()['relaxed']}")
-# full mode is 2.6 times over the polygon budget: that build is not searched, the relaxed ones are
-check(ladder.reach == [(1.5, True), (1.5, False), (1.5, False)], f"dtrees search skipped where out of reach: {ladder.reach}")
-band = [ln for ln in report()["lines"] if "EPSILON_BAND" in ln]
-check(band and "Not quite flat faces > Better order" in band[0] and "Planarity tolerance" in band[0],
-      f"dtrees EPSILON_BAND names both levers: {band}")
+shares = [c.get("graze") for c in calls]
+msgs = overhang_messages()
+m = re.search(r"square of ([\d.]+) % of the model's size", msgs[0]["text"] if msgs else "")
+share = next((s for s in shares if m and s and f"{s * 100:.3g}" == m[1]), 0)
+print(f"[op] dtrees overhang: {shares}, seconds per build {[round(t, 2) for t in ladder.seconds]}, total {total:.2f}")
+check(result == {"FINISHED"} and shares[:2] == [None, 0.05] and 0 < share < 0.05 and report()["relaxed"] is None
+      and not any("cut_rule" in c for c in calls) and ladder.work[1:8] == [0] * 7
+      and msgs[0]["polys"] and "may be drawn in the wrong order" in msgs[0]["text"],
+      f"dtrees_3b_lod fits with an overhang: {result} {shares} {msgs and msgs[0]['text']}")
+# full mode is 2.6 times over the polygon budget: that build is not searched
+check(ladder.reach[0] == (1.5, True), f"dtrees search skipped where out of reach: {ladder.reach}")
 ORDER_CHECK = os.path.join(REPO, "tools", "order_check", "target", "release",
                            "order_check.exe" if os.name == "nt" else "order_check")
-if m and os.path.exists(ORDER_CHECK):
+
+
+def check_order(path, *args):
     sys.path.insert(0, os.path.join(REPO, "tools", "order_check"))
     import bin2json
     with open(path, "rb") as f:
         model = bin2json.convert(f.read())
     with open(path + ".json", "w", encoding="utf-8") as f:
         json.dump(model, f)
-    p = subprocess.run([ORDER_CHECK, path + ".json"], capture_output=True, text=True)
+    p = subprocess.run([ORDER_CHECK, path + ".json", *args], capture_output=True, text=True)
     line = next((ln for ln in p.stdout.splitlines() if " : hard " in ln), "")
-    got = dict(re.findall(r"(structure|across subobjects|wrong pairs) (\d+)", line))
+    return p.returncode, line, dict(re.findall(r"(hard|structure|across subobjects|wrong pairs) (\d+)", line))
+
+
+if share and os.path.exists(ORDER_CHECK):
+    code, line, got = check_order(path, "--graze", repr(share))
+    check(code == 0 and got.get("hard") == got.get("structure") == got.get("across subobjects") == "0",
+          f"dtrees order_check --graze {share}: {line.strip()}")
+    code, line, got = check_order(path)
+    check(code == 1 and got.get("structure") == "0", f"dtrees order_check without the limit: {line.strip()}")
+# the relaxed order end to end, DTrees with the overhang build reported as over: its wrong-pair count in
+# the file is the report's
+result, path, calls = ladder("dtrees_3b_lod", [None, over], bsp_strategy="auto")
+m = re.search(r"Order relaxed to fit the size limit: (\d+) face pairs may be drawn in the wrong order"
+              r" \(cut rule: crossing only, min part 0 %\)", report()["relaxed"] or "")
+check(result == {"FINISHED"} and calls == [{}, MAXG, STEP2] and m and os.path.exists(path),
+      f"dtrees_3b_lod fits at min part 0 %: {result} {calls} {report()['relaxed']}")
+check(ladder.reach == [(1.5, True), (1.5, False), (1.5, False)], f"dtrees relaxed builds searched: {ladder.reach}")
+band = [ln for ln in report()["lines"] if "EPSILON_BAND" in ln]
+check(band and "Not quite flat faces > Better order" in band[0] and "Planarity tolerance" in band[0],
+      f"dtrees EPSILON_BAND names both levers: {band}")
+if m and os.path.exists(ORDER_CHECK):
+    code, line, got = check_order(path)
     # exit 1: faces left whole across split planes count as hard violations (expected here)
-    check(p.returncode == 1 and "painter" in line and got.get("structure") == "0"
+    check(code == 1 and "painter" in line and got.get("structure") == "0"
           and got.get("across subobjects") == "0" and got.get("wrong pairs") == m.group(1),
           f"dtrees order_check: wrong pairs = report pairs {m.group(1)}: {line.strip()}")
 else:
@@ -842,13 +952,14 @@ for effort in ("fast", "normal"):
     check(result == {"FINISHED"} and written(path) == [4] * 6 and len(calls) == 2
           and all(c.get("warp_band") == 0.0 for c in calls) and ladder.warp == [0.0, 0.0],
           f"Not quite flat faces, Better order with Merge faces Flat, Search effort {effort}: {calls} {ladder.warp}")
-result, path, calls = ladder("cube_opaque", [over, relaxed(7)], bsp_strategy="greedy", bsp_warp="ACCURATE")
+result, path, calls = ladder("cube_opaque", [over, over, relaxed(7)], bsp_strategy="greedy", bsp_warp="ACCURATE")
 fallback = [ln for ln in report()["lines"] if ln.startswith("not quite flat faces:")]
-check(result == {"FINISHED"} and calls == [{"warp_band": 0.0}, STEP2] and ladder.warp == [0.0, 1.0]
+check(result == {"FINISHED"} and calls == [{"warp_band": 0.0}, dict(MAXG, warp_band=0.0), STEP2]
+      and ladder.warp == [0.0, 0.0, 1.0]
       and fallback and "Smaller file rule" in fallback[0],
       f"Not quite flat faces, Better order, over the size limit: relaxed step with rule 1, said so: {calls} {ladder.warp} {fallback}")
-result, path, calls = ladder("cube_opaque", [over, relaxed(7)], bsp_strategy="greedy")
-check(not any(ln.startswith("not quite flat faces:") for ln in report()["lines"]),
+result, path, calls = ladder("cube_opaque", [over, over, relaxed(7)], bsp_strategy="greedy")
+check(report()["relaxed"] and not any(ln.startswith("not quite flat faces:") for ln in report()["lines"]),
       "Not quite flat faces, Smaller file, relaxed: no fallback line")
 
 
