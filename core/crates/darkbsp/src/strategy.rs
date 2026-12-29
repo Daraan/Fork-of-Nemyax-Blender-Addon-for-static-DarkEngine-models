@@ -541,7 +541,7 @@ impl<'a> Node<'a> {
             .sum()
     }
 
-    /// The members that the plane crosses and that really cross a face lying on it (`Score::Needed`).
+    /// The members that the plane cuts and that really cross a face lying on it (`Score::Needed`).
     fn needed(&self, env: &Env<'_>, cand: &Candidate) -> usize {
         if cand.free.is_some() {
             return 0;
@@ -550,7 +550,7 @@ impl<'a> Node<'a> {
         let poly = |m: usize| &env.geo.polys[self.set[m] as usize];
         let faces = || self.middle.iter().copied().filter(|&m| !self.child[m]);
         let on: Vec<usize> = faces().filter(|&m| class(m) == 0).collect();
-        faces().filter(|&m| class(m) == FRONT | BACK && on.iter().any(|&o| env.geo.touches(poly(o), poly(m), env.eps))).count()
+        faces().filter(|&m| self.cuts(env, cand, m) && on.iter().any(|&o| env.geo.touches(poly(o), poly(m), env.eps))).count()
     }
 
     /// The given members as polygon ids in a valid draw order (ties by source, then id).
@@ -1076,10 +1076,7 @@ fn ranked(node: &Node, env: &Env<'_>, score: Score) -> Vec<usize> {
                 // that keep every order are still preferred
                 Score::Expected => ((x.cuts + x.kept) as f64 + 0.5 * (grown(x.pos) + grown(x.neg)), 0),
                 Score::Needed => {
-                    // free planes along a child cut faces that touch nothing on them; under the relaxed
-                    // rule `cuts` can be smaller than the crossings
-                    let needed = node.needed(env, x).min(x.cuts as usize) as f64;
-                    ((x.cuts + x.kept) as f64 - 1.5 * needed + 0.3 * (grown(x.pos) + grown(x.neg)), 0)
+                    ((x.cuts + x.kept) as f64 - 1.5 * node.needed(env, x) as f64 + 0.3 * (grown(x.pos) + grown(x.neg)), 0)
                 }
                 Score::Conflicts => (x.cut_bytes as f64 / node.edges_broken(env.geo, x).max(1) as f64, x.neg.abs_diff(x.pos)),
             };
@@ -1522,10 +1519,8 @@ mod tests {
     use super::*;
     use crate::{Mode, Options, StrategyName, validate};
 
-    /// A rollout that ends early must never look cheaper than its limit, and one that stays
-    /// below its limit must cost what the whole one does: then `best_cost` picks the same plane.
-    #[test]
-    fn a_limit_on_a_rollout_never_changes_which_plane_wins() {
+    /// Runs `test` on 20 crossing cards.
+    fn with_cards(relaxed: Option<f64>, test: impl FnOnce(&[PolyId], &mut Env<'_>)) {
         let owned = crate::generate::cards(20, 1);
         let m = owned.as_mesh();
         let set: Vec<PolyId> = (0..m.poly_flags.len() as u32).collect();
@@ -1538,21 +1533,48 @@ mod tests {
         let mut geo = Geo::new(m.vertices.iter().map(|v| v.map(|x| x as f64)).collect(), val.planes.iter().map(f64s).collect(), val.dev.clone(), polys.collect());
         let mut stats = Stats::default();
         let mut env = Env { geo: &mut geo, flags: m.poly_flags, eps: val.eps[0], subobject: 0, own_lists: OwnLists::BeforeChildrenAfter,
-                            free_planes: true, sweep_planes: 1, relaxed: None, outer: Vec::new(), stats: &mut stats };
-        for score in [Score::Bytes, Score::Needed] {
-            let search = Lookahead { width: 8, depth: usize::MAX, score, counts: false, work_limit: u64::MAX, deadline: None, progress: None, reported: 0.into() };
-            let mut cost = |limit| {
-                let mark = env.geo.mark();
-                let c = search.greedy_cost(&set, None, &mut env, usize::MAX, limit);
-                env.geo.rollback(mark);
-                c
-            };
-            let whole = cost(u64::MAX);
-            assert!(whole > 100);
-            assert_eq!(cost(whole + 1), whole);
-            for limit in [whole, whole - 1, whole / 2, whole / 7, 1] {
-                assert!(cost(limit) >= limit, "limit {limit} of {whole}");
+                            free_planes: true, sweep_planes: 1, relaxed, outer: Vec::new(), stats: &mut stats };
+        test(&set, &mut env);
+    }
+
+    /// A rollout that ends early must never look cheaper than its limit, and one that stays
+    /// below its limit must cost what the whole one does: then `best_cost` picks the same plane.
+    #[test]
+    fn a_limit_on_a_rollout_never_changes_which_plane_wins() {
+        with_cards(None, |set, env| {
+            for score in [Score::Bytes, Score::Needed] {
+                let search = Lookahead { width: 8, depth: usize::MAX, score, counts: false, work_limit: u64::MAX, deadline: None, progress: None, reported: 0.into() };
+                let mut cost = |limit| {
+                    let mark = env.geo.mark();
+                    let c = search.greedy_cost(set, None, env, usize::MAX, limit);
+                    env.geo.rollback(mark);
+                    c
+                };
+                let whole = cost(u64::MAX);
+                assert!(whole > 100);
+                assert_eq!(cost(whole + 1), whole);
+                for limit in [whole, whole - 1, whole / 2, whole / 7, 1] {
+                    assert!(cost(limit) >= limit, "limit {limit} of {whole}");
+                }
             }
-        }
+        });
+    }
+
+    /// Under the relaxed rule a crossing face with a small piece beyond the plane stays whole. It is
+    /// wrong order, not progress.
+    #[test]
+    fn a_face_kept_whole_is_no_needed_cut() {
+        with_cards(Some(0.3), |set, env| {
+            let node = Node::new(set, env, true, None);
+            let on = |x: &Candidate, m: usize| node.graph.cls[x.member * node.graph.n + m] == 0;
+            let touching = |x: &Candidate, m: usize| (0..set.len()).any(|o| on(x, o) && env.geo.touches(&env.geo.polys[set[o] as usize], &env.geo.polys[set[m] as usize], env.eps));
+            let kept = |x: &&Candidate| x.free.is_none() && node.middle.iter().any(|&m| node.side(env.geo, x, m) == 0 && !node.cuts(env, x, m) && touching(x, m));
+            assert!(node.candidates.iter().any(|x| kept(&x)), "no card is kept whole: the test shows nothing");
+            for x in &node.candidates {
+                let want = if x.free.is_some() { 0 } else { node.middle.iter().filter(|&&m| node.cuts(env, x, m) && touching(x, m)).count() };
+                assert_eq!(node.needed(env, x), want);
+                assert!(want <= x.cuts as usize);
+            }
+        });
     }
 }
