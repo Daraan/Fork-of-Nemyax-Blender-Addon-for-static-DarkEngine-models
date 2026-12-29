@@ -140,7 +140,7 @@ impl Builder {
         let home = sh.file.parent().unwrap_or(Path::new("."));
         let mut files = HashMap::new();
         let problems = matdoc::check(&text, &lines, &sh.mtl, &mut |name, kind| match kind {
-            Type::Include => Path::new(name).file_name().is_some_and(|f| home.join(f).is_file()),
+            Type::Include => include_beside(home, name).is_file(),
             _ => files.entry(name.to_string()).or_insert_with(|| tab.find_picture(sh, name, true)).is_some(),
         });
         self.seen = Some(Seen { text, raw, lines, problems, files });
@@ -363,7 +363,7 @@ impl Builder {
                 let dir = tab.path.parent().unwrap_or(Path::new(".")).to_path_buf();
                 let cube = self.seen.as_ref().and_then(|s| kind_of(s.lines.get(i)?.param?, k)) == Some(Type::Cube);
                 let near = env_folder(&dir).filter(|_| cube).unwrap_or(dir);
-                if let Some(file) = rfd::FileDialog::new().set_directory(near).add_filter("Pictures", &EXTENSIONS).pick_file() {
+                if let Some(file) = file_dialog("Pictures", &EXTENSIONS).set_directory(near).pick_file() {
                     if let Err(e) = self.pick(tab, i, k, &file) {
                         messages.push((e, None));
                     }

@@ -1,4 +1,4 @@
-"""Dark Engine static model (.bin) import/export for Blender 4.5+ (extension).
+"""Dark Engine static model (.bin) import/export for Blender 4.2+ (extension).
 
 Based on nemyax's exporter and the Daraan fork 0.5.7 (io_scene_dark_bin.py on main).
 """
@@ -389,10 +389,11 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         for o in bpy.data.objects:  # Edit Mode keeps its changes apart from the mesh the export reads
             if o.mode == 'EDIT':
                 o.update_from_editmode()
-        folder = os.path.dirname(os.path.abspath(bpy.path.abspath(self.filepath)))  # batch export
+        path = os.path.abspath(bpy.path.abspath(self.filepath))  # a script may pass //model.bin
+        folder = os.path.dirname(path)  # batch export
         if self.ask and self.background and self.sorting == 'tree' and export_run.available():
             return export_run.begin(self, export_bin.batch_steps(folder, options) if self.batch
-                                    else export_bin.export_steps(self.filepath, options))
+                                    else export_bin.export_steps(path, options))
         win = None if bpy.app.background or self.sorting != 'tree' else context.window
         full_speed.off()
         try:
@@ -407,7 +408,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             if self.batch:
                 msg, result = export_bin.do_batch(folder, options)
             else:
-                msg, result = export_bin.do_export(self.filepath, options)
+                msg, result = export_bin.do_export(path, options)
         finally:
             full_speed.restore()
             if win:

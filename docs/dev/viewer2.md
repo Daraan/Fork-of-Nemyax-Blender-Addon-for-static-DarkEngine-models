@@ -13,7 +13,8 @@ cd tools/viewer2
 cargo build --release
 ```
 
-The result is `target/release/viewer2.exe`. It needs Rust 1.85 or newer. `build.rs` puts the commit into the program
+The result is `target/release/viewer2.exe` (Linux, macOS: `viewer2`). On Linux the build needs `pkg-config` and
+`libwayland-dev`. It needs Rust 1.85 or newer. `build.rs` puts the commit into the program
 (`SOURCE_COMMIT` if set, else git's HEAD, with `-dirty` for local changes) and, for the Windows GNU toolchain without
 an installed MinGW, supplies a missing system library (`imm32`).
 
@@ -48,6 +49,10 @@ core's workspace, from the repository root:
 | `saving_keeps_backups_and_changes_only_what_was_edited` | the list of changes, where a dropped file goes, the save plan: backups, save as, a file changed by someone else, no temporary files left; which picture in `tex/envmaps` is taken; the builder's and the side panel's changes in one save |
 | `newdark-mtl`: `matdoc::tests` (10) | every parameter of the table written, read back and passing its own check; a text kept byte for byte, an edit changing only its line; the HWTL / other parts and the split; the problems per line; presets; a list of pictures and a first normal map; values taken from nodes; hostile text |
 | `builder::tests` (1) | a typed value follows its own line when the click elsewhere moved lines |
+| `names_are_found_in_any_case` | `TXT16/IRON.PCX` is found for `iron.pcx`, also as a path with `\`; says something only on Linux |
+
+`ci.yml` runs them on Windows and Linux. On Linux it also takes a `--shot` on a virtual screen (`xvfb-run`): the only
+test there that opens a window. It checks that a picture comes out, not what is on it.
 
 ## Scripts
 
@@ -304,7 +309,9 @@ opened in the builder. None of this is checked against the game.
 - Palette index 0 of `pcx` and `gif` textures is not made transparent as a colour key.
 - `vcall` nodes (models attached by the game) are skipped.
 - No mipmaps.
-- Linux and macOS builds have not been tried by hand.
+- Linux and macOS builds have not been tried by hand. [What Linux lacks](../guide/viewer2.md#linux) follows from the
+  code of miniquad 0.4.11 and rfd 0.15. miniquad takes a drop only as plain text paths, not as `text/uri-list`, and we
+  use its X11 side only: under Wayland the window goes through XWayland.
 - The place of a drop, and that files are over the window before the drop, is only known on Windows. Elsewhere a dropped picture goes to the material of the
   same name, or to the only one without.
 - Tried in the real window with posted window messages (2026-12): tabs, keys, panel clicks, wheel scroll, renaming, the

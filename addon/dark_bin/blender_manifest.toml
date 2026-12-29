@@ -9,7 +9,7 @@ type = "add-on"
 website = "https://github.com/Daraan/Fork-of-Nemyax-Blender-Addon-for-static-DarkEngine-models"
 tags = ["Import-Export"]
 
-blender_version_min = "4.5.0"
+blender_version_min = "4.2.0"
 
 # Based on nemyax's Public Domain exporter; see NOTICE in the repository.
 license = ["SPDX:GPL-3.0-or-later"]

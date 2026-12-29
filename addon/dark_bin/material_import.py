@@ -261,7 +261,7 @@ def gif_edit(img):
     written, which leaves the packed pixels as they were), "": nowhere."""
     if img.packed_file and mf.checksum(bytes(img.packed_file.data)) != img[GIF_PACKED]:
         return "packed"
-    png = bpy.path.abspath(img.filepath)
+    png = bpy.path.abspath(img.filepath, library=img.library)
     return "file" if os.path.isfile(png) and _png_time(png) != img[GIF_PNG] else ""
 
 
