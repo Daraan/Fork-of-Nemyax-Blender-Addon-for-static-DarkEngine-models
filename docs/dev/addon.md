@@ -11,14 +11,18 @@ The extension `dark_bin` needs Blender 4.2 or newer (4.5 LTS recommended). It ad
 
 This page is the reference. For the first steps, pictures and examples see the [user guide](../guide/README.md).
 
-[Clip: an export from the menu to the selected faces of a report entry (29 s)](media/ui_export.mp4). It shows a real
+[Clip: an export from the menu to the selected faces of a report entry (35 s)](media/ui_export.mp4). It shows a real
 Blender 5.3.1 window. The mouse pointer and the caption are painted in.
 
 ## Export dialog
 
 ![Export dialog with the expert options open](media/ui_export_dialog.png)
 
-*Blender 5.3.1, with Expert options open. The rest of the box is further down.*
+*Blender 5.3.1, with Expert options open. The rest of the box is further down:*
+
+![The expert options, scrolled to the end](media/ui_export_expert.png)
+
+*The options column scrolled to the end.*
 
 The dialog shows the few options most exports need. *Expert options* opens the rest; each
 tooltip says in short what it does; the tables below give gain, cost and measurements. Menus have
@@ -154,7 +158,7 @@ Expert options of *Automatic (BSP tree)*:
 
 | Option | Default | What it does |
 |---|---|---|
-| Merge faces | Off | *Flat* merges faces in one plane where material, UV map and light fit, and removes corners on straight edges. The smaller of the trees with and without merging is written, so the build takes about twice as long. *Folded* also merges faces that meet at a small angle; in the game such faces change shape where the edge of the screen cuts them, and the 1998 viewer leaves thin gaps at the outline of such polygons ([details](nonplanar.md)) |
+| Merge faces | Off | *Flat* merges faces in one plane where material, UV map and light fit, and removes corners on straight edges. The smaller of the trees with and without merging is written, so the build takes about twice as long. *Folded (untested)* also merges faces that meet at a small angle; in the game such faces change shape where the edge of the screen cuts them, and the 1998 viewer leaves thin gaps at the outline of such polygons ([details](nonplanar.md)) |
 | Fold angle | 12° | Only with *Folded*: how far a face may turn away from the folded polygon it becomes part of |
 | Faces to sort (`bsp_mode`) | All faces | *Only see-through faces* writes the solid faces first, uncut and unsorted: a smaller file, only for objects without the property Transparency (alpha) ([below](#only-see-through-faces)) |
 | Leave out hidden faces (`bsp_hidden`) | off | Faces and pieces inside a closed solid part are not written ([below](#leave-out-hidden-faces)) |
@@ -412,9 +416,9 @@ the wrong order", with a *Select* button. Above 2 % (`VISIBLE_GRAZE`) it adds th
 player. The limit comes from six models in DromEd ([plane-choice.md, section 4](../research/plane-choice.md)): 2.1 % was
 acceptable on a tree, 3.4 % was not on a house. A file from step 2 or 3 carries a warning with the share and number of face pairs.
 
-![Report of a tree that only fits with the relaxed order](media/ui_relaxed.png)
+![Report of a tree that only fits with an allowed overhang](media/ui_overhang.png)
 
-*Blender 5.3.1, from before the allowed overhang: the DTrees test tree now gets an overhang instead of this message.*
+*Blender 5.3.1, the DTrees test tree: it only fits with an allowed overhang.*
 
 Measured on DTrees (849 faces) with the work limit of Normal, not raised to Thorough (2026-12-29):
 

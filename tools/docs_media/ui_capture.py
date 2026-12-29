@@ -16,7 +16,7 @@ Scenarios: export  the whole way from File > Export to the selected faces of an 
            shading the same with and without "Custom normals"
            report  the twin doors exported, with the face of the first warning selected
            error   a warped and a non-convex face, "Repair bad faces" off: refused, the first one selected
-           relaxed the DTrees tree, over the size limit: the relaxed-order fallback
+           overhang the DTrees tree, over the size limit: written with an allowed overhang
                    (these three build their own scene and write into OUTDIR; start with any .blend)
            material  the settings of a material and a vhot (lantern.blend of the examples)
            joint     the limits of a moving part (doors.blend)
@@ -29,8 +29,8 @@ Scenarios: export  the whole way from File > Export to the selected faces of an 
 Writes numbered PNGs and OUTDIR/SCENARIO_timeline.json, which ui_clip.py turns into a clip.
 Exit code 1 and no timeline if the scenario failed.
 
-shortcut: click positions are pixels of the window at ui_scale 0.62 on a 200 % display (height 880 for export
-and usage, else 800), looked up in the screenshots of 5.3.1; measure again when Blender's menus or the
+shortcut: click positions are pixels of the window at ui_scale 0.62 on a 200 % display (height 880 for export,
+usage and overhang, else 800), looked up in the screenshots of 5.3.1; measure again when Blender's menus or the
 display scaling change.
 """
 import json
@@ -50,7 +50,7 @@ EDIT, PREFERENCES, GET_EXTENSIONS = (89, 16), (153, 323), (65, 255)
 PREFS_MENU, INSTALL_FROM_DISK, ZIP_FILE = (1259, 52), (1133, 190), (100, 121)
 BACK = (385, 16)
 # where the camera looks from
-EYES = {"report": (-0.45, -1.0, -0.3), "relaxed": (0.6, -1.0, 0.25), "cuts": (0.0, -1.0, 0.3),
+EYES = {"report": (-0.45, -1.0, -0.3), "overhang": (0.6, -1.0, 0.25), "cuts": (0.0, -1.0, 0.3),
         "shading": (0.0, -1.0, 0.3)}
 MTL_EXPORT, MTL_FOLDER, MTL_MAPS, MTL_BAKE = (420, 729), (100, 145), (1125, 190), (1120, 269)
 SELECT = (1095, 284)
@@ -151,6 +151,11 @@ def export_steps():
     shot("Draw order: Automatic (BSP tree) sorts and cuts the faces for you", EXPERT, 2.5, True)
     yield from press(EXPERT)
     assert space.active_operator.show_expert, "the click missed Expert options"
+    if SCENARIO == "export":  # the box is taller than the dialog; usage keeps its shot numbers
+        shot("Expert options: most models need none of them", DRAW_ORDER, 2.5)
+        yield from scroll_options("scroll_down")
+        shot("Scroll down for the rest of the box", DRAW_ORDER, 3.0)
+        yield from scroll_options("scroll_up")
     shot("Expert options: most models need none of them", EXPERT, 2.5, True)
     yield from press(EXPERT)
     assert not space.active_operator.show_expert
@@ -162,6 +167,16 @@ def export_steps():
     assert dark_bin().export_bin.LAST_REPORT["result"], "no export"
     print("[capture]", *dark_bin().export_bin.LAST_REPORT["lines"], sep="\n   ")
     shot("The status bar says what was written. The report on the right has the details", (900, 200), 4.0)
+
+
+def scroll_options(op):
+    """To the end of the dialog's options column; wheel events may not reach it."""
+    browser = area("FILE_BROWSER")
+    region = next(r for r in browser.regions if r.type == "TOOL_PROPS")
+    with bpy.context.temp_override(window=window(), area=browser, region=region):
+        for _ in range(10):
+            getattr(bpy.ops.view2d, op)(page=True)
+    yield from wait(8)
 
 
 def frame_all(distance=1.0):
@@ -309,7 +324,7 @@ def faces(*outlines):
 
 
 def build_model():
-    """The scene of report, error and relaxed."""
+    """The scene of report, error and overhang."""
     sys.path.insert(0, os.path.join(REPO, "tests", "blender"))
     import cases
     import load_model
@@ -334,7 +349,7 @@ def direct_scenario(name, **options):
         except RuntimeError as e:  # a refused export raises when called from Python
             print("refused:", str(e).splitlines()[0])
     print("[capture]", *dark_bin().export_bin.LAST_REPORT["lines"], sep="\n   ")
-    if SCENARIO != "relaxed":  # there the first entry has most of the faces
+    if SCENARIO != "overhang":  # there the first entry has most of the faces
         select_first()
     for a in window().screen.areas:
         a.tag_redraw()
@@ -570,7 +585,7 @@ def steps():
         if SCENARIO in ("material", "joint", "mtl_alpha"):
             yield from properties_scenario()
         else:
-            if SCENARIO in ("report", "error", "relaxed"):
+            if SCENARIO in ("report", "error", "overhang"):
                 build_model()
             yield from prepare()
             for _ in range(2):  # a new window swallows the first clicks
@@ -582,7 +597,7 @@ def steps():
                 "shading": lambda: side_by_side("custom_normals", "Custom normals off", "on"),
                 "report": lambda: direct_scenario("doors"),
                 "error": lambda: direct_scenario("faces", bsp_repair=False),
-                "relaxed": lambda: direct_scenario("tree", bsp_effort="fast"),
+                "overhang": lambda: direct_scenario("tree"),
             }[SCENARIO]()
     with open(TIMELINE, "w", encoding="utf-8") as f:
         json.dump(timeline, f, indent=1)

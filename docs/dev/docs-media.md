@@ -1,7 +1,7 @@
 # How the pictures and clips were made
 
 Everything was made with Blender 5.3.1 (the example models with 4.5.18) and the scripts in `tools/docs_media/`, on
-2026-12-25 to 2026-12-27. The scripts use NumPy, which Blender ships. They need no ffmpeg and no other packages.
+2026-12-25 to 2026-12-29. The scripts use NumPy, which Blender ships. They need no ffmpeg and no other packages.
 
 | Script | Makes |
 |---|---|
@@ -97,10 +97,10 @@ Then save an empty scene as `$DEMO/empty/empty.blend`, as `my_vase.blend` beside
 | `mtl_files` | a fresh copy of the whole chest: it edits `iron.mtl` | 800 | `mtl_files.mp4`; `mtl_question.png` = 15: 610 543 662 229 |
 | `mtl_alpha` | `chest.blend` | 800 | `mtl_alpha.png` = 00: 883 432 386 212 |
 | `mtl_import` | `my_scene.blend` | 800 | `mtl_import.png` = 05: 250 90 1000 610; `mtl_import_oak.png` = 06: 300 110 680 615; `mtl_import_rune.png` = 07: 290 125 700 585 |
-| `export` | `plant.blend` | 880 | developer guide: `ui_export.mp4`; `ui_export_dialog.png` = 05: 0 80 1280 770 |
+| `export` | `plant.blend` | 880 | developer guide: `ui_export.mp4`; `ui_export_dialog.png` = 05: 0 80 1280 770; `ui_export_expert.png` = 06: 984 112 296 684 |
 | `report` | `empty.blend` | 800 | `ui_report_doors.png` = 00: 240 95 1010 610 |
-| `error` | `empty.blend` | 800 | `ui_error.png` = 00: 200 95 1050 525 |
-| `relaxed` | `empty.blend` | 880 | `ui_relaxed.png` = 00: 240 95 1010 640 |
+| `error` | `empty.blend` | 800 | `ui_error.png` = 00: 200 95 1050 545 |
+| `overhang` | `empty.blend` | 880 | `ui_overhang.png` = 00: 240 95 1010 630 |
 
 ```bash
 capture usage "$DEMO/vase/my_vase.blend" 880
