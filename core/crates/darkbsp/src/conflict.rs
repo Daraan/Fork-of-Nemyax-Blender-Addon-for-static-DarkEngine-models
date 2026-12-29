@@ -45,14 +45,27 @@ impl Graph {
                 cls[a * n + b] = geo.classify(plane, &geo.polys[set[b] as usize], eps);
             }
         }
+        Graph::from_cls(cls, &child, child_last)
+    }
+
+    /// The graph of a classification `cls` (as the field); `child`: per member, a child volume.
+    pub fn from_cls(cls: Vec<u8>, child: &[bool], child_last: bool) -> Graph {
+        let n = child.len();
         let mut succ = vec![Vec::new(); n];
         let mut edges = 0;
-        for i in 0..n {
-            for j in 0..n {
-                // i before j  <=>  occ(j, i): i has a vertex behind j's plane, j one in front of i's
-                if cls[j * n + i] & BACK != 0 && cls[i * n + j] & FRONT != 0 {
-                    succ[i].push(j as u32);
-                    edges += 1;
+        // In tiles, so that the reads down a column, cls[j * n + i], stay in the cache. succ[i]
+        // still gets its j in rising order.
+        const TILE: usize = 64;
+        for i0 in (0..n).step_by(TILE) {
+            for j0 in (0..n).step_by(TILE) {
+                for i in i0..n.min(i0 + TILE) {
+                    for j in j0..n.min(j0 + TILE) {
+                        // i before j  <=>  occ(j, i): i has a vertex behind j's plane, j one in front of i's
+                        if cls[j * n + i] & BACK != 0 && cls[i * n + j] & FRONT != 0 {
+                            succ[i].push(j as u32);
+                            edges += 1;
+                        }
+                    }
                 }
             }
         }
