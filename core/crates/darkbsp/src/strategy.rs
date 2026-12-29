@@ -593,8 +593,9 @@ impl<'a> Node<'a> {
     /// set unchanged: a row's plane is the input plane of its face, which a fragment shares with
     /// the member it was cut from. So only the columns of the new fragments are classified, a few
     /// per row, where a new graph classifies every pair. `Node::new` checks the result against a
-    /// new one in debug builds. The simpler version, which classified every node anew: commit
-    /// d6b8ff7. Nothing here is kept past a `Geo::rollback`, which gives fragment ids out again.
+    /// new one in debug builds. The simpler version, which classified every node anew: pass None
+    /// to `Node::new` (commit d6b8ff7 did so everywhere). Nothing here is kept past a
+    /// `Geo::rollback`, which gives fragment ids out again.
     pub fn inherit(&self, geo: &Geo, part: &Part, eps: f64) -> Vec<u8> {
         let (n, old, Part { ids, from }) = (part.ids.len(), self.graph.n, part);
         let kept: Vec<bool> = (0..n).map(|k| ids[k] == self.set[from[k] as usize]).collect();

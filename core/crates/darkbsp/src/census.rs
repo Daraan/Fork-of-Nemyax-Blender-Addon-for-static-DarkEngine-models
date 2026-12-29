@@ -83,6 +83,9 @@ pub fn sweep(spans: &[(f64, f64, bool)]) -> Option<usize> {
 /// The offset along a normal at which a plane cuts no face and splits the faces most evenly,
 /// with a whole cyclic face on each side; `spans` as for `sweep`. The middle of a gap if
 /// there is one, else a point where spans only touch.
+///
+/// The simpler version, with a third sort and three binary searches per offset: the
+/// `reference` of the test `gap_finds_what_the_sorted_search_found`, and commit d123e98.
 pub fn gap(spans: &[(f64, f64, bool)]) -> Option<f64> {
     let below = spans.iter().filter(|s| s.2).map(|s| s.1).fold(f64::INFINITY, f64::min);
     let above = spans.iter().filter(|s| s.2).map(|s| s.0).fold(f64::NEG_INFINITY, f64::max);

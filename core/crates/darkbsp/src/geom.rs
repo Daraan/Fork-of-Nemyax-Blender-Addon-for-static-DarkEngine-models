@@ -298,7 +298,8 @@ impl Geo {
     /// The counts of `membership` without its allocations (planes are rated by the million):
     /// one walk around the outline from a corner off the plane, where a run of corners on the
     /// plane joins the arc on each side of it. The test `cut_plan_counts_as_membership_does`
-    /// checks it against `membership`.
+    /// checks it against `membership`. The simpler version, which counted `membership`'s
+    /// result: the test's `reference`, and commit ce2ad72.
     pub fn cut_plan(signs: &[i8]) -> Option<CutPlan> {
         let n = signs.len();
         let start = signs.iter().position(|&s| s != 0)?;
