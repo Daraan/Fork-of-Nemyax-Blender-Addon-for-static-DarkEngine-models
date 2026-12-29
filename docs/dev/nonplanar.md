@@ -3,7 +3,8 @@
 State 2026-12-26. Numbers are from our own tools, not the game.
 
 - **Built:** merging flat faces at export (level *Flat*).
-- **Built, not checked in the game:** merging into folded faces (level *Folded*). See [below](#level-folded).
+- **Built, with a flaw in the game:** merging into folded faces (level *Folded*). DromEd (NewDark 1.27, 2026-12-29) draws
+  them as a fan from the first corner, but their fold and outline jump where the edge of the screen clips them. See [below](#level-folded).
 
 ## Export option "Merge faces"
 
@@ -33,8 +34,8 @@ Your mesh in Blender stays unchanged.
 2. If something merges, the tree is built again from the merged faces.
 3. The better result is written. Order of comparison:
    1. a file that fits the limits;
-   2. the drawing order: the exact order before a relaxed one, then fewer face pairs the relaxed order may draw
-      wrong, then fewer pairs the self-check can place only within the plane width;
+   2. the drawing order: the exact order before a relaxed one, then the smaller allowed overhang, then fewer face
+      pairs the relaxed order or the overhang may draw wrong, then fewer pairs the self-check can place only within the plane width;
    3. fewer faces;
    4. the smaller file.
 
@@ -196,7 +197,9 @@ What View.exe showed. View.exe is the 1998 viewer, **not NewDark**.
 | Corners | crashes above 32 after clipping; 27 written corners is the safe number (calculated) |
 
 - The textured start mode of View.exe fills a face without triangles; folded faces are wrong there.
-- If NewDark does the same, folded merging either accepts small jumps at the screen edge or is dropped.
+- NewDark 1.27 also changes the shape of folded faces at the screen edge (2026-12-29): folded merging either accepts
+  these jumps or is dropped.
 - The checks with the test models `np_cull` and `np_crown` (from `tools/nonplanar/probes.py`, questions in
   `probes_readme.txt`) come first.
-- The corner limit also matters without merging: the exporter writes the user's own faces with up to 255 corners.
+- The corner limit also matters without merging: the exporter writes the user's own faces with up to 64 corners
+  (255 until 2026-12-29). DromEd draws 64 and crashes on 128; nothing between was tried.

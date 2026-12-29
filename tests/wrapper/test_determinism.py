@@ -2,8 +2,8 @@
 
     python tests/wrapper/test_determinism.py    # needs the native darkbsp (core/build_wheel.sh)
 
-bench/models/shrub.json (the model where the search beats greedy) is built with the default
-`auto`, once with the whole search and once stopped by a small work limit, each in two fresh
+tests/models/foliage_cluster.json (a model where the search beats both greedy builds) is built
+with the default `auto`, once with the whole search and once stopped by a small work limit, each in two fresh
 processes; one of them runs while other processes keep every CPU busy, so a timed search would
 stop at a different point there.
 
@@ -34,8 +34,8 @@ import merge_report  # noqa: E402
 import solids  # noqa: E402
 import testmodel  # noqa: E402
 
-MODEL = os.path.join(REPO, "bench", "models", "shrub.json")
-PARTIAL = 10_000  # an eighth of the whole search of shrub (about 80k units): a different tree
+MODEL = os.path.join(REPO, "tests", "models", "foliage_cluster.json")
+PARTIAL = 1_500_000  # a quarter of the whole search (about 5.5M units): a different tree
 
 
 def child(work_limit):
@@ -53,7 +53,7 @@ def options_child():
     for v in sphere["vertices"]:
         k = 1 + rng.uniform(-0.02, 0.02)
         v[:] = [k * c for c in v]
-    crate = os.path.join(os.path.dirname(MODEL), "bottles_in_crate.json")
+    crate = os.path.join(REPO, "bench", "models", "bottles_in_crate.json")
     out = {}
     for model, ir, cases in [
             ("rough sphere", merge_report.solid(sphere), {

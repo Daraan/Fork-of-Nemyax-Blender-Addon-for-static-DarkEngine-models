@@ -39,6 +39,7 @@ fn check(m: &OwnedMesh, out: &Output, o: &Options) -> Value {
             zbuffer_opaque: t.zbuffer_opaque(o.mode),
             epsilon: o.epsilon,
             warp_band: o.warp_band(),
+            graze: out.report["graze"].as_f64().unwrap_or(0.0),
         };
     let v = certify(&model, &traversal);
     let (r, inner) = (raster(&model, &traversal, 48, 40), raster_inside(&model, &traversal, 48, 40));

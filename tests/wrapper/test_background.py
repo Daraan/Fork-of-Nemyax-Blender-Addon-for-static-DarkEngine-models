@@ -46,7 +46,10 @@ assert res == res2, "start and build give different trees"
 assert shares == sorted(shares) and max(shares) > 0, f"progress goes up: {shares[:5]} ... {shares[-5:]}"
 print(f"PASS same tree, {len(shares)} looks, last share {shares[-1]:.0%}")
 
-job = darkbsp.start(*next(bsp_adapter.build_steps(ir, planar_tol=0.1, work_limit=10**12)))
+# The sphere's search ends within 0.3 s on today's core; the torus searches about 3 s. A bigger
+# torus is over the size limit, and its build ends sooner.
+torus = merge_report.solid(solids.torus(48, 24))
+job = darkbsp.start(*next(bsp_adapter.build_steps(torus, planar_tol=0.1, work_limit=10**12)))
 time.sleep(0.3)
 assert not job.done(), "too fast for the cancel test"
 t = time.perf_counter()

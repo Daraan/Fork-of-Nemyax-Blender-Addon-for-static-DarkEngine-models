@@ -160,7 +160,7 @@ The options that matter most:
 | Shading | *Smooth*: everything smooth, sharp edges stay. *Flat*: every face flat. *From Blender*: as you see it in Blender |
 | Double-sided materials (DBL) | On: materials with the custom property `DBL` are seen from both sides |
 | Draw order | *Automatic (BSP tree)*, the default |
-| Search effort | *Normal*. Higher levels search longer for fewer cuts; the same .blend gives the same file |
+| Search effort | *Normal*. *Thorough* and *Maximum* run four different searches side by side and keep the best: a longer export, often fewer cuts. A model that is too big with Normal goes on as Thorough by itself. The same .blend gives the same file |
 | Not quite flat faces | *Smaller file*. *Better order* orders the faces next to slightly warped faces exactly, for a bigger file (about 11 % on a rock). A model without warped faces gives the same file with both |
 
 *Expert options* opens the rest. Leave them unless a case in [Which setting for what](#which-setting-for-what) applies.
@@ -197,17 +197,41 @@ Each setting trades something. What it changes, measured on the test models (Sea
 
 | You want | Setting | Gain | Cost |
 |---|---|---|---|
-| A smaller file from a big model | *Search effort* Maximum | DTrees (849 faces, the largest test model): 8 % smaller than with Normal. Thorough gives a 7 % bigger file there, because it fits the size limit with a less relaxed order ([why](../dev/addon.md#search-effort)) | DTrees: 3 min instead of 36 s. You cannot work in Blender meanwhile; Esc cancels |
-| A fast export while you work | *Search effort* Fast | DTrees: 6 s | About 5 % bigger on DTrees; small models are the same |
+| Fewer cuts in a model that fits, or exact order for one just over the limit | *Search effort* Thorough or Maximum | Often fewer cuts ([measured](../dev/addon.md#search-effort)). A model that is too big gets Thorough with Normal too | A longer export: up to three minutes on the test models. You cannot work in Blender meanwhile; Esc cancels |
+| A fast export while you work | *Search effort* Fast | DTrees (849 faces, a tree that is too big): about 10 s instead of over a minute | More cuts; a big model needs a larger overhang |
+| A smaller file, and small spots drawn wrong are all right | *Allowed overhang* (Expert options), for example 1 % | Fewer cuts | A face is not cut if its piece across a split plane is no larger than a square of this size. Such pieces can be drawn in the wrong order |
 | No wrong order next to slightly warped faces | *Not quite flat faces* Better order, or *Planarity tolerance* lower (0 = exact) | A rock: 156 instead of 1251 doubtful face pairs | About 11 % bigger file there; tolerance 0 splits every warped face into triangles |
-| Fewer cuts where crossing parts have a gap | *Free split planes* on | bottles in a crate: 10 % smaller, no cut at all | Build up to 2 times slower; on dense models a little bigger (DTrees +0.5 %) |
 | Fewer faces on a triangulated or tessellated model | *Merge faces* Flat | A triangulated crate: about 30 % smaller file | The tree is built twice. Nothing changes on models without such faces |
-| Round shapes with fewer polygons | *Merge faces* Folded | A barrel: 15 % smaller file | Not checked in the game; the 1998 viewer shows thin gaps at the outline |
-| A smaller file, and order inside the object does not matter | *Mode* Partial | Far fewer cuts | NewDark does not depth-test inside an object: solid faces can show through each other |
+| Round shapes with fewer polygons | *Merge faces* Folded | A barrel: 15 % smaller file | In the game such faces change shape where the edge of the screen cuts them. The 1998 viewer shows thin gaps at the outline |
+| A smaller file, and order inside the object does not matter | *Mode* Partial | Far fewer cuts | If the object has the property Transparency (alpha), solid faces can show through each other in the game. *Partial* orders glass by the material's alpha only: a half-transparent texture can hide what is behind it, also one that you add later under the same name |
 | A file to compare with the old exporter | *Draw order* Old exporter (for comparing) | The old exporter's sort. Its exact bytes also need `fix_zero_normals=False`, from a script only | The order is wrong from some sides |
 
-Settings to leave alone: *Sweep planes* (made most test files bigger), *Repair bad faces* (on: warped
-and concave faces are split on a copy; your mesh is not changed).
+Settings to leave alone: *Free split planes* (on) and *Sweep planes* (1): both save cuts where a split plane can
+pass between faces. A few small models get a slightly bigger file. *Repair bad faces* (on): warped and concave faces,
+and those with over 64 edges (the game crashes on faces with very many), are split on a copy; your mesh is not changed.
+
+### A model that is too big
+
+A `.bin` has 65535 bytes for the faces and 65535 for the tree. If a model needs more, the export tries this by itself.
+The report says what it did.
+
+1. **Allowed overhang.** A face with only a small piece across a split plane is not cut. The export looks for the
+   smallest overhang that fits, up to a square with 5 % of the model's size as its side. Such small pieces may be drawn in
+   the wrong order.
+2. **Relaxed order.** If 5 % is not enough, a face is cut only where it really crosses another face. Then whole faces may
+   be drawn in the wrong order.
+3. If that is not enough either, nothing is written. Use fewer faces or split the model.
+
+With *Search effort* Normal the export goes on as Thorough here. It builds the tree up to 15 times. That took up to three
+minutes on the test models. Esc cancels.
+
+Above 2 % overhang the report warns that the errors can be easy to see near the player. In the game, a tree with 2.1 % looked
+acceptable; on a house with 3.4 % the rafters showed through the roof. Plain walls and roofs show errors most.
+
+The report names the overhang in percent and in model units. *Select these faces* selects the faces it may affect; close
+to the size limit that is nearly all of them, however small the errors are. You can also set *Allowed overhang* yourself (Expert options). The export then starts at your value; only the
+relaxed order (step 2) works without it.
+0, the default, means exact order as long as the model fits.
 
 Which draw order when:
 
@@ -371,8 +395,9 @@ Each folder has the Blender file, the exported `.bin` and its textures.
 | A test grid instead of the texture | The texture is not in `txt16` or `txt`. Put it there and import again |
 | A black texture, and "... texture Blender cannot read" | It is a PCX or a damaged file. Save a PNG copy beside it and import again |
 | "Faces of ... have no material" | Give those objects a material |
-| "... faces are not flat" or "... not convex" | Turn on *Repair bad faces* (Expert options) |
+| "... faces are not flat" "... not convex" or "... have over 64 edges" | Turn on *Repair bad faces* (Expert options) |
 | "Model too big" | Use fewer faces, or split the model |
+| "The model only fits with an allowed overhang" | The file is written. Check the model in the game. If the errors bother you, use fewer faces or split the model. After Fast or Custom, *Search effort* Thorough may need less overhang |
 | "Cannot write ..." | The file or folder is read-only, or another program has the file open. An old file stays as it was |
 | "Texture ... not copied: the game cannot read .jpg files, save it as PNG" (or another type) | Save the image as PNG, choose that file in the *Image Texture* node and export again |
 | "Not copied, no picture file in Blender: ..." | The material has no image, the image has no file, or its file was moved. Put the texture into `txt16` yourself. If the mission has it already, all is well |

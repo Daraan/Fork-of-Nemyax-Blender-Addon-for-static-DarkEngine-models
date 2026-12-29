@@ -285,6 +285,20 @@ def check_sweep_planes(bottles):
               f"{tag}: {len(nodes)} plane nodes, cuts {rep['counts']['cuts']} < {base} at level 0")
 
 
+def check_big(path):
+    """A large model (IR JSON, not in the repository) with the export's defaults: over the size limits
+    in exact order, it fits with an allowed overhang and no relaxed step."""
+    with open(path, encoding="utf-8") as f:
+        ir = json.load(f)
+    steps = []
+    res, rep, data, err, tried = bsp_adapter.fit(ir, None, "auto", None, "H0", bsp_adapter.DEFAULT_PLANAR_TOL,
+                                                 bsp_adapter.DEFAULT_FREE_PLANES, bsp_adapter.DEFAULT_SWEEP_PLANES,
+                                                 say=steps.append)
+    share = rep.get("overhang", {}).get("share", 0)
+    check(data and not err and not tried and rep.get("overhang_raised") and 0 < share <= bsp_adapter.MAX_GRAZE,
+          f"big model: fits with an overhang of {share * 100:.3g} % after {len(steps)} builds ({err}, {tried})")
+
+
 def without_joints():
     """Context for a build as before: mesh_buffers without subobj_basis / _motion / _range."""
     full = bsp_adapter.mesh_buffers
@@ -341,7 +355,7 @@ def check_children():
     check(bool(calls_with_after(res)), f"children_features: flap not last (calls with an after-list "
                                        f"{calls_with_after(res)})")
 
-    # subobjects: arm and lever sweep into the base; the knob runs through the door (21 left)
+    # subobjects: arm and lever sweep into the base; the knob runs through the door (4 left)
     for name in ("subobjects", "subobjects_joints"):
         check_subobjects(name, warned)
     check_rotated_child(calls_with_after)
@@ -350,7 +364,7 @@ def check_children():
 def check_subobjects(name, warned):
     ir = ir_for(name)
     names = [s["name"] for s in ir["subobjects"]]
-    res, rep, m, _ = run(f"children_{name}", ir, cuts=0, across=21)
+    res, rep, m, _ = run(f"children_{name}", ir, cuts=0, across=4)
     # free-plane splits between children come with free_planes / sweep_planes off
     nodes, owners = check_free_nodes(f"children_{name}:", ir, res, m)
     check(bool(nodes), f"children_{name}: {len(nodes)} free-plane splits with the options off (subobjects {owners})")
@@ -433,6 +447,10 @@ def main():
     check_free_planes(ir_for("bottles_in_crate", path=bottles))
     check_sweep_planes(ir_for("bottles_in_crate", path=bottles))
     check_children()
+    if os.environ.get("DARK_BIN_BIG_IR"):
+        check_big(os.environ["DARK_BIN_BIG_IR"])
+    else:
+        print("SKIP big model (set DARK_BIN_BIG_IR to the IR JSON of a model over the size limits)")
 
     print(f"test_greedy ({where}): {len(failures)} failed")
     if failures:

@@ -50,6 +50,9 @@ pub(crate) struct World {
     pub plane: Vec<[f64; 4]>,
     /// Per polygon: the subobject whose node lists hold it (`usize::MAX`: none).
     pub poly_sub: Vec<usize>,
+    /// Per subobject: how much longer a length can get on the way into the root's space. 1 for a
+    /// rotation. shortcut: the longest image of an axis, too short for a sheared basis.
+    pub stretch: Vec<f64>,
     /// Per node: the plane of a split node, n.p + d = 0 (the traversal's d sign applied).
     pub node_plane: Vec<[f64; 4]>,
     pub errors: Vec<String>,
@@ -106,6 +109,7 @@ impl World {
                 map(node_sub[i]).plane(&[f[0] as f64, f[1] as f64, f[2] as f64, (f[3] * plane_d_sign as f32) as f64])
             })
             .collect();
-        World { follow, pts, plane, poly_sub, node_plane, errors }
+        let stretch = to_root.iter().map(|m| (0..3).map(|j| (0..3).map(|i| m.a[i][j].powi(2)).sum::<f64>().sqrt()).fold(0.0, f64::max)).collect();
+        World { follow, pts, plane, poly_sub, stretch, node_plane, errors }
     }
 }

@@ -18,8 +18,9 @@ nearer face was painted before a farther one.* [Turntable clip](media/lantern_or
 
 ## The problem
 
-1. NewDark does not depth-test the faces of one object against each other. It paints them in file order,
-   later over earlier (DromEd test by the user, 2026-12-24).
+1. An object with the property Renderer > Transparency (alpha) is not depth-tested. NewDark paints its faces in file order,
+   later over earlier. On an ordinary object opaque faces are depth-tested, and their order does not show. Glass and
+   half-transparent textures need the order there too (DromEd, 2026-12-29; [table](../design/core.md)).
 2. The file therefore needs an order that is right from every side. One fixed list usually cannot do that.
 3. The format has a BSP tree for this. A *split node* holds a plane. The eye's position decides which side
    the engine draws first.
@@ -123,7 +124,8 @@ our description of how the engine walks the tree.
 
 Seen in DromEd:
 
-- There is no depth test inside an object.
+- There is no depth test inside an object that has the Transparency (alpha) property. An ordinary object has one, but its glass and
+  half-transparent textures still need the right order.
 - A plain list is drawn in file order.
 - The `bottles` files look right, with and without free planes. They contain split nodes, so this fits H0.
 

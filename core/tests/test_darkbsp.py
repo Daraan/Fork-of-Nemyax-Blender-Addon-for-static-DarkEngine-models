@@ -7,6 +7,7 @@ They run against both backends. With the native module present they also compare
 stub (strategy "none" must give identical buffers).
 """
 
+import hashlib
 import json
 import math
 import os
@@ -538,6 +539,92 @@ class NativeOrdering(unittest.TestCase):
         b = darkbsp.build(darkbsp.Mesh(**fields), darkbsp.Options(strategy="greedy"))
         for f in ARRAYS:
             self.assertEqual(getattr(a, f).tobytes(), getattr(b, f).tobytes(), f)
+
+
+@unittest.skipUnless(darkbsp.BACKEND == "native", "needs the native module")
+class SameBytesAsBefore(unittest.TestCase):
+    """`greedy` and `lookahead` with graze 0 write what they wrote before the other plane scores
+    and the grazing limit came (commit 1257b50). A change of these hashes is a change of files."""
+
+    HASHES = {
+        ("cyclic_quads", "greedy"): "5f44bef89e331f72",
+        ("cyclic_quads", "lookahead"): "5f44bef89e331f72",
+        ("foliage_cluster", "greedy"): "c5ce86c66e610e51",
+        ("foliage_cluster", "lookahead"): "abb8204b690d27fa",
+        ("mixed", "greedy"): "6636d03f84ebca5b",
+        ("mixed", "lookahead"): "6636d03f84ebca5b",
+        ("warped_rock", "greedy"): "1fd0e4d4dc691992",
+        ("warped_rock", "lookahead"): "d5ed8f3ddb0aa993",
+    }
+
+    def test_greedy_and_lookahead_give_the_same_bytes(self):
+        with open(os.path.join(HERE, "fixtures", "warped_rock.json")) as f:
+            rock = json.load(f)
+        rock = quad_mesh([[rock["vertices"][i] for i in f] for f in rock["faces"]])
+        for (name, strategy), want in self.HASHES.items():
+            with self.subTest(model=name, strategy=strategy):
+                m = rock if name == "warped_rock" else load_model(name)
+                for params in ({}, {"graze": 0.0}):
+                    r = darkbsp.build(m, darkbsp.Options(strategy=strategy, planar_tol=0.1, params=params))
+                    h = hashlib.sha256(b"".join(getattr(r, f).tobytes() for f in ARRAYS))
+                    self.assertEqual(h.hexdigest()[:16], want)
+
+
+@unittest.skipUnless(darkbsp.BACKEND == "native", "needs the native module")
+class Corners(unittest.TestCase):
+    def test_a_face_with_over_64_corners_is_refused(self):
+        # DromEd draws 64 corners and crashes on 128
+        for n, want in ((64, {}), (65, {"TOO_MANY_CORNERS": [0]})):
+            disc = [(math.cos(math.tau * k / n), math.sin(math.tau * k / n), 0) for k in range(n)]
+            with self.subTest(corners=n):
+                rep = darkbsp.build(quad_mesh([disc]), darkbsp.Options(strategy="greedy")).report
+                self.assertEqual(codes(rep["errors"]), want)
+
+
+class Grazing(unittest.TestCase):
+    """params.graze (core.md 8.1): a floor 10 across, and a card, 6 wide, that reaches 0.005
+    through it: a piece as large as a square with 1.7 % of the size."""
+
+    MESH = quad_mesh([[(0, 0, 0), (10, 0, 0), (10, 10, 0), (0, 10, 0)],
+                      [(5, 2, -0.005), (5, 8, -0.005), (5, 8, 3), (5, 2, 3)]])
+
+    def test_the_uncut_sliver_is_named_and_is_no_error(self):
+        rep = darkbsp.build(self.MESH, darkbsp.Options(strategy="greedy", params={"graze": 0.02})).report
+        self.assertTrue(rep["ok"], rep["errors"])
+        self.assertEqual((rep["graze"], rep["counts"]["cuts"], rep["self_check"]["hard"]), (0.02, 0, 0))
+        entry, = rep["warnings"]
+        self.assertEqual((entry["code"], entry["pairs"], entry["polys"]), ("ORDER_GRAZED", 1, [0, 1]))
+        self.assertTrue(entry["msg"].startswith("1 pair(s)"), entry["msg"])
+
+    def test_without_the_limit_the_face_is_cut_and_nothing_is_said(self):
+        rep = darkbsp.build(self.MESH, darkbsp.Options(strategy="greedy")).report
+        self.assertEqual((rep["graze"], rep["counts"]["cuts"], rep["self_check"]["hard"]), (0.0, 1, 0))
+        self.assertNotIn("ORDER_GRAZED", codes(rep["warnings"]))
+
+
+    def test_a_pair_that_warp_and_grazing_both_excuse_is_still_named(self):
+        # A is warped by 0.01, B flat 0.005 behind A's plane: given up to the warp, and within
+        # the grazing limit of 0.02 too
+        a = [(-1, -1, 0.01), (1, -1, -0.01), (1, 1, 0.01), (-1, 1, -0.01)]
+        b = [(-1, -1, -0.005), (1, -1, -0.005), (1, 1, -0.005), (-1, 1, -0.005)]
+        for graze in (0.0, 0.01):
+            with self.subTest(graze=graze):
+                rep = darkbsp.build(quad_mesh([a, b]), darkbsp.Options(strategy="greedy", params={"graze": graze})).report
+                said = {w["code"]: w["msg"] for w in rep["warnings"]}
+                self.assertEqual([c for c in said if c in ("ORDER_GRAZED", "EPSILON_BAND")], ["EPSILON_BAND"])
+                self.assertTrue(said["EPSILON_BAND"].startswith("1 pair(s) of faces may be drawn"), said)
+
+    def test_a_child_through_its_parents_face_is_judged_exactly(self):
+        # a double-sided wall, and a box of a child that reaches 0.005 through it: the builder
+        # never grazes a child, so neither does the checker
+        wall = [(0, 0, 0), (0, 10, 0), (0, 10, 10), (0, 0, 10)]
+        c = [(x, y, z) for x in (-0.005, 2) for y in (3, 5) for z in (3, 5)]
+        box = [[c[i] for i in f] for f in ((0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3))]
+        m = quad_mesh([wall, wall[::-1]] + box, subobject=[0, 0] + [1] * 6, parents=(-1, 0))
+        exact, grazing = (darkbsp.build(m, darkbsp.Options(strategy="greedy", params={"graze": g})).report for g in (0.0, 0.05))
+        self.assertGreater(exact["self_check"]["cross_subobject"], 0)
+        self.assertEqual(grazing["self_check"]["cross_subobject"], exact["self_check"]["cross_subobject"])
+        self.assertNotIn("ORDER_GRAZED", codes(grazing["warnings"]))
 
 
 def draw_order(r, eye):

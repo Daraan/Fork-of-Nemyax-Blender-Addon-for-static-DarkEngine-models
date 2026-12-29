@@ -99,7 +99,7 @@ def apply_result(ir, res):
         _check(s >= last_s, f"output polygon {q}: polygon chunk not grouped by subobject")
         last_s = s
         loops = range(pls[q], pls[q + 1])
-        _check(len(loops) <= 255, f"output polygon {q} has more than 255 corners")
+        _check(len(loops) <= 64, f"output polygon {q} has more than 64 corners")
         vs = [where[lv[i]] for i in loops]
         _check(all(vs_s == s for vs_s, _ in vs), f"output polygon {q} uses another subobject's vertex")
         # input corners keep their vertex normal; derived ones are normalised once, here,

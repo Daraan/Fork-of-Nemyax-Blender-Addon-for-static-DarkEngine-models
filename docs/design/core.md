@@ -25,7 +25,8 @@ makes them parameters of one "engine traversal model". Every correctness result 
 relative to the traversal model it was checked against. **A zero-error result against a guessed
 traversal model proves nothing about the engine.** Only stock LGS-built files or DromEd tests can
 settle the model (section 6.4). A first DromEd probe (2026-12-24) settled the list order inside a
-raw node and the missing depth test; the rest is still open (section 2, "Probe result").
+raw node. Its other result, no depth test, holds only for objects with the Transparency property (section 2,
+"Correction"). The rest is still open.
 
 Contents: 1 overview · 2 engine traversal model · 3 interface · 4 crate layout and tests ·
 5 algorithms and approaches · 6 checker · 7 benchmark · 8 robustness · 9 milestones · 10 risks ·
@@ -75,7 +76,7 @@ raw node and `depth`, which a DromEd probe settled on 2026-12-24 ("Probe result"
 | `on_plane` | `facing_child`, `node_before`, `node_after` | Where polygons lying on a split plane go. `facing_child` is safe under back-face culling (5.2). The others exist to mimic LGS files once we can read some. | stock files |
 | `empty_child` | `raw0`, `offset0`, `offsetFFFF` | How a split node with one empty side is encoded. The builder never produces one (5.2); the reader and checker need it for stock files. | stock files; DromEd test 4 |
 | `backface_cull` | `true`, `false` | Polygons are single-sided (`format.md` 2.6). | — |
-| `depth` | `auto`, `painter`, `zbuffer_opaque` | Which pairs are order-sensitive (below). `auto` follows `Options.mode`: `painter` for full, `zbuffer_opaque` for partial. | `painter` is what NewDark does, by the probe of 2026-12-24 (below); `zbuffer_opaque` does not describe it |
+| `depth` | `auto`, `painter`, `zbuffer_opaque` | Which pairs are order-sensitive (below). `auto` follows `Options.mode`: `painter` for full, `zbuffer_opaque` for partial. | `painter` is what NewDark does for an object with the Transparency (alpha) property. An ordinary object is depth-tested, but its see-through faces still need an order (below, "Correction") |
 
 Order-sensitive pairs, for a nearer fragment N and a farther fragment F on the same ray:
 
@@ -110,10 +111,35 @@ What it settles:
   one: `list_order = "forward"`.
 - Full mode is required for a correct picture. Partial mode is not safe in NewDark (5.4).
 
+**Correction (DromEd, NewDark 1.27, 2026-12-29, from a test report).** An ordinary object is depth-tested: a wrong order of
+opaque faces does not show. An object with the property Renderer > Transparency (alpha), also at 1.0, is not. The probe above would
+fit if its object had that property. Statements about the missing depth test further down mean objects with the property.
+
+**The missing property alone does not mean that no order is needed.** The model can still have see-through faces:
+
+| Object | Faces | Order needed |
+|---|---|---|
+| Transparency property set | all | yes, `painter` and full mode |
+| ordinary | solid, solid texture | no |
+| ordinary | glass (material opacity below 1) | yes, also in front of solid faces: glass stored first hides what is behind it |
+| ordinary | texture with any texel of alpha 1 to 254 | yes: what is drawn after it vanishes behind the whole face, solid faces too, also in its holes, at every distance. One texel at 128 or solid parts at 254 are enough |
+| ordinary | cutout texture, every texel alpha 0 or 255 (PNG) | no, also cutout behind cutout, up to 80 units away |
+
+- The material's opacity is not a sufficient check: a texture can be half transparent while the material says 1.0.
+- The game can load another texture under the same name, or a `.mtl`. The `.bin` does not show that.
+- Not tested: DDS and TGA textures (compression may add values in between), animated opacity, opacity from a `.mtl`, HWTL (NewDark 1.29), moving parts with glass.
+
+Full mode stays the default.
+
 What it does not settle: which child of a split node is drawn first (`eye_front_first`), the sign
 of d (`plane_d_sign`), `own_lists`, `on_plane`, `empty_child`, and the order across subobjects.
 The probe had no split node. It is one model on one installation; the reading of the picture is
 the orchestrator's and mine, from the user's description.
+
+**Files from the original `BSP.exe` (2026-12-28).** 11 bench models converted with it have no wrong
+pair under H0. Every other combination of `--sweep` gives wrong pairs (`docs/research/bsp-exe.md`).
+LGS wrote its trees for `plane_d_sign +1`, `behind` first and `before_children_after`, and places
+on-plane faces in the children. That supports H0; it does not replace a test in DromEd.
 
 Each model has a `name`. Reports and benchmark rows carry the name and the full field values.
 
@@ -178,15 +204,16 @@ class Options:
                              # | "baseline_old" | "baseline_qbsp"
     seed: int = 0
     time_budget_ms: int = 0  # wall-clock cap for the search, 0 = none, up to 120000 (5.3)
-    work_limit: int = 250_000_000   # counted cap for the search of lookahead and auto (5.3)
-    threads: int = 0         # 0 = all cores
+    work_limit: int = 250_000_000   # counted cap for the search of lookahead and auto (5.3); with
+                             # params.portfolio each of its searches gets it whole
+    threads: int = 0         # for restarts and auto's portfolio, 0 = all cores; no effect on the bytes
     epsilon: float = 0.0     # 0 = automatic (section 8)
     planar_tol: float = 0.01 # allowed warp of a face: off-plane distance / face diameter, 0 to 0.1 (8.1)
     pgon_limit: int = 65535
     node_limit: int = 65535
     self_check: bool = True  # run the static certificate (6.1) on the result
     traversal: Traversal = Traversal()
-    params: Mapping[str, float] = field(default_factory=dict)   # restarts, top_k, temperature, lookahead_width, lookahead_depth, free_planes, sweep_planes, cut_rule, min_part, search_reach, progress (5.3); child_order (5.4)
+    params: Mapping[str, float] = field(default_factory=dict)   # restarts, top_k, temperature, lookahead_width, lookahead_depth, free_planes, sweep_planes, cut_rule, min_part, search_reach, progress, portfolio (5.3); child_order (5.4); warp_band, graze (8.1)
 
 def build(mesh: Mesh, options: Options = Options()) -> Result: ...
 def start(mesh: Mesh, options: Options = Options()) -> Job: ...   # build on a native thread; not in the stub
@@ -367,7 +394,9 @@ often no polygon plane).
   "built": true,                    // false: no build was done, all Result arrays are empty
   "backend": "native", "version": "0.1.0",
   "mode": "full", "strategy_used": "greedy", "seed": 0, "restarts_done": 0,
+  "score": "expected",              // "auto" only: the plane score of the tree kept (5.3): "bytes", "expected", "expected_counts" or "conflicts"
   "cut_rule": 0.0,                  // the rule that was applied: 1.0 = relaxed (5.3). Always there, failed builds too
+  "warp_band": 1.0, "graze": 0.0,   // the limits applied (8.1); the checker needs the same values
   "traversal": { "name": "H0", ... },          // full echo
   "budgets": { "pgon_bytes": 1924, "pgon_limit": 65535,
                "node_bytes": 214,  "node_limit": 65535,
@@ -398,7 +427,7 @@ as a fatal error, or as a plain message if it is a warning.
 | `NON_FINITE` | NaN or infinity in vertices, planes, spheres or anchors. `polys` lists the polygons that touch them. | false | none |
 | `PLANE_MISMATCH` | The `poly_planes` entry is wrong for a face that is itself flat enough: not unit length, facing against the winding, or the vertices fail the test of 8.1 against it while they pass against the face's own Newell plane. A wrapper bug. | false | none |
 | `PIECES_MISMATCH` | The pieces of these faces do not add up to the face: their area, seen along the face's normal, is not the face's (allowed: 1e-4 of it, and the f32 rounding of cut vertices). Pieces overlap or a part is missing. A bug in the core; checked on every build. | true | none, report it |
-| `TOO_MANY_CORNERS` | A polygon has more than 255 corners. On an input polygon: not built. On a fragment (a cut can add one corner): built. | either | none |
+| `TOO_MANY_CORNERS` | A polygon has more than 64 corners. The format allows 255, but DromEd (NewDark 1.27) crashes on 128 and draws 64; nothing between was tried. Only input polygons get this error. A fragment can grow over the limit, because a cut can add one corner: it is written as two polygons, halved along a diagonal. | false | none |
 | `MODE_UNSUPPORTED` | `mode = "partial"` with `own_lists = "untrusted"` (5.4). | false | none |
 | `PGON_BUDGET` | Polygon bytes over `pgon_limit`. `msg` says if the input was already over before any cut. | true | none |
 | `NODE_BUDGET` | Node bytes over `node_limit`. | true | none |
@@ -419,6 +448,7 @@ as a fatal error, or as a plain message if it is a warning.
 | `SLIVER` | These polygons have fragments below 1 % of the face's area (section 8). `counts.slivers` counts the fragments. |
 | `ORDER_RELAXED` | Only with `cut_rule` 1, then always and once (also when a budget error follows), if the self-check ran. `pairs` (integer, 0 possible) = pairs of written faces that may be drawn in the wrong order (6.1); `polys` = the faces in them. |
 | `EPSILON_BAND` | The certificate found violations only inside the band of 8.1: warped faces were kept, and the order is right only up to their warp. With `warp_band` 0 these are warped faces that reach across a plane by less than their own warp. If the second pass of 8.1 finds pairs of faces that may be drawn in the wrong order, `msg` gives their number and `polys` their faces, without the faces that `ORDER_RELAXED` or `SUBOBJECT_ORDER` already name; otherwise `polys` is empty. |
+| `ORDER_GRAZED` | Only with `params.graze` above 0, if the self-check ran and found such pairs: faces that reach only a little across a plane were not cut (8.1). `pairs` = pairs of faces that may be drawn in the wrong order because of it (not in the `pairs` of `ORDER_RELAXED`), `polys` their faces, without the faces that are wrong with the limit too. |
 | `SUBOBJECT_BASIS` | These subobjects have a `subobj_basis` that is not a rotation; it was used as given (3.2). |
 | `SUBOBJECT_MOTION` | The volume the joint of these moving subobjects sweeps runs into a face of the parent (`polys`) or into another child (5.4). Two entries are possible, told apart by `msg`: ordered for every pose in which the subobject stays on its rest side of the faces in `polys`; or ordered for the rest pose only. |
 | `SUBOBJECT_UNORDERED` | For these subobjects no order against the parent's faces or the other children is right from every side, not even at rest: typically the child runs through a face. They are drawn where the fewest faces are wrong, or after all polygons on a fork chain (5.4). The order of the parent's own faces is not affected. |
@@ -674,15 +704,35 @@ vertices.
 
 Each is a `Strategy`. The three D-family ones differ only in how step 5 picks the plane.
 
+**Plane scores** (`Score`). Three ways to compare the planes of a node that all cut something.
+Under every score a plane that cuts nothing wins first, chosen as under `Bytes`, and a plane with
+an uncuttable straddler loses to all others. Lowest wins.
+
+| Score | Value | Ties | Used by |
+|---|---|---|---|
+| `Bytes` | file bytes the cuts add | conflict edges broken, balance, input order | `greedy`, `lookahead`, `restarts`, `auto` |
+| `Expected` | Ns + 0.5 (Nf^1.5 + Nb^1.5): Ns = faces cut, Nf and Nb = faces on the two sides, a cut face on both | input order | `auto` |
+| `Conflicts` | cut bytes per conflict edge broken, among the 32 cheapest planes | balance, input order | the portfolio of `auto` |
+
+`Bytes` alone is weak: it sees only the cuts of this node. It ignores what a lopsided split costs
+later. A plane that cuts one face and leaves all the others on one side looks cheap, but almost
+the whole problem is still there, and every later plane pays for it. `Expected` adds an estimate
+of that: the cuts still to come grow faster than the number of faces, so two halves are cheaper
+than one large side. x^1.5 is computed as x × sqrt(x), not with `pow`, so that every platform
+gets the same bits. Under the relaxed cut rule (below) Ns also counts the faces kept whole, so
+that a plane that keeps every order is still preferred. The shortlist of `lookahead` is ranked by
+the score in use; where the node has a plane without cuts, the rest of the list is ranked by
+`Bytes`.
+
 | Name | What it does | Why it is in the set |
 |---|---|---|
-| `greedy` (D+A) | Takes a cut-free separating plane if one exists. Otherwise the candidate whose cuts add the fewest file bytes (cost model of 5.2). Ties go to the plane that breaks more conflict edges, which means fewer splits later, then to the better balance. Deterministic. | The cheapest correct tree, in the order of the objective. Fast enough to be the default. |
-| `lookahead` (D+B) | Same score, but each plane of a shortlist is rated by its own cut bytes plus the cut bytes greedy then spends in both children, down to the leaves (a greedy rollout). The shortlist is greedy's own pick and the next cheapest planes, 8 in all (`params.lookahead_width`). Greedy's pick is rated first, so the tree never costs more cut bytes than greedy's. `params.lookahead_depth` limits the rollout to that many levels; limits of 0 and 1 were worse than greedy on the foliage model. It stops at `work_limit` (counted work, below) and at `time_budget_ms` if that is set: both are checked before each candidate is rated; after either, the node takes the best candidate rated so far (greedy's pick if none), so the rest of the tree is greedy. The work limit keeps it deterministic; only a reached time limit makes the result depend on machine speed. Costs roughly the width times the tree depth times greedy's time. | Measures whether greedy's short sight costs bytes on real models. |
+| `greedy` (D+A) | Takes a cut-free separating plane if one exists. Otherwise the candidate whose cuts add the fewest file bytes (cost model of 5.2; the score `Bytes` below). Ties go to the plane that breaks more conflict edges, which means fewer splits later, then to the better balance. Deterministic. | The cheapest correct tree, in the order of the objective. Fast enough to be the default. |
+| `lookahead` (D+B) | Same score (`auto` also uses it with the other scores below), but each plane of a shortlist is rated by its own cut bytes plus the cut bytes greedy then spends in both children, down to the leaves (a greedy rollout). The shortlist is greedy's own pick and the next cheapest planes, 8 in all (`params.lookahead_width`). Greedy's pick is rated first, so the tree never costs more cut bytes than greedy's. `params.lookahead_depth` limits the rollout to that many levels; limits of 0 and 1 were worse than greedy on the foliage model. It stops at `work_limit` (counted work, below) and at `time_budget_ms` if that is set: both are checked before each candidate is rated; after either, the node takes the best candidate rated so far (greedy's pick if none), so the rest of the tree is greedy. The work limit keeps it deterministic; only a reached time limit makes the result depend on machine speed. Costs roughly the width times the tree depth times greedy's time. | Measures whether greedy's short sight costs bytes on real models. |
 | `restarts` (D+C) | Each build picks among greedy's choice and the next cheapest planes, k = 4 in all (`params.top_k`), with probability ∝ exp(−extra cut bytes / T), T = 40 bytes (`params.temperature`). Runs 64 seeded builds per subobject (`params.restarts`) in parallel and keeps the best. Restart 0 is plain greedy, so it is never worse. A subobject whose set needs no plane is not searched. | Turns time into bytes by chance. Measured gain over greedy: 2 to 3 %, against 14 to 20 % for `lookahead` (7.1), so `auto` does not use it. |
 | `baseline_old` | Port of the old exporter: `rate()` plane choice, cut every straddler, assign by centroid sign, flatten to **one static list** (`io_scene_dark_bin.py:1684-1765`). It keeps the old tolerance: a vertex within 0.05 units of the plane counts as on it. | What users have today. It fails the certificate on every test model that needs a tree, so with `self_check` on its result is `ok: false`. |
 | `baseline_qbsp` | Classic autopartition with no conflict stop and no before/after peeling: it keeps splitting while any polygon plane has polygons on both sides, with the score `5·facing − 5·splits − abs(front − back)` (qbsp3). It uses the driver's partition rules (on-plane polygons to the facing child, one-sided candidates dropped). When no candidate is left, no polygon has a vertex behind another's plane, so the rest is a list. It never emits an empty child either. | The textbook reference. Shows what the conflict stop saves. |
 | `none` | Input order, one list per subobject. | Stub parity, byte oracle against the old exporter. |
-| `auto` | `greedy`, then, unless the input alone is over the polygon budget or `work_limit` is 0, `lookahead` three times within one shared `work_limit`: rollouts one level deep, two levels deep, then to the leaves (below). The best of all results is kept and `strategy_used` names it (`greedy` or `lookahead`), so it is never worse than greedy. "Best": fits both budgets first, then bytes over budget, then corners over the limit, then correctness warnings (unresolved sets, uncuttable straddlers, stuck children), then polygon plus node bytes. No `restarts` afterwards (below). | Shipping default (the user, 2026-12-24: lookahead instead of restarts; 2026-12-26: the smallest file we can find, the same bytes on any PC). |
+| `auto` | Two greedy builds, with the scores `Bytes` (= `greedy`) and `Expected`, then, unless the input alone is over the polygon budget or `work_limit` is 0, the search: `lookahead` within one shared `work_limit`, with `Expected` at rollouts one level deep, two levels deep and to the leaves, then the same with `Bytes` with the work that is left (below). The best of all results is kept, the earlier one on a tie. `strategy_used` names it (`greedy` or `lookahead`) and `score` its score, so it is never worse than greedy. "Best": fits both budgets first, then bytes over budget, then corners over the limit, then correctness warnings (unresolved sets, uncuttable straddlers, stuck children), then polygon plus node bytes. No `restarts` afterwards (below). | Shipping default (the user, 2026-12-24: lookahead instead of restarts; 2026-12-26: the smallest file we can find, the same bytes on any PC). |
 
 Results are compared lexicographically: certificate violations, bytes over budget, polygon bytes
 (the new faces), new vertices, node bytes (the splits), maximum depth. That is the priority list
@@ -696,24 +746,42 @@ cuts a run short, `restarts_done` in the report says so: it is the number of bui
 the subobject that got the fewest, restart 0 included, and 0 if no search ran. No restart is
 started after the deadline, but one that has started is finished.
 
-**Why `auto` searches three times.** A rollout to the leaves gains most (DTrees −27 % polygon and
+**Why `auto` searches each score at three depths.** A rollout to the leaves gains most (DTrees −27 % polygon and
 node bytes against greedy), but costs about 4.5e9 work units (7 minutes). Stopped part way it gains
 almost nothing on DTrees, because the first nodes, which decide most, are rated last when the
 search is cut off deep in the tree. One-level rollouts finish at about 2.4e8 units (DTrees −10 %,
 12 s), two-level ones at about 4.6e8 more (−14 %). So `auto` runs the cheap depths first and the
 full one with what is left of the limit; each finished depth is a valid result, and the best one
-is kept. The small models finish all three within 1e6 units.
+is kept. The small models finish all three within 1e6 units. These numbers were measured with
+`Bytes`; `Expected` now goes first, and `Bytes` only gets the work it leaves.
+
+**Portfolio** (`params.portfolio = 1`, off by default). Instead of that search `auto` runs four
+independent `lookahead` searches, rollouts to the leaves (`params.lookahead_depth`), each with
+the full `work_limit`, on up to `threads` threads:
+
+1. `Expected`, width 16;
+2. `Expected`, width 16, with the rollouts charging 10 per cut and 1 per split node instead of
+   cut bytes (score `expected_counts`);
+3. `Conflicts`, width 16;
+4. `Bytes`, width 8.
+
+`params.lookahead_width` overrides all four widths. The two greedy builds still come first. The
+result is chosen by the same order, then by the place in this list, so it does not depend on the
+number of threads. `report["search"]["work"]` is the sum of the four, so it can be up to four
+times `work_limit`. Cancel stops all four (3.2), and the share of `Job.share()` is that of the
+four limits together.
 
 **Counted work.** `Stats::work` adds n² for every set of n faces a rollout rates (each node rates
 every plane against every face), so the same input does the same work on any machine; about 12e6
 units per second on the development PC. `work_limit` (default 250e6, `DEFAULT_WORK_LIMIT`) is the
-budget of the whole search of one build; 0 makes `auto` plain greedy. `report["search"]` gives
+budget of the whole search of one build (of each search of a portfolio); 0 leaves `auto` with its
+two greedy builds. `report["search"]` gives
 `work`, `work_limit`, `work_limit_reached` and `time_limit_reached`. Hash sets and maps in the
 core are only inserted into and looked up, never iterated for output, so they do not change the
 order either. With `params.progress = 1` the core prints a line to stderr at every 10 % of the work
 limit used; a search that finishes early stops printing. The tree does not change.
-With `params.search_reach` r > 0, `auto` does not search when greedy's polygon or node bytes are
-over r times their budget; `report["search"]["out_of_reach"]` says so. The add-on sets 1.5: the
+With `params.search_reach` r > 0, `auto` does not search when the polygon or node bytes of the
+better greedy build are over r times their budget; `report["search"]["out_of_reach"]` says so. The add-on sets 1.5: the
 best gain measured is −27 %, so such a tree does not fit after any search, and the export builds it
 again with relaxed order (DTrees in full mode is 2.6 times over the polygon budget). Off by default,
 so `auto` called directly always searches.
@@ -750,9 +818,8 @@ something were tried and dropped: greedy and lookahead both got worse with them.
 
 The user decided on 2026-12-24 to support free planes. The wrapper's encoder writes them (a free
 normal becomes an entry of its own subobject's normal table, de-duplicated byte-wise) and the
-export dialog has the option "Free split planes". Off is only the default now, in the core and
-in the wrapper (`bsp_adapter.DEFAULT_FREE_PLANES`); which default to ship is the user's open
-decision. Whether the engine accepts a normal entry that only a split node uses is untested in
+export dialog has the option "Free split planes". Off is the default in the core; the export
+option is on by default (`bsp_adapter.DEFAULT_FREE_PLANES`), and so is "Sweep planes" 1. Whether the engine accepts a normal entry that only a split node uses is untested in
 DromEd.
 
 **Sweep planes** (opt-in, `params.sweep_planes`, off by default; 7.3). A second source of planes
@@ -798,7 +865,7 @@ of its area.
   and the decal stays on top. The edges inside a cycle are ignored: breaking the cycle at the
   innermost face and following the edges from there was worse than input order (DTrees, wrong rays
   773 with input order, 789 that way, 747 as built).
-  - A child on a cycle is taken out of such a list and placed where the fewest faces are wrong
+  - A child on a cycle is taken out of such a list and placed where it costs least
     (`place_child`, 5.4).
   - Measured on the written files with 600 eyes and 64 x 64 rays, input order against outer later,
     sizes equal. Wrong rays seen from outside / from inside the bounding box: DTrees 25384 to
@@ -927,10 +994,16 @@ The rule (for `greedy`, `lookahead`, `restarts`, `auto`):
      list would break the parent's order anyway; and not under `cut_rule` 1, which saves cuts.
   2. *Set aside* (`set_aside`, `place_child`): if a face does run through it, the faces get their
      tree without the child, and the child goes into the leaf list, at the index, where the
-     fewest faces are in the wrong order with it. It gets `SUBOBJECT_UNORDERED`, unless that
-     number is 0 and it is the only child there.
-
-  A stuck list that keeps the order of the parent's faces stays as it was (the knob and the door).
+     faces in the wrong order with it cost least. It gets `SUBOBJECT_UNORDERED`, unless that
+     cost is 0 and it is the only child there.
+     - A face drawn before the child costs the share of the child's depth that lies behind the
+       face, one drawn after it the share in front (`sides`). A plain count cannot decide about the
+       face the child sticks out of, as either place counts as one wrong face.
+     - The leaf's faces are sorted around the child as far as their own order allows
+       (`around_child`).
+     - Since 2026-12-29 also where one list would keep the order of the parent's faces. Before, the
+       child then came last and showed through the parent: a box pushed 4 cm into a post had 214
+       wrong rays, now 95, the least of all orders (simulated).
 
   Measured with a cube of a tenth of the model's width at 60 random places in `foliage_cluster`
   (greedy): exports 38 of 60 before, 60 of 60 after. Wrong pairs between cube and foliage, all
@@ -944,9 +1017,9 @@ between subobjects, joints at rest):
 | Model | Before | After |
 |---|---|---|
 | features (the exported file's IR, 7 faces) | stone, card, ghost, card, lamp, then flap. Across 2: the flap against the card's far side and against the lamp | stone, ghost, card, **flap**, card, lamp. Across 0. Node bytes 62, unchanged |
-| subobjects, subobjects_joints | forks 3, call 1; node bytes 297; across 413 | splits 3 (free planes), forks 0, calls 6; node bytes 412; across 21 |
+| subobjects, subobjects_joints | forks 3, call 1; node bytes 297; across 413 | splits 3 (free planes), forks 0, calls 6; node bytes 412; across 4 (21 before 2026-12-29) |
 
-The 21 left on subobjects are all between the door and its knob: the knob sticks through the
+The 4 left on subobjects are all between the door and its knob: the knob sticks through the
 door's face, which no order can draw right (`SUBOBJECT_UNORDERED`). With the joints passed, the
 arm and the lever get `SUBOBJECT_MOTION`: their turn dips 0.03 and 0.01 into the top of the
 base, so they are ordered for every pose above it (same tree as for the rest pose, 412 node
@@ -1024,6 +1097,16 @@ one inside the model, so the number is an upper bound for what a player can see.
 input face count as faces of their own. Tests: every pair the rays see wrong is among the counted
 ones (`tests/relaxed.rs`), and `bin_look.py eyes`, a random search for eye positions, found one for
 every counted pair of the four small models in the table of 5.3.
+
+**Grazing limit** (`Traversal.graze`, the builder's `params.graze`, CLI `--graze X`; 8.1). With
+a share above 0 a polygon may reach across a plane, beyond the band, with a piece no larger than
+a square whose side is that share of the largest side of its subobject's bounding box. The checker measures the box itself. Only faces
+of the subobject being checked get it: a pair of faces of two subobjects is judged without it, as
+the builder never grazes a child. What only this excuses is neither hard nor band. The self-check
+then runs twice: the pass with the limit decides `ok`, and a pass without it finds the pairs that
+only the limit lets through. They are counted and reported as `ORDER_GRAZED` (3.3). The warp band
+of 8.1 is measured from the pass without the limit, so a pair that warp and grazing both excuse
+is named by `EPSILON_BAND`.
 
 Violations between two subobjects are also counted apart (`cross_total`, the tool's "across
 subobjects"). Poses other than the rest pose are not checked by the tool or the self-check; a
@@ -1448,6 +1531,31 @@ times the dev of the face that owns the plane. Its dev is the largest of all pol
 store the same plane, because the fragments of one face share the dev of the whole face.
 Violations between ε and w count as epsilon band, not as hard, so a tolerated face does not fail
 the self-check.
+
+**Grazing limit** (`params.graze`, 0 to 0.1, default 0 = off). Faces that reach a tiny bit
+across a plane cost a cut each, and nobody can see the difference. g is the share times the
+largest side of the subobject's bounding box; a piece of a face is small if its area is at most g²,
+a square with side g.
+
+- A face that **crosses** a plane (corners beyond w on both sides) with a small piece on one side
+  counts as wholly on the other side. That piece causes no cut and no conflict.
+- The area decides, not how far the piece reaches: what can be seen wrong is an area. At the same
+  file size a limit on the reach gave 1.2 to 2.3 times the wrong area on four of the seven models that are
+  too big (4aTree 3.3 % of the picture against 1.8 %), about the same on the other three.
+  Simulated, 2026-12-29.
+- All other tests stay exact. A face that does not cross keeps its side, however close it is: a
+  decal in front of a wall stays in front of it for that pair.
+- A third plane can still undo that. A tilted plane that grazes both can put the decal behind it
+  and the wall in front of it, and then the wall hides the whole decal. `ORDER_GRAZED` names the
+  pair.
+- The same rule serves the conflict graph, the plane choice, partitioning, cutting and the free
+  and sweep planes (`Geo::classify`, `Geo::signs_at`). The volume of a child subobject is never
+  grazed.
+- The values outside 0 to 0.1 are clamped. `none` and the baselines ignore the limit and echo 0.
+- The price is a face with a small piece across a plane being drawn as if it had none: that
+  piece is wrong, or in the case above a whole face close behind it. The report names the pairs
+  (`ORDER_GRAZED`, 6.1). How this looks in DromEd: [plane-choice.md, section 4](../research/plane-choice.md).
+- With 0 every output is the same, byte for byte, as without the parameter.
 
 **The second pass.** A band count above 0 is not left as a bare number:
 

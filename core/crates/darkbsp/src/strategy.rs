@@ -6,7 +6,8 @@
 
 use std::cmp::Reverse;
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use crate::census::{self, Census};
@@ -130,6 +131,8 @@ pub struct Candidate {
     pub cuts: u32,
     pub neg: u32,
     pub pos: u32,
+    /// Straddlers the relaxed cut rule keeps whole; `cuts` does not count them.
+    pub kept: u32,
     /// Polygons on the plane that face the way it does, the candidate's own included.
     pub facing: u32,
     /// The faces of the middle that lie on the plane. Only filled under the relaxed cut rule.
@@ -178,13 +181,23 @@ impl<'a> Node<'a> {
     /// `stop`: the conflict-driven rules (stop when acyclic, peel before and after, planes of
     /// cyclic polygons only). Without it every polygon plane is a candidate and nothing is
     /// peeled: the classic BSP.
-    pub fn new(set: &'a [PolyId], env: &Env<'_>, stop: bool) -> Node<'a> {
+    ///
+    /// `cls`: the set's classification if the caller has it (`Node::inherit`), else it is made here.
+    pub fn new(set: &'a [PolyId], env: &Env<'_>, stop: bool, cls: Option<Vec<u8>>) -> Node<'a> {
         control::check();
         let t = Instant::now();
-        let graph = Graph::new(env.geo, set, env.eps, env.own_lists != OwnLists::BeforeChildrenAfter);
+        let child: Vec<bool> = set.iter().map(|&p| env.geo.child(&env.geo.polys[p as usize]).is_some()).collect();
+        let child_last = env.own_lists != OwnLists::BeforeChildrenAfter;
+        let graph = match cls {
+            Some(cls) => {
+                // every node of the debug test runs checks the inherited classification
+                debug_assert!(cls == Graph::new(env.geo, set, env.eps, child_last).cls, "an inherited classification differs from a new one");
+                Graph::from_cls(cls, &child, child_last)
+            }
+            None => Graph::new(env.geo, set, env.eps, child_last),
+        };
         let graph_seconds = t.elapsed().as_secs_f64();
         let (cyclic, sccs, group) = graph.cyclic();
-        let child: Vec<bool> = set.iter().map(|&p| env.geo.child(&env.geo.polys[p as usize]).is_some()).collect();
         let mut node = Node { set, graph, cyclic, sccs, group, child, graph_seconds, before: Vec::new(), after: Vec::new(), middle: Vec::new(), candidates: Vec::new() };
         if stop && sccs == 0 {
             return node;
@@ -213,7 +226,7 @@ impl<'a> Node<'a> {
                 return None;
             }
             let on_plane = node.middle.iter().filter(|&&m| env.relaxed.is_some() && g.cls[c * g.n + m] == 0 && !node.child[m]).map(|&m| set[m]).collect();
-            let mut cand = Candidate { member: c, cut_bytes: 0, cuts: 0, neg: 0, pos: 0, facing: 0, on_plane, free: None };
+            let mut cand = Candidate { member: c, cut_bytes: 0, cuts: 0, kept: 0, neg: 0, pos: 0, facing: 0, on_plane, free: None };
             for &m in &node.middle {
                 match g.cls[c * g.n + m] {
                     x if x == FRONT => cand.pos += 1,
@@ -230,14 +243,14 @@ impl<'a> Node<'a> {
                     _ if clean || node.child[m] => return None,
                     _ => {
                         let poly = &env.geo.polys[set[m] as usize];
-                        let signs = env.geo.signs(src, poly, env.eps);
-                        cand.cut_bytes += match Geo::cut_plan(&signs) {
+                        cand.cut_bytes += match env.geo.plan(src, poly, env.eps) {
                             Some(plan) => cut_bytes(poly.verts.len(), &plan, env.flags[poly.src as usize] & FLAG_UNTEXTURED != 0),
                             None => UNCUTTABLE,
                         };
                         // rated like a cut, so a plane that keeps every order is still preferred
                         if env.kept_whole(&cand.on_plane, src, poly) {
                             if env.geo.centroid_side(src, poly) >= 0.0 { cand.pos += 1 } else { cand.neg += 1 }
+                            cand.kept += 1;
                             continue;
                         }
                         cand.cuts += 1;
@@ -274,7 +287,7 @@ impl<'a> Node<'a> {
         // Every plane left runs through a child. Cut faces to give it a region of its own, if
         // that makes its order right, or if the faces need more planes anyway. Not under the
         // relaxed cut rule, which is there to save cuts.
-        if stop && child_cycle && node.candidates.is_empty() && env.relaxed.is_none() && (node.children_are_clear(env) || node.set_aside(env).is_some()) {
+        if stop && child_cycle && node.candidates.is_empty() && env.relaxed.is_none() && (node.children_are_clear(env) || node.set_aside(env).is_some_and(|s| s.broken)) {
             node.add_child_planes(env);
         }
         node
@@ -322,10 +335,9 @@ impl<'a> Node<'a> {
     }
 
     /// For a set that no plane splits any further: the children on its cycles and everything
-    /// else, if one list of all would break the order of the faces (always under the relaxed cut
-    /// rule). The faces then get their own tree and the children are placed in it
-    /// (`place_child`).
-    fn set_aside(&self, env: &Env<'_>) -> Option<(Vec<PolyId>, Vec<PolyId>)> {
+    /// else. The faces get their own tree and the children are placed in it (`place_child`).
+    /// None without such a child.
+    fn set_aside(&self, env: &Env<'_>) -> Option<Aside> {
         let held = |m: usize| self.child[m] && self.cyclic[m];
         if !(0..self.set.len()).any(held) {
             return None;
@@ -338,7 +350,7 @@ impl<'a> Node<'a> {
         }
         let broken = env.relaxed.is_some() || all.iter().any(|&i| !held(i) && self.graph.succ[i].iter().any(|&j| !held(j as usize) && rank[j as usize] < rank[i]));
         let ids = |kids: bool| all.iter().filter(|&&m| held(m) == kids).map(|&m| self.set[m]).collect();
-        broken.then(|| (ids(true), ids(false)))
+        Some(Aside { children: ids(true), rest: ids(false), broken })
     }
 
     /// Adds planes that cut nothing and pass between two faces on a cycle which straddle each
@@ -359,7 +371,7 @@ impl<'a> Node<'a> {
         }
         let points = |i: usize| geo.polys[set[i] as usize].verts.iter().map(|&v| geo.pos[v as usize]).collect::<Vec<V3>>();
         let span = |pts: &[V3], axis: &V3| pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(dot(axis, p)), hi.max(dot(axis, p))));
-        let (mut seen, mut found) = (HashSet::new(), Vec::new());
+        let (mut seen, mut found, mut last) = (HashSet::new(), Vec::new(), usize::MAX);
         for &(i, j) in pairs.iter().step_by(pairs.len().div_ceil(FREE_PAIRS).max(1)) {
             let (a, b) = (points(i), points(j));
             let gap = 4.0 * (env.eps + geo.dev[geo.polys[set[i] as usize].src as usize] + geo.dev[geo.polys[set[j] as usize].src as usize]);
@@ -383,7 +395,8 @@ impl<'a> Node<'a> {
                     // the f32 values that get written are the plane; "+ 0.0" turns -0.0 into 0.0,
                     // so the writer's byte-wise normal table does not get (-0, 1, -0) next to (0, 1, 0)
                     let plane = [n[0], n[1], n[2], d].map(|x| (x as f32) as f64 + 0.0);
-                    if !seen.insert(plane.map(f64::to_bits)) {
+                    // (a plane cut by a face is refused each time it comes up, so `seen` needs only the others)
+                    if self.straddled(&plane, env, &mut last) || !seen.insert(plane.map(f64::to_bits)) {
                         continue;
                     }
                     // a whole face on each side, so both children are smaller than this set
@@ -394,26 +407,43 @@ impl<'a> Node<'a> {
         self.keep_free(found);
     }
 
+    /// Whether the plane cuts a member of the middle, so that `free_candidate` without `cutting`
+    /// refuses it. Most trial planes are refused, and planes tried one after the other are alike:
+    /// the member that refused the last one (`last`) is asked first.
+    fn straddled(&self, plane: &[f64; 4], env: &Env<'_>, last: &mut usize) -> bool {
+        let geo = &*env.geo;
+        let cuts = |m: usize| {
+            let poly = &geo.polys[self.set[m] as usize];
+            geo.classify_at(plane, geo.width(0.0, poly, env.eps), poly) == FRONT | BACK
+        };
+        if *last < self.set.len() && cuts(*last) {
+            return true;
+        }
+        self.middle.iter().find(|&&m| cuts(m)).inspect(|&&m| *last = m).is_some()
+    }
+
     /// A plane that is no polygon's plane as a candidate: the side of every member of the
     /// middle. None if it has to cut a child, or anything at all without `cutting`.
     fn free_candidate(&self, plane: [f64; 4], env: &Env<'_>, cutting: bool) -> Option<Candidate> {
         let (geo, set) = (&*env.geo, self.set);
-        let mut cand = Candidate { member: 0, cut_bytes: 0, cuts: 0, neg: 0, pos: 0, facing: 0, on_plane: Vec::new(), free: None };
+        let mut cand = Candidate { member: 0, cut_bytes: 0, cuts: 0, kept: 0, neg: 0, pos: 0, facing: 0, on_plane: Vec::new(), free: None };
         let mut side = vec![0i8; set.len()];
         for &m in &self.middle {
-            let poly = &geo.polys[set[m] as usize];
-            let signs = geo.signs_at(&plane, geo.width(0.0, poly, env.eps), poly);
-            side[m] = match (signs.contains(&1), signs.contains(&-1)) {
-                (true, true) if !cutting || self.child[m] => return None,
-                (true, true) => {
+            let (poly, both) = (&geo.polys[set[m] as usize], FRONT | BACK);
+            // the signs only for a face that is cut: most trial planes are refused at a straddler
+            let w = geo.width(0.0, poly, env.eps);
+            side[m] = match geo.classify_at(&plane, w, poly) {
+                b if b == both && (!cutting || self.child[m]) => return None,
+                b if b == both => {
+                    let signs = geo.signs_at(&plane, w, poly);
                     cand.cut_bytes += Geo::cut_plan(&signs).map_or(UNCUTTABLE, |plan| cut_bytes(poly.verts.len(), &plan, env.flags[poly.src as usize] & FLAG_UNTEXTURED != 0));
                     cand.cuts += 1;
                     0
                 }
-                (true, false) => 1,
-                (false, true) => -1,
+                FRONT => 1,
+                BACK => -1,
                 // lies in the plane: to the side it faces, as for polygon planes
-                (false, false) => {
+                _ => {
                     let pl = &geo.planes[poly.src as usize];
                     if dot(&[plane[0], plane[1], plane[2]], &[pl[0], pl[1], pl[2]]) >= 0.0 { 1 } else { -1 }
                 }
@@ -453,7 +483,7 @@ impl<'a> Node<'a> {
             }
         });
         let dirs: Vec<V3> = normals.filter(|_| level > 1).chain(census::fixed_directions()).filter(|n| seen.insert(n.map(f64::to_bits)) && seen.insert(n.map(|x| (-x).to_bits()))).collect();
-        let (mut planes, mut found) = (HashSet::new(), Vec::new());
+        let (mut planes, mut found, mut last) = (HashSet::new(), Vec::new(), usize::MAX);
         for n in dirs {
             let spans: Vec<(f64, f64, bool)> = self
                 .middle
@@ -466,7 +496,7 @@ impl<'a> Node<'a> {
             let Some(t) = census::gap(&spans) else { continue };
             // the f32 values that get written are the plane, without negative zeros
             let plane = [n[0], n[1], n[2], -t].map(|x| (x as f32) as f64 + 0.0);
-            if !planes.insert(plane.map(f64::to_bits)) {
+            if self.straddled(&plane, env, &mut last) || !planes.insert(plane.map(f64::to_bits)) {
                 continue;
             }
             // after rounding it must still cut nothing and leave a cyclic face on each side
@@ -532,30 +562,85 @@ impl<'a> Node<'a> {
     /// Splits the middle by the candidate's plane, cutting the straddlers (those that the
     /// relaxed cut rule does not keep whole): the plane's id in the kernel, the negative side
     /// and the positive side.
-    pub fn partition(&self, cand: &Candidate, env: &mut Env<'_>) -> (u32, Vec<PolyId>, Vec<PolyId>) {
+    pub fn partition(&self, cand: &Candidate, env: &mut Env<'_>) -> (u32, Part, Part) {
         let set = self.set;
         let plane = match &cand.free {
             Some(free) => env.geo.add_plane(free.plane),
             None => env.geo.polys[set[cand.member] as usize].src,
         };
-        let (mut neg, mut pos) = (Vec::new(), Vec::new());
+        let (mut neg, mut pos) = (Part::default(), Part::default());
         for &m in &self.middle {
             let side = self.side(env.geo, cand, m);
             let parts = if side == 0 && (cand.free.is_some() || !env.kept_whole(&cand.on_plane, plane, &env.geo.polys[set[m] as usize])) { env.geo.cut(plane, set[m], env.eps, env.subobject) } else { None };
             match (side, parts) {
-                (1, _) => pos.push(set[m]),
-                (-1, _) => neg.push(set[m]),
+                (1, _) => pos.push(set[m], m),
+                (-1, _) => neg.push(set[m], m),
                 (_, Some((f, b))) => {
-                    pos.push(f);
-                    neg.push(b);
+                    pos.push(f, m);
+                    neg.push(b, m);
                 }
                 (_, None) => {
-                    if env.geo.centroid_side(plane, &env.geo.polys[set[m] as usize]) >= 0.0 { pos.push(set[m]) } else { neg.push(set[m]) }
+                    if env.geo.centroid_side(plane, &env.geo.polys[set[m] as usize]) >= 0.0 { pos.push(set[m], m) } else { neg.push(set[m], m) }
                 }
             }
         }
         (plane, neg, pos)
     }
+
+    /// The classification (`Graph::cls`) of one side of `partition`, taken from this node's.
+    ///
+    /// An entry of the side is the one of this set wherever its column's face is a member of this
+    /// set unchanged: a row's plane is the input plane of its face, which a fragment shares with
+    /// the member it was cut from. So only the columns of the new fragments are classified, a few
+    /// per row, where a new graph classifies every pair. `Node::new` checks the result against a
+    /// new one in debug builds. The simpler version, which classified every node anew: pass None
+    /// to `Node::new` (commit d6b8ff7 did so everywhere). Nothing here is kept past a
+    /// `Geo::rollback`, which gives fragment ids out again.
+    pub fn inherit(&self, geo: &Geo, part: &Part, eps: f64) -> Vec<u8> {
+        let (n, old, Part { ids, from }) = (part.ids.len(), self.graph.n, part);
+        let kept: Vec<bool> = (0..n).map(|k| ids[k] == self.set[from[k] as usize]).collect();
+        let mut cls = vec![0u8; n * n];
+        for (a, out) in cls.chunks_exact_mut(n.max(1)).enumerate().take(n) {
+            let poly = &geo.polys[ids[a] as usize];
+            if geo.child(poly).is_some() {
+                // as `Graph::new` has it: a child has no plane
+                out.fill(FRONT | BACK);
+                out[a] = 0;
+                continue;
+            }
+            let row = &self.graph.cls[from[a] as usize * old..][..old];
+            for b in 0..n {
+                out[b] = if kept[b] { row[from[b] as usize] } else { geo.classify(poly.src, &geo.polys[ids[b] as usize], eps) };
+            }
+        }
+        cls
+    }
+}
+
+/// One side of a split: polygon ids, and per id the member of the split set that it is or was
+/// cut from (for `Node::inherit`).
+#[derive(Default)]
+pub struct Part {
+    pub ids: Vec<PolyId>,
+    from: Vec<u32>,
+}
+
+impl Part {
+    fn push(&mut self, id: PolyId, member: usize) {
+        self.ids.push(id);
+        self.from.push(member as u32);
+    }
+}
+
+/// A side's inherited classification is kept for its turn, while the other side's subtree is
+/// built, only up to this many members (16 MB); a larger side is classified anew when its turn
+/// comes. The sides kept along one path through the tree have at most the faces plus the cuts
+/// as members together, so they hold at most this many times that many bytes.
+const KEEP_MEMBERS: usize = 4096;
+
+/// `Node::inherit` for the side whose turn comes second, if it is small enough to keep.
+fn kept(node: &Node, env: &Env<'_>, part: &Part) -> Option<Vec<u8>> {
+    (part.ids.len() <= KEEP_MEMBERS).then(|| node.inherit(env.geo, part, env.eps))
 }
 
 /// The child an on-plane polygon goes to: the one it faces (core.md 5.2).
@@ -584,8 +669,13 @@ pub type Pick<'p> = &'p mut dyn FnMut(&Node, &mut Env<'_>) -> usize;
 /// The driver all tree strategies share. `stop` selects the conflict-driven rules of
 /// `Node::new`; `pick` chooses the plane.
 pub fn conflict_driven(set: Vec<PolyId>, env: &mut Env<'_>, top: bool, stop: bool, pick: Pick) -> Tree {
+    grow(set, None, env, top, stop, pick)
+}
+
+/// `conflict_driven` for a set whose classification may be known (`Node::new`).
+fn grow(set: Vec<PolyId>, cls: Option<Vec<u8>>, env: &mut Env<'_>, top: bool, stop: bool, pick: Pick) -> Tree {
     let t = Instant::now();
-    let node = Node::new(&set, env, stop);
+    let node = Node::new(&set, env, stop, cls);
     env.stats.census.seconds[0] += node.graph_seconds;
     env.stats.census.seconds[1] += t.elapsed().as_secs_f64() - node.graph_seconds;
     if top && env.relaxed.is_some() {
@@ -655,7 +745,7 @@ pub fn conflict_driven(set: Vec<PolyId>, env: &mut Env<'_>, top: bool, stop: boo
     if node.candidates.is_empty() {
         // acyclic, or stuck
         if node.sccs > 0 {
-            if let Some((children, rest)) = node.set_aside(env) {
+            if let Some(Aside { children, rest, .. }) = node.set_aside(env) {
                 let alone = node.child.iter().filter(|&&c| c).count() == 1;
                 drop(node);
                 let mut tree = conflict_driven(rest, env, false, stop, pick);
@@ -689,19 +779,28 @@ pub fn conflict_driven(set: Vec<PolyId>, env: &mut Env<'_>, top: bool, stop: boo
     let t = Instant::now();
     let (plane, neg, pos) = node.partition(cand, env);
     env.stats.census.seconds[3] += t.elapsed().as_secs_f64();
-    if neg.is_empty() || pos.is_empty() {
+    if neg.ids.is_empty() || pos.ids.is_empty() {
         stuck(&node, env);
         return Tree::List(node.order(env, &all));
     }
     let (before, after) = (node.order(env, &node.before), node.order(env, &node.after));
+    let (neg_cls, pos_cls) = (node.inherit(env.geo, &neg, env.eps), kept(&node, env, &pos));
     drop(node);
     Tree::Split {
         plane,
-        neg: Box::new(conflict_driven(neg, env, false, stop, pick)),
-        pos: Box::new(conflict_driven(pos, env, false, stop, pick)),
+        neg: Box::new(grow(neg.ids, Some(neg_cls), env, false, stop, pick)),
+        pos: Box::new(grow(pos.ids, pos_cls, env, false, stop, pick)),
         before,
         after,
     }
+}
+
+/// `Node::set_aside`. `broken`: one list of all would break the order of the faces (always so under
+/// the relaxed cut rule).
+struct Aside {
+    children: Vec<PolyId>,
+    rest: Vec<PolyId>,
+    broken: bool,
 }
 
 /// `Env::outer` for the faces of `set`. A count, not a distance, so that a decal and the wall it
@@ -718,9 +817,28 @@ fn outerness(set: &[PolyId], env: &Env<'_>) -> Vec<u32> {
     out
 }
 
+/// What it costs to draw the child `poly` after face `f`, and before it: the share of the child's
+/// depth that lies behind the face, and in front of it, in thousandths (0 only if nothing does).
+/// A part pushed a little into a face so goes after that face, which hides only its inner end.
+fn sides(f: PolyId, poly: &Poly, env: &Env<'_>) -> (usize, usize) {
+    let geo = &*env.geo;
+    let src = geo.polys[f as usize].src;
+    let bits = geo.classify(src, poly, env.eps);
+    let (back, front) = poly.verts.iter().map(|&v| dist(&geo.planes[src as usize], &geo.points(poly)[v as usize])).fold((0.0f64, 0.0f64), |(b, f), d| (b.max(-d), f.max(d)));
+    match bits {
+        0 => (0, 0),
+        FRONT => (0, 1000),
+        BACK => (1000, 0),
+        _ => {
+            let behind = ((1000.0 * back / (back + front)) as usize).clamp(1, 999);
+            (behind, 1000 - behind)
+        }
+    }
+}
+
 /// Puts a child that no order fits into the tree of the other members, at the place where the
-/// fewest faces are drawn on the wrong side of it from somewhere. Ties: the side its centre is
-/// on, then late in the list. Returns the number of those faces; 0: the order is right.
+/// faces drawn on the wrong side of it cost least (`sides`). Ties: the side its centre is on,
+/// then late in the list. Returns that cost; 0: the order is right.
 fn place_child(tree: &mut Tree, id: PolyId, env: &Env<'_>) -> usize {
     let (cost, path, at) = child_spot(tree, id, env);
     let mut t = tree;
@@ -728,6 +846,7 @@ fn place_child(tree: &mut Tree, id: PolyId, env: &Env<'_>) -> usize {
     loop {
         match t {
             Tree::List(list) => {
+                *list = around_child(list, id, env);
                 list.insert(at, id);
                 return cost;
             }
@@ -736,20 +855,42 @@ fn place_child(tree: &mut Tree, id: PolyId, env: &Env<'_>) -> usize {
     }
 }
 
-/// The best spot for the child in the tree: the number of faces it is in the wrong order with,
+/// A leaf's list in an order that is as right for its faces and better for the child: the faces it
+/// is mostly in front of, with all that has to be drawn before them, then the others.
+fn around_child(list: &[PolyId], id: PolyId, env: &Env<'_>) -> Vec<PolyId> {
+    let geo = &*env.geo;
+    let bits = |f: PolyId, of: PolyId| geo.classify(geo.polys[f as usize].src, &geo.polys[of as usize], env.eps);
+    if env.own_lists != OwnLists::BeforeChildrenAfter || list.iter().any(|&f| geo.child(&geo.polys[f as usize]).is_some()) {
+        return list.to_vec();
+    }
+    let mut first = vec![false; list.len()];
+    for i in (0..list.len()).rev() {
+        // it must stay before a later face that can hide it
+        let (after, before) = sides(list[i], &geo.polys[id as usize], env);
+        first[i] = after < before || (i + 1..list.len()).any(|j| first[j] && bits(list[j], list[i]) & BACK != 0 && bits(list[i], list[j]) & FRONT != 0);
+    }
+    let part = |want: bool| list.iter().zip(&first).filter(move |x| *x.1 == want).map(|x| *x.0);
+    part(true).chain(part(false)).collect()
+}
+
+/// The best spot for the child in the tree: what the faces it is in the wrong order with cost,
 /// the way there from the leaf up (true: the positive side), and the index in the leaf's list.
 fn child_spot(tree: &Tree, id: PolyId, env: &Env<'_>) -> (usize, Vec<bool>, usize) {
     let geo = &*env.geo;
     let poly = &geo.polys[id as usize];
     let cloud: Vec<V3> = poly.verts.iter().map(|&v| geo.points(poly)[v as usize]).collect();
     // a face drawn first is wrong if it can hide the child, one drawn later if it can be hidden
-    let wrong = |list: &[PolyId], bit: u8| list.iter().filter(|&&f| geo.child(&geo.polys[f as usize]).is_none() && geo.classify(geo.polys[f as usize].src, poly, env.eps) & bit != 0).count();
+    let wrong = |list: &[PolyId], bit: u8| -> usize {
+        let cost = list.iter().filter(|&&f| geo.child(&geo.polys[f as usize]).is_none()).map(|&f| sides(f, poly, env));
+        cost.map(|(after, before)| if bit == BACK { after } else { before }).sum()
+    };
     match tree {
         Tree::List(list) => {
             // a second child in a list costs the first its place: both hang behind all faces
             if list.iter().any(|&f| geo.child(&geo.polys[f as usize]).is_some()) {
-                return (list.len(), Vec::new(), list.len());
+                return (1000 * list.len(), Vec::new(), list.len());
             }
+            let list = around_child(list, id, env);
             let first = if env.own_lists == OwnLists::BeforeChildrenAfter { 0 } else { list.len() };
             let (cost, Reverse(at)) = (first..=list.len()).map(|k| (wrong(&list[..k], BACK) + wrong(&list[k..], FRONT), Reverse(k))).min().unwrap();
             (cost, Vec::new(), at)
@@ -774,7 +915,7 @@ fn child_spot(tree: &Tree, id: PolyId, env: &Env<'_>) -> (usize, Vec<bool>, usiz
                     // seen from there the child is in front of the face, or from here behind it
                     geo.child(f).is_none() && past.iter().any(|&(x, far)| dist(own, x) > band || (dist(own, x) < -band && near < far))
                 };
-                faces.iter().filter(bad).count()
+                1000 * faces.iter().filter(bad).count()
             };
             let fixed = wrong(before, BACK) + wrong(after, FRONT);
             let centre: f64 = cloud.iter().map(|x| dist(&pl, x)).sum();
@@ -877,16 +1018,61 @@ impl Strategy for NoSort {
     }
 }
 
-/// D+A: a plane that cuts nothing if there is one; otherwise the plane whose cuts add the
-/// fewest file bytes. Ties: more conflict edges broken, then the better balance, then input
-/// order. Deterministic.
-pub struct Greedy;
+/// How the planes of a node that all cut something are compared (core.md 5.3). A plane that
+/// cuts nothing always wins first, whatever the score.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Score {
+    /// The fewest file bytes for its own cuts, then more conflict edges broken, then balance.
+    #[default]
+    Bytes,
+    /// Cuts now plus the cuts to expect further down: Ns + 0.5 (Nf^1.5 + Nb^1.5).
+    Expected,
+    /// Cut bytes per conflict edge broken, among the `TIE_LIMIT` cheapest planes.
+    Conflicts,
+}
+
+/// D+A: a plane that cuts nothing if there is one; otherwise the best by its `Score`. With
+/// `Score::Bytes` (the strategy `greedy`): the plane whose cuts add the fewest file bytes.
+/// Ties: more conflict edges broken, then the better balance, then input order. Deterministic.
+pub struct Greedy(pub Score);
 
 /// Among the cheapest planes, only this many are compared by edges broken (it costs O(edges)).
 const TIE_LIMIT: usize = 32;
 
-pub fn greedy_pick(node: &Node, env: &mut Env<'_>) -> usize {
+/// The candidates ordered by `score`, the best first; uncuttable ones last. With
+/// `Score::Conflicts` only the `TIE_LIMIT` cheapest.
+fn ranked(node: &Node, geo: &Geo, score: Score) -> Vec<usize> {
+    let c = &node.candidates;
+    let mut all: Vec<usize> = (0..c.len()).collect();
+    if score == Score::Conflicts {
+        all.sort_by_key(|&i| (c[i].cut_bytes, c[i].member));
+        all.truncate(TIE_LIMIT);
+    }
+    // x * sqrt(x), not powf: the same bits on every platform
+    let grown = |n: u32| n as f64 * (n as f64).sqrt();
+    let mut keyed: Vec<(bool, f64, u32, usize, usize)> = all
+        .into_iter()
+        .map(|i| {
+            let x = &c[i];
+            let (value, balance) = match score {
+                Score::Bytes => (x.cut_bytes as f64, x.neg.abs_diff(x.pos)),
+                // a straddler the relaxed rule keeps whole counts as a cut here too, so planes
+                // that keep every order are still preferred
+                Score::Expected => ((x.cuts + x.kept) as f64 + 0.5 * (grown(x.pos) + grown(x.neg)), 0),
+                Score::Conflicts => (x.cut_bytes as f64 / node.edges_broken(geo, x).max(1) as f64, x.neg.abs_diff(x.pos)),
+            };
+            (x.cut_bytes >= UNCUTTABLE, value, balance, x.member, i)
+        })
+        .collect();
+    keyed.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then((a.2, a.3).cmp(&(b.2, b.3))));
+    keyed.into_iter().map(|k| k.4).collect()
+}
+
+pub fn greedy_pick(node: &Node, env: &mut Env<'_>, score: Score) -> usize {
     let best = node.candidates.iter().map(|c| c.cut_bytes).min().unwrap();
+    if best > 0 && score != Score::Bytes {
+        return ranked(node, env.geo, score)[0];
+    }
     node.candidates
         .iter()
         .enumerate()
@@ -902,18 +1088,17 @@ impl Strategy for Greedy {
         "greedy"
     }
     fn build(&self, set: Vec<PolyId>, env: &mut Env<'_>) -> Tree {
-        conflict_driven(set, env, true, true, &mut greedy_pick)
+        conflict_driven(set, env, true, true, &mut |node, env| greedy_pick(node, env, self.0))
     }
 }
 
-/// Greedy's own pick first, then the next cheapest planes: at most `k` candidate indices.
-fn shortlist(node: &Node, env: &mut Env<'_>, k: usize) -> Vec<usize> {
-    let first = greedy_pick(node, env);
-    let mut rest: Vec<usize> = (0..node.candidates.len()).filter(|&i| i != first).collect();
-    rest.sort_by_key(|&i| {
-        let c = &node.candidates[i];
-        (c.cut_bytes, c.neg.abs_diff(c.pos), c.member)
-    });
+/// Greedy's own pick first, then the next best planes by `score` (by bytes where the pick
+/// cuts nothing): at most `k` candidate indices.
+fn shortlist(node: &Node, env: &mut Env<'_>, k: usize, score: Score) -> Vec<usize> {
+    let first = greedy_pick(node, env, score);
+    let by = if node.candidates[first].cut_bytes > 0 { score } else { Score::Bytes };
+    let mut rest = ranked(node, env.geo, by);
+    rest.retain(|&i| i != first);
     rest.truncate(k.max(1) - 1);
     rest.insert(0, first);
     rest
@@ -927,57 +1112,95 @@ fn shortlist(node: &Node, env: &mut Env<'_>, k: usize) -> Vec<usize> {
 pub struct Lookahead {
     pub width: usize,
     pub depth: usize,
+    /// Compares the planes, for greedy's pick, the shortlist and the rollouts.
+    pub score: Score,
+    /// Rollouts charge 10 per cut and 1 per split node instead of cut bytes.
+    pub counts: bool,
     /// No candidate is rated once the rollouts have used this much work (`Stats::work`); a
     /// rollout that has started is finished.
     pub work_limit: u64,
     /// The same by wall time (`time_budget_ms`), off if None.
     pub deadline: Option<Instant>,
-    /// Print the share of the whole search's work limit used to stderr, every 10 %
-    /// (`params.progress`): (work of earlier searches, that limit).
-    pub progress: Option<(u64, u64)>,
-    pub next_report: std::sync::atomic::AtomicU64,
+    /// Report the work used (`params.progress`).
+    pub progress: Option<Arc<Progress>>,
+    /// The part of this search's work that `progress` already has.
+    pub reported: AtomicU64,
+}
+
+/// The work used by all searches of one build, which may run on several threads: the share of
+/// `total` for `Control`, and a line to stderr every 10 %.
+pub struct Progress {
+    total: u64,
+    done: AtomicU64,
+    /// The last share printed, in per cent.
+    printed: Mutex<u64>,
+}
+
+impl Progress {
+    pub fn new(total: u64) -> Progress {
+        Progress { total, done: 0.into(), printed: Mutex::new(0) }
+    }
+
+    fn add(&self, work: u64) {
+        let done = self.done.fetch_add(work, Ordering::Relaxed).saturating_add(work);
+        control::set_share(done, self.total);
+        let share = done.min(self.total).saturating_mul(10) / self.total.max(1) * 10;
+        let mut printed = self.printed.lock().unwrap();
+        if share > *printed {
+            *printed = share;
+            eprintln!("[darkbsp] search: {share} % of the work limit used");
+        }
+    }
 }
 
 /// What a set costs that no plane splits any further although it holds a cycle: nothing may
 /// be left that way, except under the relaxed cut rule, where it counts by the conflict edges
-/// on its cycles, each like a quad cut in two (without the new vertices). The rule is about
+/// on its cycles, each like a quad cut in two (`quad_cut`; without the new vertices). The rule is about
 /// faces: a child on a cycle is as bad as without it.
-fn stuck_cost(node: &Node, env: &Env<'_>) -> u64 {
+fn stuck_cost(node: &Node, env: &Env<'_>, quad_cut: u64) -> u64 {
     if env.relaxed.is_none() || (0..node.graph.n).any(|i| node.child[i] && node.cyclic[i]) {
         return UNCUTTABLE;
     }
-    37 * (0..node.graph.n).filter(|&i| node.cyclic[i]).map(|i| node.graph.succ[i].iter().filter(|&&j| node.group[j as usize] == node.group[i]).count() as u64).sum::<u64>()
+    quad_cut * (0..node.graph.n).filter(|&i| node.cyclic[i]).map(|i| node.graph.succ[i].iter().filter(|&&j| node.group[j as usize] == node.group[i]).count() as u64).sum::<u64>()
 }
 
-/// Cut bytes greedy spends on `set` within `depth` further levels. Cuts stay in `env.geo`;
-/// the caller rolls them back.
-fn greedy_cost(set: &[PolyId], env: &mut Env<'_>, depth: usize) -> u64 {
-    env.stats.work += (set.len() * set.len()) as u64;  // a node rates every plane against every face
-    let node = Node::new(set, env, true);
-    if node.candidates.is_empty() {
-        if node.sccs == 0 {
-            return 0;
-        }
-        return match node.set_aside(env) {
-            Some((_, rest)) => {
-                drop(node);
-                UNCUTTABLE + greedy_cost(&rest, env, depth)
+impl Lookahead {
+    /// What a rollout charges for a split plane (see `counts`).
+    fn charge(&self, c: &Candidate) -> u64 {
+        if self.counts && c.cut_bytes < UNCUTTABLE { 10 * (c.cuts + c.kept) as u64 + 1 } else { c.cut_bytes }
+    }
+
+    /// What greedy spends on `set` within `depth` further levels. Cuts stay in `env.geo`;
+    /// the caller rolls them back. `cls`: the set's classification, if known (`Node::new`).
+    fn greedy_cost(&self, set: &[PolyId], cls: Option<Vec<u8>>, env: &mut Env<'_>, depth: usize) -> u64 {
+        env.stats.work += (set.len() * set.len()) as u64;  // a node rates every plane against every face
+        let node = Node::new(set, env, true, cls);
+        if node.candidates.is_empty() {
+            if node.sccs == 0 {
+                return 0;
             }
-            None => stuck_cost(&node, env),
-        };
+            return match node.set_aside(env) {
+                Some(Aside { rest, broken: true, .. }) => {
+                    drop(node);
+                    UNCUTTABLE + self.greedy_cost(&rest, None, env, depth)
+                }
+                _ => stuck_cost(&node, env, if self.counts { 10 } else { 37 }),
+            };
+        }
+        let cand = &node.candidates[greedy_pick(&node, env, self.score)];
+        let own = self.charge(cand);
+        if depth == 0 {
+            return own;
+        }
+        let (_, neg, pos) = node.partition(cand, env);
+        // a straddler that could not be cut left everything on one side: `conflict_driven` stops here
+        if neg.ids.is_empty() || pos.ids.is_empty() {
+            return own;
+        }
+        let (neg_cls, pos_cls) = (node.inherit(env.geo, &neg, env.eps), kept(&node, env, &pos));
+        drop(node);
+        own + self.greedy_cost(&neg.ids, Some(neg_cls), env, depth - 1) + self.greedy_cost(&pos.ids, pos_cls, env, depth - 1)
     }
-    let cand = &node.candidates[greedy_pick(&node, env)];
-    if depth == 0 {
-        return cand.cut_bytes;
-    }
-    let (_, neg, pos) = node.partition(cand, env);
-    let own = cand.cut_bytes;
-    // a straddler that could not be cut left everything on one side: `conflict_driven` stops here
-    if neg.is_empty() || pos.is_empty() {
-        return own;
-    }
-    drop(node);
-    own + greedy_cost(&neg, env, depth - 1) + greedy_cost(&pos, env, depth - 1)
 }
 
 impl Strategy for Lookahead {
@@ -987,7 +1210,7 @@ impl Strategy for Lookahead {
     fn build(&self, set: Vec<PolyId>, env: &mut Env<'_>) -> Tree {
         conflict_driven(set, env, true, true, &mut |node, env| {
             // the shortlist starts with greedy's pick, and only a strictly lower cost replaces it
-            let list = shortlist(node, env, self.width);
+            let list = shortlist(node, env, self.width, self.score);
             let (mut best, mut best_cost) = (list[0], u64::MAX);
             let mut rated = Vec::new();
             for &i in &list {
@@ -1002,16 +1225,12 @@ impl Strategy for Lookahead {
                 let cand = &node.candidates[i];
                 let mark = env.geo.mark();
                 let (_, neg, pos) = node.partition(cand, env);
-                let cost = cand.cut_bytes + greedy_cost(&neg, env, self.depth) + greedy_cost(&pos, env, self.depth);
+                // the node lives on, so each side's classification is taken when its turn comes
+                let neg_cost = self.greedy_cost(&neg.ids, Some(node.inherit(env.geo, &neg, env.eps)), env, self.depth);
+                let cost = self.charge(cand) + neg_cost + self.greedy_cost(&pos.ids, Some(node.inherit(env.geo, &pos, env.eps)), env, self.depth);
                 env.geo.rollback(mark);
-                if let Some((before, total)) = self.progress {
-                    let done = before + env.stats.work;
-                    control::set_share(done, total);
-                    if done >= self.next_report.load(Ordering::Relaxed) {
-                        let share = (done.min(total) * 10 / total.max(1)) * 10;
-                        eprintln!("[darkbsp] search: {share} % of the work limit used");
-                        self.next_report.store((share + 10) * total / 100, Ordering::Relaxed);
-                    }
+                if let Some(progress) = &self.progress {
+                    progress.add(env.stats.work.saturating_sub(self.reported.swap(env.stats.work, Ordering::Relaxed)));
                 }
                 if cost < best_cost {
                     (best, best_cost) = (i, cost);
@@ -1091,7 +1310,7 @@ struct Run {
 
 impl Restarts {
     fn sample(&self, node: &Node, env: &mut Env<'_>, rng: &mut Rng) -> usize {
-        let list = shortlist(node, env, self.top_k);
+        let list = shortlist(node, env, self.top_k, Score::Bytes);
         let best = node.candidates[list[0]].cut_bytes;
         let weight: Vec<f64> = list.iter().map(|&i| (-((node.candidates[i].cut_bytes - best) as f64) / self.temperature).exp()).collect();
         let mut x = rng.unit() * weight.iter().sum::<f64>();
@@ -1117,7 +1336,7 @@ impl Strategy for Restarts {
                 let (mut geo, mut stats) = (base.clone(), Stats::default());
                 let mut e = Env { geo: &mut geo, flags, eps, subobject, own_lists, free_planes, sweep_planes, relaxed, outer: Vec::new(), stats: &mut stats };
                 let tree = if i == 0 {
-                    conflict_driven(set.clone(), &mut e, true, true, &mut greedy_pick)
+                    conflict_driven(set.clone(), &mut e, true, true, &mut |node, e| greedy_pick(node, e, Score::Bytes))
                 } else {
                     let mut rng = Rng(self.seed ^ (subobject as u64) << 40 ^ i as u64);
                     rng.next();

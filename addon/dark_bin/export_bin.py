@@ -1119,7 +1119,8 @@ def _tree_steps(file_path, options):
     args = (None if options['bsp_mode'] == 'default' else options['bsp_mode'],
             options['bsp_strategy'], options.get('bsp_work_limit'), options['bsp_traversal'],
             options['bsp_planar_tol'], options['bsp_free_planes'], options['bsp_sweep_planes'],
-            bsp_adapter.WARP_BANDS[options.get('bsp_warp', 'SMALL')])
+            bsp_adapter.WARP_BANDS[options.get('bsp_warp', 'SMALL')],
+            options.get('bsp_portfolio', False), options.get('bsp_graze', 0.0))  # graze: a share, not percent
     face_ids = []
     ir, msg = extract_ir(ir_options, face_ids)
     if ir is None:
@@ -1131,7 +1132,9 @@ def _tree_steps(file_path, options):
     def build(step):
         say(step)
         return (yield from bsp_adapter.build_steps(ir, *args, progress=True))
-    res, report = yield from build(f"build 1 of up to {1 + len(bsp_adapter.RELAXED_STEPS)}")
+    most = bsp_adapter.most_builds(options['bsp_strategy'], options.get('bsp_graze', 0.0),
+                                   options.get('bsp_work_limit'), options.get('bsp_portfolio', False))
+    res, report = yield from build(f"build 1 of up to {most}")
     bad = bsp_adapter.repairable_polys(report)
     repaired = None
     if bad and options['bsp_repair']:
@@ -1141,7 +1144,7 @@ def _tree_steps(file_path, options):
         res, report = yield from build(f"again, {len(tri)} bad face(s) triangulated")
         repaired = {
             "code": "REPAIRED", "polys": [i for i, f in enumerate(face_ids) if f in tri],
-            "msg": f"triangulated {len(tri)} non-planar / non-convex face(s) on a temporary copy"}
+            "msg": f"triangulated {len(tri)} non-planar / non-convex / many-edged face(s) on a temporary copy"}
     level = options.get('bsp_merge', merge_faces.LEVELS[0])
     fold = (merge_faces.Fold(options.get('bsp_fold_angle', merge_faces.FOLD_ANGLE))
             if level == "FOLDED" else None)

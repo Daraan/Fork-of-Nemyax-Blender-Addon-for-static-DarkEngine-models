@@ -66,7 +66,7 @@ class Options:
     strategy: str = "auto"
     seed: int = 0
     time_budget_ms: int = 0  # wall-clock cap on the search, 0 = off (then the result is reproducible)
-    work_limit: int = DEFAULT_WORK_LIMIT  # counted lookahead work; 0 = auto is plain greedy
+    work_limit: int = DEFAULT_WORK_LIMIT  # counted lookahead work; 0 = auto does not search
     threads: int = 0
     epsilon: float = 0.0
     planar_tol: float = 0.01

@@ -23,6 +23,11 @@ pub(crate) fn enter(control: Arc<Control>) {
     CURRENT.set(Some(control));
 }
 
+/// This thread's `Control`, to hand on to a thread it starts.
+pub(crate) fn current() -> Option<Arc<Control>> {
+    CURRENT.with_borrow(Clone::clone)
+}
+
 /// Ends the build if it was cancelled. `resume_unwind` prints no panic message.
 pub(crate) fn check() {
     if CURRENT.with_borrow(|c| c.as_ref().is_some_and(|c| c.cancel.load(Relaxed))) {
@@ -33,7 +38,8 @@ pub(crate) fn check() {
 pub(crate) fn set_share(done: u64, total: u64) {
     CURRENT.with_borrow(|c| {
         if let Some(c) = c {
-            c.share.store((done.min(total) as u128 * 1000 / total.max(1) as u128) as u32, Relaxed);
+            // threads report out of order: the share never runs backwards
+            c.share.fetch_max((done.min(total) as u128 * 1000 / total.max(1) as u128) as u32, Relaxed);
         }
     });
 }

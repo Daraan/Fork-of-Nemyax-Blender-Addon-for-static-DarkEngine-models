@@ -83,27 +83,56 @@ pub fn sweep(spans: &[(f64, f64, bool)]) -> Option<usize> {
 /// The offset along a normal at which a plane cuts no face and splits the faces most evenly,
 /// with a whole cyclic face on each side; `spans` as for `sweep`. The middle of a gap if
 /// there is one, else a point where spans only touch.
+///
+/// The simpler version, with a third sort and three binary searches per offset: the
+/// `reference` of the test `gap_finds_what_the_sorted_search_found`, and commit d123e98.
 pub fn gap(spans: &[(f64, f64, bool)]) -> Option<f64> {
     let below = spans.iter().filter(|s| s.2).map(|s| s.1).fold(f64::INFINITY, f64::min);
     let above = spans.iter().filter(|s| s.2).map(|s| s.0).fold(f64::NEG_INFINITY, f64::max);
+    // no offset has a whole cyclic face on each side (often so: this saves the sorting)
+    if !(below <= above) {
+        return None;
+    }
     let (mut los, mut his): (Vec<f64>, Vec<f64>) = spans.iter().filter(|s| s.0 < s.1).map(|s| (s.0, s.1)).unzip();
     los.sort_by(f64::total_cmp);
     his.sort_by(f64::total_cmp);
-    let mut ends: Vec<f64> = los.iter().chain(&his).copied().filter(|&t| t >= below && t <= above).collect();
-    ends.sort_by(f64::total_cmp);
+    // the span ends in order: a merge of the two sorted lists
+    let (mut ends, mut i, mut j) = (Vec::with_capacity(los.len() + his.len()), 0, 0);
+    while i < los.len() || j < his.len() {
+        let t = if j == his.len() || (i < los.len() && los[i].total_cmp(&his[j]).is_le()) {
+            i += 1;
+            los[i - 1]
+        } else {
+            j += 1;
+            his[j - 1]
+        };
+        if t >= below && t <= above {
+            ends.push(t);
+        }
+    }
     ends.dedup();
-    let middles: Vec<f64> = ends.windows(2).map(|w| 0.5 * (w[0] + w[1])).collect();
-    // (imbalance, at a span end, offset): a gap's middle wins over its ends
-    let rate = |t: f64, end: bool| {
-        let (under, over) = (his.partition_point(|&hi| hi <= t), los.len() - los.partition_point(|&lo| lo < t));
-        (los.partition_point(|&lo| lo < t) == under).then_some((under.abs_diff(over), end, t))
+    // (imbalance, at a span end, offset): a gap's middle wins over its ends. The offsets come in
+    // rising order, so the counts of spans starting below and ending at or below each offset
+    // grow: two pointers count them.
+    let rate = |offsets: &mut dyn Iterator<Item = f64>, end: bool| {
+        let (mut started, mut ended) = (0, 0);
+        let mut best = None;
+        for t in offsets {
+            while started < los.len() && los[started] < t {
+                started += 1;
+            }
+            while ended < his.len() && his[ended] <= t {
+                ended += 1;
+            }
+            // as many spans started below t as ended at or below it: none runs across t
+            let r = (started == ended).then_some((ended.abs_diff(los.len() - started), end, t));
+            best = [best, r].into_iter().flatten().min_by(|a: &(usize, bool, f64), b| (a.0, a.1).cmp(&(b.0, b.1)).then(a.2.total_cmp(&b.2)));
+        }
+        best
     };
-    middles
-        .iter()
-        .filter_map(|&t| rate(t, false))
-        .chain(ends.iter().filter_map(|&t| rate(t, true)))
-        .min_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)).then(a.2.total_cmp(&b.2)))
-        .map(|r| r.2)
+    let middle = rate(&mut ends.windows(2).map(|w| 0.5 * (w[0] + w[1])), false);
+    let end = rate(&mut ends.iter().copied(), true);
+    [middle, end].into_iter().flatten().min_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)).then(a.2.total_cmp(&b.2))).map(|r| r.2)
 }
 
 /// The 13 directions of a cube's axes, face diagonals and space diagonals.
@@ -151,5 +180,43 @@ mod tests {
         assert_eq!(gap(&[(0.0, 1.0, true), (0.5, 2.5, false), (2.0, 3.0, true)]), None);
         // spans that only touch leave one point
         assert_eq!(gap(&[(0.0, 1.0, true), (1.0, 2.0, true)]), Some(1.0));
+    }
+
+    #[test]
+    fn gap_finds_what_the_sorted_search_found() {
+        // `gap` as it was, with a sort for the ends and three binary searches per offset
+        let reference = |spans: &[(f64, f64, bool)]| -> Option<f64> {
+            let below = spans.iter().filter(|s| s.2).map(|s| s.1).fold(f64::INFINITY, f64::min);
+            let above = spans.iter().filter(|s| s.2).map(|s| s.0).fold(f64::NEG_INFINITY, f64::max);
+            let (mut los, mut his): (Vec<f64>, Vec<f64>) = spans.iter().filter(|s| s.0 < s.1).map(|s| (s.0, s.1)).unzip();
+            los.sort_by(f64::total_cmp);
+            his.sort_by(f64::total_cmp);
+            let mut ends: Vec<f64> = los.iter().chain(&his).copied().filter(|&t| t >= below && t <= above).collect();
+            ends.sort_by(f64::total_cmp);
+            ends.dedup();
+            let middles: Vec<f64> = ends.windows(2).map(|w| 0.5 * (w[0] + w[1])).collect();
+            let rate = |t: f64, end: bool| {
+                let (under, over) = (his.partition_point(|&hi| hi <= t), los.len() - los.partition_point(|&lo| lo < t));
+                (los.partition_point(|&lo| lo < t) == under).then_some((under.abs_diff(over), end, t))
+            };
+            middles.iter().filter_map(|&t| rate(t, false)).chain(ends.iter().filter_map(|&t| rate(t, true)))
+                .min_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)).then(a.2.total_cmp(&b.2))).map(|r| r.2)
+        };
+        // spans on a coarse grid, so that ends coincide, spans touch and some are thinner than their band
+        let mut rng = crate::strategy::Rng(7);
+        let mut found = 0;
+        for _ in 0..20_000 {
+            let n = 1 + rng.next() as usize % 12;
+            let spans: Vec<(f64, f64, bool)> = (0..n)
+                .map(|_| {
+                    let lo = (rng.next() % 9) as f64 - 4.0;
+                    (lo, lo + (rng.next() % 5) as f64 - 1.0, rng.next() % 3 > 0)
+                })
+                .collect();
+            let want = reference(&spans);
+            found += want.is_some() as usize;
+            assert_eq!(gap(&spans).map(f64::to_bits), want.map(f64::to_bits), "{spans:?}");
+        }
+        assert!(found > 1000, "too few spans with a gap: {found}");
     }
 }

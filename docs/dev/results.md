@@ -122,7 +122,7 @@ Only the user can take these. For each picture:
 | `dromed_doors.png` | Twin doors half open, from the front and below, before and after the fix | Before: `doors_f` in test package v7e. After: `doors_f` in `dark_bin_doors_fix.zip` |
 | `dromed_door_turn.png` | The same doors with a positive joint value. Which way do they turn? | `doors_f` and `doors_bf` (ordered for both directions) in `dark_bin_doors_fix.zip` |
 | `dromed_features.png` | `features` from the +y side. Is the flap still drawn over the middle card? | A new full export of `tests/models/features.json` |
-| `dromed_dtrees.png` | DTrees with the relaxed order, near and far. How visible are the errors? | A full export of DTrees. The fallback runs by itself |
+| `dromed_dtrees.png` | DTrees with its allowed overhang, near and far. How visible are the errors? | A full export of DTrees. The overhang is raised by itself |
 | `dromed_foliage.png` | Foliage strict next to relaxed | `foliage_cluster` greedy, relaxed0 and relaxed5 from `export_variants.py` |
 
 The zips are not in the repository; ask the maintainer.

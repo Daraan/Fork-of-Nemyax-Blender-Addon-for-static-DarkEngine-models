@@ -262,6 +262,14 @@ def test_choice():
           "then fewer pairs placed only within the plane width")
     check(merge_faces.key(cand(b"x" * 9, 1, 4)) < merge_faces.key(cand(b"x", 1, 5)), "then fewer faces")
     check(merge_faces.key(cand(b"x", 1, 4)) < merge_faces.key(cand(b"xx", 1, 4)), "then the smaller file")
+    grazed, more = cand(b"x", 0, 4), cand(b"x", 0, 4)
+    grazed[1]["graze"] = more[1]["graze"] = 0.001
+    more[1]["warnings"] = [{"code": "ORDER_GRAZED", "pairs": 2}]
+    wider = cand(b"x", 0, 4)
+    wider[1]["graze"] = 0.002
+    check(merge_faces.key(cand(b"x" * 9, 0, 5)) < merge_faces.key(grazed) < merge_faces.key(more)
+          < merge_faces.key(wider) < merge_faces.key(cand(b"x", 1, 4)),
+          "exact order, then the smaller overhang, then fewer pairs it may draw wrong, then relaxed")
     unchecked = cand(b"x", 0, 4)
     unchecked[1]["self_check"] = None
     check(merge_faces.key(unchecked) == merge_faces.key(cand(b"x", 0, 4)), "a report without a self-check (strategy none)")

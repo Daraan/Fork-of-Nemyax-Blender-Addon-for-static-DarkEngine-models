@@ -424,3 +424,43 @@ fn a_child_that_touches_no_face_gets_its_own_region_even_if_faces_must_be_cut_fo
     // no fragment belongs to the child
     assert_eq!(out.poly_source.iter().filter(|&&p| m.poly_subobject[p as usize] == 1).count(), 6);
 }
+
+#[test]
+fn a_part_pushed_a_little_into_its_parent_is_drawn_after_the_face_it_sticks_out_of() {
+    // a post, and a box that sticks out of its side at x = -1: no order is right from every side.
+    // The face it sticks out of goes first and hides only the box's inner end; the post's other
+    // faces come after the box, which is behind them. In either input order of the faces
+    for turned in [false, true] {
+        let mut post = cuboid([-1.0, -1.0, -4.0], [1.0, 1.0, 4.0]);
+        if turned {
+            post.reverse();
+        }
+        let side = post.iter().position(|f| f.iter().all(|v| v[0] == -1.0)).unwrap() as u32;
+        let m = family(&post, &[(cuboid([-3.0, -0.5, -0.5], [-0.8, 0.5, 0.5]), at([0.0; 3]))]);
+        for o in [greedy(), opts(Mode::Full, StrategyName::Auto)] {
+            let out = run(&m, &o);
+            assert_eq!(count(&out, "cuts"), 0);
+            assert!(codes(&out).contains(&"SUBOBJECT_UNORDERED".into()), "{:?}", codes(&out));
+            let call = out.node_type.iter().position(|&t| t == 2).unwrap();
+            let (from, to) = (out.node_list_start[call] as usize, out.node_list_start[call + 1] as usize);
+            let before = from + out.node_before[call] as usize;
+            let faces = |r: std::ops::Range<usize>| out.node_list[r].iter().map(|&q| out.poly_source[q as usize]).collect::<Vec<_>>();
+            assert_eq!((faces(from..before), faces(before..to).len()), (vec![side], 5), "turned {turned}");
+        }
+    }
+}
+
+#[test]
+fn the_grazing_limit_holds_in_a_child_that_its_basis_enlarges() {
+    // a floor 10 across and a card, 6 wide, that reaches 0.09 through it: a square with 7.3 % of the size
+    let child = vec![square(2, 0.0, 5.0, [0.0, 0.0]), vec![[0.0, -3.0, -0.09], [0.0, 3.0, -0.09], [0.0, 3.0, 3.0], [0.0, -3.0, 3.0]]];
+    let mut o = greedy();
+    o.params.insert("graze".into(), 0.075);
+    for scale in [0.5, 1.0, 2.0, 4.0] {
+        let basis = [[scale, 0.0, 0.0], [0.0, scale, 0.0], [0.0, 0.0, scale]];
+        let m = family(&[square(2, -50.0, 90.0, [0.0, 0.0])], &[(child.clone(), Subobject { basis, ..at([0.0; 3]) })]);
+        let out = run(&m, &o);
+        assert_eq!(count(&out, "cuts"), 0, "scale {scale}");
+        assert_clean(&m, &out, &o);
+    }
+}

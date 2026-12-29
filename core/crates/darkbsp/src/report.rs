@@ -1,13 +1,15 @@
 //! The build pipeline and the report (core.md 3.3). Report shape and code order are the same
 //! as the pure-Python stub's.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
 use crate::geom::{Geo, Poly, PolyId, V3, dot, len, sub};
-use crate::strategy::{BaselineOld, BaselineQbsp, Env, Greedy, Lookahead, NoSort, Restarts, Stats, Strategy, Tree};
-use crate::{Depth, FLAG_TRANSLUCENT, FLAG_UNTEXTURED, InputError, MAX_TIME_BUDGET_MS, Mesh, Mode, Options, Output, OwnLists, StrategyName, VERSION, child, emit, validate};
+use crate::strategy::{BaselineOld, BaselineQbsp, Env, Greedy, Lookahead, NoSort, Progress, Restarts, Score, Stats, Strategy, Tree};
+use crate::{Depth, FLAG_TRANSLUCENT, FLAG_UNTEXTURED, InputError, MAX_TIME_BUDGET_MS, Mesh, Mode, Options, Output, OwnLists, StrategyName, VERSION, child, control, emit, validate};
 
 fn entry(code: &str, polys: &[u32], msg: String) -> Value {
     json!({ "code": code, "polys": polys, "msg": msg })
@@ -41,15 +43,16 @@ fn restarts(o: &Options, deadline: Option<Instant>) -> Restarts {
 /// `lookahead`, and the search of `auto` (core.md 5.3). Tuned by `params`: `lookahead_width`,
 /// `lookahead_depth`.
 fn lookahead(o: &Options, deadline: Option<Instant>) -> Lookahead {
-    Lookahead { width: param(o, "lookahead_width", 8.0).max(1.0) as usize, depth: param(o, "lookahead_depth", 1e9).max(0.0) as usize, work_limit: o.work_limit, deadline,
-                progress: None, next_report: 0.into() }
+    Lookahead { width: param(o, "lookahead_width", 8.0).max(1.0) as usize, depth: param(o, "lookahead_depth", 1e9).max(0.0) as usize, score: Score::Bytes, counts: false,
+                work_limit: o.work_limit, deadline, progress: None, reported: 0.into() }
 }
 
-/// `auto` starts as greedy; `run` adds the search and keeps the better result.
+/// `auto` starts as greedy; `run` adds greedy with `Score::Expected` and the search, and keeps
+/// the best result.
 fn pick(o: &Options, deadline: Option<Instant>) -> Box<dyn Strategy> {
     match o.strategy {
         StrategyName::None => Box::new(NoSort),
-        StrategyName::Greedy | StrategyName::Auto => Box::new(Greedy),
+        StrategyName::Greedy | StrategyName::Auto => Box::new(Greedy(Score::Bytes)),
         StrategyName::Lookahead => Box::new(lookahead(o, deadline)),
         StrategyName::Restarts => Box::new(restarts(o, deadline)),
         StrategyName::BaselineOld => Box::new(BaselineOld),
@@ -211,12 +214,13 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     let conflict_driven = matches!(o.strategy, StrategyName::Auto | StrategyName::Greedy | StrategyName::Lookahead | StrategyName::Restarts);
     let relaxed = (conflict_driven && param(o, "cut_rule", 0.0) >= 1.0).then(|| param(o, "min_part", 0.0).clamp(0.0, 0.5));
     let plane_warp = o.warp_band();
+    let graze = if conflict_driven { o.graze() } else { 0.0 };
     let mode = serde_json::to_value(o.mode).unwrap();
     let base = |ok: bool, built: bool, budgets: Value, counts: Value, per_sub: Value, timing: Value, internal: Value, warnings: Vec<Value>, errors: Vec<Value>| {
         json!({
             "ok": ok, "built": built, "backend": "native", "version": VERSION, "mode": mode,
             "strategy_used": strategy.name(), "seed": o.seed, "restarts_done": 0,
-            "cut_rule": if relaxed.is_some() { 1.0 } else { 0.0 }, "warp_band": plane_warp,
+            "cut_rule": if relaxed.is_some() { 1.0 } else { 0.0 }, "warp_band": plane_warp, "graze": graze,
             "traversal": o.traversal, "budgets": budgets, "counts": counts, "per_subobject": per_sub,
             "timing_ms": timing, "self_check": Value::Null, "internal": internal,
             "warnings": warnings, "errors": errors,
@@ -287,6 +291,7 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
             let set: Vec<PolyId> = polys.iter().filter(ordered).copied().chain(kids[s].iter().copied()).collect();
             opaque.push(polys.iter().filter(|p| !ordered(p)).copied().collect());
             let cuts_before = geo.cuts;
+            geo.graze = graze * val.size[s];
             let mut env = Env { geo: &mut geo, flags: m.poly_flags, eps: val.eps[s], subobject: s as u32, own_lists: o.traversal.own_lists,
                                 free_planes: param(o, "free_planes", 0.0) >= 1.0, sweep_planes: param(o, "sweep_planes", 0.0).clamp(0.0, 2.0) as u8, relaxed, outer: Vec::new(), stats: &mut stats };
             trees.push(strategy.build(set, &mut env));
@@ -312,18 +317,26 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     }
     let (mut used, restarts_done) = (strategy.name(), built.stats.restarts_done);
     let (mut time_up, mut work_up, mut work) = (built.stats.time_up, built.stats.work_up, built.stats.work);
-    // auto: greedy, then lookahead with rollouts 1, 2 and all levels deep, sharing work_limit,
-    // and the best tree is kept: fits first (budgets, 65535 polygons and vertices), then fewer
-    // faces left unordered, then fewer bytes; the earlier one on a tie, so never worse than
-    // greedy. Shallow rollouts first: on DTrees they give -10 % and -14 % in 12 and 22 s, the
-    // full rollout -27 % in 5 min; deeper partial levels gained nothing (core.md 7.1). Not if
-    // the faces alone are over a budget: no tree fits then. Restarts are not part of it: they
-    // gained 2-3 % where lookahead gained 14-20 %.
+    // auto: greedy with both scores, then a search (core.md 5.3), and the best tree is kept:
+    // fits first (budgets, 65535 polygons and vertices), then fewer faces left unordered, then
+    // fewer bytes; the earlier one on a tie, so never worse than greedy. The search is lookahead
+    // with `Expected` and then with `Bytes`, each with rollouts 1, 2 and all levels deep, all
+    // sharing work_limit; shallow rollouts first: on DTrees they give -10 % and -14 % in 12 and
+    // 22 s, the full rollout -27 % in 5 min; deeper partial levels gained nothing (core.md 7.1).
+    // No search if the faces alone are over a budget: no tree fits then. Restarts are not part
+    // of it: they gained 2-3 % where lookahead gained 14-20 %.
     let key = |b: &Built| {
         let too_many = b.e.out.poly_source.len() > 65535 || v_count + b.e.out.new_vertices.len() > 65535;
-        (over(b) > 0 || too_many, over(b), b.e.too_many_corners.len(),
+        (over(b) > 0 || too_many, over(b),
          b.stats.unresolved + b.geo.uncuttable + b.stats.children_stuck.len(), b.e.pgon_bytes + b.e.node_bytes)
     };
+    let mut score = "bytes";
+    if o.strategy == StrategyName::Auto {
+        let expected = attempt(&Greedy(Score::Expected), &at_rest);
+        if key(&expected) < key(&built) {
+            (built, score) = (expected, "expected");
+        }
+    }
     // params.search_reach r > 0: no search if greedy is over a budget by more than r times it;
     // the add-on sets 1.5, past the best gain measured (-27 %), so a build that relaxed order
     // replaces anyway does not search (DTrees in full mode: 2.6 times the polygon budget)
@@ -331,23 +344,70 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     let out_of_reach = reach > 0.0
         && (built.e.pgon_bytes as f64 > reach * o.pgon_limit as f64 || built.e.node_bytes as f64 > reach * o.node_limit as f64);
     if o.strategy == StrategyName::Auto && !over_before_cuts && o.work_limit > 0 && !out_of_reach {
-        let progress = param(o, "progress", 0.0) >= 1.0;
+        // params.portfolio: four searches of their own, each with the whole work limit
+        let portfolio = param(o, "portfolio", 0.0) >= 1.0;
         // progress: a line per 10 % of the work limit; a search that finishes early stays quiet
-        for depth in [0, 1, usize::MAX] {
-            let mut search = lookahead(o, deadline);
-            (search.depth, search.work_limit) = (depth, o.work_limit.saturating_sub(work));
-            if progress {
-                search.progress = Some((work, o.work_limit));
-                search.next_report = ((work * 10 / o.work_limit + 1) * o.work_limit / 10).into();
+        let progress = (param(o, "progress", 0.0) >= 1.0).then(|| Arc::new(Progress::new(o.work_limit.saturating_mul(if portfolio { 4 } else { 1 }))));
+        let search = |score: Score, width: f64, depth: usize, work_limit: u64| {
+            let mut s = lookahead(o, deadline);
+            (s.score, s.depth, s.work_limit) = (score, depth, work_limit);
+            s.width = param(o, "lookahead_width", width).max(1.0) as usize;
+            s.progress = progress.clone();
+            s
+        };
+        if portfolio {
+            let all_levels = lookahead(o, deadline).depth;
+            let mut counting = search(Score::Expected, 16.0, all_levels, o.work_limit);
+            counting.counts = true;
+            let searches = [
+                ("expected", search(Score::Expected, 16.0, all_levels, o.work_limit)),
+                ("expected_counts", counting),
+                ("conflicts", search(Score::Conflicts, 16.0, all_levels, o.work_limit)),
+                ("bytes", search(Score::Bytes, 8.0, all_levels, o.work_limit)),
+            ];
+            let threads = if o.threads > 0 { o.threads as usize } else { std::thread::available_parallelism().map_or(1, |n| n.get()) };
+            let (next, control) = (AtomicUsize::new(0), control::current());
+            let worker = || {
+                // cancel and progress work here too; a cancelled search unwinds this thread
+                if let Some(c) = control.clone() {
+                    control::enter(c);
+                }
+                let mut done = Vec::new();
+                while let Some((name, s)) = searches.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    done.push((*name, attempt(s, &at_rest)));
+                }
+                done
+            };
+            let mut results: Vec<(&str, Built)> = std::thread::scope(|scope| {
+                let handles: Vec<_> = (0..threads.min(searches.len()))
+                    .map(|_| std::thread::Builder::new().stack_size(512 << 20).spawn_scoped(scope, &worker).expect("spawn search thread"))
+                    .collect();
+                // the payload of a cancelled thread ends the whole build, with no panic message
+                handles.into_iter().flat_map(|h| h.join().unwrap_or_else(|payload| std::panic::resume_unwind(payload))).collect()
+            });
+            // by list order, not by which thread was first: the same result with any thread count
+            results.sort_by_key(|r| searches.iter().position(|s| s.0 == r.0));
+            for (name, searched) in results {
+                work += searched.stats.work;
+                time_up |= searched.stats.time_up;
+                work_up |= searched.stats.work_up;
+                if key(&searched) < key(&built) {
+                    (built, used, score) = (searched, "lookahead", name);
+                }
             }
-            let searched = attempt(&search, &at_rest);
-            work += searched.stats.work;
-            (time_up, work_up) = (searched.stats.time_up, searched.stats.work_up);
-            if key(&searched) < key(&built) {
-                (built, used) = (searched, "lookahead");
-            }
-            if time_up || work_up {
-                break;
+        } else {
+            'search: for (name, by) in [("expected", Score::Expected), ("bytes", Score::Bytes)] {
+                for depth in [0, 1, usize::MAX] {
+                    let searched = attempt(&search(by, 8.0, depth, o.work_limit.saturating_sub(work)), &at_rest);
+                    work += searched.stats.work;
+                    (time_up, work_up) = (searched.stats.time_up, searched.stats.work_up);
+                    if key(&searched) < key(&built) {
+                        (built, used, score) = (searched, "lookahead", name);
+                    }
+                    if time_up || work_up {
+                        break 'search;
+                    }
+                }
             }
         }
     }
@@ -361,9 +421,6 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     let mismatch = pieces_mismatch(m, &out, &val.planes);
     if !mismatch.is_empty() {
         errors.push(entry("PIECES_MISMATCH", &mismatch, format!("the pieces of {} face(s) do not add up to the face: they overlap or leave a gap (a bug in the core)", mismatch.len())));
-    }
-    if !e.too_many_corners.is_empty() {
-        errors.push(entry("TOO_MANY_CORNERS", &e.too_many_corners, "a fragment has more than 255 corners".into()));
     }
     if e.pgon_bytes > o.pgon_limit as u64 {
         let before = if over_before_cuts { ", over before any cut" } else { "" };
@@ -449,6 +506,9 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
         });
     }
     out.report["strategy_used"] = json!(used);
+    if o.strategy == StrategyName::Auto {
+        out.report["score"] = json!(score);
+    }
     out.report["restarts_done"] = json!(restarts_done);
     out.report["search"] = json!({ "work": work, "work_limit": o.work_limit, "work_limit_reached": work_up && !time_up, "time_limit_reached": time_up,
         "out_of_reach": out_of_reach && o.strategy == StrategyName::Auto });

@@ -547,7 +547,8 @@ The `.bin` stores a light normal per face corner, chosen by the option *Shading*
   drawn on top", and alpha test helps "vegetation that has a lot of intersecting polygons". That sounds like a depth
   test inside one object.
 - **DromEd test by the user (2026-12-24):** faces of one object are not depth-tested against each other.
-- These two do not fit together. The test may have used another case or renderer. `mt_ord_opq`, `mt_ord_key` and
+- **DromEd test of 2026-12-29 (NewDark 1.27, without HWTL):** they are, unless the object has the property Transparency (alpha).
+  Glass, and textures with any alpha between 0 and 255, need the order even then. That fits the document. With HWTL it is not tested. `mt_ord_opq`, `mt_ord_key` and
   `mt_ord_full` have two panels in the wrong order to settle it, with HWTL on and off.
 - Until then keep the BSP tree with mode *Full*, also for `force_alpha_key`.
 - Mode *Partial* orders only faces whose *material* alpha is between 0 and 1. It does not know a texture with smooth
