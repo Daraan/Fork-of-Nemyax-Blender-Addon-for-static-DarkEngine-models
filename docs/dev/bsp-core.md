@@ -172,7 +172,7 @@ What to expect:
 | `warp_band` | 1 | 0 to 1: the share of a face's warp that counts for its neighbours too. 1 = smaller file, 0 = flat faces are ordered exactly | Not quite flat faces: Smaller file sends nothing, Better order 0 |
 | `min_part` | 0 | Smallest piece a cut may leave, as a share of the face (0 to 0.5). Needs `cut_rule` 1 | Set by the fallback |
 | `lookahead_width` | 8 (16 in a portfolio) | Planes tried per node | No |
-| `portfolio` | 0 | 1 = `auto` runs four different searches on several threads, each with the whole work limit | Search effort Thorough and Maximum |
+| `portfolio` | 0 | 1 = `auto` runs five different searches on several threads, each with the whole work limit | Search effort Thorough and Maximum |
 | `graze` | 0 (off) | 0 to 0.1: a face is not cut if its piece across a plane is no larger than a square with this share of the model's size as its side | Allowed overhang; raised for a model that is too big |
 | `search_reach` | 0 (off) | `auto` does not search if greedy's tree is over a size limit by more than this factor | 1.5, always |
 | `progress` | 0 | 1 = print the search's progress to stderr | 1, always |

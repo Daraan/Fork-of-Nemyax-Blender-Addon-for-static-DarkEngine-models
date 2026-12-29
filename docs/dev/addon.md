@@ -55,24 +55,24 @@ the first commit of this repository).
 
 ### Search effort
 
-The core first builds two quick trees (greedy), then searches for one with fewer cuts and keeps the best. The effort is
+The core first builds three quick trees (greedy), then searches for one with fewer cuts and keeps the best. The effort is
 counted work, not time, so the same model gives the same file on every PC; a faster PC only finishes sooner.
-*Fast* builds one quick tree only. *Normal* and *Custom* run one search. *Thorough* and *Maximum* run four different
+*Fast* builds one quick tree only. *Normal* and *Custom* run one search. *Thorough* and *Maximum* run five different
 searches side by side (`params.portfolio`, [core.md 5.3](../design/core.md)), each with the whole work limit, on several
 processor cores. If a model does not fit in exact order with *Normal*, the export goes on as *Thorough*
 ([below](#models-that-are-too-big)).
 
 Whole exports of DTrees (849 faces in), which does not fit in exact order and gets an
-[allowed overhang](#models-that-are-too-big). Measured 2026-12-29 on the development PC (8 threads), one or
-two exports each. Small models
+[allowed overhang](#models-that-are-too-big). Measured 2026-12-29 on the development PC (8 threads), two
+exports each, the longer times with other programs running. Small models
 finish their whole search at every level in well under a second:
 
 | Search effort | Work limit | Export time | Overhang | Faces | Polygon + node bytes | Wrong pairs (order_check) |
 |---|---|---|---|---|---|---|
-| Fast | none, quick tree only | 7 to 14 s | 1.56 % | 1681 | 77377 | 72300 |
-| Normal, not raised to Thorough | 250 million | about 40 s | 0.81 % | 1792 | 84270 | 25798 |
-| Thorough | 700 million, four searches | 65 to 85 s | 0.81 % | 1773 | 79829 | 27481 |
-| Maximum | 5000 million, four searches | as Thorough | as Thorough | | | |
+| Fast | none, quick tree only | 9 to 16 s | 1.56 % | 1681 | 77377 | 72300 |
+| Normal, not raised to Thorough | 250 million | 19 to 61 s | 0.73 % | 1808 | 84990 | 22949 |
+| Thorough | 700 million, five searches | 41 to 88 s | 0.73 % | 1817 | 84573 | 28374 |
+| Maximum | 5000 million, five searches | as Thorough | as Thorough | | | |
 | Custom | *Work limit (millions)* | | | | | |
 
 If the search stops at the limit, the report says so: a higher level may give a smaller file. A build whose quick tree

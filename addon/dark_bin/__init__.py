@@ -190,7 +190,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         name="Search effort",
         items=(("fast", "Fast", "Quick tree, no search: the shortest export, often with more cuts"),
                ("normal", "Normal", "One search for fewer cuts. A model that is too big goes on as Thorough"),
-               ("thorough", "Thorough", "Four different searches side by side, the best tree is kept. Longer export,"
+               ("thorough", "Thorough", "Five different searches side by side, the best tree is kept. Longer export,"
                                         " more processor cores"),
                ("maximum", "Maximum", "As Thorough, with a much higher work limit for the exact order. The longest export"),
                ("custom", "Custom", "One search with a work limit that you set")),
@@ -201,7 +201,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         name="Work limit (millions)",
         default=bsp_adapter.EFFORTS[bsp_adapter.DEFAULT_EFFORT] // 1_000_000, min=0, max=100_000,
         description="Work of one search. Normal 250, Thorough 700, Maximum 5000 (the last two per each of"
-                    " their four searches); 0 = no search")
+                    " their five searches); 0 = no search")
     bsp_strategy: EnumProperty(  # tests and comparisons; the dialog shows Search effort
         name="Strategy",
         items=[(s, s, "") for s in bsp_adapter.STRATEGIES],

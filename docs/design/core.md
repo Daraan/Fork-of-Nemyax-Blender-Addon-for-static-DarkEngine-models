@@ -394,7 +394,7 @@ often no polygon plane).
   "built": true,                    // false: no build was done, all Result arrays are empty
   "backend": "native", "version": "0.1.0",
   "mode": "full", "strategy_used": "greedy", "seed": 0, "restarts_done": 0,
-  "score": "expected",              // "auto" only: the plane score of the tree kept (5.3): "bytes", "expected", "expected_counts" or "conflicts"
+  "score": "expected",              // "auto" only: the plane score of the tree kept (5.3): "bytes", "expected", "expected_counts", "needed" or "conflicts"
   "cut_rule": 0.0,                  // the rule that was applied: 1.0 = relaxed (5.3). Always there, failed builds too
   "warp_band": 1.0, "graze": 0.0,   // the limits applied (8.1); the checker needs the same values
   "traversal": { "name": "H0", ... },          // full echo
@@ -704,7 +704,7 @@ vertices.
 
 Each is a `Strategy`. The three D-family ones differ only in how step 5 picks the plane.
 
-**Plane scores** (`Score`). Three ways to compare the planes of a node that all cut something.
+**Plane scores** (`Score`). Four ways to compare the planes of a node that all cut something.
 Under every score a plane that cuts nothing wins first, chosen as under `Bytes`, and a plane with
 an uncuttable straddler loses to all others. Lowest wins.
 
@@ -712,6 +712,7 @@ an uncuttable straddler loses to all others. Lowest wins.
 |---|---|---|---|
 | `Bytes` | file bytes the cuts add | conflict edges broken, balance, input order | `greedy`, `lookahead`, `restarts`, `auto` |
 | `Expected` | Ns + 0.5 (Nf^1.5 + Nb^1.5): Ns = faces cut, Nf and Nb = faces on the two sides, a cut face on both | input order | `auto` |
+| `Needed` | Ns − 1.5 Nn + 0.3 (Nf^1.5 + Nb^1.5): Nn = the cut faces that really cross a face on the plane | input order | `auto` |
 | `Conflicts` | cut bytes per conflict edge broken, among the 32 cheapest planes | balance, input order | the portfolio of `auto` |
 
 `Bytes` alone is weak: it sees only the cuts of this node. It ignores what a lopsided split costs
@@ -719,7 +720,10 @@ later. A plane that cuts one face and leaves all the others on one side looks ch
 the whole problem is still there, and every later plane pays for it. `Expected` adds an estimate
 of that: the cuts still to come grow faster than the number of faces, so two halves are cheaper
 than one large side. x^1.5 is computed as x × sqrt(x), not with `pow`, so that every platform
-gets the same bits. Under the relaxed cut rule (below) Ns also counts the faces kept whole, so
+gets the same bits. `Needed` also tells two kinds of cuts apart. If two faces really cross, one of
+them has to be cut on the line their planes share, in every tree, so such a cut is progress. A cut
+of a face that only meets the plane beyond the face that gave it is waste. Measured in
+[plane-choice.md, section 5](../research/plane-choice.md). Under the relaxed cut rule (below) Ns also counts the faces kept whole, so
 that a plane that keeps every order is still preferred. The shortlist of `lookahead` is ranked by
 the score in use; where the node has a plane without cuts, the rest of the list is ranked by
 `Bytes`.
@@ -732,7 +736,7 @@ the score in use; where the node has a plane without cuts, the rest of the list 
 | `baseline_old` | Port of the old exporter: `rate()` plane choice, cut every straddler, assign by centroid sign, flatten to **one static list** (`io_scene_dark_bin.py:1684-1765`). It keeps the old tolerance: a vertex within 0.05 units of the plane counts as on it. | What users have today. It fails the certificate on every test model that needs a tree, so with `self_check` on its result is `ok: false`. |
 | `baseline_qbsp` | Classic autopartition with no conflict stop and no before/after peeling: it keeps splitting while any polygon plane has polygons on both sides, with the score `5·facing − 5·splits − abs(front − back)` (qbsp3). It uses the driver's partition rules (on-plane polygons to the facing child, one-sided candidates dropped). When no candidate is left, no polygon has a vertex behind another's plane, so the rest is a list. It never emits an empty child either. | The textbook reference. Shows what the conflict stop saves. |
 | `none` | Input order, one list per subobject. | Stub parity, byte oracle against the old exporter. |
-| `auto` | Two greedy builds, with the scores `Bytes` (= `greedy`) and `Expected`, then, unless the input alone is over the polygon budget or `work_limit` is 0, the search: `lookahead` within one shared `work_limit`, with `Expected` at rollouts one level deep, two levels deep and to the leaves, then the same with `Bytes` with the work that is left (below). The best of all results is kept, the earlier one on a tie. `strategy_used` names it (`greedy` or `lookahead`) and `score` its score, so it is never worse than greedy. "Best": fits both budgets first, then bytes over budget, then corners over the limit, then correctness warnings (unresolved sets, uncuttable straddlers, stuck children), then polygon plus node bytes. No `restarts` afterwards (below). | Shipping default (the user, 2026-12-24: lookahead instead of restarts; 2026-12-26: the smallest file we can find, the same bytes on any PC). |
+| `auto` | Three greedy builds, with the scores `Bytes` (= `greedy`), `Expected` and `Needed`, then, unless the input alone is over the polygon budget or `work_limit` is 0, the search: `lookahead` within one shared `work_limit`, with `Needed` at rollouts one level deep, two levels deep and to the leaves, then the same with `Bytes` with the work that is left (below). The best of all results is kept, the earlier one on a tie. `strategy_used` names it (`greedy` or `lookahead`) and `score` its score, so it is never worse than greedy. "Best": fits both budgets first, then bytes over budget, then corners over the limit, then correctness warnings (unresolved sets, uncuttable straddlers, stuck children), then polygon plus node bytes. No `restarts` afterwards (below). | Shipping default (the user, 2026-12-24: lookahead instead of restarts; 2026-12-26: the smallest file we can find, the same bytes on any PC). |
 
 Results are compared lexicographically: certificate violations, bytes over budget, polygon bytes
 (the new faces), new vertices, node bytes (the splits), maximum depth. That is the priority list
@@ -753,9 +757,9 @@ search is cut off deep in the tree. One-level rollouts finish at about 2.4e8 uni
 12 s), two-level ones at about 4.6e8 more (−14 %). So `auto` runs the cheap depths first and the
 full one with what is left of the limit; each finished depth is a valid result, and the best one
 is kept. The small models finish all three within 1e6 units. These numbers were measured with
-`Bytes`; `Expected` now goes first, and `Bytes` only gets the work it leaves.
+`Bytes`; `Needed` now goes first, and `Bytes` only gets the work it leaves.
 
-**Portfolio** (`params.portfolio = 1`, off by default). Instead of that search `auto` runs four
+**Portfolio** (`params.portfolio = 1`, off by default). Instead of that search `auto` runs five
 independent `lookahead` searches, rollouts to the leaves (`params.lookahead_depth`), each with
 the full `work_limit`, on up to `threads` threads:
 
@@ -763,25 +767,30 @@ the full `work_limit`, on up to `threads` threads:
 2. `Expected`, width 16, with the rollouts charging 10 per cut and 1 per split node instead of
    cut bytes (score `expected_counts`);
 3. `Conflicts`, width 16;
-4. `Bytes`, width 8.
+4. `Bytes`, width 8;
+5. `Needed`, width 16.
 
-`params.lookahead_width` overrides all four widths. The two greedy builds still come first. The
+`params.lookahead_width` overrides all five widths. The three greedy builds still come first. The
 result is chosen by the same order, then by the place in this list, so it does not depend on the
-number of threads. `report["search"]["work"]` is the sum of the four, so it can be up to four
-times `work_limit`. Cancel stops all four (3.2), and the share of `Job.share()` is that of the
-four limits together.
+number of threads. `report["search"]["work"]` is the sum of the five, so it can be up to five
+times `work_limit`. Cancel stops all five (3.2), and the share of `Job.share()` is that of the
+five limits together.
+
+**Rollouts end early.** A rollout stops as soon as its plane costs as much as the best plane rated so
+far: it can only lose from there. The tree is the same, and the search uses less work: 5 to 17 % less
+time where it finishes, no difference where it runs into the work limit.
 
 **Counted work.** `Stats::work` adds n² for every set of n faces a rollout rates (each node rates
 every plane against every face), so the same input does the same work on any machine; about 12e6
 units per second on the development PC. `work_limit` (default 250e6, `DEFAULT_WORK_LIMIT`) is the
 budget of the whole search of one build (of each search of a portfolio); 0 leaves `auto` with its
-two greedy builds. `report["search"]` gives
+three greedy builds. `report["search"]` gives
 `work`, `work_limit`, `work_limit_reached` and `time_limit_reached`. Hash sets and maps in the
 core are only inserted into and looked up, never iterated for output, so they do not change the
 order either. With `params.progress = 1` the core prints a line to stderr at every 10 % of the work
 limit used; a search that finishes early stops printing. The tree does not change.
 With `params.search_reach` r > 0, `auto` does not search when the polygon or node bytes of the
-better greedy build are over r times their budget; `report["search"]["out_of_reach"]` says so. The add-on sets 1.5: the
+best greedy build are over r times their budget; `report["search"]["out_of_reach"]` says so. The add-on sets 1.5: the
 best gain measured is −27 %, so such a tree does not fit after any search, and the export builds it
 again with relaxed order (DTrees in full mode is 2.6 times over the polygon budget). Off by default,
 so `auto` called directly always searches.
