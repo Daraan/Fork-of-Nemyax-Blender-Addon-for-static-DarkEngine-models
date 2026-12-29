@@ -202,7 +202,7 @@ Each setting trades something. What it changes, measured on the test models (Sea
 | A smaller file, and small spots drawn wrong are all right | *Allowed overhang* (Expert options), for example 1 % | Fewer cuts | A face is not cut if its piece across a split plane is no larger than a square of this size. Such pieces can be drawn in the wrong order |
 | No wrong order next to slightly warped faces | *Not quite flat faces* Better order, or *Planarity tolerance* lower (0 = exact) | A rock: 156 instead of 1251 doubtful face pairs | About 11 % bigger file there; tolerance 0 splits every warped face into triangles |
 | Fewer faces on a triangulated or tessellated model | *Merge faces* Flat | A triangulated crate: about 30 % smaller file | The tree is built twice. Nothing changes on models without such faces |
-| Round shapes with fewer polygons | *Merge faces* Folded | A barrel: 15 % smaller file | Not checked in the game; the 1998 viewer shows thin gaps at the outline |
+| Round shapes with fewer polygons | *Merge faces* Folded | A barrel: 15 % smaller file | In the game such faces change shape where the edge of the screen cuts them. The 1998 viewer shows thin gaps at the outline |
 | A smaller file, and order inside the object does not matter | *Mode* Partial | Far fewer cuts | NewDark does not depth-test inside an object: solid faces can show through each other |
 | A file to compare with the old exporter | *Draw order* Old exporter (for comparing) | The old exporter's sort. Its exact bytes also need `fix_zero_normals=False`, from a script only | The order is wrong from some sides |
 
@@ -224,8 +224,8 @@ The report says what it did.
 
 The export builds the tree up to 14 times for this. A big model then takes some minutes. Esc cancels.
 
-The report names the overhang in percent and in model units, and how many faces may be affected. *Select these faces*
-selects them. You can also set *Allowed overhang* yourself (Expert options). The export then starts at your value; only the
+The report names the overhang in percent and in model units. *Select these faces* selects the faces it may affect; close
+to the size limit that is nearly all of them, however small the errors are. You can also set *Allowed overhang* yourself (Expert options). The export then starts at your value; only the
 relaxed order (step 2) works without it.
 0, the default, means exact order as long as the model fits.
 

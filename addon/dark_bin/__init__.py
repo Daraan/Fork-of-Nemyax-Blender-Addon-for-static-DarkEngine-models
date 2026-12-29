@@ -256,7 +256,8 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
                 " Triangulated models get smaller. Cost: 2x build time"),
                ("FOLDED", "Folded (untested)",
                 "Flat, plus faces meeting at a small angle become one polygon. Smaller round"
-                " shapes. May show thin gaps at the outline")),
+                " shapes. In the game such faces change shape where the edge of the screen cuts them, and"
+                " thin gaps may show at the outline")),
         default="OFF")
     bsp_fold_angle: FloatProperty(
         name="Fold angle",

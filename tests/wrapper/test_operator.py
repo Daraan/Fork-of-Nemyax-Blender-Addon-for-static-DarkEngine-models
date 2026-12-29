@@ -427,11 +427,11 @@ grazed = {"built": True, "overhang": {"share": 0.01, "units": 0.25}, "overhang_r
 msgs = adapter.messages(grazed)
 check(msgs == [{"level": "WARNING", "polys": [2, 3], "button": "Select these faces (2)", "text":
                 "The model only fits with an allowed overhang: a face was not cut if its piece across a split"
-                " plane is no larger than a square of 1 % of the model's size (0.25 units) a side; 2 faces may be drawn in the wrong order."
-                " Fewer faces give a clean result"}], f"overhang message: {msgs}")
-grazed["warnings"][0]["polys"] = []
-check("4 face pairs may be drawn in the wrong order" in adapter.messages(grazed)[0]["text"],
-      "no face to name: the pairs are counted")
+                " plane is no larger than a square of 1 % of the model's size (0.25 units) a side; such pieces may be drawn in the wrong order."
+                " Fewer faces give a clean result, Search effort Thorough often a smaller overhang"}], f"overhang message: {msgs}")
+grazed["warnings"] = []
+check(adapter.messages(grazed)[0]["level"] == "INFO" and "found no face" in adapter.messages(grazed)[0]["text"],
+      "an overhang without a wrong pair is no warning")
 both = {"relaxed": STEP2, "cut_rule": 1.0, "counts": {"polys_out": 10},
         "warnings": [{"code": "ORDER_RELAXED", "pairs": 0}, {"code": "ORDER_GRAZED", "pairs": 3}]}
 check(not adapter.relaxed_clean(both) and adapter.relaxed_line(both).startswith(

@@ -363,15 +363,15 @@ def overhang_plain(report):
     if not o or not report.get("built", True):
         return None
     pairs, polys = grazed_pairs(report), list(warning(report, "ORDER_GRAZED").get("polys", []))
-    n, what = (len(polys), "face") if polys else (pairs, "face pair")
-    wrong = (f"{n} {what}{'s' * (n != 1)} may be drawn in the wrong order" if pairs else
+    # no count of faces: near the size limit it is nearly all of them, however small the errors are
+    wrong = ("such pieces may be drawn in the wrong order" if pairs else
              "the self-check found no face drawn in the wrong order because of it")
     raised = report.get("overhang_raised")
     head = "The model only fits with an allowed overhang" if raised else "Allowed overhang"
     text = (f"{head}: a face was not cut if its piece across a split plane is no larger than a square of"
             f" {o['share'] * 100:.3g} % of the model's size ({o['units']:.3g} units) a side; {wrong}")
     if raised and pairs:
-        text += ". Fewer faces give a clean result"
+        text += ". Fewer faces give a clean result, Search effort Thorough often a smaller overhang"
     return {"level": "WARNING" if pairs else "INFO", "text": text, "polys": polys,
             "button": f"Select these faces ({len(polys)})"}
 

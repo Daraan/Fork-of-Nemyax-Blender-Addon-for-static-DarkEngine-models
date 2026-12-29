@@ -151,7 +151,7 @@ Expert options of *Automatic (BSP tree)*:
 
 | Option | Default | What it does |
 |---|---|---|
-| Merge faces | Off | *Flat* merges faces in one plane where material, UV map and light fit, and removes corners on straight edges. The smaller of the trees with and without merging is written, so the build takes about twice as long. *Folded* also merges faces that meet at a small angle; not checked in the game; the 1998 viewer leaves thin gaps at the outline of such polygons ([details](nonplanar.md)) |
+| Merge faces | Off | *Flat* merges faces in one plane where material, UV map and light fit, and removes corners on straight edges. The smaller of the trees with and without merging is written, so the build takes about twice as long. *Folded* also merges faces that meet at a small angle; in the game such faces change shape where the edge of the screen cuts them, and the 1998 viewer leaves thin gaps at the outline of such polygons ([details](nonplanar.md)) |
 | Fold angle | 12° | Only with *Folded*: how far a face may turn away from the folded polygon it becomes part of |
 | Mode | Full | *Full* orders every face. *Partial* orders only translucent faces: smaller file, but NewDark does not depth-test faces inside an object (DromEd test 2026-12-24), so solid faces can show through each other |
 | Repair bad faces | on | Triangulates warped or non-convex faces and those with over 64 corners on a copy, then builds again. Your mesh stays unchanged. Cost: more faces and a second build. Off: such faces cancel the export |
@@ -365,8 +365,8 @@ earlier in two cases:
 - The strategy is `none` or `baseline_*`. These know neither the overhang nor the relaxed rule.
 
 The report of a file from step 1 says "The model only fits with an allowed overhang: a face was not cut if its piece
-across a split plane is no larger than a square of N % of the model's size (M units) a side; K faces may be drawn in the
-wrong order", with a *Select* button. A file from step 2 or 3 carries a warning with the share and number of face pairs.
+across a split plane is no larger than a square of N % of the model's size (M units) a side; such pieces may be drawn in
+the wrong order", with a *Select* button. A file from step 2 or 3 carries a warning with the share and number of face pairs.
 
 ![Report of a tree that only fits with the relaxed order](media/ui_relaxed.png)
 
