@@ -162,7 +162,7 @@ The options that matter most:
 | Shading | *Smooth*: everything smooth, sharp edges stay. *Flat*: every face flat. *From Blender*: as you see it in Blender |
 | Double-sided materials (DBL) | On: materials with the custom property `DBL` are seen from both sides |
 | Draw order | *Automatic (BSP tree)*, the default |
-| Search effort | *Normal*. *Thorough* and *Maximum* run four different searches side by side and keep the best: a longer export, often fewer cuts. A model that is too big with Normal goes on as Thorough by itself. The same .blend gives the same file |
+| Search effort | *Normal*. *Thorough* and *Maximum* run five different searches side by side and keep the best: a longer export, often fewer cuts. A model that is too big with Normal goes on as Thorough by itself. The same .blend gives the same file |
 | Not quite flat faces | *Smaller file*. *Better order* orders the faces next to slightly warped faces exactly, for a bigger file (about 11 % on a rock). A model without warped faces gives the same file with both |
 
 *Expert options* opens the rest. Leave them unless a case in [Which setting for what](#which-setting-for-what) applies.

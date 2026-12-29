@@ -47,7 +47,7 @@ fn lookahead(o: &Options, deadline: Option<Instant>) -> Lookahead {
                 work_limit: o.work_limit, deadline, progress: None, reported: 0.into() }
 }
 
-/// `auto` starts as greedy; `run` adds greedy with `Score::Expected` and the search, and keeps
+/// `auto` starts as greedy; `run` adds greedy with two more scores and the search, and keeps
 /// the best result.
 fn pick(o: &Options, deadline: Option<Instant>) -> Box<dyn Strategy> {
     match o.strategy {
@@ -280,7 +280,9 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
         let mut stats = Stats::default();
         stats.census.on = param(o, "census", 0.0) >= 1.0;
         let mut kids: Vec<Vec<PolyId>> = vec![Vec::new(); s_count];
-        for (c, vol) in vols.iter().enumerate().filter(|(c, _)| m.subobjects[*c].parent >= 0) {
+        // a child without faces (in its whole subtree) is not ordered: it would conflict with
+        // every sibling; emit hangs it on its anchor's leaf
+        for (c, vol) in vols.iter().enumerate().filter(|(c, v)| m.subobjects[*c].parent >= 0 && !v.rest.is_empty()) {
             let swept = vol.swept.as_ref().filter(|_| at_rest.iter().all(|r| r.0 != c as u32));
             kids[m.subobjects[c].parent as usize].push(geo.add_child(c as u32, swept.unwrap_or(&vol.rest), vol.dirs.clone()));
         }
@@ -317,10 +319,10 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     }
     let (mut used, restarts_done) = (strategy.name(), built.stats.restarts_done);
     let (mut time_up, mut work_up, mut work) = (built.stats.time_up, built.stats.work_up, built.stats.work);
-    // auto: greedy with both scores, then a search (core.md 5.3), and the best tree is kept:
+    // auto: greedy with three scores, then a search (core.md 5.3), and the best tree is kept:
     // fits first (budgets, 65535 polygons and vertices), then fewer faces left unordered, then
     // fewer bytes; the earlier one on a tie, so never worse than greedy. The search is lookahead
-    // with `Expected` and then with `Bytes`, each with rollouts 1, 2 and all levels deep, all
+    // with `Needed` and then with `Bytes`, each with rollouts 1, 2 and all levels deep, all
     // sharing work_limit; shallow rollouts first: on DTrees they give -10 % and -14 % in 12 and
     // 22 s, the full rollout -27 % in 5 min; deeper partial levels gained nothing (core.md 7.1).
     // No search if the faces alone are over a budget: no tree fits then. Restarts are not part
@@ -332,9 +334,11 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     };
     let mut score = "bytes";
     if o.strategy == StrategyName::Auto {
-        let expected = attempt(&Greedy(Score::Expected), &at_rest);
-        if key(&expected) < key(&built) {
-            (built, score) = (expected, "expected");
+        for (name, by) in [("expected", Score::Expected), ("needed", Score::Needed)] {
+            let other = attempt(&Greedy(by), &at_rest);
+            if key(&other) < key(&built) {
+                (built, score) = (other, name);
+            }
         }
     }
     // params.search_reach r > 0: no search if greedy is over a budget by more than r times it;
@@ -344,10 +348,10 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     let out_of_reach = reach > 0.0
         && (built.e.pgon_bytes as f64 > reach * o.pgon_limit as f64 || built.e.node_bytes as f64 > reach * o.node_limit as f64);
     if o.strategy == StrategyName::Auto && !over_before_cuts && o.work_limit > 0 && !out_of_reach {
-        // params.portfolio: four searches of their own, each with the whole work limit
+        // params.portfolio: five searches of their own, each with the whole work limit
         let portfolio = param(o, "portfolio", 0.0) >= 1.0;
         // progress: a line per 10 % of the work limit; a search that finishes early stays quiet
-        let progress = (param(o, "progress", 0.0) >= 1.0).then(|| Arc::new(Progress::new(o.work_limit.saturating_mul(if portfolio { 4 } else { 1 }))));
+        let progress = (param(o, "progress", 0.0) >= 1.0).then(|| Arc::new(Progress::new(o.work_limit.saturating_mul(if portfolio { 5 } else { 1 }))));
         let search = |score: Score, width: f64, depth: usize, work_limit: u64| {
             let mut s = lookahead(o, deadline);
             (s.score, s.depth, s.work_limit) = (score, depth, work_limit);
@@ -364,6 +368,7 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
                 ("expected_counts", counting),
                 ("conflicts", search(Score::Conflicts, 16.0, all_levels, o.work_limit)),
                 ("bytes", search(Score::Bytes, 8.0, all_levels, o.work_limit)),
+                ("needed", search(Score::Needed, 16.0, all_levels, o.work_limit)),
             ];
             let threads = if o.threads > 0 { o.threads as usize } else { std::thread::available_parallelism().map_or(1, |n| n.get()) };
             let (next, control) = (AtomicUsize::new(0), control::current());
@@ -396,7 +401,7 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
                 }
             }
         } else {
-            'search: for (name, by) in [("expected", Score::Expected), ("bytes", Score::Bytes)] {
+            'search: for (name, by) in [("needed", Score::Needed), ("bytes", Score::Bytes)] {
                 for depth in [0, 1, usize::MAX] {
                     let searched = attempt(&search(by, 8.0, depth, o.work_limit.saturating_sub(work)), &at_rest);
                     work += searched.stats.work;

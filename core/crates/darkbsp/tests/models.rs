@@ -428,20 +428,21 @@ fn auto_keeps_the_better_of_greedy_and_lookahead() {
     let m = model("foliage_cluster");
     let greedy = run(&m, &opts(Mode::Full, StrategyName::Greedy));
     let mut o = opts(Mode::Full, StrategyName::Auto);
-    // the model fits either way: lookahead's smaller tree is kept all the same
+    // the model fits either way: the search's smaller tree is kept all the same, here one that no
+    // search by cut bytes alone finds
     let auto = run(&m, &o);
     let l = run(&m, &opts(Mode::Full, StrategyName::Lookahead));
     assert_eq!((&auto.report["strategy_used"], &auto.report["restarts_done"]), (&serde_json::json!("lookahead"), &serde_json::json!(0)), "{}", auto.report);
-    assert_eq!(auto.poly_source, l.poly_source);
-    assert!(pgon_bytes(&auto) < pgon_bytes(&greedy));
+    assert_eq!(auto.report["score"], "needed");
+    assert!(pgon_bytes(&auto) < pgon_bytes(&l) && pgon_bytes(&l) < pgon_bytes(&greedy));
     assert_clean(&m, &auto, &o);
 
-    // no work for a search: the better of the two greedy builds is the answer, here the one
-    // with `Score::Expected` (290 cuts; greedy itself needs 293)
+    // no work for a search: the best of the three greedy builds is the answer, here the one with
+    // `Score::Needed` (250 cuts; `Expected` needs 290 and greedy itself 293)
     o.work_limit = 0;
     let start = run(&m, &o);
-    assert_eq!((&start.report["strategy_used"], &start.report["score"]), (&serde_json::json!("greedy"), &serde_json::json!("expected")));
-    assert_eq!((count(&start, "cuts"), count(&greedy, "cuts")), (290, 293));
+    assert_eq!((&start.report["strategy_used"], &start.report["score"]), (&serde_json::json!("greedy"), &serde_json::json!("needed")));
+    assert_eq!((count(&start, "cuts"), count(&greedy, "cuts")), (250, 293));
     assert_eq!(start.report["search"]["work"], 0);
     assert_clean(&m, &start, &o);
 
@@ -467,8 +468,9 @@ fn auto_reports_a_search_that_hit_the_work_limit_and_stays_deterministic() {
     let mut o = opts(Mode::Full, StrategyName::Auto);
     let full = run(&m, &o);
     assert!(!has_warning(&full, "WORK_LIMIT_REACHED"), "{}", full.report["warnings"]);
-    // about two thirds of the whole search: the last, full-depth rollouts stop inside the tree
-    o.work_limit = full.report["search"]["work"].as_u64().unwrap() * 2 / 3;
+    // about a third of the whole search: the full-depth rollouts by the first score, which find
+    // the best tree, stop inside it
+    o.work_limit = full.report["search"]["work"].as_u64().unwrap() / 3;
     let out = run(&m, &o);
     assert!(has_warning(&out, "WORK_LIMIT_REACHED"), "{}", out.report["warnings"]);
     assert_eq!(out.report["search"]["work_limit_reached"], true);
@@ -735,7 +737,7 @@ fn a_portfolio_gives_the_same_tree_with_one_and_four_threads() {
         assert!(pgon_bytes(&a) <= pgon_bytes(&greedy));
         assert!(same_arrays(a, b), "limit {work_limit}");
     }
-    // an explicit width holds for all four searches: with 1 they rate far fewer planes
+    // an explicit width holds for all five searches: with 1 they rate far fewer planes
     let work = |o: &Options| run(&m, o).report["search"]["work"].as_u64().unwrap();
     let mut narrow = portfolio(4);
     narrow.params.insert("lookahead_width".into(), 1.0);
@@ -751,7 +753,7 @@ fn cancel_ends_a_portfolio_build_soon_and_its_share_never_runs_backwards() {
     let control = std::sync::Arc::new(darkbsp::control::Control::default());
     let inner = control.clone();
     let build = std::thread::spawn(move || darkbsp::build_with(&m.as_mesh(), &o, inner));
-    // wait until the search threads are well at work: 1 % of the four work limits
+    // wait until the search threads are well at work: 1 % of the five work limits
     let mut last = 0;
     while last < 10 {
         assert!(!build.is_finished(), "the build ended before it could be cancelled");

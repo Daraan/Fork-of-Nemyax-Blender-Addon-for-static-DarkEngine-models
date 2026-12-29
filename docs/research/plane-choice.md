@@ -27,6 +27,7 @@ Search at normal effort with free planes and sweep level 1, exact order, 13 mode
 - On the 4 unseen models "expected cuts" needs 0.64 times the cuts of the old rule (geometric mean), on the 13 tuned ones 0.90.
 - Charging 0.1 cut per split node saves 14 % of the split nodes at about the same cuts.
 - The old rule still wins on sanduhr, so both are worth building.
+- A later score that tells needed cuts from wasted ones does better still (section 5).
 - A search width of 16 is the best trade; 32 saves at most 4 % more in twice the time.
 - Models over the size limit: raising the grazing limit until the file fits worked for all 7, with limits from 0.03 % to 2 % of the
   size and 0 to 3.3 % wrong rays. Limiting the area instead of the depth does better (section 4).
@@ -209,3 +210,45 @@ one pixel removed):
 
 The house and the tree have patches of about the same size. A regular pattern on a plain surface stands out more than slivers
 between leaves, so the numbers alone do not tell a good result from a bad one.
+
+## 5. Needed and wasted cuts
+
+Measured 2026-12-29, simulated, not checked in DromEd. If two faces really cross, one of them has to be cut on the line their
+planes share, in every correct tree. "Expected cuts" counts such a cut like any other, also like the cut of a face that
+the plane only meets far outside the face that gave it. The score `Needed` tells them apart:
+
+`cuts - 1.5 × needed cuts + 0.3 × (front^1.5 + back^1.5)`, lowest wins.
+
+The weights come from 12 models; 17 others were only used to check them. Quick trees, exact order, cuts against
+"expected cuts" (geometric mean, best and worst model):
+
+| Weight of a needed cut (a wasted one: 1) | Balance factor | 12 tuned models | 17 unseen models |
+|---|---|---|---|
+| 0.1 | 0.5 | 0.93 (0.85 to 1.00) | 0.92 (0.71 to 1.00) |
+| 0.1 | 0.3 | 0.92 (0.81 to 1.00) | 0.89 (0.67 to 1.00) |
+| **-0.5** | **0.3** | **0.88 (0.74 to 0.99)** | **0.87 (0.66 to 1.02)** |
+| -1.5 | 0.3 | 0.87 (0.74 to 0.98) | 0.89 (0.64 to 1.16) |
+
+`auto` uses it next to the other scores. Exact order, 22 models:
+
+| | Cuts, new / old | Best | Worst | Time, all models, old / new |
+|---|---|---|---|---|
+| Quick trees only | 0.88 | 0.66 | 1.00 | 3 / 4 s |
+| Search effort Normal | 0.95 | 0.88 | 1.04 (28 to 29 cuts) | 124 / 127 s |
+
+Ten models over the size limit, the whole export with Normal (which goes on as Thorough): four fit with a smaller overhang, six
+stay the same, none gets worse.
+
+| Model | Overhang, old / new | Wrong area, old / new |
+|---|---|---|
+| wagon_m | 0.54 / 0.45 % | 0.078 / 0.043 % |
+| yard_large | 0.41 / 0.37 % | 0.043 / 0.020 % |
+| dtree_3b_lod | 0.81 / 0.73 % | 0.137 / 0.110 % |
+| skelc2 | 0.09 / 0.05 % | 0.006 / 0.006 % |
+
+- In place of "expected cuts", not next to it, the new score made DLeaves3b (wrong area 1.26 to 1.59 %) and DBush3 worse. The
+  searches of Thorough have to differ from each other.
+- **Not worth it:** reordering the faces inside the lists so that the pairs which the overhang leaves wrong cover the least area
+  (the idea of the old Python exporter's `kOpt`, a minimum feedback arc set, here weighted by area, with a local search). It
+  removes 0 to 4 % of the wrong area: nearly all wrong pairs lie on the two sides of a split plane, not in one list.
+- **Not worth it:** a subtree of its own for each group of faces that conflict in a circle. It would save 0 to 4 cuts on 15 models.

@@ -32,12 +32,12 @@ PRESETS = {
 }
 # Search effort: the core's lookahead work limit (Options.work_limit), counted, so the same
 # model gives the same file on any PC. "fast" is plain greedy. Whole exports of dtrees_3b_lod
-# (2026-12-29, allowed overhang included): fast 10 s (1.56 %), normal without the raise 40 s
-# (0.81 %), thorough and maximum 65 to 85 s (-5 % bytes). The small models finish their whole search far
-# under normal. Tuned on DTrees alone.
+# (2026-12-29, allowed overhang included): fast 9 s (1.56 %), normal without the raise 19 s
+# (0.73 %), thorough and maximum 41 s (0.73 %), up to three times that on a busy PC. The small
+# models finish their whole search far under normal. Tuned on DTrees alone.
 EFFORTS = {"fast": 0, "normal": 250_000_000, "thorough": 700_000_000, "maximum": 5_000_000_000}
 DEFAULT_EFFORT = "normal"
-# params.portfolio (core.md 5.3): four different searches side by side, each with the whole work
+# params.portfolio (core.md 5.3): five different searches side by side, each with the whole work
 # limit; the best tree is kept
 PORTFOLIO_EFFORTS = ("thorough", "maximum")
 # Normal goes on as Thorough if the model does not fit in exact order (user, 2026-12-29): less wrong

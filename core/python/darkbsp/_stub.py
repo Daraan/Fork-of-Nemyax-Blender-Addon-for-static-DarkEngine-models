@@ -124,7 +124,7 @@ def subobject_eps(v, by_sub, epsilon):
                         hi[k] = max(hi[k], x)
                         big = max(big, abs(x))
         if epsilon > 0.0:
-            out.append(epsilon)
+            out.append(max(epsilon, 4.8e-7 * big))  # as the core: no thinner than 4 f32 ulps
         elif big == 0.0 and lo[0] > hi[0]:
             out.append(0.0)
         else:

@@ -541,6 +541,18 @@ impl<'a> Node<'a> {
             .sum()
     }
 
+    /// The members that the plane cuts and that really cross a face lying on it (`Score::Needed`).
+    fn needed(&self, env: &Env<'_>, cand: &Candidate) -> usize {
+        if cand.free.is_some() {
+            return 0;
+        }
+        let class = |m: usize| self.graph.cls[cand.member * self.graph.n + m];
+        let poly = |m: usize| &env.geo.polys[self.set[m] as usize];
+        let faces = || self.middle.iter().copied().filter(|&m| !self.child[m]);
+        let on: Vec<usize> = faces().filter(|&m| class(m) == 0).collect();
+        faces().filter(|&m| self.cuts(env, cand, m) && on.iter().any(|&o| env.geo.touches(poly(o), poly(m), env.eps))).count()
+    }
+
     /// The given members as polygon ids in a valid draw order (ties by source, then id).
     ///
     /// Members on a cycle have none. Under the relaxed cut rule, which leaves such lists on
@@ -1027,6 +1039,10 @@ pub enum Score {
     Bytes,
     /// Cuts now plus the cuts to expect further down: Ns + 0.5 (Nf^1.5 + Nb^1.5).
     Expected,
+    /// Wasted cuts - 0.5 needed cuts + 0.3 (Nf^1.5 + Nb^1.5). A cut is needed if the cut face really
+    /// crosses a face on the plane: one of the two has to be cut on that line in any tree. A cut
+    /// by the plane's extension only is wasted (docs/research/plane-choice.md, section 5).
+    Needed,
     /// Cut bytes per conflict edge broken, among the `TIE_LIMIT` cheapest planes.
     Conflicts,
 }
@@ -1041,7 +1057,7 @@ const TIE_LIMIT: usize = 32;
 
 /// The candidates ordered by `score`, the best first; uncuttable ones last. With
 /// `Score::Conflicts` only the `TIE_LIMIT` cheapest.
-fn ranked(node: &Node, geo: &Geo, score: Score) -> Vec<usize> {
+fn ranked(node: &Node, env: &Env<'_>, score: Score) -> Vec<usize> {
     let c = &node.candidates;
     let mut all: Vec<usize> = (0..c.len()).collect();
     if score == Score::Conflicts {
@@ -1059,7 +1075,10 @@ fn ranked(node: &Node, geo: &Geo, score: Score) -> Vec<usize> {
                 // a straddler the relaxed rule keeps whole counts as a cut here too, so planes
                 // that keep every order are still preferred
                 Score::Expected => ((x.cuts + x.kept) as f64 + 0.5 * (grown(x.pos) + grown(x.neg)), 0),
-                Score::Conflicts => (x.cut_bytes as f64 / node.edges_broken(geo, x).max(1) as f64, x.neg.abs_diff(x.pos)),
+                Score::Needed => {
+                    ((x.cuts + x.kept) as f64 - 1.5 * node.needed(env, x) as f64 + 0.3 * (grown(x.pos) + grown(x.neg)), 0)
+                }
+                Score::Conflicts => (x.cut_bytes as f64 / node.edges_broken(env.geo, x).max(1) as f64, x.neg.abs_diff(x.pos)),
             };
             (x.cut_bytes >= UNCUTTABLE, value, balance, x.member, i)
         })
@@ -1071,7 +1090,7 @@ fn ranked(node: &Node, geo: &Geo, score: Score) -> Vec<usize> {
 pub fn greedy_pick(node: &Node, env: &mut Env<'_>, score: Score) -> usize {
     let best = node.candidates.iter().map(|c| c.cut_bytes).min().unwrap();
     if best > 0 && score != Score::Bytes {
-        return ranked(node, env.geo, score)[0];
+        return ranked(node, env, score)[0];
     }
     node.candidates
         .iter()
@@ -1097,7 +1116,7 @@ impl Strategy for Greedy {
 fn shortlist(node: &Node, env: &mut Env<'_>, k: usize, score: Score) -> Vec<usize> {
     let first = greedy_pick(node, env, score);
     let by = if node.candidates[first].cut_bytes > 0 { score } else { Score::Bytes };
-    let mut rest = ranked(node, env.geo, by);
+    let mut rest = ranked(node, env, by);
     rest.retain(|&i| i != first);
     rest.truncate(k.max(1) - 1);
     rest.insert(0, first);
@@ -1172,7 +1191,11 @@ impl Lookahead {
 
     /// What greedy spends on `set` within `depth` further levels. Cuts stay in `env.geo`;
     /// the caller rolls them back. `cls`: the set's classification, if known (`Node::new`).
-    fn greedy_cost(&self, set: &[PolyId], cls: Option<Vec<u8>>, env: &mut Env<'_>, depth: usize) -> u64 {
+    /// `limit`: the cost at which the plane has lost. The rollout ends there, with at least that much.
+    fn greedy_cost(&self, set: &[PolyId], cls: Option<Vec<u8>>, env: &mut Env<'_>, depth: usize, limit: u64) -> u64 {
+        if limit == 0 {
+            return 0;
+        }
         env.stats.work += (set.len() * set.len()) as u64;  // a node rates every plane against every face
         let node = Node::new(set, env, true, cls);
         if node.candidates.is_empty() {
@@ -1182,7 +1205,7 @@ impl Lookahead {
             return match node.set_aside(env) {
                 Some(Aside { rest, broken: true, .. }) => {
                     drop(node);
-                    UNCUTTABLE + self.greedy_cost(&rest, None, env, depth)
+                    UNCUTTABLE + self.greedy_cost(&rest, None, env, depth, limit)
                 }
                 _ => stuck_cost(&node, env, if self.counts { 10 } else { 37 }),
             };
@@ -1199,7 +1222,8 @@ impl Lookahead {
         }
         let (neg_cls, pos_cls) = (node.inherit(env.geo, &neg, env.eps), kept(&node, env, &pos));
         drop(node);
-        own + self.greedy_cost(&neg.ids, Some(neg_cls), env, depth - 1) + self.greedy_cost(&pos.ids, pos_cls, env, depth - 1)
+        let cost = own + self.greedy_cost(&neg.ids, Some(neg_cls), env, depth - 1, limit.saturating_sub(own));
+        cost + self.greedy_cost(&pos.ids, pos_cls, env, depth - 1, limit.saturating_sub(cost))
     }
 }
 
@@ -1226,8 +1250,12 @@ impl Strategy for Lookahead {
                 let mark = env.geo.mark();
                 let (_, neg, pos) = node.partition(cand, env);
                 // the node lives on, so each side's classification is taken when its turn comes
-                let neg_cost = self.greedy_cost(&neg.ids, Some(node.inherit(env.geo, &neg, env.eps)), env, self.depth);
-                let cost = self.charge(cand) + neg_cost + self.greedy_cost(&pos.ids, Some(node.inherit(env.geo, &pos, env.eps)), env, self.depth);
+                let mut cost = self.charge(cand);
+                for side in [&neg, &pos] {
+                    if cost < best_cost {
+                        cost += self.greedy_cost(&side.ids, Some(node.inherit(env.geo, side, env.eps)), env, self.depth, best_cost - cost);
+                    }
+                }
                 env.geo.rollback(mark);
                 if let Some(progress) = &self.progress {
                     progress.add(env.stats.work.saturating_sub(self.reported.swap(env.stats.work, Ordering::Relaxed)));
@@ -1483,5 +1511,70 @@ impl Strategy for BaselineOld {
         old_node(set, true, env, &mut lists);
         let [behind, front] = lists;
         Tree::List(front.into_iter().rev().chain(behind.into_iter().rev()).collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Mode, Options, StrategyName, validate};
+
+    /// Runs `test` on 20 crossing cards.
+    fn with_cards(relaxed: Option<f64>, test: impl FnOnce(&[PolyId], &mut Env<'_>)) {
+        let owned = crate::generate::cards(20, 1);
+        let m = owned.as_mesh();
+        let set: Vec<PolyId> = (0..m.poly_flags.len() as u32).collect();
+        let val = validate::validate(&m, &[set.clone()], &Options::new(Mode::Full, StrategyName::Greedy));
+        let polys = set.iter().map(|&p| {
+            let r = m.poly_loop_start[p as usize]..m.poly_loop_start[p as usize + 1];
+            Poly { verts: m.loop_vertex[r.start as usize..r.end as usize].to_vec(), corners: r.collect(), src: p }
+        });
+        let f64s = |v: &[f32; 4]| v.map(|x| x as f64);
+        let mut geo = Geo::new(m.vertices.iter().map(|v| v.map(|x| x as f64)).collect(), val.planes.iter().map(f64s).collect(), val.dev.clone(), polys.collect());
+        let mut stats = Stats::default();
+        let mut env = Env { geo: &mut geo, flags: m.poly_flags, eps: val.eps[0], subobject: 0, own_lists: OwnLists::BeforeChildrenAfter,
+                            free_planes: true, sweep_planes: 1, relaxed, outer: Vec::new(), stats: &mut stats };
+        test(&set, &mut env);
+    }
+
+    /// A rollout that ends early must never look cheaper than its limit, and one that stays
+    /// below its limit must cost what the whole one does: then `best_cost` picks the same plane.
+    #[test]
+    fn a_limit_on_a_rollout_never_changes_which_plane_wins() {
+        with_cards(None, |set, env| {
+            for score in [Score::Bytes, Score::Needed] {
+                let search = Lookahead { width: 8, depth: usize::MAX, score, counts: false, work_limit: u64::MAX, deadline: None, progress: None, reported: 0.into() };
+                let mut cost = |limit| {
+                    let mark = env.geo.mark();
+                    let c = search.greedy_cost(set, None, env, usize::MAX, limit);
+                    env.geo.rollback(mark);
+                    c
+                };
+                let whole = cost(u64::MAX);
+                assert!(whole > 100);
+                assert_eq!(cost(whole + 1), whole);
+                for limit in [whole, whole - 1, whole / 2, whole / 7, 1] {
+                    assert!(cost(limit) >= limit, "limit {limit} of {whole}");
+                }
+            }
+        });
+    }
+
+    /// Under the relaxed rule a crossing face with a small piece beyond the plane stays whole. It is
+    /// wrong order, not progress.
+    #[test]
+    fn a_face_kept_whole_is_no_needed_cut() {
+        with_cards(Some(0.3), |set, env| {
+            let node = Node::new(set, env, true, None);
+            let on = |x: &Candidate, m: usize| node.graph.cls[x.member * node.graph.n + m] == 0;
+            let touching = |x: &Candidate, m: usize| (0..set.len()).any(|o| on(x, o) && env.geo.touches(&env.geo.polys[set[o] as usize], &env.geo.polys[set[m] as usize], env.eps));
+            let kept = |x: &&Candidate| x.free.is_none() && node.middle.iter().any(|&m| node.side(env.geo, x, m) == 0 && !node.cuts(env, x, m) && touching(x, m));
+            assert!(node.candidates.iter().any(|x| kept(&x)), "no card is kept whole: the test shows nothing");
+            for x in &node.candidates {
+                let want = if x.free.is_some() { 0 } else { node.middle.iter().filter(|&&m| node.cuts(env, x, m) && touching(x, m)).count() };
+                assert_eq!(node.needed(env, x), want);
+                assert!(want <= x.cuts as usize);
+            }
+        });
     }
 }

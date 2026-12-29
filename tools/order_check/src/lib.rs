@@ -459,7 +459,7 @@ impl<'a> Check<'a> {
         let mut polys = Vec::new();
         self.collect(root, 0, &mut polys);
         let outer = (self.eps, self.cur, self.g);
-        self.eps = if self.t.epsilon > 0.0 { self.t.epsilon } else { auto_eps(self, &polys) };
+        self.eps = auto_eps(self, &polys, self.t.epsilon);
         self.cur = self.m.node_a[row] as usize;
         // the builder measures in the subobject's own space, the checker in the root's
         let stretch = self.w.stretch.get(self.cur).copied().unwrap_or(1.0);
@@ -511,8 +511,9 @@ fn largest_side(m: &Model, polys: &[u32]) -> f64 {
     (0..3).map(|k| hi[k] - lo[k]).fold(0.0, f64::max)
 }
 
-/// max(1e-5 * half bounding-box diagonal, 4 f32 ulps at the largest coordinate)
-fn auto_eps(c: &Check, polys: &[u32]) -> f64 {
+/// max(1e-5 * half bounding-box diagonal, 4 f32 ulps at the largest coordinate); a set
+/// `epsilon` replaces the first term, as in the builder (darkbsp's validate.rs)
+fn auto_eps(c: &Check, polys: &[u32], epsilon: f64) -> f64 {
     let (mut lo, mut hi, mut big) = ([f64::MAX; 3], [f64::MIN; 3], 0.0f64);
     for &p in polys {
         for x in &c.w.pts[p as usize] {
@@ -524,10 +525,10 @@ fn auto_eps(c: &Check, polys: &[u32]) -> f64 {
         }
     }
     if polys.is_empty() {
-        return 0.0;
+        return epsilon;
     }
     let r = 0.5 * (0..3).map(|k| (hi[k] - lo[k]).powi(2)).sum::<f64>().sqrt();
-    (1e-5 * r).max(4.8e-7 * big)
+    (if epsilon > 0.0 { epsilon } else { 1e-5 * r }).max(4.8e-7 * big)
 }
 
 /// The static certificate. A verdict with `ok()` proves the draw order correct for every
