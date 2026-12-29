@@ -424,3 +424,18 @@ fn a_child_that_touches_no_face_gets_its_own_region_even_if_faces_must_be_cut_fo
     // no fragment belongs to the child
     assert_eq!(out.poly_source.iter().filter(|&&p| m.poly_subobject[p as usize] == 1).count(), 6);
 }
+
+#[test]
+fn the_grazing_limit_holds_in_a_child_that_its_basis_enlarges() {
+    // a floor 10 across and a card, 6 wide, that reaches 0.09 through it: a square with 7.3 % of the size
+    let child = vec![square(2, 0.0, 5.0, [0.0, 0.0]), vec![[0.0, -3.0, -0.09], [0.0, 3.0, -0.09], [0.0, 3.0, 3.0], [0.0, -3.0, 3.0]]];
+    let mut o = greedy();
+    o.params.insert("graze".into(), 0.075);
+    for scale in [0.5, 1.0, 2.0, 4.0] {
+        let basis = [[scale, 0.0, 0.0], [0.0, scale, 0.0], [0.0, 0.0, scale]];
+        let m = family(&[square(2, -50.0, 90.0, [0.0, 0.0])], &[(child.clone(), Subobject { basis, ..at([0.0; 3]) })]);
+        let out = run(&m, &o);
+        assert_eq!(count(&out, "cuts"), 0, "scale {scale}");
+        assert_clean(&m, &out, &o);
+    }
+}

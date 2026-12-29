@@ -220,7 +220,8 @@ pub struct Options {
     #[serde(default)]
     pub time_budget_ms: u64,
     /// Lookahead work limit, counted, so the result is the same on any machine; 0 = no search
-    /// in `auto` (plain greedy). Warning WORK_LIMIT_REACHED when the search stops at it.
+    /// in `auto` (the better of its two greedy builds). Warning WORK_LIMIT_REACHED when the
+    /// search stops at it.
     #[serde(default = "d_work")]
     pub work_limit: u64,
     #[serde(default)]
@@ -263,6 +264,13 @@ impl Options {
     /// `params.warp_band`, 0 to 1 (core.md 8.1). Builder and checker must use the same value.
     pub fn warp_band(&self) -> f64 {
         self.params.get("warp_band").copied().unwrap_or(DEFAULT_WARP_BAND).clamp(0.0, 1.0)
+    }
+
+    /// `params.graze`, 0 to 0.1, 0 = off (core.md 8.1): the side of a square, as a share of the
+    /// largest side of the subobject's bounding box. Builder and checker must use the same value.
+    pub fn graze(&self) -> f64 {
+        let g = self.params.get("graze").copied().unwrap_or(0.0);
+        if g > 0.0 { g.min(0.1) } else { 0.0 } // NaN is off too
     }
 }
 

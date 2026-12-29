@@ -60,6 +60,8 @@ pub struct Validation {
     pub dev: Vec<f64>,
     /// Thick-plane half-width per subobject.
     pub eps: Vec<f64>,
+    /// Largest side of each subobject's bounding box, what `params.graze` is a share of.
+    pub size: Vec<f64>,
     /// (code, polygon ids) in `ERROR_ORDER`, only codes that occurred.
     pub errors: Vec<(&'static str, Vec<u32>)>,
     pub off_plane: Vec<u32>,
@@ -143,8 +145,9 @@ fn poly_check(pts: &[V3], plane: Option<[f32; 4]>, eps: f64, planar_tol: f64) ->
 }
 
 /// Thick-plane half-width per subobject (core.md section 8): the option if set, else
-/// max(1e-5 * bounding radius, 4 f32 ulps at the largest coordinate).
-fn subobject_eps(m: &Mesh, by_sub: &[Vec<u32>], epsilon: f64) -> Vec<f64> {
+/// max(1e-5 * bounding radius, 4 f32 ulps at the largest coordinate). With it the largest side
+/// of the subobject's bounding box.
+fn subobject_eps(m: &Mesh, by_sub: &[Vec<u32>], epsilon: f64) -> (Vec<f64>, Vec<f64>) {
     by_sub
         .iter()
         .map(|polys| {
@@ -162,25 +165,27 @@ fn subobject_eps(m: &Mesh, by_sub: &[Vec<u32>], epsilon: f64) -> Vec<f64> {
                     }
                 }
             }
-            if epsilon > 0.0 {
+            let sides = [0, 1, 2].map(|k| (hi[k] - lo[k]).max(0.0));
+            let eps = if epsilon > 0.0 {
                 epsilon
             } else if !any {
                 0.0
             } else {
-                let r = 0.5 * len(&[0, 1, 2].map(|k| (hi[k] - lo[k]).max(0.0)));
-                (1e-5 * r).max(4.8e-7 * big)
-            }
+                (1e-5 * (0.5 * len(&sides))).max(4.8e-7 * big)
+            };
+            (eps, sides.into_iter().fold(0.0, f64::max))
         })
-        .collect()
+        .unzip()
 }
 
 pub fn validate(m: &Mesh, by_sub: &[Vec<u32>], o: &Options) -> Validation {
     let p_count = m.poly_flags.len();
-    let eps = subobject_eps(m, by_sub, o.epsilon);
+    let (eps, size) = subobject_eps(m, by_sub, o.epsilon);
     let mut out = Validation {
         planes: vec![[0.0; 4]; p_count],
         dev: vec![0.0; p_count],
         eps,
+        size,
         errors: Vec::new(),
         off_plane: Vec::new(),
         max_dev: 0.0,

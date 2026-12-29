@@ -56,6 +56,12 @@ fn the_sweep_lists_every_traversal_model_and_h0_is_among_the_clean_ones() {
 }
 
 #[test]
+fn the_grazing_limit_is_an_option_from_0_to_a_tenth() {
+    assert_eq!(run(&["--graze", "0.01"]).0, 0);
+    assert_eq!(run(&["--graze", "0.5"]).0, 2);
+}
+
+#[test]
 fn a_file_that_is_not_a_model_is_an_error() {
     let out = Command::new(env!("CARGO_BIN_EXE_order_check")).arg("no_such_file.json").output().unwrap();
     assert_eq!(out.status.code(), Some(2));

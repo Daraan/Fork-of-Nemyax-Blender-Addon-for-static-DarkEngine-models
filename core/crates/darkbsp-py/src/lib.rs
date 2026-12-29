@@ -64,18 +64,32 @@ fn self_check(mesh: &Mesh, o: &Options, out: &mut Output) {
         zbuffer_opaque: t.zbuffer_opaque(o.mode),
         epsilon: o.epsilon,
         warp_band: o.warp_band(),
+        graze: out.report["graze"].as_f64().unwrap_or(0.0),
     };
     let v = certify(&model, &traversal);
+    // The grazing limit is an allowance too (core.md 8.1): a second pass without it names the
+    // pairs that only it lets through. The warp band below is measured from that pass, so that
+    // a pair which both excuse is counted there.
+    let strict = Traversal { graze: 0.0, ..traversal.clone() };
+    let exact = (traversal.graze > 0.0).then(|| certify(&model, &strict));
+    let (mut grazed_pairs, mut grazed_polys) = (0, Vec::new());
+    if let Some(exact) = &exact {
+        grazed_pairs = exact.wrong_total.saturating_sub(v.wrong_total);
+        grazed_polys = exact.wrong_polys.iter().filter(|q| v.wrong_polys.binary_search(q).is_err()).map(|&q| out.poly_source[q as usize]).collect();
+        grazed_polys.sort_unstable();
+        grazed_polys.dedup();
+    }
     // The band is an allowance, not a proof (core.md 8.1). With warp_band 1 a face that reaches
     // less than the band across a warped face's plane got no order against the faces beyond
     // it. With 0 only a warped face has a band, as wide as its own warp: it is ordered as if it
     // were flat on its plane. The second pass, with no allowance, names the pairs that can be
     // drawn wrong.
+    let base = exact.as_ref().unwrap_or(&v);
     let (mut band_pairs, mut band_polys) = (0, Vec::new());
-    if v.band > 0 {
-        let flat = certify_flat(&model, &traversal);
-        band_pairs = flat.wrong_total.saturating_sub(v.wrong_total);
-        band_polys = flat.wrong_polys.iter().filter(|q| v.wrong_polys.binary_search(q).is_err()).map(|&q| out.poly_source[q as usize]).collect();
+    if base.band > 0 {
+        let flat = certify_flat(&model, &strict);
+        band_pairs = flat.wrong_total.saturating_sub(base.wrong_total);
+        band_polys = flat.wrong_polys.iter().filter(|q| base.wrong_polys.binary_search(q).is_err()).map(|&q| out.poly_source[q as usize]).collect();
         band_polys.sort_unstable();
         band_polys.dedup();
     }
@@ -95,7 +109,7 @@ fn self_check(mesh: &Mesh, o: &Options, out: &mut Output) {
     };
     let (inside, between) = (sources(false), sources(true));
     let r = &mut out.report;
-    r["self_check"] = json!({ "relative_to": t.name, "hard": within, "cross_subobject": v.cross_total, "epsilon_band": v.band, "structure": v.structure });
+    r["self_check"] = json!({ "relative_to": t.name, "hard": within, "cross_subobject": v.cross_total, "epsilon_band": base.band, "structure": v.structure });
     r["timing_ms"]["check"] = json!(t0.elapsed().as_secs_f64() * 1000.0);
     // Under the relaxed cut rule a wrong pair is part of the deal, never an error. The count is
     // reported even if it is 0: without the entry a caller cannot tell "none" from "unknown".
@@ -117,14 +131,18 @@ fn self_check(mesh: &Mesh, o: &Options, out: &mut Output) {
         let msg = format!("{} pair(s) of faces in two subobjects are drawn in an order that is wrong from some side (joints at rest, traversal {})", v.cross_total, t.name);
         r["warnings"].as_array_mut().unwrap().push(json!({ "code": "SUBOBJECT_ORDER", "polys": between, "msg": msg }));
     }
-    if v.band > 0 {
+    if grazed_pairs > 0 {
+        let msg = format!("{grazed_pairs} pair(s) of faces may be drawn in the wrong order, seen from some side: a face that reaches only a little across a plane was not cut (params.graze {})", traversal.graze);
+        r["warnings"].as_array_mut().unwrap().push(json!({ "code": "ORDER_GRAZED", "pairs": grazed_pairs, "polys": grazed_polys, "msg": msg }));
+    }
+    if base.band > 0 {
         // each wording is true for its rule only
         let own_warp_only = o.warp_band() == 0.0;
         let msg = match (band_pairs > 0, own_warp_only) {
             (true, false) => format!("{band_pairs} pair(s) of faces may be drawn in the wrong order, seen from some side: warped faces were kept, and the order is right only up to their warp"),
-            (false, false) => format!("{} pair(s) are ordered only up to the warp of their faces", v.band),
+            (false, false) => format!("{} pair(s) are ordered only up to the warp of their faces", base.band),
             (true, true) => format!("{band_pairs} pair(s) of faces may be drawn in the wrong order, seen from some side: one face of each pair is warped, and a warped face is ordered as if it were flat on its plane"),
-            (false, true) => format!("{} warped face(s) or fragment(s) are ordered as if they were flat on their plane", v.band),
+            (false, true) => format!("{} warped face(s) or fragment(s) are ordered as if they were flat on their plane", base.band),
         };
         r["warnings"].as_array_mut().unwrap().push(json!({ "code": "EPSILON_BAND", "polys": band_polys, "msg": msg }));
     }

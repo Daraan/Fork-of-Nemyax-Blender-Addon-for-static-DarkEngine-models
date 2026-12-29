@@ -65,13 +65,17 @@ pub struct Traversal {
     /// The share of a face's warp that widens its plane for other faces, 0 to 1 (core.md 8.1).
     /// 1, the core's default: all of it. 0: none. It must be the value the file was built with.
     pub warp_band: f64,
+    /// The grazing limit the file was built with (core.md 8.1), 0 = none: a share of the largest
+    /// side of the subobject's bounding box. A polygon may reach across a plane with a piece as
+    /// large as a square with that side.
+    pub graze: f64,
 }
 
 impl Traversal {
     /// Preset H0 with the painter depth model.
     pub fn h0() -> Traversal {
         Traversal { plane_d_sign: 1, eye_front_first_behind: true, list_reverse: false,
-                    zbuffer_opaque: false, epsilon: 0.0, warp_band: 1.0 }
+                    zbuffer_opaque: false, epsilon: 0.0, warp_band: 1.0, graze: 0.0 }
     }
 }
 
@@ -127,6 +131,18 @@ fn clip(pts: &[[f64; 3]], pl: &[f64; 4], side: f64, w: f64) -> Vec<[f64; 3]> {
     out
 }
 
+/// The area of a polygon.
+fn area(q: &[[f64; 3]]) -> f64 {
+    let mut n = [0.0f64; 3];
+    for i in 1..q.len().saturating_sub(1) {
+        let (u, v) = ([0, 1, 2].map(|k| q[i][k] - q[0][k]), [0, 1, 2].map(|k| q[i + 1][k] - q[0][k]));
+        for k in 0..3 {
+            n[k] += u[(k + 1) % 3] * v[(k + 2) % 3] - u[(k + 2) % 3] * v[(k + 1) % 3];
+        }
+    }
+    0.5 * n.iter().map(|x| x * x).sum::<f64>().sqrt()
+}
+
 struct Check<'a> {
     m: &'a Model<'a>,
     t: &'a Traversal,
@@ -142,6 +158,8 @@ struct Check<'a> {
     /// Per polygon: in a pair of `Verdict::wrong`.
     in_wrong: Vec<bool>,
     eps: f64,
+    /// `Traversal::graze` of the subobject being checked, as a length in the root's space.
+    g: f64,
     out: Verdict,
 }
 
@@ -175,9 +193,17 @@ impl<'a> Check<'a> {
         self.eps + if plane_dev <= self.eps { plane_dev } else { self.t.warp_band * plane_dev } + self.dev[p as usize]
     }
 
-    /// `slack` of polygon `p` against the plane of polygon `of`.
-    fn slack_of(&self, of: u32, p: u32) -> f64 {
-        self.slack(self.dev[of as usize], p)
+    /// Whether the grazing limit excuses that polygon `p` reaches further than `slack` over to
+    /// side `side` of `pl`: its piece there is no larger than a square with side `g`. Only for
+    /// the faces of the subobject whose tree is being checked; the builder judges the faces of a
+    /// child exactly (core.md 8.1).
+    fn grazes(&self, p: u32, pl: &[f64; 4], side: f64, slack: f64) -> bool {
+        self.g > 0.0 && self.w.poly_sub[p as usize] == self.cur && area(&clip(&self.w.pts[p as usize], pl, side, slack)) <= self.g * self.g
+    }
+
+    /// `grazes` of polygon `p` against the plane of polygon `of`, a face of the same subobject.
+    fn grazes_face(&self, of: u32, p: u32, side: f64) -> bool {
+        self.w.poly_sub[of as usize] == self.cur && self.grazes(p, &self.w.plane[of as usize], side, self.slack(self.dev[of as usize], p))
     }
 
     /// i is drawn before j: wrong if i can hide j. True if that is a hard violation.
@@ -191,9 +217,12 @@ impl<'a> Check<'a> {
             return false;
         }
         let front = self.w.pts[i as usize].iter().map(|x| dist(&pj, x)).fold(f64::MIN, f64::max);
-        if behind > self.slack_of(i, j) && front > self.slack_of(j, i) {
-            self.hard(i, j);
-            return true;
+        if behind > self.slack(self.dev[i as usize], j) && front > self.slack(self.dev[j as usize], i) {
+            // what only `graze` excuses is not band: that is for warp
+            if !self.grazes_face(i, j, -1.0) && !self.grazes_face(j, i, 1.0) {
+                self.hard(i, j);
+                return true;
+            }
         } else if behind.min(front) > self.eps {
             self.out.band += 1;
         }
@@ -240,8 +269,9 @@ impl<'a> Check<'a> {
         if self.t.zbuffer_opaque && !self.m.poly_translucent[i as usize] {
             return false;
         }
-        let (x, y) = (clip(&self.w.pts[i as usize], &self.w.plane[j as usize], 1.0, self.slack_of(j, i)), clip(&self.w.pts[j as usize], &self.w.plane[i as usize], -1.0, self.slack_of(i, j)));
-        if x.is_empty() || y.is_empty() {
+        let x = clip(&self.w.pts[i as usize], &self.w.plane[j as usize], 1.0, self.slack(self.dev[j as usize], i));
+        let y = clip(&self.w.pts[j as usize], &self.w.plane[i as usize], -1.0, self.slack(self.dev[i as usize], j));
+        if x.is_empty() || y.is_empty() || self.grazes_face(j, i, 1.0) || self.grazes_face(i, j, -1.0) {
             return false;
         }
         let high = x.iter().map(|p| side * dist(pl, p)).fold(f64::MIN, f64::max);
@@ -254,7 +284,12 @@ impl<'a> Check<'a> {
     /// the plane, no eye can see the wrong order.
     fn across(&mut self, back: &[u32], front: &[u32], pl: &[f64; 4], plane_dev: f64) {
         let over = |list: &[u32], side: f64| -> Vec<bool> {
-            list.iter().map(|&p| self.w.pts[p as usize].iter().any(|x| side * dist(pl, x) > self.slack(plane_dev, p))).collect()
+            list.iter()
+                .map(|&p| {
+                    let slack = self.slack(plane_dev, p);
+                    self.w.pts[p as usize].iter().any(|x| side * dist(pl, x) > slack) && !self.grazes(p, pl, side, slack)
+                })
+                .collect()
         };
         let (back_over, front_over) = (over(back, 1.0), over(front, -1.0));
         for (&b, &b_over) in back.iter().zip(&back_over) {
@@ -275,8 +310,11 @@ impl<'a> Check<'a> {
     fn contained(&mut self, polys: &[u32], pl: &[f64; 4], plane_dev: f64, side: f64) {
         for &p in polys {
             let out = self.w.pts[p as usize].iter().map(|x| -side * dist(pl, x)).fold(f64::MIN, f64::max);
-            if out > self.slack(plane_dev, p) {
-                self.hard(p, NO_POLY);
+            let slack = self.slack(plane_dev, p);
+            if out > slack {
+                if !self.grazes(p, pl, -side, slack) {
+                    self.hard(p, NO_POLY);
+                }
             } else if out > self.eps {
                 self.out.band += 1;
             }
@@ -420,11 +458,14 @@ impl<'a> Check<'a> {
         }
         let mut polys = Vec::new();
         self.collect(root, 0, &mut polys);
-        let outer = (self.eps, self.cur);
+        let outer = (self.eps, self.cur, self.g);
         self.eps = if self.t.epsilon > 0.0 { self.t.epsilon } else { auto_eps(self, &polys) };
         self.cur = self.m.node_a[row] as usize;
+        // the builder measures in the subobject's own space, the checker in the root's
+        let stretch = self.w.stretch.get(self.cur).copied().unwrap_or(1.0);
+        self.g = if self.t.graze > 0.0 { self.t.graze * largest_side(self.m, &polys) * stretch } else { 0.0 };
         let all = self.check(root);
-        (self.eps, self.cur) = outer;
+        (self.eps, self.cur, self.g) = outer;
         all
     }
 
@@ -454,6 +495,20 @@ impl<'a> Check<'a> {
         self.out.wrong_polys = (0..self.in_wrong.len() as u32).filter(|&p| self.in_wrong[p as usize]).collect();
         self.out
     }
+}
+
+/// The largest side of the bounding box of the polygons, in their subobject's own space.
+fn largest_side(m: &Model, polys: &[u32]) -> f64 {
+    let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+    for &p in polys {
+        for &v in &m.loop_vertex[m.poly_loop_start[p as usize] as usize..m.poly_loop_start[p as usize + 1] as usize] {
+            for k in 0..3 {
+                lo[k] = lo[k].min(m.vertices[v as usize][k] as f64);
+                hi[k] = hi[k].max(m.vertices[v as usize][k] as f64);
+            }
+        }
+    }
+    (0..3).map(|k| hi[k] - lo[k]).fold(0.0, f64::max)
 }
 
 /// max(1e-5 * half bounding-box diagonal, 4 f32 ulps at the largest coordinate)
@@ -529,7 +584,7 @@ fn run(m: &Model, t: &Traversal, warp: bool) -> Verdict {
         *e = e.max(own[p]);
     }
     let dev = (0..q).map(|p| plane_dev[&key(p)]).collect();
-    let check = Check { m, t, w, cur: usize::MAX, dev, plane_dev, seen_node: vec![false; n], seen_poly: vec![0; q], in_wrong: vec![false; q], eps: 0.0, out };
+    let check = Check { m, t, w, cur: usize::MAX, dev, plane_dev, seen_node: vec![false; n], seen_poly: vec![0; q], in_wrong: vec![false; q], eps: 0.0, g: 0.0, out };
     // deep trees recurse deeply: run on a thread with a large stack
     std::thread::scope(|s| {
         std::thread::Builder::new()

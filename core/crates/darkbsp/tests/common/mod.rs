@@ -69,6 +69,7 @@ fn checked<R>(m: &OwnedMesh, out: &Output, o: &Options, f: impl FnOnce(&Model, &
             zbuffer_opaque: t.zbuffer_opaque(o.mode),
             epsilon: o.epsilon,
             warp_band: o.warp_band(),
+            graze: out.report["graze"].as_f64().unwrap(),
         },
     )
 }

@@ -137,3 +137,39 @@ fn auto_takes_lookahead_when_greedy_is_over_the_polygon_budget_and_fits_with_it(
     assert_eq!(out.report["ok"], true, "{}", out.report["errors"]);
     assert_clean(&m, &out, &o);
 }
+
+#[test]
+fn random_models_with_a_grazing_limit_pass_the_widened_check() {
+    for seed in 0..6 {
+        for m in [generate::soup(60, seed), generate::cards(30, seed)] {
+            for (s, graze) in [(StrategyName::Greedy, 0.002), (StrategyName::Greedy, 0.1), (StrategyName::Lookahead, 0.02), (StrategyName::Auto, 0.02)] {
+                let mut o = opts(Mode::Full, s);
+                o.params.insert("graze".into(), graze);
+                o.params.insert("free_planes".into(), (seed % 2) as f64);
+                let out = run(&m, &o);
+                assert_clean(&m, &out, &o);
+                assert_eq!((internal(&out, "unresolved"), internal(&out, "uncuttable")), (0, 0), "seed {seed} {s:?} {graze}");
+            }
+        }
+    }
+}
+
+#[test]
+fn auto_is_never_worse_than_greedy_on_random_models_with_or_without_a_portfolio() {
+    // the order `auto` picks by: fits, then faces left unordered, then bytes
+    let key = |out: &darkbsp::Output| {
+        let b = &out.report["budgets"];
+        (out.report["ok"] == false, internal(out, "unresolved") + internal(out, "uncuttable"), b["pgon_bytes"].as_u64().unwrap() + b["node_bytes"].as_u64().unwrap())
+    };
+    for seed in 0..6 {
+        let m = generate::cards(20, seed);
+        let greedy = run(&m, &opts(Mode::Full, StrategyName::Greedy));
+        for portfolio in [0.0, 1.0] {
+            let mut o = opts(Mode::Full, StrategyName::Auto);
+            o.params.insert("portfolio".into(), portfolio);
+            let out = run(&m, &o);
+            assert!(key(&out) <= key(&greedy), "seed {seed}, portfolio {portfolio}: {:?} {:?}", key(&out), key(&greedy));
+            assert_clean(&m, &out, &o);
+        }
+    }
+}

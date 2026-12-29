@@ -1,12 +1,13 @@
 //! Command-line front end of the checker.
 //!
 //! `order_check MODEL.json [--sweep] [--d-sign -1] [--front-first] [--list-reverse]
-//!                         [--zbuffer-opaque] [--epsilon X] [--flat] [--rays] [--verbose]`
+//!                         [--zbuffer-opaque] [--epsilon X] [--graze X] [--flat] [--rays] [--verbose]`
 //!
 //! MODEL.json is the file-level node table ("order-check-model/1"; `bin2json.py` writes it from
 //! a `.bin`). With its optional list "subobjects" (parent and 3x4 matrix into the parent's
 //! space, row-major) the check follows calls into child subobjects, all joints at rest. Without `--sweep` the exit code is 0 if the order is correct under the chosen
-//! traversal model and 1 if not. `--rays` adds the raster check (64 eye points, 48 x 48 rays).
+//! traversal model and 1 if not. `--graze X` (the builder's `params.graze`) lets a polygon reach
+//! X times the largest side of its subobject's bounding box further across a plane. `--rays` adds the raster check (64 eye points, 48 x 48 rays).
 //! `--sweep` prints all eight combinations of plane sign, child order and list order: on a
 //! file built by the original tools, the combination with (near) zero violations is the
 //! engine's convention.
@@ -84,7 +85,7 @@ fn load(path: &str) -> Result<Owned, String> {
 }
 
 fn usage() -> ! {
-    eprintln!("usage: order_check MODEL.json [--sweep] [--d-sign -1] [--front-first] [--list-reverse] [--zbuffer-opaque] [--epsilon X] [--flat] [--rays] [--verbose]");
+    eprintln!("usage: order_check MODEL.json [--sweep] [--d-sign -1] [--front-first] [--list-reverse] [--zbuffer-opaque] [--epsilon X] [--graze X] [--flat] [--rays] [--verbose]");
     std::process::exit(2)
 }
 
@@ -103,6 +104,7 @@ fn main() {
             "--zbuffer-opaque" => t.zbuffer_opaque = true,
             "--d-sign" => t.plane_d_sign = args.next().and_then(|x| x.parse().ok()).filter(|s| [1, -1].contains(s)).unwrap_or_else(|| usage()),
             "--epsilon" => t.epsilon = args.next().and_then(|x| x.parse().ok()).unwrap_or_else(|| usage()),
+            "--graze" => t.graze = args.next().and_then(|x| x.parse().ok()).filter(|g| (0.0..=0.1).contains(g)).unwrap_or_else(|| usage()),
             p if !p.starts_with("--") && path.is_none() => path = Some(p.to_string()),
             _ => usage(),
         }

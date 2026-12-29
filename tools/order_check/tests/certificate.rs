@@ -503,3 +503,20 @@ fn the_ray_check_can_look_from_inside_the_model() {
     // the lower two swapped: wrong from between the upper two
     assert!(raster_inside(&three_quads(&[1, 0, 2]).model(), &h0, 64, 32).error_pixels > 0);
 }
+
+#[test]
+fn the_grazing_limit_lets_a_face_reach_across_a_plane_with_a_small_piece() {
+    // split plane z = 0.5; B, in front, is tilted and reaches 0.01 behind it: a strip 0.0166 x 2,
+    // as large as a square with 9.1 % of the model's size of 2.
+    let mut f = Fixture::split(0, 1, -0.5);
+    for (v, (x, z)) in f.vertices[4..8].iter_mut().zip([(-1.0, 0.49), (1.0, 2.0), (1.0, 2.0), (-1.0, 0.49)]) {
+        (v[0], v[2]) = (x, z);
+    }
+    let l = (0.755f32 * 0.755 + 1.0).sqrt();
+    f.poly_plane[1] = [-0.755 / l, 0.0, 1.0 / l, -1.245 / l];
+    for (graze, hard) in [(0.0, 1), (0.09, 1), (0.092, 0)] {
+        let v = certify(&f.model(), &Traversal { graze, ..Traversal::h0() });
+        // what the limit excuses is no epsilon band: that is for warp
+        assert_eq!((v.hard.len(), v.band, v.structure.len()), (hard, 0, 0), "graze {graze}: {v:?}");
+    }
+}

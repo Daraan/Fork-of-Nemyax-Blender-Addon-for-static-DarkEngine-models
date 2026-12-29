@@ -6,7 +6,8 @@
 
 use std::cmp::Reverse;
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use crate::census::{self, Census};
@@ -130,6 +131,8 @@ pub struct Candidate {
     pub cuts: u32,
     pub neg: u32,
     pub pos: u32,
+    /// Straddlers the relaxed cut rule keeps whole; `cuts` does not count them.
+    pub kept: u32,
     /// Polygons on the plane that face the way it does, the candidate's own included.
     pub facing: u32,
     /// The faces of the middle that lie on the plane. Only filled under the relaxed cut rule.
@@ -213,7 +216,7 @@ impl<'a> Node<'a> {
                 return None;
             }
             let on_plane = node.middle.iter().filter(|&&m| env.relaxed.is_some() && g.cls[c * g.n + m] == 0 && !node.child[m]).map(|&m| set[m]).collect();
-            let mut cand = Candidate { member: c, cut_bytes: 0, cuts: 0, neg: 0, pos: 0, facing: 0, on_plane, free: None };
+            let mut cand = Candidate { member: c, cut_bytes: 0, cuts: 0, kept: 0, neg: 0, pos: 0, facing: 0, on_plane, free: None };
             for &m in &node.middle {
                 match g.cls[c * g.n + m] {
                     x if x == FRONT => cand.pos += 1,
@@ -238,6 +241,7 @@ impl<'a> Node<'a> {
                         // rated like a cut, so a plane that keeps every order is still preferred
                         if env.kept_whole(&cand.on_plane, src, poly) {
                             if env.geo.centroid_side(src, poly) >= 0.0 { cand.pos += 1 } else { cand.neg += 1 }
+                            cand.kept += 1;
                             continue;
                         }
                         cand.cuts += 1;
@@ -398,7 +402,7 @@ impl<'a> Node<'a> {
     /// middle. None if it has to cut a child, or anything at all without `cutting`.
     fn free_candidate(&self, plane: [f64; 4], env: &Env<'_>, cutting: bool) -> Option<Candidate> {
         let (geo, set) = (&*env.geo, self.set);
-        let mut cand = Candidate { member: 0, cut_bytes: 0, cuts: 0, neg: 0, pos: 0, facing: 0, on_plane: Vec::new(), free: None };
+        let mut cand = Candidate { member: 0, cut_bytes: 0, cuts: 0, kept: 0, neg: 0, pos: 0, facing: 0, on_plane: Vec::new(), free: None };
         let mut side = vec![0i8; set.len()];
         for &m in &self.middle {
             let poly = &geo.polys[set[m] as usize];
@@ -877,16 +881,61 @@ impl Strategy for NoSort {
     }
 }
 
-/// D+A: a plane that cuts nothing if there is one; otherwise the plane whose cuts add the
-/// fewest file bytes. Ties: more conflict edges broken, then the better balance, then input
-/// order. Deterministic.
-pub struct Greedy;
+/// How the planes of a node that all cut something are compared (core.md 5.3). A plane that
+/// cuts nothing always wins first, whatever the score.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Score {
+    /// The fewest file bytes for its own cuts, then more conflict edges broken, then balance.
+    #[default]
+    Bytes,
+    /// Cuts now plus the cuts to expect further down: Ns + 0.5 (Nf^1.5 + Nb^1.5).
+    Expected,
+    /// Cut bytes per conflict edge broken, among the `TIE_LIMIT` cheapest planes.
+    Conflicts,
+}
+
+/// D+A: a plane that cuts nothing if there is one; otherwise the best by its `Score`. With
+/// `Score::Bytes` (the strategy `greedy`): the plane whose cuts add the fewest file bytes.
+/// Ties: more conflict edges broken, then the better balance, then input order. Deterministic.
+pub struct Greedy(pub Score);
 
 /// Among the cheapest planes, only this many are compared by edges broken (it costs O(edges)).
 const TIE_LIMIT: usize = 32;
 
-pub fn greedy_pick(node: &Node, env: &mut Env<'_>) -> usize {
+/// The candidates ordered by `score`, the best first; uncuttable ones last. With
+/// `Score::Conflicts` only the `TIE_LIMIT` cheapest.
+fn ranked(node: &Node, geo: &Geo, score: Score) -> Vec<usize> {
+    let c = &node.candidates;
+    let mut all: Vec<usize> = (0..c.len()).collect();
+    if score == Score::Conflicts {
+        all.sort_by_key(|&i| (c[i].cut_bytes, c[i].member));
+        all.truncate(TIE_LIMIT);
+    }
+    // x * sqrt(x), not powf: the same bits on every platform
+    let grown = |n: u32| n as f64 * (n as f64).sqrt();
+    let mut keyed: Vec<(bool, f64, u32, usize, usize)> = all
+        .into_iter()
+        .map(|i| {
+            let x = &c[i];
+            let (value, balance) = match score {
+                Score::Bytes => (x.cut_bytes as f64, x.neg.abs_diff(x.pos)),
+                // a straddler the relaxed rule keeps whole counts as a cut here too, so planes
+                // that keep every order are still preferred
+                Score::Expected => ((x.cuts + x.kept) as f64 + 0.5 * (grown(x.pos) + grown(x.neg)), 0),
+                Score::Conflicts => (x.cut_bytes as f64 / node.edges_broken(geo, x).max(1) as f64, x.neg.abs_diff(x.pos)),
+            };
+            (x.cut_bytes >= UNCUTTABLE, value, balance, x.member, i)
+        })
+        .collect();
+    keyed.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then((a.2, a.3).cmp(&(b.2, b.3))));
+    keyed.into_iter().map(|k| k.4).collect()
+}
+
+pub fn greedy_pick(node: &Node, env: &mut Env<'_>, score: Score) -> usize {
     let best = node.candidates.iter().map(|c| c.cut_bytes).min().unwrap();
+    if best > 0 && score != Score::Bytes {
+        return ranked(node, env.geo, score)[0];
+    }
     node.candidates
         .iter()
         .enumerate()
@@ -902,18 +951,17 @@ impl Strategy for Greedy {
         "greedy"
     }
     fn build(&self, set: Vec<PolyId>, env: &mut Env<'_>) -> Tree {
-        conflict_driven(set, env, true, true, &mut greedy_pick)
+        conflict_driven(set, env, true, true, &mut |node, env| greedy_pick(node, env, self.0))
     }
 }
 
-/// Greedy's own pick first, then the next cheapest planes: at most `k` candidate indices.
-fn shortlist(node: &Node, env: &mut Env<'_>, k: usize) -> Vec<usize> {
-    let first = greedy_pick(node, env);
-    let mut rest: Vec<usize> = (0..node.candidates.len()).filter(|&i| i != first).collect();
-    rest.sort_by_key(|&i| {
-        let c = &node.candidates[i];
-        (c.cut_bytes, c.neg.abs_diff(c.pos), c.member)
-    });
+/// Greedy's own pick first, then the next best planes by `score` (by bytes where the pick
+/// cuts nothing): at most `k` candidate indices.
+fn shortlist(node: &Node, env: &mut Env<'_>, k: usize, score: Score) -> Vec<usize> {
+    let first = greedy_pick(node, env, score);
+    let by = if node.candidates[first].cut_bytes > 0 { score } else { Score::Bytes };
+    let mut rest = ranked(node, env.geo, by);
+    rest.retain(|&i| i != first);
     rest.truncate(k.max(1) - 1);
     rest.insert(0, first);
     rest
@@ -927,57 +975,94 @@ fn shortlist(node: &Node, env: &mut Env<'_>, k: usize) -> Vec<usize> {
 pub struct Lookahead {
     pub width: usize,
     pub depth: usize,
+    /// Compares the planes, for greedy's pick, the shortlist and the rollouts.
+    pub score: Score,
+    /// Rollouts charge 10 per cut and 1 per split node instead of cut bytes.
+    pub counts: bool,
     /// No candidate is rated once the rollouts have used this much work (`Stats::work`); a
     /// rollout that has started is finished.
     pub work_limit: u64,
     /// The same by wall time (`time_budget_ms`), off if None.
     pub deadline: Option<Instant>,
-    /// Print the share of the whole search's work limit used to stderr, every 10 %
-    /// (`params.progress`): (work of earlier searches, that limit).
-    pub progress: Option<(u64, u64)>,
-    pub next_report: std::sync::atomic::AtomicU64,
+    /// Report the work used (`params.progress`).
+    pub progress: Option<Arc<Progress>>,
+    /// The part of this search's work that `progress` already has.
+    pub reported: AtomicU64,
+}
+
+/// The work used by all searches of one build, which may run on several threads: the share of
+/// `total` for `Control`, and a line to stderr every 10 %.
+pub struct Progress {
+    total: u64,
+    done: AtomicU64,
+    /// The last share printed, in per cent.
+    printed: Mutex<u64>,
+}
+
+impl Progress {
+    pub fn new(total: u64) -> Progress {
+        Progress { total, done: 0.into(), printed: Mutex::new(0) }
+    }
+
+    fn add(&self, work: u64) {
+        let done = self.done.fetch_add(work, Ordering::Relaxed).saturating_add(work);
+        control::set_share(done, self.total);
+        let share = done.min(self.total).saturating_mul(10) / self.total.max(1) * 10;
+        let mut printed = self.printed.lock().unwrap();
+        if share > *printed {
+            *printed = share;
+            eprintln!("[darkbsp] search: {share} % of the work limit used");
+        }
+    }
 }
 
 /// What a set costs that no plane splits any further although it holds a cycle: nothing may
 /// be left that way, except under the relaxed cut rule, where it counts by the conflict edges
-/// on its cycles, each like a quad cut in two (without the new vertices). The rule is about
+/// on its cycles, each like a quad cut in two (`quad_cut`; without the new vertices). The rule is about
 /// faces: a child on a cycle is as bad as without it.
-fn stuck_cost(node: &Node, env: &Env<'_>) -> u64 {
+fn stuck_cost(node: &Node, env: &Env<'_>, quad_cut: u64) -> u64 {
     if env.relaxed.is_none() || (0..node.graph.n).any(|i| node.child[i] && node.cyclic[i]) {
         return UNCUTTABLE;
     }
-    37 * (0..node.graph.n).filter(|&i| node.cyclic[i]).map(|i| node.graph.succ[i].iter().filter(|&&j| node.group[j as usize] == node.group[i]).count() as u64).sum::<u64>()
+    quad_cut * (0..node.graph.n).filter(|&i| node.cyclic[i]).map(|i| node.graph.succ[i].iter().filter(|&&j| node.group[j as usize] == node.group[i]).count() as u64).sum::<u64>()
 }
 
-/// Cut bytes greedy spends on `set` within `depth` further levels. Cuts stay in `env.geo`;
-/// the caller rolls them back.
-fn greedy_cost(set: &[PolyId], env: &mut Env<'_>, depth: usize) -> u64 {
-    env.stats.work += (set.len() * set.len()) as u64;  // a node rates every plane against every face
-    let node = Node::new(set, env, true);
-    if node.candidates.is_empty() {
-        if node.sccs == 0 {
-            return 0;
-        }
-        return match node.set_aside(env) {
-            Some((_, rest)) => {
-                drop(node);
-                UNCUTTABLE + greedy_cost(&rest, env, depth)
+impl Lookahead {
+    /// What a rollout charges for a split plane (see `counts`).
+    fn charge(&self, c: &Candidate) -> u64 {
+        if self.counts && c.cut_bytes < UNCUTTABLE { 10 * (c.cuts + c.kept) as u64 + 1 } else { c.cut_bytes }
+    }
+
+    /// What greedy spends on `set` within `depth` further levels. Cuts stay in `env.geo`;
+    /// the caller rolls them back.
+    fn greedy_cost(&self, set: &[PolyId], env: &mut Env<'_>, depth: usize) -> u64 {
+        env.stats.work += (set.len() * set.len()) as u64;  // a node rates every plane against every face
+        let node = Node::new(set, env, true);
+        if node.candidates.is_empty() {
+            if node.sccs == 0 {
+                return 0;
             }
-            None => stuck_cost(&node, env),
-        };
+            return match node.set_aside(env) {
+                Some((_, rest)) => {
+                    drop(node);
+                    UNCUTTABLE + self.greedy_cost(&rest, env, depth)
+                }
+                None => stuck_cost(&node, env, if self.counts { 10 } else { 37 }),
+            };
+        }
+        let cand = &node.candidates[greedy_pick(&node, env, self.score)];
+        let own = self.charge(cand);
+        if depth == 0 {
+            return own;
+        }
+        let (_, neg, pos) = node.partition(cand, env);
+        // a straddler that could not be cut left everything on one side: `conflict_driven` stops here
+        if neg.is_empty() || pos.is_empty() {
+            return own;
+        }
+        drop(node);
+        own + self.greedy_cost(&neg, env, depth - 1) + self.greedy_cost(&pos, env, depth - 1)
     }
-    let cand = &node.candidates[greedy_pick(&node, env)];
-    if depth == 0 {
-        return cand.cut_bytes;
-    }
-    let (_, neg, pos) = node.partition(cand, env);
-    let own = cand.cut_bytes;
-    // a straddler that could not be cut left everything on one side: `conflict_driven` stops here
-    if neg.is_empty() || pos.is_empty() {
-        return own;
-    }
-    drop(node);
-    own + greedy_cost(&neg, env, depth - 1) + greedy_cost(&pos, env, depth - 1)
 }
 
 impl Strategy for Lookahead {
@@ -987,7 +1072,7 @@ impl Strategy for Lookahead {
     fn build(&self, set: Vec<PolyId>, env: &mut Env<'_>) -> Tree {
         conflict_driven(set, env, true, true, &mut |node, env| {
             // the shortlist starts with greedy's pick, and only a strictly lower cost replaces it
-            let list = shortlist(node, env, self.width);
+            let list = shortlist(node, env, self.width, self.score);
             let (mut best, mut best_cost) = (list[0], u64::MAX);
             let mut rated = Vec::new();
             for &i in &list {
@@ -1002,16 +1087,10 @@ impl Strategy for Lookahead {
                 let cand = &node.candidates[i];
                 let mark = env.geo.mark();
                 let (_, neg, pos) = node.partition(cand, env);
-                let cost = cand.cut_bytes + greedy_cost(&neg, env, self.depth) + greedy_cost(&pos, env, self.depth);
+                let cost = self.charge(cand) + self.greedy_cost(&neg, env, self.depth) + self.greedy_cost(&pos, env, self.depth);
                 env.geo.rollback(mark);
-                if let Some((before, total)) = self.progress {
-                    let done = before + env.stats.work;
-                    control::set_share(done, total);
-                    if done >= self.next_report.load(Ordering::Relaxed) {
-                        let share = (done.min(total) * 10 / total.max(1)) * 10;
-                        eprintln!("[darkbsp] search: {share} % of the work limit used");
-                        self.next_report.store((share + 10) * total / 100, Ordering::Relaxed);
-                    }
+                if let Some(progress) = &self.progress {
+                    progress.add(env.stats.work.saturating_sub(self.reported.swap(env.stats.work, Ordering::Relaxed)));
                 }
                 if cost < best_cost {
                     (best, best_cost) = (i, cost);
@@ -1091,7 +1170,7 @@ struct Run {
 
 impl Restarts {
     fn sample(&self, node: &Node, env: &mut Env<'_>, rng: &mut Rng) -> usize {
-        let list = shortlist(node, env, self.top_k);
+        let list = shortlist(node, env, self.top_k, Score::Bytes);
         let best = node.candidates[list[0]].cut_bytes;
         let weight: Vec<f64> = list.iter().map(|&i| (-((node.candidates[i].cut_bytes - best) as f64) / self.temperature).exp()).collect();
         let mut x = rng.unit() * weight.iter().sum::<f64>();
@@ -1117,7 +1196,7 @@ impl Strategy for Restarts {
                 let (mut geo, mut stats) = (base.clone(), Stats::default());
                 let mut e = Env { geo: &mut geo, flags, eps, subobject, own_lists, free_planes, sweep_planes, relaxed, outer: Vec::new(), stats: &mut stats };
                 let tree = if i == 0 {
-                    conflict_driven(set.clone(), &mut e, true, true, &mut greedy_pick)
+                    conflict_driven(set.clone(), &mut e, true, true, &mut |node, e| greedy_pick(node, e, Score::Bytes))
                 } else {
                     let mut rng = Rng(self.seed ^ (subobject as u64) << 40 ^ i as u64);
                     rng.next();

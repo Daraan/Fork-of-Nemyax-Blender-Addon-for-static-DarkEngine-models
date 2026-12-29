@@ -58,7 +58,7 @@ Each plane is therefore drawn only inside the region that it splits.
 
 | Name | What it does | Use |
 |---|---|---|
-| `auto` | Runs `greedy`, then `lookahead` within a counted work limit, and keeps the better one. Same input, same bytes on any PC | Default |
+| `auto` | Runs `greedy` twice (by bytes, and by the cuts expected further down), then `lookahead` within a counted work limit, and keeps the best. Same input, same bytes on any PC | Default |
 | `greedy` | Takes a plane without cuts, else the one whose cuts add the fewest bytes | Fast, repeatable |
 | `lookahead` | Tries the 8 best planes of each node to the end, then chooses | Fewer cuts, slower |
 | `restarts` | Builds 64 times with random picks among the 4 best planes, keeps the best | Small gain, for comparison |
@@ -68,10 +68,11 @@ Each plane is therefore drawn only inside the region that it splits.
 
 The work limit (`Options.work_limit`, default 250 million) counts the faces the search rates,
 not seconds, so a faster PC finishes sooner but writes the same file. `auto` searches with
-look-ahead one level deep first, then two levels, then to the leaves, all within one limit, and
-keeps the best tree: a search cut off deep in the tree gains almost nothing, a finished shallow one
+look-ahead one level deep first, then two levels, then to the leaves, first with the expected-cuts
+score and then by bytes, all within one limit, and keeps the best tree
+([core.md 5.3](../design/core.md)): a search cut off deep in the tree gains almost nothing, a finished shallow one
 gains a lot (DTrees, strict tree: −10 % bytes at 250 million, −27 % when the full search finishes at
-about 4500 million; the export of DTrees uses the relaxed order and [gains less](addon.md#search-effort)). The add-on's *Search effort* sets the limit ([addon](addon.md#export-dialog)).
+about 4500 million; the export of DTrees needs an allowed overhang and [gains less](addon.md#search-effort)). The add-on's *Search effort* sets the limit ([addon](addon.md#export-dialog)).
 `time_budget_ms` still exists as a wall-clock cap for experiments; a reached time limit is
 reported as `TIME_LIMIT_REACHED`, because then the result depends on the PC.
 
@@ -170,7 +171,9 @@ What to expect:
 | `cut_rule` | 0 | 1 = relaxed cut rule | Set by the fallback |
 | `warp_band` | 1 | 0 to 1: the share of a face's warp that counts for its neighbours too. 1 = smaller file, 0 = flat faces are ordered exactly | Not quite flat faces: Smaller file sends nothing, Better order 0 |
 | `min_part` | 0 | Smallest piece a cut may leave, as a share of the face (0 to 0.5). Needs `cut_rule` 1 | Set by the fallback |
-| `lookahead_width` | 8 | Planes tried per node | No |
+| `lookahead_width` | 8 (16 in a portfolio) | Planes tried per node | No |
+| `portfolio` | 0 | 1 = `auto` runs four different searches on several threads, each with the whole work limit | Search effort Thorough and Maximum |
+| `graze` | 0 (off) | 0 to 0.1: a face is not cut if its piece across a plane is no larger than a square with this share of the model's size as its side | Allowed overhang; raised for a model that is too big |
 | `search_reach` | 0 (off) | `auto` does not search if greedy's tree is over a size limit by more than this factor | 1.5, always |
 | `progress` | 0 | 1 = print the search's progress to stderr | 1, always |
 | `lookahead_depth` | to the leaves | Levels looked ahead | No |

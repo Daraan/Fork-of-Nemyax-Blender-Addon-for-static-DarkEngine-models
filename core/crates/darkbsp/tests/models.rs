@@ -411,9 +411,14 @@ fn auto_keeps_the_better_of_greedy_and_lookahead() {
     assert!(pgon_bytes(&auto) < pgon_bytes(&greedy));
     assert_clean(&m, &auto, &o);
 
-    // no work for a search: greedy's result is the answer
+    // no work for a search: the better of the two greedy builds is the answer, here the one
+    // with `Score::Expected` (290 cuts; greedy itself needs 293)
     o.work_limit = 0;
-    assert!(same_arrays(run(&m, &o), run(&m, &opts(Mode::Full, StrategyName::Greedy))));
+    let start = run(&m, &o);
+    assert_eq!((&start.report["strategy_used"], &start.report["score"]), (&serde_json::json!("greedy"), &serde_json::json!("expected")));
+    assert_eq!((count(&start, "cuts"), count(&greedy, "cuts")), (290, 293));
+    assert_eq!(start.report["search"]["work"], 0);
+    assert_clean(&m, &start, &o);
 
     // over the limit before any cut: no search can help, so none is run
     (o.work_limit, o.pgon_limit) = (darkbsp::DEFAULT_WORK_LIMIT, 100);
@@ -620,4 +625,119 @@ fn a_cut_that_ends_on_an_edge_of_an_uncut_neighbour_is_counted_as_a_t_junction()
     let out = run(&OwnedMesh::from_polygons(&card_and_floor(1.0), &[]), &opts(Mode::Full, StrategyName::Greedy));
     assert_eq!((count(&out, "cuts"), count(&out, "t_junctions")), (1, 0), "{}", out.report["counts"]);
     assert_eq!(warning_polys(&out, "T_JUNCTION"), None);
+}
+
+// ---- the grazing limit (params.graze, core.md 8.1) ----
+
+fn grazing(strategy: StrategyName, graze: f64) -> Options {
+    let mut o = opts(Mode::Full, strategy);
+    o.params.insert("graze".into(), graze);
+    o
+}
+
+#[test]
+fn a_decal_just_in_front_of_a_wall_stays_ordered_under_the_grazing_limit() {
+    let quad = |lo: f32, hi: f32, z: f32| vec![[lo, lo, z], [hi, lo, z], [hi, hi, z], [lo, hi, z]];
+    // 0.0005 of the size in front of the wall, under both input orders: it does not cross the
+    // wall's plane, so its side stays exact
+    let (wall, decal) = (quad(0.0, 10.0, 0.0), quad(4.0, 6.0, 0.005));
+    for (polys, want) in [([wall.clone(), decal.clone()], [0, 1]), ([decal, wall], [1, 0])] {
+        let m = OwnedMesh::from_polygons(&polys, &[]);
+        for s in [StrategyName::Greedy, StrategyName::Auto] {
+            let o = grazing(s, 0.02);
+            let out = run(&m, &o);
+            assert_eq!(count(&out, "cuts"), 0);
+            assert_eq!(out.node_list.iter().map(|&q| out.poly_source[q as usize]).collect::<Vec<_>>(), want);
+            assert_clean(&m, &out, &o);
+        }
+    }
+}
+
+#[test]
+fn a_face_that_reaches_only_a_little_through_a_plane_is_not_cut() {
+    // a floor, and a card in x = 5, 6 wide, that reaches `reach` through it; the model is 10
+    // across. The pieces are as large as squares with 1.7 % and 7.7 % of that
+    let floor_and_card = |reach: f32| OwnedMesh::from_polygons(&[
+        vec![[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], [0.0, 10.0, 0.0]],
+        vec![[5.0, 2.0, -reach], [5.0, 8.0, -reach], [5.0, 8.0, 3.0], [5.0, 2.0, 3.0]],
+    ], &[]);
+    for (reach, exact, grazed) in [(0.005, 1, 0), (0.1, 1, 1)] {
+        let m = floor_and_card(reach);
+        for (graze, cuts) in [(0.0, exact), (0.02, grazed)] {
+            let o = grazing(StrategyName::Greedy, graze);
+            let out = run(&m, &o);
+            assert_eq!((count(&out, "cuts"), out.report["graze"].as_f64()), (cuts, Some(graze)), "reach {reach}");
+            assert_clean(&m, &out, &o);
+            // judged without the allowance, the uncut sliver is what is wrong
+            let mut exact = out.clone();
+            exact.report["graze"] = 0.0.into();
+            assert_eq!(check(&m, &exact, &o).ok(), cuts == 1, "reach {reach}, graze {graze}");
+        }
+    }
+}
+
+#[test]
+fn the_grazing_limit_is_clamped_and_off_for_the_baselines() {
+    for (given, used) in [(0.5, 0.1), (-1.0, 0.0), (f64::NAN, 0.0), (0.01, 0.01)] {
+        assert_eq!(grazing(StrategyName::Greedy, given).graze(), used, "{given}");
+    }
+    let out = run(&model("foliage_cluster"), &grazing(StrategyName::BaselineQbsp, 0.01));
+    assert_eq!(out.report["graze"], 0.0);
+}
+
+// ---- auto's second search (params.portfolio) ----
+
+fn portfolio(threads: u32) -> Options {
+    let mut o = opts(Mode::Full, StrategyName::Auto);
+    o.params.insert("portfolio".into(), 1.0);
+    o.threads = threads;
+    o
+}
+
+#[test]
+fn a_portfolio_gives_the_same_tree_with_one_and_four_threads() {
+    let m = model("foliage_cluster");
+    let greedy = run(&m, &opts(Mode::Full, StrategyName::Greedy));
+    for work_limit in [darkbsp::DEFAULT_WORK_LIMIT, 300_000] {
+        let (mut one, mut four) = (portfolio(1), portfolio(4));
+        (one.work_limit, four.work_limit) = (work_limit, work_limit);
+        let (a, b) = (run(&m, &one), run(&m, &four));
+        for key in ["score", "strategy_used", "search"] {
+            assert_eq!(a.report[key], b.report[key], "{key}, limit {work_limit}");
+        }
+        assert_eq!(has_warning(&a, "WORK_LIMIT_REACHED"), work_limit == 300_000);
+        assert_clean(&m, &a, &one);
+        assert!(pgon_bytes(&a) <= pgon_bytes(&greedy));
+        assert!(same_arrays(a, b), "limit {work_limit}");
+    }
+    // an explicit width holds for all four searches: with 1 they rate far fewer planes
+    let work = |o: &Options| run(&m, o).report["search"]["work"].as_u64().unwrap();
+    let mut narrow = portfolio(4);
+    narrow.params.insert("lookahead_width".into(), 1.0);
+    assert!(work(&narrow) < work(&portfolio(4)) / 2, "{} {}", work(&narrow), work(&portfolio(4)));
+}
+
+#[test]
+fn cancel_ends_a_portfolio_build_soon_and_its_share_never_runs_backwards() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let m = darkbsp::generate::cards(60, 1);
+    let mut o = portfolio(4);
+    o.params.insert("progress".into(), 1.0);
+    let control = std::sync::Arc::new(darkbsp::control::Control::default());
+    let inner = control.clone();
+    let build = std::thread::spawn(move || darkbsp::build_with(&m.as_mesh(), &o, inner));
+    // wait until the search threads are well at work: 1 % of the four work limits
+    let mut last = 0;
+    while last < 10 {
+        assert!(!build.is_finished(), "the build ended before it could be cancelled");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        let share = control.share.load(Relaxed);
+        assert!(share >= last, "share {last} -> {share}");
+        last = share;
+    }
+    control.cancel.store(true, Relaxed);
+    let t = std::time::Instant::now();
+    let payload = build.join().expect_err("a cancelled build must not return");
+    assert!(payload.is::<darkbsp::control::Cancelled>());
+    assert!(t.elapsed().as_secs() < 30, "took {:?}", t.elapsed());
 }
