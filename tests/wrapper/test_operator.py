@@ -114,13 +114,13 @@ text = "\n".join(report()["lines"])
 check(free.default is True and sweep.default == 1 and sweep.hard_max == 2 and result == {"FINISHED"} and "cuts: 0," in text
       and "sweep planes 1" in text, f"bottles_in_crate sweep planes 1 (default {sweep.default}): "
                                     f"{result} {report()['lines'][3:]}")
-# "Partial" is labelled weaker (no depth test inside an object in NewDark); default stays Full
+# only see-through faces: the default stays all faces
 mode = bpy.ops.export_scene.dark_bin.get_rna_type().properties["bsp_mode"]
 bpy.ops.export_scene.dark_bin(filepath=os.path.join(out_dir, "bottles_partial.bin"),
                               **dict(cases.options("tree"), bsp_strategy="greedy", bsp_mode="partial"))
 text = "\n".join(report()["lines"])
-check(mode.default == "full" and "weaker" in mode.enum_items["partial"].name.lower()
-      and "mode partial (weaker" in text, f"partial labelled weaker (default {mode.default}): {report()['lines'][3:]}")
+check(mode.default == "full" and "see-through" in mode.enum_items["partial"].name
+      and "mode partial (only see-through faces sorted" in text, f"partial labelled (default {mode.default}): {report()['lines'][3:]}")
 # file names: DromEd takes at most 15 characters without extension; longer is written with a warning
 by_name["cube_opaque"][0]()
 for name, warned in (("a" * 15, False), ("b" * 16, True)):
@@ -315,7 +315,7 @@ check(panics() == "darkbsp: the build panicked: boom", f"a panic of the core is 
 result, path, calls = ladder("cube_opaque", [lambda rep: rep.update(ok=False, errors=[
     {"code": "NODE_BUDGET", "polys": [], "msg": "70000/65535 bytes"}]), relaxed(2)])
 check(result == {"FINISHED"} and calls == [{}, STEP2], f"NODE_BUDGET: retried {calls}")
-result, path, calls = ladder("subobjects", [over, over, over_echo, relaxed(4)], bsp_strategy="greedy",
+result, path, calls = ladder("mixed", [over, over, over_echo, relaxed(4)], bsp_strategy="greedy",
                              bsp_mode="partial", bsp_free_planes=True, bsp_sweep_planes=1, bsp_effort="custom",
                              bsp_work_millions=3)
 kept = ladder.kept
@@ -454,7 +454,8 @@ msgs = adapter.messages(grazed)
 check(msgs == [{"level": "WARNING", "polys": [2, 3], "button": "Select these faces (2)", "text":
                 "The model only fits with an allowed overhang: a face was not cut if its piece across a split"
                 " plane is no larger than a square of 1 % of the model's size (0.25 units) a side; such pieces may be drawn in the wrong order."
-                " Fewer faces give a clean result, Search effort Thorough often a smaller overhang"}], f"overhang message: {msgs}")
+                " Fewer faces give a clean result, Search effort Thorough often a smaller overhang. If parts run into"
+                " each other, Expert options > Leave out hidden faces may save enough"}], f"overhang message: {msgs}")
 grazed["warnings"] = []
 check(adapter.messages(grazed)[0]["level"] == "INFO" and "found no face" in adapter.messages(grazed)[0]["text"],
       "an overhang without a wrong pair is no warning")
@@ -1133,7 +1134,7 @@ op = Op()
 op.__dict__.update(defaults)
 check(dark_bin.expert_changed(op) == [], f"expert options at their defaults: nothing changed {dark_bin.expert_changed(op)}")
 op.bsp_mode, op.bsp_repair, op.bsp_planar_tol = "partial", False, defaults["bsp_planar_tol"] + 0.01
-check(dark_bin.expert_changed(op) == ["Mode: Partial (weaker)", "Repair bad faces: off",
+check(dark_bin.expert_changed(op) == ["Faces to sort: Only see-through faces", "Repair bad faces: off",
                                       f"Planarity tolerance: {op.bsp_planar_tol:g}"],
       f"expert options changed: listed {dark_bin.expert_changed(op)}")
 

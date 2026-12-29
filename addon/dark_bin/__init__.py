@@ -179,11 +179,11 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         default="tree",
         description="The order in which the game draws the faces")
     bsp_mode: EnumProperty(
-        name="Mode",
-        items=(("full", "Full", "Every face in the right order"),
-               ("partial", "Partial (weaker)",
-                "Orders only see-through faces: smaller file, but in NewDark solid faces can show"
-                " through each other")),
+        name="Faces to sort",
+        items=(("full", "All faces", "Right for every object"),
+               ("partial", "Only see-through faces",
+                "Solid faces are written first and not cut: often a much smaller file. Only for objects without the"
+                " Transparency (alpha) property in DromEd; with it the model looks wrong")),
         default="full",
         description="Which faces the tree orders")
     bsp_effort: EnumProperty(
@@ -222,6 +222,12 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         precision=3, step=0.1,
         description="How warped a face may be and stay whole (0 = strict). Higher: fewer"
                     " triangles, but warped faces may be drawn in the wrong order")
+    bsp_hidden: BoolProperty(
+        name="Leave out hidden faces",
+        default=False,
+        description="Does not write faces, or pieces of them, that lie inside a solid part, such as the end of a"
+                    " beam in a wall. Smaller file. Not for objects that become see-through in the game, nor for a closed"
+                    " body that the player can get into: its walls are missing from inside")
     bsp_free_planes: BoolProperty(
         name="Free split planes",
         default=bsp_adapter.DEFAULT_FREE_PLANES,
@@ -329,7 +335,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
                 if self.bsp_merge == "FOLDED":
                     box.prop(self, 'bsp_fold_angle')
                 labelled(box, self.properties, 'bsp_mode')
-                for prop in ('bsp_repair', 'bsp_planar_tol', 'bsp_graze', 'bsp_free_planes', 'bsp_sweep_planes'):
+                for prop in ('bsp_hidden', 'bsp_repair', 'bsp_planar_tol', 'bsp_graze', 'bsp_free_planes', 'bsp_sweep_planes'):
                     box.prop(self, prop)
                 if export_run.available():
                     box.prop(self, 'background')
@@ -372,6 +378,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             'vertex_normals': self.vertex_normals,
             'shading': self.shading,
             'bsp_mode': self.bsp_mode,
+            'bsp_hidden': self.bsp_hidden,
             # Fast is plain greedy; a strategy set from a script (tests) wins
             'bsp_strategy': 'greedy' if self.bsp_effort == 'fast' and self.bsp_strategy == 'auto' else self.bsp_strategy,
             'bsp_work_limit': (self.bsp_work_millions * 1_000_000 if self.bsp_effort == 'custom'
@@ -430,7 +437,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
 
 
 EXPERT = ('clear', 'bright', 'custom_props', 'bright_faces', 'mtl_files', 'fix_zero_normals', 'bsp_merge', 'bsp_fold_angle',
-          'bsp_mode', 'bsp_repair', 'bsp_planar_tol', 'bsp_graze', 'bsp_free_planes', 'bsp_sweep_planes', 'bsp_traversal',
+          'bsp_mode', 'bsp_hidden', 'bsp_repair', 'bsp_planar_tol', 'bsp_graze', 'bsp_free_planes', 'bsp_sweep_planes', 'bsp_traversal',
           'background')
 
 

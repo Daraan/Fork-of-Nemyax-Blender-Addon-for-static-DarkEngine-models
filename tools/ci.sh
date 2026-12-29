@@ -41,7 +41,7 @@ python bench/models/gen_models.py --check
 
 user_dir repo
 for b in "$B42" "$B45" "$B53"; do
-    for t in tests/test_regression.py tests/wrapper/test_greedy.py tests/wrapper/test_operator.py \
+    for t in tests/test_regression.py tests/wrapper/test_greedy.py tests/wrapper/test_operator.py tests/wrapper/test_see_through.py \
         tests/blender/test_{import,export_files,light,materials,material_ui,material_import,material_builder}.py; do
         step "$b $t"
         "$b" -b --factory-startup --python-exit-code 1 --python "$t"

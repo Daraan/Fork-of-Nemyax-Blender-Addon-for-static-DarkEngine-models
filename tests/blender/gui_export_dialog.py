@@ -110,7 +110,7 @@ def steps():
     yield from open_export(path, bsp_mode="partial", show_expert=False)
     fb, op = browser_op()
     check(op is not None and op.bl_idname == "EXPORT_SCENE_OT_dark_bin", f"export dialog open: {op}")
-    check(dark_bin.expert_changed(op) == ["Mode: Partial (weaker)"], f"one expert option changed: {dark_bin.expert_changed(op)}")
+    check(dark_bin.expert_changed(op) == ["Faces to sort: Only see-through faces"], f"one expert option changed: {dark_bin.expert_changed(op)}")
     shot("expert_closed_changed")
     # 2. the box open
     op.show_expert = True

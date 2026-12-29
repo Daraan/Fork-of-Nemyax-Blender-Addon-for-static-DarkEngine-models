@@ -1,0 +1,96 @@
+"""Only see-through faces sorted, hidden faces left out: textures read, the report, the files.
+    blender -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_see_through.py"""
+import os
+import sys
+import tempfile
+
+import bpy
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path[:0] = [os.path.join(ROOT, "addon"), os.path.join(ROOT, "core", "python")]
+import dark_bin  # noqa: E402
+from dark_bin import binreader, export_bin  # noqa: E402
+
+dark_bin.register()
+out, bad = tempfile.mkdtemp(prefix="dark_bin_see"), []
+
+
+def check(ok, text):
+    print("ok  " if ok else "FAIL", text)
+    if not ok:
+        bad.append(text)
+
+
+def material(name, alphas=None, opacity=1.0):
+    """alphas: the texel alphas (0 to 255) of a texture; None: no texture."""
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    shader = next(n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+    shader.inputs["Alpha"].default_value = opacity
+    if alphas:
+        image = bpy.data.images.new(name + ".png", 4, 4, alpha=True)
+        image.pixels[:] = [c for i in range(16) for c in (1, 1, 1, alphas[i % len(alphas)] / 255)]
+        node = m.node_tree.nodes.new('ShaderNodeTexImage')
+        node.image = image
+        m.node_tree.links.new(node.outputs[0], shader.inputs["Base Color"])
+    return m
+
+
+def box(name, at, size, mat, parent=None):
+    bpy.ops.mesh.primitive_cube_add(size=1, location=at)
+    o = bpy.context.object
+    o.name, o.scale = name, size
+    bpy.ops.object.transform_apply(location=False, scale=True)
+    o.data.materials.append(mat)
+    o.parent = parent
+    return o
+
+
+def scene(*boxes):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    return [box(*b()) if callable(b) else box(*b) for b in boxes]
+
+
+def export(name, **options):
+    path = os.path.join(out, name + ".bin")
+    result = bpy.ops.export_scene.dark_bin(filepath=path, copy_textures=False, mtl_files=False, **options)
+    assert result == {"FINISHED"}, (name, result, export_bin.LAST_REPORT["lines"])
+    with open(path, "rb") as f:
+        model = binreader.read_bin(f.read())
+    return model, "\n".join(export_bin.LAST_REPORT["lines"])
+
+
+# a cross of two boxes in several materials
+cross = lambda a, b: scene(lambda: ("up", (0, 0, 0), (1, 1, 4), a()), lambda: ("across", (0, 0, 0), (4, .8, .8), b()))
+solid = lambda: material("brick", [255])
+for name, other, why in (("keyed", lambda: material("leaf", [0, 255]), None),
+                         ("soft", lambda: material("web", [255, 255, 254]), "web.png (soft alpha in the texture)"),
+                         ("no_texture", lambda: material("plain"), "plain (texture not readable in Blender)"),
+                         ("glass", lambda: material("pane", [255], .5), "pane.png (opacity)")):
+    cross(solid, other)
+    model, text = export(name, bsp_mode="partial")
+    check(f"see-through materials: {why or 'none'}" in text.splitlines(), f"{name}: {why}")
+    check("cuts: 0," in text, f"{name}: solid faces are not cut")
+cross(solid, lambda: material("wood", [255]))
+check("cuts: 0," not in export("all")[1], "all faces: cuts")
+full = len(export("all")[0]["polygons"])
+model, text = export("hidden", bsp_hidden=True)
+check("hidden faces: 0 left out completely" in text and "(1 closed" not in text and len(model["polygons"]) < full,
+      f"hidden: {len(model['polygons'])} faces of {full}")
+cross(solid, lambda: material("wood", [255]))
+box("inside", (0, 0, 1), (.5, .5, .5), bpy.data.materials["brick"])
+check("hidden faces: 6 left out completely" in export("inside", bsp_hidden=True)[1], "a box inside a solid is left out")
+check("SOLID_OVERLAP" not in export("inside", bsp_mode="partial")[1], "no flicker warning without overlap")
+scene(lambda: ("wall", (0, 0, 0), (4, 1, 4), solid()), lambda: ("trim", (0, 0, 0), (1, 1, 1), material("wood", [255])))
+check("SOLID_OVERLAP 4 solid" in export("flush", bsp_mode="partial")[1], "flicker warning for faces in one plane")
+cross(solid, lambda: material("pane", [255], .5))
+bpy.data.objects["across"].parent = bpy.data.objects["up"]
+bpy.data.objects["across"].name = "@s01pane"
+text = export("moving", bsp_mode="partial")[1]
+check("SORTED_ALL" in text and "mode full" in text, "moving part with glass: everything sorted, and said so")
+cross(solid, lambda: material("wood", [255]))
+bpy.data.objects["across"].parent = bpy.data.objects["up"]
+bpy.data.objects["across"].name = "@s01wood"
+check("mode partial" in export("moving_solid", bsp_mode="partial")[1], "moving part, all solid: stays uncut")
+print(f"{len(bad)} failed")
+sys.exit(bool(bad))

@@ -13,6 +13,7 @@ import traceback
 import bmesh
 import bpy
 import mathutils as mu
+import numpy as np
 
 from . import binreader, bsp_adapter, merge_faces, writer
 
@@ -737,6 +738,20 @@ def scene_warnings(objs, materials, options):
     return out
 
 
+def texture_alpha(image):
+    """(any texel with alpha 1 to 254, any below 255) of the texture; None if it cannot be read."""
+    if image is None or not len(image.pixels):
+        return None
+    if image.alpha_mode == 'NONE' and image.depth in (32, 64, 128):
+        return None  # Blender hides the file's alpha
+    if image.channels < 4:
+        return False, False
+    px = np.empty(len(image.pixels), np.float32)
+    image.pixels.foreach_get(px)
+    a = np.rint(px[3::4] * 255)
+    return bool(((a > 0) & (a < 255)).any()), bool((a < 255).any())
+
+
 def material_ir(m, options):
     """Name, alpha, emission and flags of a material. Principled values as main read them;
     without a Principled-like shader (no 'Emission Color' input) the NewDark Toolkit custom
@@ -779,6 +794,12 @@ def material_ir(m, options):
         # Alpha = 1 is fully visible, as is alpha = 0! Low values are more transparent.
         alpha = shaders["Alpha"].default_value
         ir = {"name": name, "alpha": alpha, "emission": emission, "transparent": 0.0 < alpha < 1.0}
+    if options.get('bsp_mode') == 'partial' or options.get('bsp_hidden'):
+        alphas = texture_alpha(_base_image(m, options))
+        if alphas is None or alphas[0]:
+            ir["see_through"] = "texture not readable in Blender" if alphas is None else "soft alpha in the texture"
+        if alphas is None or alphas[1]:
+            ir["holes"] = True
     # WIP branch material switches; the keys are only present when true (docs/model_ir.md)
     if options.get('double_sided', True) and _flag(m, 'DBL'):
         ir["double_sided"] = True
@@ -864,6 +885,8 @@ def extract_ir(options, face_ids=None, triangulate=()):
         "materials": [material_ir(m, options) for m in materials],
         "subobjects": [subobject_ir(s) for s in subs],
     }
+    if options.get('bsp_hidden'):
+        ir["leave_out_hidden"] = True
     ir["subobjects"][0]["matrix"] = [[float(i == j) for j in range(4)] for i in range(4)]
     for s in subs:
         s.mesh.free()

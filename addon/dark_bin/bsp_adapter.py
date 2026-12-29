@@ -96,6 +96,7 @@ HINTS = {
                         " or flatten these faces by hand"),
     "TOO_MANY_CORNERS": "triangulate (Repair bad faces); the game crashes on faces with very many corners",
     "MODE_UNSUPPORTED": "partial mode needs a traversal other than H0-untrusted",
+    "SOLID_OVERLAP": "they can flicker in the game: move one a little away, or sort all faces",
     "PGON_BUDGET": "too many polygon bytes: fewer or merged faces",
     "NODE_BUDGET": "too many node bytes",
     # a warning: pairs ordered only up to a face's warp
@@ -138,8 +139,8 @@ def mesh_buffers(ir, flag_translucent):
         for p in sub["polygons"]:
             b["loop_vertex"].extend(base + i for i in p["v"])
             b["poly_loop_start"].append(len(b["loop_vertex"]))
-            transparent = p["mat"] < len(mats) and mats[p["mat"]].get("transparent")
-            b["poly_flags"].append(flag_translucent if transparent else 0)
+            m = mats[p["mat"]] if p["mat"] < len(mats) else {}
+            b["poly_flags"].append((flag_translucent if see_through(m) else 0) | (FLAG_NO_COVER if m.get("holes") else 0))
             b["poly_subobject"].append(s)
             b["poly_planes"].extend(list(p["normal"]) + [poly_plane_d(p, vs)])
         b["subobj_parent"].append(-1 if sub["parent"] is None else sub["parent"])
@@ -153,6 +154,63 @@ def mesh_buffers(ir, flag_translucent):
         b["subobj_range"].extend([0.0, 0.0] if s == 0 else [motion["min"], motion["max"]])
         base += len(vs)
     return b
+
+
+FLAG_NO_COVER = 4  # darkbsp: the face hides nothing behind it (params.hidden)
+
+
+def see_through(material):
+    """Why faces of this material need an order in any object, or None. DromEd, NewDark 1.27, 2026-12-29:
+    opacity below 1, or one texel with alpha 1 to 254."""
+    return material.get("see_through") or ("opacity" if material.get("transparent") else None)
+
+
+def solid_overlaps(ir):
+    """Polygon ids of solid faces of two materials that overlap in one plane, facing the same way. Without
+    an order between them they can flicker (mode partial)."""
+    out, first = set(), 0
+    for sub in ir["subobjects"]:
+        planes = {}
+        vs = sub["vertices"]
+        size = max((max(c) - min(c) for c in zip(*vs)), default=0.0)
+        for i, p in enumerate(sub["polygons"], first):
+            if not see_through(ir["materials"][p["mat"]]):
+                n, pts = p["normal"], [vs[v] for v in p["v"]]
+                k = max(range(3), key=lambda a: abs(n[a]))
+                flat = [[q[a] for a in range(3) if a != k] for q in pts]
+                planes.setdefault(tuple(round(x, 3) for x in n), []).append(
+                    (i, p["mat"], n, pts, flat, [f(c) for c in zip(*flat) for f in (min, max)]))
+        first += len(sub["polygons"])
+        for faces in planes.values():
+            for x, (i, mat, n, pts, flat, box) in enumerate(faces):
+                d = sum(a * b for a, b in zip(n, pts[0]))
+                for j, mat2, _, pts2, flat2, box2 in faces[x + 1:]:
+                    if (mat != mat2 and all(box[a] < box2[a + 1] and box2[a] < box[a + 1] for a in (0, 2))
+                            and all(abs(sum(a * b for a, b in zip(n, q)) - d) <= 1e-5 * size for q in pts2)
+                            and shared_area(flat, flat2) > 1e-6 * size * size):
+                        out |= {i, j}
+    return sorted(out)
+
+
+def shared_area(p, q):
+    """The area two convex polygons in a plane have in common."""
+    def area(o):
+        return sum(o[i - 1][0] * o[i][1] - o[i][0] * o[i - 1][1] for i in range(len(o))) / 2
+    if area(q) < 0:
+        q = q[::-1]
+    for (x0, y0), (x1, y1) in zip([q[-1], *q], q):
+        side = [(x1 - x0) * (y - y0) - (y1 - y0) * (x - x0) for x, y in p]
+        out = []
+        for i in range(len(p)):
+            (a, b), u, v = (p[i - 1], p[i]), side[i - 1], side[i]
+            if (u >= 0) != (v >= 0):
+                out.append([a[k] + u / (u - v) * (b[k] - a[k]) for k in (0, 1)])
+            if v >= 0:
+                out.append(b)
+        p = out
+        if len(p) < 3:
+            return 0.0
+    return abs(area(p))
 
 
 def drive(steps):
@@ -208,6 +266,14 @@ def build_steps(ir, mode=None, strategy="auto", work_limit=None, preset="H0",
         params["portfolio"] = 1.0
     if graze:
         params["graze"] = float(graze)
+    if ir.get("leave_out_hidden"):
+        params["hidden"] = 1.0
+    # moving parts with see-through faces: not tested in DromEd, so everything is sorted (user, 2026-12-29)
+    used = {p["mat"] for sub in ir["subobjects"] for p in sub["polygons"]}
+    see = {ir["materials"][i]["name"]: see_through(ir["materials"][i]) for i in sorted(used) if see_through(ir["materials"][i])}
+    all_anyway = mode == "partial" and len(ir["subobjects"]) > 1 and see
+    if all_anyway:
+        mode = "full"
     params.update(relaxed or {})  # keys omitted on the first build: default output unchanged
     if warp_band is not None and not (relaxed or {}).get("cut_rule"):
         params["warp_band"] = float(warp_band)
@@ -229,6 +295,17 @@ def build_steps(ir, mode=None, strategy="auto", work_limit=None, preset="H0",
     report = dict(res.report)
     report.setdefault("backend", bsp.BACKEND)
     report["wall_ms"] = wall_ms
+    if mode == "partial":
+        report["see_through"] = see
+        flicker = solid_overlaps(ir)
+        if flicker:
+            report.setdefault("warnings", []).append({
+                "code": "SOLID_OVERLAP", "polys": flicker, "msg": f"{len(flicker)} solid faces of different materials"
+                " overlap in one plane"})
+    if all_anyway:
+        report.setdefault("warnings", []).append({
+            "code": "SORTED_ALL", "polys": [], "msg": "all faces were sorted: the model has moving parts and"
+            " see-through faces, which is not tested in the game with Only see-through faces"})
     report["portfolio"] = bool(portfolio)
     report["free_planes"] = bool(free_planes)
     report["sweep_planes"] = int(sweep_planes)
@@ -378,6 +455,12 @@ def grazed_pairs(report):
     return warning(report, "ORDER_GRAZED").get("pairs", 0)
 
 
+def hidden_hint(report):
+    """For a model that is too big: the option that may help, unless it is on."""
+    return "" if report.get("hidden") else (". If parts run into each other, Expert options > Leave out hidden faces may save"
+                                            " enough")
+
+
 def overhang_plain(report):
     """The allowed overhang in plain words, as a panel message; None for a tree built without."""
     o = report.get("overhang")
@@ -398,6 +481,7 @@ def overhang_plain(report):
         text += ". Fewer faces give a clean result"
         if not report.get("portfolio"):
             text += ", Search effort Thorough often a smaller overhang"
+        text += hidden_hint(report)
     return {"level": "WARNING" if pairs else "INFO", "text": text, "polys": polys,
             "button": f"Select these faces ({len(polys)})"}
 
@@ -483,14 +567,14 @@ def relaxed_plain(report):
     faces = report.get("counts", {}).get("polys_out") or 0
     if not w or float(report.get("cut_rule", 0.0)) != step["cut_rule"] or faces < 2:
         return ("The model only just fits. To save space, some face pairs may be drawn in the wrong order"
-                " (how many is unknown). Fewer faces give a clean result")
+                " (how many is unknown). Fewer faces give a clean result" + hidden_hint(report))
     pairs = (w.get("pairs") or 0) + grazed_pairs(report)
     if not pairs:
         return ("The model only just fits. To save space, a relaxed order was used; the self-check found no"
                 " face pair in the wrong order")
     share = 100 * pairs / (faces * (faces - 1) / 2)
     return (f"The model only just fits. To save space, {share:.2g} % of its face pairs ({pairs}) may be"
-            " drawn in the wrong order. Fewer faces give a clean result")
+            " drawn in the wrong order. Fewer faces give a clean result" + hidden_hint(report))
 
 
 def messages(report):
@@ -547,7 +631,7 @@ def failure(first, report, repair):
                 (f"its {faces} faces alone need" if faces else "its faces alone need")
                 if b.get("over_before_cuts") else "after the cuts its faces need")
         return (f"Model too big: {what} {space}. Nothing written. Reduce the faces (Decimate, lower"
-                " Subdivision level) or split the model.")
+                " Subdivision level) or split the model" + hidden_hint(report) + ".")
     bad = {"NOT_PLANAR": "are not flat", "NOT_CONVEX": "are not convex", "TOO_MANY_CORNERS": "have over 64 edges"}.get(code)
     if bad:
         cure = ("They could not be repaired: triangulate them by hand." if repair
@@ -599,11 +683,16 @@ def report_lines(report, summary=None):
     if "wall_ms" in report:
         lines.append(f"runtime: {report['wall_ms']:.0f} ms (strategy {report.get('strategy_used', '?')},"
                      f" mode {report.get('mode', '?')}"
-                     + (" (weaker: no depth test inside an object in NewDark)"
+                     + (" (only see-through faces sorted: not for objects with the Transparency (alpha) property)"
                         if report.get("mode") == "partial" else "")
                      + f", traversal {report.get('traversal', {}).get('name', '?')}"
                      + (", free split planes" if report.get("free_planes") else "")
                      + (f", sweep planes {report['sweep_planes']}" if report.get("sweep_planes") else "") + ")")
+    if report.get("mode") == "partial":
+        lines.append("see-through materials: " + (", ".join(f"{n} ({why})" for n, why in report.get("see_through", {}).items()) or "none"))
+    if report.get("hidden"):
+        h = report["hidden"]
+        lines.append(f"hidden faces: {h['faces']} left out completely, others in part ({h['solids']} closed solid parts found)")
     search = report.get("search") or {}
     if search.get("work_limit_reached"):
         lines.append("search: stopped at the Search effort limit; a higher level may give a smaller file")

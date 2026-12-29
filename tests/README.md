@@ -91,6 +91,7 @@ python tests/wrapper/test_build_zip.py  # wheel versions in the zip; no core nee
 & $PY311 tests/wrapper/test_determinism.py  # native core: same model, same bytes in every run
 python tests/wrapper/test_features.py # material switches (DBL, bright, TRANSP / ILLUM): DBL copies, bright type, aux values
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_operator.py   # repo add-on
+& $B45 -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_see_through.py
 ```
 
 Zip with the core inside, built and validated by `tools/build_zip.py` (`--wheels DIR` for the
@@ -153,3 +154,4 @@ $env:BLENDER_USER_RESOURCES = "$env:TEMP\dark_bin_install\4.5.18"
 | `wrapper/test_full_speed.py` | the Windows slowdown is off during an export, then as before (plain Python) |
 | `wrapper/test_determinism.py` | same model, same bytes in every run (plain Python, native core) |
 | `wrapper/test_operator.py` | BSP-tree export operator, report, repair, relaxed-order fallback, selection (Blender) |
+| `wrapper/test_see_through.py` | *Only see-through faces* and *Leave out hidden faces*: what the export reads from materials and textures, the report (Blender) |
