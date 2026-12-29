@@ -5,11 +5,18 @@ buffer, so sorting mistakes show. It is not NewDark: check the model in DromEd t
 
 ## Open a model
 
-- Drag the `.bin` onto `viewer2.exe`, or right click it and use "Open with".
-- Or run `viewer2 MODEL.bin [MORE.bin ...]`. Several models open as tabs.
-- Or start `viewer2.exe` and drop files on the window.
+- Windows: drag the `.bin` onto `viewer2.exe`, or right click it and use "Open with".
+- Or run `viewer2 MODEL.bin [MORE.bin ...]` (Linux and macOS: `./viewer2`). Several models open as tabs.
+- Or start it and press **Open** (`ctrl+o`), or drop files on the window.
 
 `F5` reads the files again after a new export.
+
+## Linux
+
+The file is for x86-64 with glibc 2.35 or newer (Ubuntu 22.04, Debian 12). It needs OpenGL, X11 or XWayland, `libXi`,
+`libxkbcommon` and `libwayland-client`, which desktops have. File dialogs need `xdg-desktop-portal` or `zenity`.
+Some file managers cannot drop files on the window: use **Open**.
+[What else differs](https://github.com/Daraan/Fork-of-Nemyax-Blender-Addon-for-static-DarkEngine-models/blob/main/docs/guide/viewer2.md#linux)
 
 ## Parts and joints
 

@@ -46,7 +46,7 @@ What next? [Which setting for what](#which-setting-for-what) if the file is too 
 
 **[Video: install the add-on (29 s)](media/install.mp4)** (Blender 5.3.1, pointer and captions painted in)
 
-You need Blender 4.5 or newer. The zip of a release on GitHub has the BSP core for Windows, Linux x64 and Macs with
+You need Blender 4.2 or newer; 4.5 LTS is recommended. The zip of a release on GitHub has the BSP core for Windows, Linux x64 and Macs with
 Apple Silicon. Only Windows has been tried by hand.
 
 1. If an older version is installed, remove it first.

@@ -306,10 +306,9 @@ def categorize_objs(objs):
     bbox = None
     if custom_bboxes:
         bo = custom_bboxes[0]
-        bm = bo.matrix_world
-        bmin = bm @ mu.Vector(bo.bound_box[0])
-        bmax = bm @ mu.Vector(bo.bound_box[6])
-        bbox = {min:tuple(bmin),max:tuple(bmax)}
+        # all corners: turned or mirrored, the object's first and seventh corner are not min and max
+        corners = list(zip(*(bo.matrix_world @ mu.Vector(c) for c in bo.bound_box)))
+        bbox = {min: tuple(map(min, corners)), max: tuple(map(max, corners))}
     for b in custom_bboxes:
         objs.remove(b)
         
@@ -455,7 +454,9 @@ def prep_subs(all_objs, materials, use_origin, sorting, face_src=None, triangula
         sub = Subobject(g2o.name, g2m, mtx, m_type, m_min, m_max, g2vh)
         sub.set_parent(root_sub)
         obj_lookup[g2o] = sub
-    for g3po, g3pm, g3pvh in zip(gen3_plus, gen3_plus_meshes, vhots[2]):
+    todo = list(zip(gen3_plus, gen3_plus_meshes, vhots[2]))
+    while todo:  # by name, but a parent before its children, whatever they are called
+        g3po, g3pm, g3pvh = todo.pop(next(i for i, t in enumerate(todo) if t[0].parent in obj_lookup))
         mtx = g3po.matrix_local
         m_type, m_min, m_max = get_motion(g3po)
         sub = Subobject(g3po.name, g3pm, mtx, m_type, m_min, m_max, g3pvh)
@@ -826,6 +827,8 @@ def extract_ir(options, face_ids=None, triangulate=()):
         return None, NOTHING[options['export_filter']]
     # bbox objects only give the box (categorize_objs): no material or UV map needed
     parts = [o for o in objs if not o.name.lower().startswith("bbox")]
+    if not any(o.data.polygons for o in parts):
+        return None, "Nothing written: the objects to export have no faces."
     materials, no_material = gather_materials(parts)
     if no_material:  # never by the raw slot number: that is another material; none at all: no texture to show
         return None, ("Faces of " + ", ".join(no_material) + " have no material (empty material"

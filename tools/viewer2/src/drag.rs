@@ -2,7 +2,7 @@
 //! It takes WM_DROPFILES but never reports the files (and panics on a folder), and keeps only the last wheel message of
 //! a frame, of which a touchpad sends many.
 
-use macroquad::prelude::{Vec2, vec2};
+use macroquad::prelude::Vec2;
 use std::path::PathBuf;
 
 /// The files dropped since the last call, and where (None: not known).
@@ -33,14 +33,13 @@ pub fn wheel() -> f32 {
 }
 
 /// Starts listening on this window; call it from the window's thread. A second call does nothing.
-pub fn listen(_window: isize) {
-    #[cfg(windows)]
-    windows::listen(_window);
-}
+#[cfg(windows)]
+pub use windows::listen;
 
 #[cfg(windows)]
 mod windows {
     use super::*;
+    use macroquad::prelude::vec2;
     use std::ffi::c_void;
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicI32, AtomicIsize, Ordering::Relaxed};

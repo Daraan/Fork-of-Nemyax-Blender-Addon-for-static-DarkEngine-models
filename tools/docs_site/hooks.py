@@ -122,6 +122,7 @@ def on_config(config):
     if not config.repo_url:  # local preview; the workflow sets REPO_URL
         url = subprocess.run(["git", "remote", "get-url", "origin"], capture_output=True,
                              text=True, check=True).stdout.strip()
+        url = re.sub(r"^(?:ssh://)?git@([^:/]+)[:/]", r"https://\1/", url)  # an SSH remote is no web link
         config.repo_url = url.removesuffix(".git")
     return config
 

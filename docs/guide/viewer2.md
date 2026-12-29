@@ -18,14 +18,16 @@ Contents: [Start](#start) · [Reading the picture](#reading-the-picture) · [Par
 
 ## Start
 
-Viewer2 comes as a zip with one program, `viewer2.exe`. Unpack it anywhere. There is nothing to install.
+Viewer2 comes as a zip with one program: `viewer2.exe` for Windows, `viewer2` for [Linux](#linux) and Macs with Apple
+Silicon. Unpack it anywhere. There is nothing to install.
 If you took it from a release, you can [verify your download](README.md#verify-your-download). Windows may warn you,
 because the file is not signed. You can also [build it from the source](../dev/viewer2.md#build).
 
 Open a model in one of these ways:
 
-- Drag the `.bin` onto `viewer2.exe`, or right click it and use "Open with".
-- Start `viewer2.exe` and drop `.bin` files on the window. A dropped folder only gives a message.
+- Windows: drag the `.bin` onto `viewer2.exe`, or right click it and use "Open with".
+- In a terminal: `viewer2 MODEL.bin` (Linux and macOS: `./viewer2 MODEL.bin`).
+- Start the program and drop `.bin` files on the window. A dropped folder only gives a message.
 - Press **Open** or the **+** after the last tab (`ctrl+o`).
 
 Several models open as tabs. `h` or `tab` goes to the next one. `ctrl+w` or the `x` on the tab closes one.
@@ -39,6 +41,21 @@ A window wider than the start window keeps the height of the picture and shows m
 is away from its origin is shown centred and turns about its middle.
 
 ![A wide window](media/viewer2_wide.png)
+
+### Linux
+
+The Linux file is for x86-64 with glibc 2.35 or newer (Ubuntu 22.04, Debian 12). It needs OpenGL, X11 or XWayland, `libXi`,
+`libxkbcommon` and `libwayland-client`, which desktops have. Files of the game are found whatever the case of their
+names (`TXT16/IRON.PCX` for `iron.pcx`). What differs from Windows:
+
+- Dropping files works only if the file manager hands over plain paths. If nothing happens, use **Open**.
+- Nothing is highlighted while you drag. A dropped picture goes to the material of the same name, not to the row under
+  the mouse.
+- File dialogs come from `xdg-desktop-portal` or `zenity`. With neither, **Open** does nothing: name the files on the
+  command line.
+- With `--shot` and `--turntable` the window opens in front, not behind the others.
+- `+` works only where it shares a key with `=`. Else zoom with `z`, `Z` or the wheel.
+- The text is sharper if the font DejaVu Sans Mono is installed.
 
 ## Reading the picture
 
@@ -405,7 +422,7 @@ A `.mtl` edited here counts as changed by hand for the Blender add-on: its expor
 
 ## Pictures and clips by command line
 
-Viewer2 can write a picture or a turning clip and end. It asks no questions then, and its window opens behind the others.
+Viewer2 can write a picture or a turning clip and end. It asks no questions then, and on Windows its window opens behind the others.
 
 ```bash
 # one picture from a fixed side
@@ -425,8 +442,8 @@ In PowerShell add `| Out-Host` to wait for the program. A `.mp4` needs ffmpeg; w
 
 ## Keys
 
-On Windows the letter keys, `+` and `-` are the ones printed on your keyboard: on a German keyboard `y` is the key marked
-y. On macOS and Linux they are where a US keyboard has them.
+On Windows and Linux the letter keys are the ones printed on your keyboard: on a German keyboard `y` is the key marked
+y. The same goes for `+` and `-` on Windows ([Linux](#linux)). On macOS all are where a US keyboard has them.
 
 | Key | Does |
 |---|---|

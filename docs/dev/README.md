@@ -134,4 +134,4 @@ Not yet seen in DromEd:
   (`twin_doors`). The user saw both errors in DromEd.
 - The relaxed order for models that are too big.
 
-Tested on Windows only, in Blender 4.5.18 LTS and 5.3.1.
+Tested on Windows only, in Blender 4.2.23 LTS, 4.5.18 LTS and 5.3.1. 4.5 LTS is recommended.

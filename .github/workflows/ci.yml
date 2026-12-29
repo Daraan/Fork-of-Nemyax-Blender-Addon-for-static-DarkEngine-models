@@ -32,8 +32,17 @@ jobs:
         shell: bash
       - run: pip install maturin==1.17.0
       - if: runner.os == 'Linux'  # viewer2: the wayland-sys crate asks pkg-config at build time
-        run: sudo apt-get update && sudo apt-get install -y pkg-config libwayland-dev
+        run: >-
+          sudo apt-get update && sudo apt-get install -y pkg-config libwayland-dev
+          xvfb libgl1 libgl1-mesa-dri libx11-6 libxi6 libxkbcommon0
       - run: bash tools/release/test.sh
         shell: bash
         env:
           PY: python
+      - name: viewer2 opens its window and draws (virtual screen, OpenGL in software)
+        if: runner.os == 'Linux'
+        run: |
+          (cd tools/viewer2 && cargo build --release --locked)
+          xvfb-run -a tools/viewer2/target/release/viewer2 --ui --hwtl \
+            --shot "$RUNNER_TEMP/chest.png" docs/guide/examples/chest/chest.bin
+          test -s "$RUNNER_TEMP/chest.png"

@@ -57,7 +57,7 @@ Output (the program ends afterwards):
   --panel  --keys                          with the texture list open (needs --ui), the key list
 Windows:
   --background                             open behind the other windows and leave the keyboard where it is
-                                           (--shot and --turntable always do)
+                                           (--shot and --turntable always do); only on Windows
   --swing DEG                              turn left and right by DEG and back, not a full circle
   --tilt DEG                               also nod up and down by DEG during the turn (shows top and underside)
   --tumble N                               also turn N full times over the second axis (pitch)
@@ -236,7 +236,7 @@ fn read_mtl(file: &Path, text: &str, hwtl: bool) -> Mtl {
     let home = file.parent().unwrap_or(Path::new("."));
     let mut big = Vec::new();
     let mut mtl = Mtl::parse_for(text, &mut |name| {
-        let other = std::fs::read(home.join(Path::new(name).file_name()?)).ok()?;
+        let other = std::fs::read(include_beside(home, name)).ok()?;
         if other.len() >= MTL_LIMIT {
             big.push(format!("include {name}: {TOO_BIG}"));
             return None;
@@ -245,6 +245,11 @@ fn read_mtl(file: &Path, text: &str, hwtl: bool) -> Mtl {
     }, hwtl);
     mtl.notes.extend(big);
     mtl
+}
+
+/// The file an `include` line names. A path in the name is not followed.
+fn include_beside(home: &Path, name: &str) -> PathBuf {
+    any_case(home, name.rsplit(['/', '\\', ':']).next().unwrap_or(name))
 }
 
 /// The folder a new map name gets: as the file writes it already, else as the add-on does.
@@ -358,7 +363,7 @@ fn plain_sky() -> Texture2D {
 /// tex/envmaps beside the model or up to three folders above. The name is only NewDark's example, not a rule.
 fn env_folder(dir: &Path) -> Option<PathBuf> {
     let dir = std::path::absolute(if dir.as_os_str().is_empty() { Path::new(".") } else { dir }).ok()?;
-    dir.ancestors().take(4).map(|a| a.join("tex").join("envmaps")).find(|p| p.is_dir())
+    dir.ancestors().take(4).map(|a| any_case(&any_case(a, "tex"), "envmaps")).find(|p| p.is_dir())
 }
 
 /// The picture in `folder` if there is just one, else how many there are.
@@ -410,7 +415,17 @@ fn apply(w: &Pending) -> Result<(), String> {
         new_file(&free_name(&w.path, ".bak"), &std::fs::read(&w.path).map_err(e)?).map_err(e)?;
     }
     let temp = free_name(&w.path, ".tmp");
-    new_file(&temp, &w.bytes).and_then(|()| std::fs::rename(&temp, &w.path)).map_err(|x| {
+    // a virus scanner or indexer briefly holding the target makes Windows deny the rename; read-only stays denied
+    let rename = || {
+        for ms in [100, 200, 400, 800] {
+            match std::fs::rename(&temp, &w.path) {
+                Err(x) if x.kind() == std::io::ErrorKind::PermissionDenied => std::thread::sleep(std::time::Duration::from_millis(ms)),
+                done => return done,
+            }
+        }
+        std::fs::rename(&temp, &w.path)
+    };
+    new_file(&temp, &w.bytes).and_then(|()| rename()).map_err(|x| {
         let _ = std::fs::remove_file(&temp);
         e(x)
     })
@@ -569,7 +584,9 @@ struct Job {
 }
 
 fn stem(name: &str) -> String {
-    Path::new(name).file_stem().unwrap_or_default().to_string_lossy().to_lowercase()
+    // names in the game's files may hold a Windows path
+    let last = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    Path::new(last).file_stem().unwrap_or_default().to_string_lossy().to_lowercase()
 }
 
 /// The texture file for a material name: txt16, txt, then the model's own folder; by NewDark's extension order.
@@ -578,7 +595,17 @@ fn find_texture(dir: &Path, name: &str) -> Option<PathBuf> {
 }
 
 fn folders(dir: &Path) -> [PathBuf; 3] {
-    [dir.join("txt16"), dir.join("txt"), dir.to_path_buf()]
+    [any_case(dir, "txt16"), any_case(dir, "txt"), dir.to_path_buf()]
+}
+
+/// `name` in `folder` as the disk spells it: game files come from Windows, where `TXT16` is `txt16`.
+fn any_case(folder: &Path, name: &str) -> PathBuf {
+    let exact = folder.join(name);
+    if cfg!(windows) || exact.exists() {
+        return exact;
+    }
+    let spelled = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path());
+    spelled.filter(|p| file_name(p).eq_ignore_ascii_case(name)).min().unwrap_or(exact)
 }
 
 /// The file in `folder` with this base name and the first of `extensions` that exists.
@@ -674,11 +701,17 @@ impl Slot {
     }
 }
 
+/// A file dialog for these extensions. Linux compares them with the file name letter by letter.
+fn file_dialog(what: &str, extensions: &[&str]) -> rfd::FileDialog {
+    let upper = extensions.iter().map(|e| e.to_uppercase()).filter(|_| cfg!(target_os = "linux"));
+    let all: Vec<String> = extensions.iter().map(|e| e.to_string()).chain(upper).collect();
+    rfd::FileDialog::new().add_filter(what, &all)
+}
+
 fn pick_texture(name: &str, near: &Path) -> Option<PathBuf> {
-    rfd::FileDialog::new()
+    file_dialog("Textures", &EXTENSIONS)
         .set_title(format!("Texture for \"{name}\" (Cancel: placeholder)"))
         .set_directory(near)
-        .add_filter("Textures", &EXTENSIONS)
         .pick_file()
 }
 
@@ -990,7 +1023,7 @@ impl Tab {
         if env_folder(self.path.parent().unwrap_or(Path::new("."))).as_deref() == file.parent() && self.find_picture(sh, &name, true).as_deref() == Some(file) {
             return Ok(format!("tex/envmaps/{name}"));
         }
-        let beside = home.join(&leaf);
+        let beside = any_case(home, &leaf);
         let bytes = std::fs::read(file).map_err(|e| format!("{leaf}: {e}"))?;
         let bring = match std::fs::read(&beside) {
             Ok(there) if there == bytes => None,
@@ -1461,7 +1494,13 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, holes: Option<&Materi
 
 thread_local! {
     /// A monospace font of the system: sharper than the built-in bitmap one. None: built-in.
-    static FONT: Option<Font> = ["C:/Windows/Fonts/consola.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", "/System/Library/Fonts/Monaco.ttf"]
+    static FONT: Option<Font> = [
+        "C:/Windows/Fonts/consola.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",        // Debian, Ubuntu
+        "/usr/share/fonts/dejavu-sans-mono-fonts/DejaVuSansMono.ttf", // Fedora
+        "/usr/share/fonts/TTF/DejaVuSansMono.ttf",                    // Arch
+        "/System/Library/Fonts/Monaco.ttf",
+    ]
         .iter().find_map(|f| load_ttf_font_from_bytes(&std::fs::read(f).ok()?).ok());
 }
 
@@ -2601,7 +2640,8 @@ fn parse_args() -> Result<(Job, View), String> {
             "--tumble" => job.tumble = number(value()?)?.round(),
             "--fps" => job.fps = number(value()?)?.clamp(1.0, 60.0),
             _ if a.starts_with("--") => return Err(format!("unknown option {a}")),
-            _ => job.files.push(a.into()),
+            // in full: a file dialog on Linux does not know our working folder
+            _ => job.files.push(std::path::absolute(&a).unwrap_or(a.into())),
         }
     }
     if job.shot.is_some() || job.turntable.is_some() {
@@ -2620,6 +2660,7 @@ unsafe extern "system" {
 }
 
 /// The window that had the keyboard before ours opened; 0 if we may keep it.
+#[cfg(windows)]
 static BEFORE: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 #[cfg(windows)]
 unsafe extern "system" {
@@ -2635,6 +2676,7 @@ unsafe extern "system" {
     fn SetWindowPos(window: isize, after: isize, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32;
 }
 /// The character the key lists print for a key, if the keyboard layout decides where it sits.
+#[cfg(windows)]
 fn printed(key: KeyCode) -> Option<char> {
     let letters = b"abcdefghijklmnopqrstuvwxyz";
     match key {
@@ -2759,7 +2801,25 @@ fn extension(f: &Path) -> String {
     f.extension().unwrap_or_default().to_string_lossy().to_lowercase()
 }
 
+/// The command line; for `--help` or a mistake in it the program ends here.
+fn arguments() -> (Job, View) {
+    match parse_args() {
+        Ok(x) => x,
+        Err(e) if e.is_empty() => {
+            println!("{USAGE}\nKeys:\n{KEYS}");
+            std::process::exit(0)
+        }
+        Err(e) => {
+            eprintln!("error: {e}\n\n{USAGE}");
+            std::process::exit(2)
+        }
+    }
+}
+
 fn window_conf() -> Conf {
+    // before there is a window: --help and --version need no screen (Windows has no console yet, see main)
+    #[cfg(not(windows))]
+    arguments();
     let args: Vec<String> = std::env::args().collect();
     // a script run must not take the keyboard from whoever is typing
     #[cfg(windows)]
@@ -2832,8 +2892,6 @@ async fn main() {
     // a windowed program has no console of its own: use the caller's, so that messages show
     #[cfg(windows)]
     let mut window = unsafe { GetActiveWindow() };
-    #[cfg(not(windows))]
-    let window = 0;
     #[cfg(windows)]
     {
         unsafe { AttachConsole(u32::MAX) };
@@ -2845,17 +2903,7 @@ async fn main() {
         }
         drag::listen(window);
     }
-    let (mut job, mut view) = match parse_args() {
-        Ok(x) => x,
-        Err(e) if e.is_empty() => {
-            println!("{USAGE}\nKeys:\n{KEYS}");
-            std::process::exit(0)
-        }
-        Err(e) => {
-            eprintln!("error: {e}\n\n{USAGE}");
-            std::process::exit(2)
-        }
-    };
+    let (mut job, mut view) = arguments();
     let start = View::default();
     let checker = texture_from(&image::RgbaImage::from_fn(16, 16, |x, y| {
         if (x / 4 + y / 4) % 2 == 0 { image::Rgba([230, 40, 200, 255]) } else { image::Rgba([40, 40, 40, 255]) }
@@ -3072,7 +3120,7 @@ async fn main() {
                 }
             }
             if !busy && ((ctrl && is_key_pressed(labelled(KeyCode::O))) || keys.contains(&KeyCode::O)) {
-                open.extend(rfd::FileDialog::new().add_filter("Dark Engine model", &["bin"]).pick_files().unwrap_or_default());
+                open.extend(file_dialog("Dark Engine model", &["bin"]).pick_files().unwrap_or_default());
             }
             if !busy && ((ctrl && is_key_pressed(labelled(KeyCode::S))) || keys.contains(&KeyCode::S)) && tabs.get(active).is_some_and(Tab::dirty) {
                 modal = Some(Modal::Save);
@@ -3479,7 +3527,7 @@ async fn main() {
                 }
                 Act::Material(i, false) => {
                     let near = tab.slots[i].file.as_ref().and_then(|f| f.parent()).unwrap_or(&dir);
-                    if let Some(f) = rfd::FileDialog::new().set_directory(near).add_filter("Material", &["mtl"]).pick_file() {
+                    if let Some(f) = file_dialog("Material", &["mtl"]).set_directory(near).pick_file() {
                         tab.over[i][0] = Some(f);
                         tab.load_slot(i);
                         tab.expanded[i] = true;
@@ -3511,7 +3559,7 @@ async fn main() {
                 Act::Around(true) => tab.set_around(None),
                 Act::Around(false) => {
                     let near = env_folder(&dir).unwrap_or(dir);
-                    if let Some(f) = rfd::FileDialog::new().set_title("Surroundings for reflections").set_directory(near).add_filter("Pictures", &EXTENSIONS).pick_file() {
+                    if let Some(f) = file_dialog("Pictures", &EXTENSIONS).set_title("Surroundings for reflections").set_directory(near).pick_file() {
                         tab.set_around(Some(f));
                         messages.extend(tab.around_error.take().map(|e| (e, None)));
                     }
@@ -3673,7 +3721,7 @@ async fn main() {
                         } else if model && n == 0 {
                             let dir = tab.path.parent().unwrap_or(Path::new("."));
                             let name = format!("{}_edit.bin", tab.path.file_stem().unwrap_or_default().to_string_lossy());
-                            rfd::FileDialog::new().set_directory(dir).set_file_name(name).add_filter("Dark Engine model", &["bin"]).save_file()
+                            file_dialog("Dark Engine model", &["bin"]).set_directory(dir).set_file_name(name).save_file()
                         } else {
                             Some(tab.path.clone())
                         };
@@ -3825,6 +3873,58 @@ mod tests {
         for (i, a) in boxes.iter().enumerate() {
             assert!(a.y >= 0.0 && a.bottom() <= 100.0 && boxes[i + 1..].iter().all(|b| a.x >= b.right() || b.x >= a.right() || a.y >= b.bottom() || b.y >= a.bottom()), "{boxes:?}");
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn saving_waits_for_a_short_lock_and_reports_a_lasting_one() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("viewer2_lock_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.bin");
+        std::fs::write(&path, b"old").unwrap();
+        let save = |bytes: &[u8]| apply(&Pending { path: path.clone(), bytes: bytes.to_vec(), expect: None, slot: None, copy: false });
+        // as a virus scanner: reading and writing allowed, replacing not
+        let held = std::fs::OpenOptions::new().read(true).share_mode(1 | 2).open(&path).unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            drop(held);
+        });
+        save(b"new").unwrap();
+        release.join().unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"new");
+        let mut perm = std::fs::metadata(&path).unwrap().permissions();
+        perm.set_readonly(true);
+        std::fs::set_permissions(&path, perm.clone()).unwrap();
+        assert!(save(b"newer").is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"new");
+        assert!(!dir.join("a.bin.tmp").exists());
+        for f in std::fs::read_dir(&dir).unwrap().flatten() {
+            perm.set_readonly(false);
+            std::fs::set_permissions(f.path(), perm.clone()).unwrap();
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A game folder made on Windows, read where the case of a name counts (Windows itself does not care).
+    #[test]
+    fn names_are_found_in_any_case() {
+        let dir = std::env::temp_dir().join(format!("viewer2_case_{}", std::process::id()));
+        for folder in ["OBJ/TXT16", "Tex/EnvMaps"] {
+            std::fs::create_dir_all(dir.join(folder)).unwrap();
+        }
+        std::fs::write(dir.join("OBJ/TXT16/IRON.PCX"), b"").unwrap();
+        std::fs::write(dir.join("OBJ/TXT16/Base.MTL"), b"").unwrap();
+        let obj = dir.join("OBJ");
+        for name in ["iron.pcx", "Iron.gif", "obj\\txt16\\iron"] {
+            assert!(find_texture(&obj, name).is_some_and(|f| file_name(&f) == "IRON.PCX"), "{name}");
+        }
+        for name in ["base.mtl", "..\\txt16\\BASE.mtl"] {
+            assert!(include_beside(&folders(&obj)[0], name).is_file(), "{name}");
+        }
+        assert!(env_folder(&obj).is_some());
+        assert_eq!(any_case(&obj, "new.mtl"), obj.join("new.mtl"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Rename, change a .mtl, save over and save as, on a copy of the chest; no window needed.
