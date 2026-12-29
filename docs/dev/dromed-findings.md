@@ -18,15 +18,19 @@ has not been tested.
 | Object without it | Solid faces are depth-tested, in the editor and in the game. Their order does not show | Seen |
 | Glass (material opacity below 1) on such an object | It hides what is stored after it, solid faces too | Seen |
 | When is glass drawn? | At once, without waiting, and it writes depth | Inferred |
-| Texture with only alpha 0 and 255 | Right in any order, near and up to 80 units away | Seen (PNG) |
-| Texture with one or more texels of alpha 1 to 254 | The whole face can hide what is drawn after it, holes included, at every distance | Seen (PNG) |
+| Texture with only alpha 0 and 255 | Right in any order, near and up to 80 units away | Seen (PNG, DXT3) |
+| Texture with one or more texels of alpha 1 to 254 | The whole face can hide what is drawn after it, holes included, at every distance | Seen (PNG, DXT3, DXT5) |
+| The same with `force_alpha_key` in its `.mtl` | Counts as a texture with only 0 and 255: right in any order | Seen (DXT3) |
+| DXT1 texture with holes | Solid: the holes show their colour, mostly black | Seen |
+| DXT1 with `force_alpha_key` | Holes, right in any order, with dark fringes around them | Seen |
 | When is such a soft face drawn? | Not in file order. It waits until another see-through face covers a waiting one on the screen, or until the end | Inferred |
 | Soft leaves and half-transparent pictures behind glass | Visible, if the order is right | Seen |
 | Two overlapping solid faces in one plane | Can speckle on an ordinary object | Seen |
-| DDS and TGA textures, opacity from a `.mtl`, animated opacity | | Open |
+| DXT1 with `force_full_alpha` | Holes, by NewDark's `modders_notes.txt` | Not tested |
+| TGA textures, uncompressed DDS, opacity from a `.mtl`, animated opacity | | Open |
 
 So a face needs sorting if the object has the property, **or** the material's opacity is below 1, **or** its texture has any
-texel between 1 and 254. "The object never turns transparent" is not enough to skip sorting.
+texel between 1 and 254 and its `.mtl` has no `force_alpha_key`. "The object never turns transparent" is not enough to skip sorting.
 
 A file that is sorted correctly from back to front does not depend on the inferred rule.
 

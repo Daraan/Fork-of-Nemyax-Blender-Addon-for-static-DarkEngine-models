@@ -33,6 +33,10 @@ pub struct Mtl {
     pub diffuse: [f32; 2],
     pub tile_factor: [f32; 2],
     pub force_opaque: bool,
+    /// a picture with half-transparent pixels counts as cut out
+    pub force_alpha_key: bool,
+    /// a cut out picture blends
+    pub force_full_alpha: bool,
     /// `shader` lines seen: the texture takes the HWTL path
     pub shader: bool,
     /// `render_pass`, `env_map` and `illum_map`: the older material layers
@@ -46,7 +50,7 @@ impl Default for Mtl {
         Mtl {
             normal_map: None, specular_map: None, environment_map: None, env_map: None, mission_env: false, normal: 0.0, height: [0.0; 2], specular: [0.0; 3],
             gloss: [0.0; 2], environment: [0.0; 4], illumination: [0.0; 2], diffuse: [1.0; 2], tile_factor: [1.0; 2],
-            force_opaque: false, shader: false, layers: 0, notes: Vec::new(),
+            force_opaque: false, force_alpha_key: false, force_full_alpha: false, shader: false, layers: 0, notes: Vec::new(),
         }
     }
 }
@@ -152,6 +156,8 @@ impl Mtl {
                     self.tile_factor = [u, if rest.len() > 1 { v } else { u }];
                 }
                 "force_opaque" => self.force_opaque = rest.first() != Some(&"0"),
+                "force_alpha_key" => self.force_alpha_key = rest.first() != Some(&"0"),
+                "force_full_alpha" => self.force_full_alpha = rest.first() != Some(&"0"),
                 "env_map" => {
                     self.layers += 1;
                     if self.env_map.is_some() {
@@ -338,6 +344,8 @@ mod tests {
     fn byte_order_mark_include_storm_and_option_values() {
         let m = Mtl::parse("\u{feff}shader diffuse 0.5 0\r\nforce_opaque 0\r\n", &mut |_| None);
         assert_eq!((m.diffuse, m.force_opaque, m.notes.len()), ([0.5, 0.0], false, 0));
+        let keyed = Mtl::parse("force_alpha_key\nforce_full_alpha 0", &mut |_| None);
+        assert!(keyed.force_alpha_key && !keyed.force_full_alpha && !keyed.draws() && keyed.notes.is_empty());
         assert!(Mtl::parse("force_opaque", &mut |_| None).draws() && Mtl::parse("tile_factor 2", &mut |_| None).draws());
         assert!(!Mtl::parse("no_mipmap", &mut |_| None).draws());
         // 30 lines that each include the file again: must end at once

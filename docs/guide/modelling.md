@@ -91,7 +91,15 @@ This happens easily:
 - *feather* or *anti-alias* on a selection,
 - a tool that saves 254 instead of 255.
 
-Tested with PNG. DDS and TGA were not tested; compression may add values in between.
+**DDS:** the same holds for DXT3 and DXT5. Most leaf pictures in these formats have soft edges. **DXT1** is drawn solid, so
+its holes become dark cards. One line in the texture's `.mtl` helps in both cases:
+
+```
+force_alpha_key
+```
+
+Then the picture counts as one with hard edges, and even an unsorted tree looks right. DXT1 pictures can get dark fringes around
+the holes; DXT3 looked cleaner. Seen in DromEd and `Thief2.exe` 1.27. TGA was not tested.
 
 If you want soft edges, the export must sort these faces. Both settings of *Faces to sort* do.
 

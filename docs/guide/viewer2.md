@@ -71,7 +71,10 @@ has to be right from every side. A far part painted over a near part is a fault 
 - An ordinary object is drawn with a depth buffer. Mistakes between its solid faces do not show, and leaf textures with plain
   holes are right in any order. **Glass still needs the right order:** it hides what the file stores after it.
 - **Leaf textures with soft edges** need it too. If a single pixel has an alpha between 1 and 254, the whole face can hide
-  what comes after it, also in its holes. Use only 0 and 255 where you can.
+  what comes after it, also in its holes. Use only 0 and 255 where you can, or put `force_alpha_key` into the texture's
+  `.mtl`.
+- A **DXT1** picture (`dds`) has holes only with `force_alpha_key` or `force_full_alpha` in its `.mtl`. Without it the holes
+  are solid, mostly black.
 
 Below is one small test model: a red square in front of a blue one, and on the right a red square behind a glass pane.
 The squares got plain colour textures for these pictures.
@@ -235,6 +238,7 @@ Two buttons stand at the right of a `.mtl` line:
 
 - **Drawn:** normal and specular maps, the `shader` lines for strength, gloss, glow, diffuse and height, `tile_factor`,
   `force_opaque`, and reflections (`shader environment`, also the older `env_map`), see [below](#reflections).
+- **Always used**, also with NewDark rendering off: `force_alpha_key` and `force_full_alpha`.
 - **Only read, with a note:** other material layers (`render_pass` and others) and lines
   Viewer2 does not know.
 - **Channel** (`f2`) shows one input alone. **Green points up** (`f3`) flips the green direction of the normal map. Try it

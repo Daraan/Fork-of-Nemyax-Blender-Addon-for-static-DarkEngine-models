@@ -198,6 +198,7 @@ texture folders: a path in the file is not followed. Files of 1 MB or more are n
 | `shader normal`, `height`, `specular`, `gloss`, `illumination`, `diffuse` | drawn |
 | `tile_factor` | drawn: 4 shows a quarter of the picture, -4 repeats it 4 times (seen in DromEd, NewDark 1.27) |
 | `force_opaque` | drawn |
+| `force_alpha_key`, `force_full_alpha` | followed, also without `--hwtl` (`Tab::soft`, `Tab::picture`). The first was seen in the game, the second is **our reading** of the documents. With both, the first counts (**our guess**) |
 | `.ifdef HWTL` / `.ifndef` / `.else` / `.endif`, `include` | followed (HWTL set, DX6 and variables not; include 4 deep) |
 | `shader environment`, `shader map environment`, `shader use_location_envtex` | drawn, [below](#reflections) |
 | `env_map` | drawn like `shader environment` with only a strength, if there are no `shader` lines; of several, the last one |
@@ -296,11 +297,11 @@ blocks, a file that is not found, a map without its strength, layers and `shader
 offer to split). Where the documents give no range, none is checked; the steppers then stop at a usual range, and a
 typed value may lie outside it.
 
-**Not drawn:** `ani_*`, `terrain_scale`, `force_full_alpha`, `force_alpha_key`, `legacy_chroma_key`,
+**Not drawn:** `ani_*`, `terrain_scale`, `legacy_chroma_key`,
 `chroma_key_to_alpha`, `force_local_pal`, `no_mipmap`, `uv_clamp`, `edge_padding`, `render_material_only`,
 `render_pass` with all inside it, `illum_map`, `shader water`. `env_map` is drawn only if no `shader` line is read, and
 of several the last one. `terrain_scale` is not offered: an object does not use it. Files of more than 2000 lines are not
-opened in the builder. Checked against the game (1.27) are only `tile_factor` and `env_map`.
+opened in the builder. Checked against the game (1.27) are only `tile_factor`, `env_map` and `force_alpha_key`.
 
 ## Code map
 
@@ -355,8 +356,10 @@ that object had the property set. The order of an ordinary object (`gl_good`, `g
   moved). Refuted: waiting for another picture (`lv_bad`), at most two faces wait (`tx_u`). Not known: how the game measures
   "covers" (here: bounding rectangles), and whether glass ends the waiting of faces it does not cover,
 - without such a pixel, a pixel of the picture is drawn fully or not at all. The limit, alpha 0.5, is **our guess**,
-- all of this was seen with `png` only. For `dds` nobody has looked. NewDark's `modders_notes.txt` says a DXT1 picture is
-  solid unless its `.mtl` has `force_alpha_key` or `force_full_alpha`; Viewer2 shows its holes.
+- `dds` in DXT3 and DXT5 behaves like `png`. A DXT1 picture is solid unless its `.mtl` has `force_alpha_key` (seen) or
+  `force_full_alpha` (documents). `force_alpha_key` also makes a soft picture count as one with plain holes. Seen with
+  `models_dds_alpha_127.zip` in DromEd and `Thief2.exe`. The game's dark fringes around DXT1 holes are not drawn. In file
+  order (Transparency) a keyed picture still blends here; that case was not looked at.
 
 DromEd's Joint Positions has Joint 1 to Joint 6 (joints 0 to 5 of the file).
 

@@ -8,7 +8,7 @@ mod drag;
 use macroquad::miniquad::{BlendFactor, BlendState, BlendValue, Equation};
 use macroquad::prelude::*;
 use std::f32::consts::{PI, TAU};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use viewer2::matdoc::{self, Side};
 use viewer2::mtl::Mtl;
@@ -186,6 +186,8 @@ struct Slot {
     note: String,
     replaced: bool, // by hand, for this session
     soft: bool,     // the picture has half-transparent pixels, not only holes
+    holes: bool,    // it has pixels that do not show
+    solid: Option<Texture2D>, // a DXT1 picture with holes: the same without them
 }
 
 /// A texture's NewDark material file and its maps. Its new text is `base` with the side panel's numbers and maps.
@@ -693,15 +695,30 @@ fn texture_from(img: &image::RgbaImage) -> Texture2D {
     t
 }
 
+fn is_dxt1(path: &Path) -> bool {
+    let mut head = [0; 88];
+    std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok() && head.starts_with(b"DDS ") && head.ends_with(b"DXT1")
+}
+
 impl Slot {
     fn load(file: Option<PathBuf>) -> Slot {
-        let Some(path) = file else { return Slot { file: None, texture: None, note: "no file found".into(), replaced: false, soft: false } };
+        let Some(path) = file else { return Slot { file: None, texture: None, note: "no file found".into(), replaced: false, soft: false, holes: false, solid: None } };
         match read_image(&path) {
-            Ok(img) if img.width() > 0 && img.width() <= 16384 && img.height() > 0 && img.height() <= 16384 => {
-                Slot { note: format!("{}x{}", img.width(), img.height()), texture: Some(texture_from(&img)), file: Some(path), replaced: false, soft: img.pixels().any(|p| (1..255).contains(&p[3])) }
+            Ok(mut img) if img.width() > 0 && img.width() <= 16384 && img.height() > 0 && img.height() <= 16384 => {
+                let mut slot = Slot {
+                    note: format!("{}x{}", img.width(), img.height()), texture: Some(texture_from(&img)), replaced: false, solid: None,
+                    soft: img.pixels().any(|p| (1..255).contains(&p[3])), holes: img.pixels().any(|p| p[3] < 255),
+                    file: None,
+                };
+                if slot.holes && is_dxt1(&path) {
+                    img.pixels_mut().for_each(|p| p[3] = 255);
+                    slot.solid = Some(texture_from(&img));
+                    slot.note += ", DXT1: holes only with force_alpha_key";
+                }
+                Slot { file: Some(path), ..slot }
             }
-            Ok(_) => Slot { file: Some(path), texture: None, note: "picture size not usable".into(), replaced: false, soft: false },
-            Err(e) => Slot { file: Some(path), texture: None, note: format!("cannot read: {e}"), replaced: false, soft: false },
+            Ok(_) => Slot { file: Some(path), texture: None, note: "picture size not usable".into(), replaced: false, soft: false, holes: false, solid: None },
+            Err(e) => Slot { file: Some(path), texture: None, note: format!("cannot read: {e}"), replaced: false, soft: false, holes: false, solid: None },
         }
     }
 }
@@ -729,7 +746,7 @@ impl Tab {
         let dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
         let mut slots: Vec<Slot> = model.materials.iter().map(|m| {
             if m.kind != 0 {
-                return Slot { file: None, texture: None, note: "colour".into(), replaced: false, soft: false };
+                return Slot { file: None, texture: None, note: "colour".into(), replaced: false, soft: false, holes: false, solid: None };
             }
             let given = job.textures.iter().find(|(n, _)| stem(n) == stem(&m.name)).map(|(_, f)| f.clone());
             Slot::load(given.or_else(|| find_texture(&dir, &m.name)))
@@ -770,9 +787,9 @@ impl Tab {
         };
         if job.materials {
             tab.set_around(job.env.clone());
-            tab.load_shading();
         }
-        tab.report();
+        tab.load_shading(); // always: the game reads its alpha lines without HWTL too
+        tab.report(job.materials);
         Ok(tab)
     }
 
@@ -783,6 +800,22 @@ impl Tab {
         for i in 0..self.slots.len() {
             self.load_slot(i);
         }
+    }
+
+    /// What slot `i`'s `.mtl` forces: `force_alpha_key`, `force_full_alpha`. Both: not described, the first counts here.
+    fn forced(&self, i: usize) -> (bool, bool) {
+        self.shading.get(i).and_then(Option::as_ref).map_or((false, false), |s| (s.drawn().force_alpha_key, s.drawn().force_full_alpha))
+    }
+
+    /// Slot `i`'s picture blends, so it hides what is drawn after it.
+    fn soft(&self, i: usize) -> bool {
+        let (key, full) = self.forced(i);
+        !key && (full && self.slots[i].holes || self.slots[i].soft)
+    }
+
+    /// Slot `i`'s picture as the game draws it.
+    fn picture(&self, i: usize) -> Option<&Texture2D> {
+        self.slots[i].solid.as_ref().filter(|_| self.forced(i) == (false, false)).or(self.slots[i].texture.as_ref())
     }
 
     /// The surroundings for reflections: `file` (if it cannot be read, they stay as they are), or the automatic ones.
@@ -1195,14 +1228,14 @@ impl Tab {
         Ok(())
     }
 
-    fn report(&self) {
+    fn report(&self, materials: bool) {
         let m = &self.model;
         println!("{}: v{} polygons={} vertices={} parts={} materials={} polygon_bytes={} node_bytes={} radius={}",
             self.path.display(), m.version, m.polys.len(), m.verts.len(), m.subs.len(), m.materials.len(), m.pgon_bytes, m.node_bytes, m.radius);
         for (mat, slot) in m.materials.iter().zip(&self.slots) {
             println!("  texture {} -> {} ({})", mat.name, slot.file.as_ref().map_or("-".into(), |f| f.display().to_string()), slot.note);
         }
-        for (i, (mat, sh)) in self.model.materials.iter().zip(&self.shading).enumerate().filter_map(|(i, (m, s))| Some((i, (m, s.as_ref()?)))) {
+        for (i, (mat, sh)) in self.model.materials.iter().zip(&self.shading).enumerate().filter_map(|(i, (m, s))| Some((i, (m, s.as_ref().filter(|_| materials)?)))) {
             let m = &sh.mtl;
             println!("  material {} -> {}{}", mat.name, sh.file.display(), if m.draws() { "" } else { " (no shader lines: drawn as usual)" });
             println!("    normal {} (map {}), height {:?}, specular {:?}, gloss {:?} (exponent up to {:.0}), illumination {:?}, diffuse {:?}, tile {:?}",
@@ -1313,7 +1346,7 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, holes: Option<&Materi
         let faces: Vec<_> = order.iter().map(|&(p, s)| {
             let poly = &m.polys[p];
             let slot = m.materials.iter().position(|mt| mt.slot as u16 == poly.data);
-            let soft = poly.kind & 7 == 3 && slot.is_some_and(|i| tab.slots[i].soft);
+            let soft = poly.kind & 7 == 3 && slot.is_some_and(|i| tab.soft(i));
             let glass = slot.is_some_and(|i| m.materials[i].trans > 0.0 && m.materials[i].trans < 1.0);
             let area = (soft || glass).then(|| {
                 let corners: Vec<Vec3> = poly.verts.iter().map(|&v| world[s].transform_point3(m.verts[v])).collect();
@@ -1345,7 +1378,7 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, holes: Option<&Materi
         }
         let Some((h, sh, i)) = shading(batch) else {
             // a half-transparent picture hides what comes after it even in its holes
-            if let (true, Some(program), false) = (view.depth, holes, batch.is_some_and(|i| i > 0 && tab.slots[i - 1].soft)) {
+            if let (true, Some(program), false) = (view.depth, holes, batch.is_some_and(|i| i > 0 && tab.soft(i - 1))) {
                 gl_use_material(program);
             }
             draw_mesh(mesh);
@@ -1367,7 +1400,7 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, holes: Option<&Materi
         let env = sh.maps[2].as_ref().filter(|_| !tab.takes_around(i)).or(tab.around.as_ref()).map_or(&h.sky, |e| &e.0);
         let (numbers, scale, _) = t.reflection();
         program.set_uniform("Env", Vec4::from_array(numbers));
-        program.set_uniform("Around", vec4(if is_cube(env) { env.width() } else { 0.0 }, scale, (t.env_map.is_some() && !t.shader) as u8 as f32, (view.depth && !tab.slots[i].soft) as u8 as f32));
+        program.set_uniform("Around", vec4(if is_cube(env) { env.width() } else { 0.0 }, scale, (t.env_map.is_some() && !t.shader) as u8 as f32, (view.depth && !tab.soft(i)) as u8 as f32));
         program.set_texture("EnvMap", env.clone());
         gl_use_material(program);
         draw_mesh(mesh);
@@ -1405,7 +1438,7 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, holes: Option<&Materi
             emit(&mesh, current);
             mesh.vertices.clear();
             mesh.indices.clear();
-            mesh.texture = want.map(|i| if i == 0 { checker.clone() } else { tab.slots[i - 1].texture.clone().unwrap() });
+            mesh.texture = want.map(|i| if i == 0 { checker.clone() } else { tab.picture(i - 1).cloned().unwrap() });
             current = want;
         }
         let material = mat.map(|i| &m.materials[i]);
@@ -3624,7 +3657,9 @@ async fn main() {
                 rename = None;
             }
             if view.level > 0 || builder.is_some() {
-                let mut hint = ui.hint.as_deref().unwrap_or("Drag to turn, wheel to zoom, F5 reloads. Polygons paint in file order, without a depth buffer.");
+                let idle = if view.depth { "Drag to turn, wheel to zoom, F5 reloads. Depth buffer on: as the game draws an ordinary object." }
+                    else { "Drag to turn, wheel to zoom, F5 reloads. Polygons paint in file order, without a depth buffer." };
+                let mut hint = ui.hint.as_deref().unwrap_or(idle);
                 if ui.hint.is_none() && width(hint, 14.0) > sw - 16.0 {
                     hint = "Drag to turn, wheel to zoom, F5 reloads.";
                 }
@@ -3971,7 +4006,7 @@ mod tests {
         let model = Model::read(&data).unwrap();
         let n = model.materials.len();
         let slots = model.materials.iter()
-            .map(|m| Slot { file: Some(dir.join("txt16").join(&m.name)), texture: None, note: String::new(), replaced: false, soft: false }).collect();
+            .map(|m| Slot { file: Some(dir.join("txt16").join(&m.name)), texture: None, note: String::new(), replaced: false, soft: false, holes: false, solid: None }).collect();
         let at = |name: &str| model.materials.iter().position(|m| m.name == name).unwrap();
         let (oak, iron, rune) = (at("oak.png"), at("iron.png"), at("rune.png"));
         let name_at = model.mat_off + 26 * iron;
