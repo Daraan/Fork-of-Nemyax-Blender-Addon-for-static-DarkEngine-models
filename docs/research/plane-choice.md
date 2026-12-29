@@ -2,7 +2,7 @@
 
 Measured 2026-12-28 with prototypes of our core, on 13 models cleaned of old cuts, 4 more that were not used for tuning, and
 random ones, unless a section says otherwise. "Cuts" are faces added by cuts. Wrong rays and wrong areas come from a
-simulated painter's view, not from DromEd. The original program: [bsp-exe.md](bsp-exe.md).
+simulated painter's view, not from DromEd, unless a table says "engine". The original program: [bsp-exe.md](bsp-exe.md).
 
 ## 1. Result
 
@@ -180,5 +180,20 @@ Wrong area is the share of the model's picture over 64 views, the patch the shar
   at 1.85 %.
 - Seven times the search work gave the same tree on 4aTree (783 cuts, 928 s against 175 s) and on skelc2.
 
-**In the engine** (NewDark 1.27, simple models, depth rule only): a chair in exact order had no wrong pixel in 48 views. At
-0.5 % it had hairlines, at 1 and 2 % visible strips, at the faces the simulation names. The area rule was not tested there yet.
+**In the engine, depth rule** (NewDark 1.27, simple models): a chair in exact order had no wrong pixel in 48 views. At
+0.5 % it had hairlines, at 1 and 2 % visible strips, at the faces the simulation names.
+
+**In the engine, area rule** (NewDark 1.27, 48 views each, search effort Normal, judged from still pictures; edge noise of
+one pixel removed):
+
+| Model | Overhang | Wrong area, engine / simulated | Largest patch, engine / simulated | Verdict |
+|---|---|---|---|---|
+| wagon_m | 0.54 % | 0.00 / 0.08 % | 0.04 / 0.08 % | right |
+| yard_large | 0.45 % | 0.01 / 0.08 % | 0.06 / 0.07 % | right |
+| DBush3 | 0.87 % | 0.01 / 0.07 % | 0.04 / 0.10 % | right |
+| DCart2 | 1.4 % | 0.44 / 0.9 % | 0.40 / 0.26 % | small spots at the wheel hubs, hard to see |
+| 4aTree | 2.1 % | 0.87 / 1.3 % | 0.67 / 0.23 % | acceptable: slivers between leaves |
+| house_l | 3.4 % | 2.1 / 3.1 % | 0.78 / 0.7 % | not acceptable near the player: rafters show through the roof |
+
+The house and the tree have patches of about the same size. A regular pattern on a plain surface stands out more than slivers
+between leaves, so the numbers alone do not tell a good result from a bad one.

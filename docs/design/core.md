@@ -1533,7 +1533,7 @@ a square with side g.
 - The values outside 0 to 0.1 are clamped. `none` and the baselines ignore the limit and echo 0.
 - The price is a face with a small piece across a plane being drawn as if it had none: that
   piece is wrong, or in the case above a whole face close behind it. The report names the pairs
-  (`ORDER_GRAZED`, 6.1). Not seen in DromEd.
+  (`ORDER_GRAZED`, 6.1). How this looks in DromEd: [plane-choice.md, section 4](../research/plane-choice.md).
 - With 0 every output is the same, byte for byte, as without the parameter.
 
 **The second pass.** A band count above 0 is not left as a bare number:
