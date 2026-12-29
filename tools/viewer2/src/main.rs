@@ -1268,9 +1268,9 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, holes: Option<&Materi
         order.reverse();
     }
     if view.depth && view.mode == 0 {
-        order = viewer2::held_back(&order, |(p, _)| {
-            m.materials.iter().position(|mt| mt.slot as u16 == m.polys[p].data).filter(|&i| m.polys[p].kind & 7 == 3 && tab.slots[i].soft)
-        });
+        let slot = |p: usize| m.materials.iter().position(|mt| mt.slot as u16 == m.polys[p].data);
+        let soft = |(p, _): (usize, usize)| slot(p).filter(|&i| m.polys[p].kind & 7 == 3 && tab.slots[i].soft);
+        order = viewer2::held_back(&order, soft, |(p, _)| slot(p).is_some_and(|i| m.materials[i].trans > 0.0 && m.materials[i].trans < 1.0));
     }
 
     let sun = vec3(view.light.1.cos() * view.light.0.cos(), view.light.1.cos() * view.light.0.sin(), view.light.1.sin());

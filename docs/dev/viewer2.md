@@ -343,8 +343,9 @@ that object had the property set. The order of an ordinary object (`gl_good`, `g
 - a picture with alpha 0 or 255 leaves holes open, in any order,
 - one pixel with a value between them (`Slot::soft`) is enough, and the whole face hides what is drawn after it, holes
   included (`lf_good`, `lf_bad`). Such faces are not drawn in file order. `held_back` keeps each one until a face with
-  another such picture comes, or the end. **Inferred:** it gives the game's picture for `gl_*` and `lf_*`; whether glass also ends the
-  waiting is not known (`models_mixed_order_127_v2.zip`, `pl_f`),
+  another such picture or glass comes, or the end. **Inferred** from pictures: made to fit `lf_bad` and `pl_f` (soft leaves
+  behind glass stay visible), it then also gave the game's picture for `tx_u`, seen from behind and below. A face with both a
+  soft picture and an opacity below 1 was not tested; it waits like a soft one,
 - without such a pixel, a pixel of the picture is drawn fully or not at all. The limit, alpha 0.5, is **our guess**.
 
 DromEd's Joint Positions has Joint 1 to Joint 6 (joints 0 to 5 of the file).
