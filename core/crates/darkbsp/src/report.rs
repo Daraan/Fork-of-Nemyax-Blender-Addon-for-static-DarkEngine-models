@@ -280,7 +280,9 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
         let mut stats = Stats::default();
         stats.census.on = param(o, "census", 0.0) >= 1.0;
         let mut kids: Vec<Vec<PolyId>> = vec![Vec::new(); s_count];
-        for (c, vol) in vols.iter().enumerate().filter(|(c, _)| m.subobjects[*c].parent >= 0) {
+        // a child without faces (in its whole subtree) is not ordered: it would conflict with
+        // every sibling; emit hangs it on its anchor's leaf
+        for (c, vol) in vols.iter().enumerate().filter(|(c, v)| m.subobjects[*c].parent >= 0 && !v.rest.is_empty()) {
             let swept = vol.swept.as_ref().filter(|_| at_rest.iter().all(|r| r.0 != c as u32));
             kids[m.subobjects[c].parent as usize].push(geo.add_child(c as u32, swept.unwrap_or(&vol.rest), vol.dirs.clone()));
         }

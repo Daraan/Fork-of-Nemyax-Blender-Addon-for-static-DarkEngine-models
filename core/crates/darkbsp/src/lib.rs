@@ -263,7 +263,8 @@ impl Options {
 
     /// `params.warp_band`, 0 to 1 (core.md 8.1). Builder and checker must use the same value.
     pub fn warp_band(&self) -> f64 {
-        self.params.get("warp_band").copied().unwrap_or(DEFAULT_WARP_BAND).clamp(0.0, 1.0)
+        let w = self.params.get("warp_band").copied().unwrap_or(DEFAULT_WARP_BAND);
+        if w.is_nan() { DEFAULT_WARP_BAND } else { w.clamp(0.0, 1.0) } // clamp lets NaN through
     }
 
     /// `params.graze`, 0 to 0.1, 0 = off (core.md 8.1): the side of a square, as a share of the

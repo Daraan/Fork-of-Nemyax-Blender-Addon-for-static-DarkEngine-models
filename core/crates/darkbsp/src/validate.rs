@@ -149,8 +149,10 @@ fn poly_check(pts: &[V3], plane: Option<[f32; 4]>, eps: f64, planar_tol: f64) ->
 }
 
 /// Thick-plane half-width per subobject (core.md section 8): the option if set, else
-/// max(1e-5 * bounding radius, 4 f32 ulps at the largest coordinate). With it the largest side
-/// of the subobject's bounding box.
+/// max(1e-5 * bounding radius, 4 f32 ulps at the largest coordinate). The option is raised to
+/// those 4 ulps too: cut corners are rounded to f32, and with a thinner plane a piece still
+/// straddles the plane it was cut by, which then cuts it again without end. With it the largest
+/// side of the subobject's bounding box.
 fn subobject_eps(m: &Mesh, by_sub: &[Vec<u32>], epsilon: f64) -> (Vec<f64>, Vec<f64>) {
     by_sub
         .iter()
@@ -171,7 +173,7 @@ fn subobject_eps(m: &Mesh, by_sub: &[Vec<u32>], epsilon: f64) -> (Vec<f64>, Vec<
             }
             let sides = [0, 1, 2].map(|k| (hi[k] - lo[k]).max(0.0));
             let eps = if epsilon > 0.0 {
-                epsilon
+                epsilon.max(4.8e-7 * big)
             } else if !any {
                 0.0
             } else {
