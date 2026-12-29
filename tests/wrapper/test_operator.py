@@ -397,30 +397,56 @@ check(len(msgs) == 1 and msgs[0]["text"].startswith("The model only fits with an
       and any(ln.startswith("faces: ") for ln in report()["lines"]), f"raised overhang named: {msgs}")
 result, path, calls = ladder("cube_opaque", [over], bsp_strategy="greedy", bsp_graze=5.0)
 check(result == {"FINISHED"} and calls == [MAXG, STEP2], f"at the option's maximum: no search, relaxed: {calls}")
-result, path, calls = ladder("cube_opaque", [over, over], bsp_strategy="auto")
+own = {"bsp_strategy": "auto", "bsp_effort": "custom", "bsp_work_millions": 3}  # an effort that is not raised
+result, path, calls = ladder("cube_opaque", [over, over], **own)
 check(result == {"FINISHED"} and calls == [{}, MAXG, STEP2] and ladder.work[1] == 0
       and (report()["relaxed"] or "").startswith("Order relaxed") and not overhang_messages(),
       f"nothing fits at 5 %: the relaxed steps as before, without overhang: {calls} {ladder.work}")
 # the builds with the user's effort fail (three: the two smallest shares are both the lower end): the tree without search is written
 for what, fail in (("over", over), ("raising", lambda rep: (_ for _ in ()).throw(RuntimeError("boom")))):
-    result, path, calls = ladder("cube_opaque", [over] + [None] * 7 + [fail] * 3, bsp_strategy="auto")
+    result, path, calls = ladder("cube_opaque", [over] + [None] * 7 + [fail] * 3, **own)
     shares = [c.get("graze") for c in calls]
     check(result == {"FINISHED"} and os.path.exists(path) and ladder.work[1:8] == [0] * 7
           and ladder.work[8:] == [ladder.work[0]] * (3 if what == "over" else 1)
           and f"a square of {min(shares[1:8]) * 100:.3g} % of" in overhang_messages()[0]["text"],
           f"user effort {what}: the fitting tree without search is kept: {result} {shares} {ladder.work}")
 # no bisection step fits: the user's effort at 0.76 of the limit
-result, path, calls = ladder("cube_opaque", [over, None] + [over] * 6, bsp_strategy="auto")
+result, path, calls = ladder("cube_opaque", [over, None] + [over] * 6, **own)
 check(result == {"FINISHED"} and len(calls) == 9 and abs(calls[8]["graze"] - 0.76 * 0.05) < 1e-12,
       f"user effort at 0.76 of the limit found: {[c.get('graze') for c in calls]}")
 # 0.76 of it is too little: the next larger share that fits, not the limit itself
-result, path, calls = ladder("cube_opaque", [over, None] + [over] * 7, bsp_strategy="auto")
+result, path, calls = ladder("cube_opaque", [over, None] + [over] * 7, **own)
 check(result == {"FINISHED"} and len(calls) == 10 and abs(calls[9]["graze"] - 0.84 * 0.05) < 1e-12,
       f"then 0.84 of it: {[c.get('graze') for c in calls]}")
 # Maximum searches the exact order with its own work limit, the overhang builds with Thorough's
 result, path, calls = ladder("cube_opaque", [over], bsp_strategy="auto", bsp_effort="maximum")
 check(result == {"FINISHED"} and ladder.work[0] == 5_000_000_000 and ladder.work[8:] == [700_000_000],
       f"Maximum, too big: {ladder.work}")
+# Normal goes on as Thorough: first the exact order, then the overhang
+RAISED = "search effort: raised to Thorough, the model did not fit in exact order with Normal"
+result, path, calls = ladder("cube_opaque", [over], bsp_strategy="auto")
+check(result == {"FINISHED"} and calls == [{}, {"portfolio": 1.0}] and ladder.work == [250_000_000, 700_000_000]
+      and RAISED in report()["lines"] and not overhang_messages(),
+      f"Normal, too big: Thorough fits in exact order: {calls} {ladder.work} {report()['lines']}")
+result, path, calls = ladder("cube_opaque", [over, over], bsp_strategy="auto")
+check(result == {"FINISHED"} and len(calls) == 10 and all(c.get("portfolio") == 1.0 for c in calls[1:])
+      and calls[2]["graze"] == 0.05 and ladder.work[2:] == [0] * 7 + [700_000_000] and RAISED in report()["lines"],
+      f"Normal, too big for Thorough too: the overhang builds search as Thorough: {calls} {ladder.work}")
+result, path, calls = ladder("cube_opaque", [over] * 14, bsp_strategy="auto", bsp_graze=0.001)
+check(len(calls) <= adapter.most_builds("auto", 0.00001), f"no more builds than announced: {len(calls)}")
+check(adapter.most_builds("auto") == 15 and adapter.most_builds("auto", work_limit=3) == 14
+      and adapter.most_builds("auto", work_limit=700_000_000, portfolio=True) == 14, "most builds, with and without the raise")
+
+
+def far_over(rep):
+    over(rep)
+    rep["search"] = dict(rep.get("search") or {}, out_of_reach=True)
+
+
+result, path, calls = ladder("cube_opaque", [far_over], bsp_strategy="auto")
+check(calls[:2] == [{}, {"portfolio": 1.0, "graze": 0.05}], f"out of reach of any search: no second exact build: {calls}")
+result, path, calls = ladder("cube_opaque", [], bsp_strategy="auto")
+check(calls == [{}] and RAISED not in report()["lines"], f"a model that fits stays at Normal: {calls}")
 # report texts and counting
 grazed = {"built": True, "overhang": {"share": 0.01, "units": 0.25}, "overhang_raised": True,
           "warnings": [{"code": "ORDER_GRAZED", "pairs": 4, "polys": [2, 3], "msg": "x"}]}
@@ -432,6 +458,10 @@ check(msgs == [{"level": "WARNING", "polys": [2, 3], "button": "Select these fac
 grazed["warnings"] = []
 check(adapter.messages(grazed)[0]["level"] == "INFO" and "found no face" in adapter.messages(grazed)[0]["text"],
       "an overhang without a wrong pair is no warning")
+big = {**grazed, "warnings": [{"code": "ORDER_GRAZED", "pairs": 4, "polys": [2], "msg": "x"}]}
+texts = [adapter.messages({**big, "portfolio": True, "overhang": {"share": s, "units": 1}})[0]["text"] for s in (0.02, 0.021)]
+check("easy to see" not in texts[0] and "Over 2 % the errors can be easy to see near the player" in texts[1]
+      and not any("Thorough" in t for t in texts), f"stronger warning over 2 %, no Thorough hint after Thorough: {texts}")
 both = {"relaxed": STEP2, "cut_rule": 1.0, "counts": {"polys_out": 10},
         "warnings": [{"code": "ORDER_RELAXED", "pairs": 0}, {"code": "ORDER_GRAZED", "pairs": 3}]}
 check(not adapter.relaxed_clean(both) and adapter.relaxed_line(both).startswith(
@@ -439,11 +469,12 @@ check(not adapter.relaxed_clean(both) and adapter.relaxed_line(both).startswith(
       and "face pairs (3) may be drawn" in adapter.relaxed_plain(both),
       f"ORDER_GRAZED pairs count as wrong: {adapter.relaxed_line(both)}")
 
-# 1e. end to end, real core, no report edits: DTrees (full mode, auto, default budget) is over the
+# 1e. end to end, real core, no report edits: DTrees (full mode, auto, near Normal) is over the
 # budget in exact order and fits with an allowed overhang. The written file through order_check with
 # the same limit: no broken structure, nothing across subobjects, nothing wrong beyond the limit.
 t0 = time.perf_counter()
-result, path, calls = ladder("dtrees_3b_lod", [], bsp_strategy="auto")
+own["bsp_work_millions"] = 240  # near Normal, but not raised to Thorough: that takes three times as long
+result, path, calls = ladder("dtrees_3b_lod", [], **own)
 total = time.perf_counter() - t0
 shares = [c.get("graze") for c in calls]
 msgs = overhang_messages()
@@ -480,7 +511,7 @@ if share and os.path.exists(ORDER_CHECK):
     check(code == 1 and got.get("structure") == "0", f"dtrees order_check without the limit: {line.strip()}")
 # the relaxed order end to end, DTrees with the overhang build reported as over: its wrong-pair count in
 # the file is the report's
-result, path, calls = ladder("dtrees_3b_lod", [None, over], bsp_strategy="auto")
+result, path, calls = ladder("dtrees_3b_lod", [None, over], **own)
 m = re.search(r"Order relaxed to fit the size limit: (\d+) face pairs may be drawn in the wrong order"
               r" \(cut rule: crossing only, min part 0 %\)", report()["relaxed"] or "")
 check(result == {"FINISHED"} and calls == [{}, MAXG, STEP2] and m and os.path.exists(path),
