@@ -227,6 +227,11 @@ fn named_map(m: &mut Mtl, k: usize) -> &mut Option<String> {
     }
 }
 
+/// The name of that map as it is drawn: a reflection can also come from an older `env_map` line.
+fn map_name(m: &Mtl, k: usize) -> Option<String> {
+    [&m.normal_map, &m.specular_map, &m.reflection().2.cloned()][k].clone()
+}
+
 fn number(v: f32) -> String {
     format!("{}", (v * 1000.0).round() / 1000.0)
 }
@@ -702,17 +707,19 @@ impl Slot {
 }
 
 /// A file dialog for these extensions. Linux compares them with the file name letter by letter.
-fn file_dialog(what: &str, extensions: &[&str]) -> rfd::FileDialog {
+/// `wanted`, the file it looks for or "", is filled in; a path in the name is not followed.
+fn file_dialog(what: &str, extensions: &[&str], wanted: &str) -> rfd::FileDialog {
     let upper = extensions.iter().map(|e| e.to_uppercase()).filter(|_| cfg!(target_os = "linux"));
     let all: Vec<String> = extensions.iter().map(|e| e.to_string()).chain(upper).collect();
-    rfd::FileDialog::new().add_filter(what, &all)
+    let dialog = rfd::FileDialog::new().add_filter(what, &all);
+    match wanted.rsplit(['/', '\\']).next() {
+        Some(name) if !name.is_empty() => dialog.set_file_name(name),
+        _ => dialog,
+    }
 }
 
-fn pick_texture(name: &str, near: &Path) -> Option<PathBuf> {
-    file_dialog("Textures", &EXTENSIONS)
-        .set_title(format!("Texture for \"{name}\" (Cancel: placeholder)"))
-        .set_directory(near)
-        .pick_file()
+fn pick_picture(title: String, wanted: &str, near: &Path) -> Option<PathBuf> {
+    file_dialog("Pictures", &EXTENSIONS, wanted).set_title(title).set_directory(near).pick_file()
 }
 
 impl Tab {
@@ -731,7 +738,8 @@ impl Tab {
         let mut ask = job.dialog;
         for i in 0..slots.len() {
             if ask && model.materials[i].kind == 0 && slots[i].file.is_none() {
-                match pick_texture(&model.materials[i].name, &dir) {
+                let name = &model.materials[i].name;
+                match pick_picture(format!("{}: texture \"{name}\" not found (Cancel: placeholder)", file_name(path)), name, &dir) {
                     Some(file) => {
                         // the other missing ones may lie in the same folder
                         let folder = file.parent().map(Path::to_path_buf);
@@ -839,9 +847,9 @@ impl Tab {
     /// The maps of what is drawn, and what is wrong with them.
     fn load_maps(&self, i: usize, sh: &mut Shading) {
         (sh.maps, sh.relief) = ([None, None, None], false);
-        let mut m = sh.drawn().clone();
+        let m = sh.drawn().clone();
         for (k, what) in MAPS.into_iter().enumerate() {
-            let name = if k == 2 { m.reflection().2.cloned() } else { named_map(&mut m, k).clone() };
+            let name = map_name(&m, k);
             let found = self.over[i][k + 1].clone().or_else(|| self.find_picture(sh, name.as_ref()?, k == 2));
             match found.as_ref().map(|f| if k == 2 { load_env(f).map(|t| (t, false)) } else { load_map(f) }) {
                 Some(Ok((texture, relief))) => {
@@ -862,7 +870,7 @@ impl Tab {
     /// The builder's new text for slot `i`'s material.
     fn rewrite(&mut self, i: usize, text: String) {
         let Some(mut sh) = self.shading[i].take() else { return };
-        let maps = |m: &Mtl| [m.normal_map.clone(), m.specular_map.clone(), m.reflection().2.cloned()];
+        let maps = |m: &Mtl| [0, 1, 2].map(|k| map_name(m, k));
         let read = |sh: &Shading| [Some(maps(&sh.mtl)), sh.shown.as_ref().map(maps)];
         let was = read(&sh);
         sh.base = text;
@@ -3136,7 +3144,7 @@ async fn main() {
                 }
             }
             if !busy && ((ctrl && is_key_pressed(labelled(KeyCode::O))) || keys.contains(&KeyCode::O)) {
-                open.extend(file_dialog("Dark Engine model", &["bin"]).pick_files().unwrap_or_default());
+                open.extend(file_dialog("Dark Engine model", &["bin"], "").pick_files().unwrap_or_default());
             }
             if !busy && ((ctrl && is_key_pressed(labelled(KeyCode::S))) || keys.contains(&KeyCode::S)) && tabs.get(active).is_some_and(Tab::dirty) {
                 modal = Some(Modal::Save);
@@ -3531,7 +3539,7 @@ async fn main() {
             match act {
                 Act::Texture(i, search) => {
                     let name = &tab.model.materials[i].name;
-                    let file = if search { Some(find_texture(&dir, name)) } else { pick_texture(name, &dir).map(Some) };
+                    let file = if search { Some(find_texture(&dir, name)) } else { pick_picture(format!("Texture \"{name}\""), name, &dir).map(Some) };
                     if let Some(f) = file {
                         tab.set_texture(i, f, !search);
                     }
@@ -3543,7 +3551,9 @@ async fn main() {
                 }
                 Act::Material(i, false) => {
                     let near = tab.slots[i].file.as_ref().and_then(|f| f.parent()).unwrap_or(&dir);
-                    if let Some(f) = file_dialog("Material", &["mtl"]).set_directory(near).pick_file() {
+                    let name = &tab.model.materials[i].name;
+                    let wanted = format!("{}.mtl", stem(name));
+                    if let Some(f) = file_dialog("Material", &["mtl"], &wanted).set_title(format!("Material file for \"{name}\"")).set_directory(near).pick_file() {
                         tab.over[i][0] = Some(f);
                         tab.load_slot(i);
                         tab.expanded[i] = true;
@@ -3551,7 +3561,9 @@ async fn main() {
                 }
                 Act::Map(i, k, false) => {
                     let near = env_folder(&dir).filter(|_| k == 2).unwrap_or(dir);
-                    if let Some(f) = pick_texture(&tab.model.materials[i].name, &near) {
+                    let wanted = tab.shading[i].as_ref().and_then(|s| map_name(s.drawn(), k)).unwrap_or_default();
+                    let title = format!("The {} map of \"{}\"", MAPS[k], tab.model.materials[i].name);
+                    if let Some(f) = pick_picture(title, &wanted, &near) {
                         if let Err(e) = tab.set_map(i, k, f, view.edit) {
                             messages.push((e, None));
                         }
@@ -3575,7 +3587,7 @@ async fn main() {
                 Act::Around(true) => tab.set_around(None),
                 Act::Around(false) => {
                     let near = env_folder(&dir).unwrap_or(dir);
-                    if let Some(f) = file_dialog("Pictures", &EXTENSIONS).set_title("Surroundings for reflections").set_directory(near).pick_file() {
+                    if let Some(f) = pick_picture("Surroundings for reflections".into(), "", &near) {
                         tab.set_around(Some(f));
                         messages.extend(tab.around_error.take().map(|e| (e, None)));
                     }
@@ -3737,7 +3749,7 @@ async fn main() {
                         } else if model && n == 0 {
                             let dir = tab.path.parent().unwrap_or(Path::new("."));
                             let name = format!("{}_edit.bin", tab.path.file_stem().unwrap_or_default().to_string_lossy());
-                            file_dialog("Dark Engine model", &["bin"]).set_directory(dir).set_file_name(name).save_file()
+                            file_dialog("Dark Engine model", &["bin"], &name).set_directory(dir).save_file()
                         } else {
                             Some(tab.path.clone())
                         };

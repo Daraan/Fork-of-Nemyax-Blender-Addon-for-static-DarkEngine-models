@@ -40,7 +40,7 @@ core's workspace, from the repository root:
 | `renaming_a_material_changes_only_its_name` | edit mode touches the 16 name bytes and nothing else |
 | `doors_open_a_quarter_turn` | joint posing |
 | `a_face_shows_only_if_plane_and_corner_order_agree` | hidden faces: every face of the fixtures shows from its front only; a folded face |
-| `half_transparent_pictures_wait_for_another_one` | the draw order of `--depth` for half-transparent pictures |
+| `half_transparent_pictures_wait_until_another_covers_them` | the draw order of `--depth` for half-transparent pictures |
 | `many_corners_give_a_warning` | the warning above 64 corners (128 crash DromEd) |
 | `broken_files_do_not_panic` | damaged `.bin` files |
 | `a_cut_off_file_says_so` | a shortened `.bin` loads with a warning |
@@ -354,7 +354,9 @@ that object had the property set. The order of an ordinary object (`gl_good`, `g
   the only rule tried that gives the game's picture for `gl_*`, `lf_*`, `pl_*`, `tx_u` and `lv_bad` (`lf_bad` with two faces
   moved). Refuted: waiting for another picture (`lv_bad`), at most two faces wait (`tx_u`). Not known: how the game measures
   "covers" (here: bounding rectangles), and whether glass ends the waiting of faces it does not cover,
-- without such a pixel, a pixel of the picture is drawn fully or not at all. The limit, alpha 0.5, is **our guess**.
+- without such a pixel, a pixel of the picture is drawn fully or not at all. The limit, alpha 0.5, is **our guess**,
+- all of this was seen with `png` only. For `dds` nobody has looked. NewDark's `modders_notes.txt` says a DXT1 picture is
+  solid unless its `.mtl` has `force_alpha_key` or `force_full_alpha`; Viewer2 shows its holes.
 
 DromEd's Joint Positions has Joint 1 to Joint 6 (joints 0 to 5 of the file).
 

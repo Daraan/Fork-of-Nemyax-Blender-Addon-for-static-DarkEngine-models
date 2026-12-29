@@ -363,7 +363,12 @@ impl Builder {
                 let dir = tab.path.parent().unwrap_or(Path::new(".")).to_path_buf();
                 let cube = self.seen.as_ref().and_then(|s| kind_of(s.lines.get(i)?.param?, k)) == Some(Type::Cube);
                 let near = env_folder(&dir).filter(|_| cube).unwrap_or(dir);
-                if let Some(file) = file_dialog("Pictures", &EXTENSIONS).set_directory(near).pick_file() {
+                let (key, wanted) = self.seen.as_ref().and_then(|s| {
+                    let line = s.lines.get(i)?;
+                    let word = line.args.get(k).map_or("", |&at| matdoc::word_at(&s.raw[i], at));
+                    Some((line.param?.key, if word.starts_with('$') { "" } else { word }.to_string()))
+                }).unwrap_or_default();
+                if let Some(file) = pick_picture(format!("Picture for {key} of \"{}\"", self.material), &wanted, &near) {
                     if let Err(e) = self.pick(tab, i, k, &file) {
                         messages.push((e, None));
                     }

@@ -199,8 +199,9 @@ A missing or unreadable texture is painted as a magenta checker, and the panel w
 |---|---|
 | ![Checker pattern and a warning](media/viewer2_textures_missing.png) | ![All three textures](media/viewer2_textures_found.png) |
 
-- When you open a model in the window, a file dialog asks for a missing texture. The other missing ones are then also
-  looked up in the folder you chose. *Cancel* ends the questions.
+- When you open a model in the window, a file dialog asks for a missing texture. Its title names the model and the texture,
+  and the file name is filled in (some Linux dialogs show only the title). Another format with the same name is fine too.
+  The other missing ones are then also looked up in the folder you chose. *Cancel* ends the questions.
 - Press `t` to get to **TEXTURES**. Click a row to choose another file, or drop a picture onto the row. While
   you drag a file over the window, a border shows where it would go. Right click goes back to the automatic
   search. This changes no file. It lasts until you close the model.
