@@ -792,7 +792,7 @@ limit used; a search that finishes early stops printing. The tree does not chang
 With `params.search_reach` r > 0, `auto` does not search when the polygon or node bytes of the
 best greedy build are over r times their budget; `report["search"]["out_of_reach"]` says so. The add-on sets 1.5: the
 best gain measured is −27 %, so such a tree does not fit after any search, and the export builds it
-again with relaxed order (DTrees in full mode is 2.6 times over the polygon budget). Off by default,
+again with relaxed order (the quick tree of DTrees is 1.9 times over the polygon budget). Off by default,
 so `auto` called directly always searches.
 
 **Why `auto` runs no restarts after lookahead.** Restarts pick by `exp()`, which may round
