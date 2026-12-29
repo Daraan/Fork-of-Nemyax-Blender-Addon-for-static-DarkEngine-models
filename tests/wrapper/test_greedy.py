@@ -303,8 +303,8 @@ def without_joints():
     """Context for a build as before: mesh_buffers without subobj_basis / _motion / _range."""
     full = bsp_adapter.mesh_buffers
 
-    def strip(ir, flag):
-        b = full(ir, flag)
+    def strip(ir, *flags):
+        b = full(ir, *flags)
         for k in ("subobj_basis", "subobj_motion", "subobj_range"):
             del b[k]
         return b
