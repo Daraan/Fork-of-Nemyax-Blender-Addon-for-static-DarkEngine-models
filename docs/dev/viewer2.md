@@ -37,6 +37,8 @@ core's workspace, from the repository root:
 | `same_order_as_order_check` | the draw order does not drift from `tools/order_check` ([below](#kept-in-step-with-the-checker)) |
 | `renaming_a_material_changes_only_its_name` | edit mode touches the 16 name bytes and nothing else |
 | `doors_open_a_quarter_turn` | joint posing |
+| `a_face_shows_only_if_plane_and_corner_order_agree` | hidden faces: every face of the fixtures shows from its front only; a folded face |
+| `many_corners_give_a_warning` | the warning above 64 corners (128 crash DromEd) |
 | `broken_files_do_not_panic` | damaged `.bin` files |
 | `a_cut_off_file_says_so` | a shortened `.bin` loads with a warning |
 | `highlight_takes_a_part_a_joint_or_a_slot` | `--highlight`, parts that share a joint id |
@@ -44,7 +46,7 @@ core's workspace, from the repository root:
 | `dragging_moves_the_near_side_with_the_mouse` | turning by mouse, from every side |
 | `the_window_stays_above_the_taskbar` | the place and size of the window at the start (Windows) |
 | `a_drag_is_seen_before_and_after_the_drop` | the OLE drop target (`drag.rs`), called as OLE does |
-| `newdark-mtl`: `mtl::tests` (7) | `.mtl` reading (`.ifdef`, `include`, byte order mark, both kinds of reflections), writing back only what changed, hostile text, the gloss exponent |
+| `newdark-mtl`: `mtl::tests` (8) | `.mtl` reading (`.ifdef`, `include`, byte order mark, both kinds of reflections), writing back only what changed, hostile text, the gloss exponent, `tile_factor` |
 | `saving_keeps_backups_and_changes_only_what_was_edited` | the list of changes, where a dropped file goes, the save plan: backups, save as, a file changed by someone else, no temporary files left; which picture in `tex/envmaps` is taken; the builder's and the side panel's changes in one save |
 | `newdark-mtl`: `matdoc::tests` (10) | every parameter of the table written, read back and passing its own check; a text kept byte for byte, an edit changing only its line; the HWTL / other parts and the split; the problems per line; presets; a list of pictures and a first normal map; values taken from nodes; hostile text |
 | `builder::tests` (1) | a typed value follows its own line when the click elsewhere moved lines |
@@ -173,7 +175,6 @@ systems go by the key's place on a US keyboard.
 - More texture formats: `dds`, `png`, `bmp`, `jpg` and compressed `tga`.
 - No palette, no `:` commands, no Direct3D, no `.cmp` files.
 - Textures are always perspective-correct; there is no linear mode (`[`).
-- Back faces are found by the stored plane only. A test by corner order is not done.
 
 When the two viewers disagree, View.exe is the reference. When View.exe and DromEd disagree, DromEd wins.
 
@@ -188,7 +189,8 @@ texture folders: a path in the file is not followed. Files of 1 MB or more are n
 |---|---|
 | `shader map normal`, `shader map specular` | drawn (normal: RGB, height in alpha; specular: strength, gloss, reflection, glow) |
 | `shader normal`, `height`, `specular`, `gloss`, `illumination`, `diffuse` | drawn |
-| `tile_factor`, `force_opaque` | drawn |
+| `tile_factor` | drawn: 4 shows a quarter of the picture, -4 repeats it 4 times (seen in DromEd, NewDark 1.27) |
+| `force_opaque` | drawn |
 | `.ifdef HWTL` / `.ifndef` / `.else` / `.endif`, `include` | followed (HWTL set, DX6 and variables not; include 4 deep) |
 | `shader environment`, `shader map environment`, `shader use_location_envtex` | drawn, [below](#reflections) |
 | `env_map` | drawn like `shader environment` with only a strength, if there are no `shader` lines; of several, the last one |
@@ -322,4 +324,7 @@ opened in the builder. None of this is checked against the game.
 `tools/viewer2`) compares both on every fixture, from 24 eye points. Files with dummy splits are left out:
 those splits only branch to child parts and store normal number 0 with d = 0. The checker gives them no order.
 Viewer2 follows View.exe: it orders the children by that plane, seen from the part that owns the normal.
-What NewDark does is open (DromEd probe `fork_a` / `fork_b`).
+NewDark 1.27 does the same (`fork_a` / `fork_b` in DromEd, 2026-12-29).
+
+The checker hides faces by the stored plane only. Viewer2 also hides each triangle that appears counter-clockwise (`fan`
+in `lib.rs`), as View.exe and NewDark 1.27 do (`np_cull`). For the exporter's flat faces both give the same picture.

@@ -54,7 +54,7 @@ pub fn table() -> String {
 fn values(m: &Mtl) -> Value {
     json!({ "normal_map": m.normal_map, "specular_map": m.specular_map, "environment_map": m.environment_map, "env_map": m.env_map,
             "mission_env": m.mission_env, "normal": m.normal, "height": m.height, "specular": m.specular, "gloss": m.gloss,
-            "environment": m.environment, "illumination": m.illumination, "diffuse": m.diffuse, "tile_factor": m.tile_factor,
+            "environment": m.environment, "illumination": m.illumination, "diffuse": m.diffuse, "tiles": m.tiles(),
             "force_opaque": m.force_opaque, "shader": m.shader, "layers": m.layers })
 }
 

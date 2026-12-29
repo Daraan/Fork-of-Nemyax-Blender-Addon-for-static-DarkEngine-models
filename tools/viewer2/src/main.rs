@@ -455,7 +455,7 @@ impl Pick {
     fn text(self, model: &Model) -> String {
         match self {
             Pick::Part(p) => format!("part {p}"),
-            Pick::Joint(j) => format!("joint {j}"),
+            Pick::Joint(j) => format!("joint {j} ({})", dromed_joint(j)),
             Pick::Slot(n) => format!("slot {n}{}", model.materials.iter().find(|m| m.slot as u16 == n).map_or(String::new(), |m| format!(", {}", m.name))),
         }
     }
@@ -1198,11 +1198,16 @@ fn hue(i: usize) -> Color {
     macroquad::color::hsl_to_rgb((i as f32 * 0.618_034).fract(), 0.65, 0.35 + 0.3 * (i as f32 * 0.37).fract())
 }
 
+/// DromEd's "Joint 1" drives joint 0 of the file (seen in DromEd, NewDark 1.27).
+fn dromed_joint(joint: i32) -> String {
+    if joint < 0 { "not in DromEd".into() } else { format!("DromEd: Joint {}", joint as i64 + 1) }
+}
+
 fn part_kind(s: &SubObject) -> String {
     match s.kind {
         0 => "fixed".into(),
-        1 => format!("rotates {:.0}..{:.0} deg, joint {}", s.min.to_degrees(), s.max.to_degrees(), s.joint),
-        2 => format!("slides {:.2}..{:.2}, joint {}", s.min, s.max, s.joint),
+        1 => format!("rotates {:.0}..{:.0} deg, joint {}, {}", s.min.to_degrees(), s.max.to_degrees(), s.joint, dromed_joint(s.joint)),
+        2 => format!("slides {:.2}..{:.2}, joint {}, {}", s.min, s.max, s.joint, dromed_joint(s.joint)),
         k => format!("type {k}?"),
     }
 }
@@ -1256,8 +1261,7 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, 
         let Some((h, sh, i)) = shading(batch) else { return draw_mesh(mesh) };
         let mat = &m.materials[i];
         let (program, t) = (if view.depth { &h.depth } else { &h.paint }, sh.drawn());
-        // tile_factor: "negative means fewer tiles"
-        let tile = t.tile_factor.map(|f| if f < 0.0 { -1.0 / f } else if f == 0.0 { 1.0 } else { f });
+        let tile = t.tiles();
         program.set_uniform("Eye", eye);
         program.set_uniform("Sun", sun);
         program.set_uniform("Light", vec4(ambient, diffuse, if sh.maps[0].is_some() { t.normal } else { 0.0 }, if view.green_up { -1.0 } else { 1.0 }));
@@ -1284,7 +1288,9 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, 
     for &(p, s) in &order {
         let (poly, x) = (&m.polys[p], &world[s]);
         let n = poly.verts.len();
-        if n < 3 {
+        let corners: Vec<Vec3> = poly.verts.iter().map(|&v| x.transform_point3(m.verts[v])).collect();
+        let fan = viewer2::fan(&corners, view.cull.then_some(eye));
+        if fan.is_empty() {
             continue;
         }
         let mat = m.materials.iter().position(|mt| mt.slot as u16 == poly.data);
@@ -1320,7 +1326,7 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, 
         let base = if marked == Some(false) { Color::new(base.r * 0.3, base.g * 0.3, base.b * 0.3, base.a) } else { base };
         if marked == Some(true) {
             for c in 0..n {
-                outline.push((x.transform_point3(m.verts[poly.verts[c]]), x.transform_point3(m.verts[poly.verts[(c + 1) % n]])));
+                outline.push((corners[c], corners[(c + 1) % n]));
             }
         }
         let alpha = match material {
@@ -1332,7 +1338,7 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, 
         let first = mesh.vertices.len() as u16;
         let shaded = shading(want).is_some();
         for c in 0..n {
-            let at = x.transform_point3(m.verts[poly.verts[c]]);
+            let at = corners[c];
             let normal = poly.lights.get(c).and_then(|&l| m.lights.get(l)).map(|&l| x.transform_vector3(l).normalize_or_zero());
             let bright = match normal {
                 Some(nm) if lit => (ambient + diffuse * nm.dot(sun).max(0.0)).max(glow).min(1.0),
@@ -1357,10 +1363,7 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, 
             }
             mesh.vertices.truncate(first as usize);
         } else {
-            // a fan from the first stored corner, like the engine's library
-            for c in 1..n as u16 - 1 {
-                mesh.indices.extend([first, first + c, first + c + 1]);
-            }
+            mesh.indices.extend(fan.iter().flatten().map(|&c| first + c as u16));
         }
     }
     emit(&mesh, current);
@@ -1762,8 +1765,8 @@ fn part_motion(view: &View, radius: f32, s: &SubObject) -> String {
     let (min, max, test) = (at(0.0), at(1.0), if view.joints == 2 { " (test range)" } else { "" });
     match s.kind {
         0 => "does not move".into(),
-        1 => format!("turns {:.0} to {:.0}°, now {:.0}°{test}", min.to_degrees(), max.to_degrees(), value.to_degrees()),
-        2 => format!("slides {min:.2} to {max:.2}, now {value:.2}{test}"),
+        1 => format!("{}, turns {:.0} to {:.0}°, now\u{a0}{:.0}°{test}", dromed_joint(s.joint), min.to_degrees(), max.to_degrees(), value.to_degrees()),
+        2 => format!("{}, slides {min:.2} to {max:.2}, now\u{a0}{value:.2}{test}", dromed_joint(s.joint)),
         k => format!("type {k}?"),
     }
 }
@@ -1786,7 +1789,7 @@ fn part_row(ui: &mut Ui, tab: &Tab, view: &View, s: usize) {
     }
     if on_joint {
         ui.hovered = Some(Pick::Joint(sub.joint));
-        ui.hint = Some("All parts that move with this joint id. Click to keep them highlighted, again to stop.".into());
+        ui.hint = Some("All parts that move with this joint id of the file; DromEd counts from 1. Click to keep them highlighted, again to stop.".into());
     } else if ui.hover(height, "Highlights this part. Click to keep it highlighted, again to stop.") {
         ui.hovered = Some(Pick::Part(s));
     }
@@ -3695,6 +3698,7 @@ mod tests {
         let of = |p: &str| { let p = Pick::parse(p).unwrap(); m.subs.iter().enumerate().map(|(s, sub)| p.holds(s, Some(sub), 7)).collect::<Vec<_>>() };
         assert_eq!((of("part=2"), of("joint=1"), of("joint=-1")), (vec![false, false, true], vec![false, true, true], vec![false; 3]));
         assert_eq!((of("slot=7"), of("slot=1")), (vec![true; 3], vec![false; 3]));
+        assert_eq!((dromed_joint(1), dromed_joint(-1)), ("DromEd: Joint 2".into(), "not in DromEd".to_string()));
         assert!(part_colour(&m, 1, 5) == part_colour(&m, 2, 5) && part_colour(&m, 0, 5) == GRAY);
         assert!(["part", "part=x", "slot=-1", "polygon=1", ""].iter().all(|s| Pick::parse(s).is_none()));
     }

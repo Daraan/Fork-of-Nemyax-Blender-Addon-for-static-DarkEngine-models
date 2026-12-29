@@ -113,6 +113,7 @@ The names keep clear of each other. In a narrow window they are shortened to num
 - **FILE CUT OFF:** the file is shorter than its header says. Parts of the model are missing. Export or copy it again.
 - **TOO LARGE:** polygons or nodes start after byte 65535 of their part of the file, where the game cannot reach them.
   Reduce polygons. *Engine limit: N% used* under MODEL shows how close you are.
+- **More than 64 corners:** DromEd crashed on a polygon with 128 corners; 64 worked. Split such faces.
 - A texture that is missing or cannot be read.
 - Other faults of the file, such as polygons that are in no node.
 
@@ -127,6 +128,9 @@ Several parts can have the same joint id. They belong to the same joint and move
 
 Open **PARTS** to see which is which. Each row shows the part number, its name, `joint N` (moving parts only) and how it
 moves. In the [add-on](README.md#moving-parts), `@s01door` is joint 1.
+
+**DromEd counts from 1:** its *Joint 2* moves joint 1 of the file. PARTS shows both numbers, for example `joint 1` and
+*DromEd: Joint 2*. A moving part with joint -1 cannot be moved in DromEd.
 
 - Move the mouse over a row: that part gets a yellow outline and the rest is dimmed. Click to keep it. Click again to stop.
 - Do the same on `joint N`: all parts with that joint id are highlighted.
@@ -442,8 +446,6 @@ y. On macOS and Linux they are where a US keyboard has them.
 ## Limits
 
 - Not NewDark and not DromEd: no mission lights, no game settings, nothing about how the game loads files.
-- View.exe also hides faces by the order of their corners on the screen. Viewer2 does not. A wrongly wound face that
-  View.exe hides stays visible in Viewer2. What the game does here has not been checked.
 - One model at a time, without the models the game attaches to it.
 - All joints move at once. You cannot move one joint alone.
 - Colour index 0 of `pcx` and `gif` textures is not made transparent.

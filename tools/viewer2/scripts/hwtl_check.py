@@ -154,6 +154,9 @@ def main():
 
     check("tile_factor -2 = 0.5", same(tiled("-2"), tiled("0.5")))
     check("tile_factor 2 differs from 1", differ(tiled("2"), tiled("1")))
+    # NewDark: -2 repeats the picture, 2 magnifies it. More repeats, more changes of brightness from pixel to pixel
+    detail = [sum(abs(a - b) for row in rows for a, b in zip(row, row[step:])) for _, rows, step in map(tiled, ("-2", "1", "2"))]
+    check("tile_factor -2 repeats, 2 magnifies", detail[0] > detail[1] > detail[2])
 
     half = "shader diffuse 0.5 0\n"
     direct = shot("direct", variant("direct", {"oak.mtl": half}, drop=("iron", "rune")))
