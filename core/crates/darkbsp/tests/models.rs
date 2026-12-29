@@ -205,6 +205,31 @@ fn fragments_cover_their_source_and_corners_derive_their_vertices() {
 }
 
 #[test]
+fn a_piece_with_65_corners_is_written_as_two() {
+    // two cards in one plane go through a 64-sided disc beside a corner: one cut of the disc is
+    // cheaper than cutting both cards, and it leaves pieces of 3 and 65 corners
+    let disc: Vec<[f32; 3]> = (0..64).map(|k| (k as f32 * std::f32::consts::TAU / 64.0).sin_cos()).map(|(s, c)| [c, s, 0.0]).collect();
+    let card = |y0: f32, y1: f32| vec![[0.9975, y0, -1.0], [0.9975, y1, -1.0], [0.9975, y1, 1.0], [0.9975, y0, 1.0]];
+    let m = OwnedMesh::from_polygons(&[disc.clone(), card(-1.0, 0.0), card(0.0, 1.0)], &[]);
+    for list_order in [darkbsp::ListOrder::Forward, darkbsp::ListOrder::Reverse] {
+        let mut o = opts(Mode::Full, StrategyName::Greedy);
+        o.traversal.list_order = list_order;
+        let out = run(&m, &o);
+        assert_eq!(out.report["ok"], true, "{}", out.report["errors"]);
+        assert_eq!(count(&out, "cuts"), 1);
+        let mut corners: Vec<usize> = (0..out.poly_source.len()).filter(|&q| out.poly_source[q] == 0).map(|q| out_pts(&m, &out, q).len()).collect();
+        corners.sort_unstable();
+        assert_eq!(corners, [3, 33, 34]);
+        let whole: f64 = (0..out.poly_source.len()).filter(|&q| out.poly_source[q] == 0).map(|q| area(&out_pts(&m, &out, q))).sum();
+        let disc: Vec<[f64; 3]> = disc.iter().map(|p| p.map(|x| x as f64)).collect();
+        assert!((whole - area(&disc)).abs() < 1e-5, "{whole}");
+        let bytes: u64 = (0..out.poly_source.len()).map(|q| 13 + 6 * out_pts(&m, &out, q).len() as u64).sum();
+        assert_eq!(out.report["budgets"]["pgon_bytes"], bytes);
+        assert_clean(&m, &out, &o);
+    }
+}
+
+#[test]
 fn the_same_input_gives_the_same_output() {
     let (m, o) = (model("foliage_cluster"), opts(Mode::Full, StrategyName::Greedy));
     let (mut a, mut b) = (run(&m, &o), run(&m, &o));

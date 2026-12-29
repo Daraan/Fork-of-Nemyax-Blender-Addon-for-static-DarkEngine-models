@@ -40,8 +40,6 @@ pub struct Emitted {
     pub sub_depth: Vec<u64>,
     pub leaves: u64,
     pub leaf_depth_sum: u64,
-    /// Input polygons with a fragment of more than `MAX_CORNERS` corners.
-    pub too_many_corners: Vec<u32>,
 }
 
 struct Emitter<'a> {
@@ -53,6 +51,18 @@ struct Emitter<'a> {
     leaf: usize,
     sub: usize,
     e: Emitted,
+}
+
+/// The corners of each polygon to write for a convex piece with `n` corners. A cut can leave a
+/// piece one corner bigger than the face was; over `MAX_CORNERS` it is halved along a diagonal.
+/// The halves lie in one plane and one list, so their order does not matter.
+fn halves(corners: Vec<usize>) -> Vec<Vec<usize>> {
+    if corners.len() <= crate::validate::MAX_CORNERS {
+        return vec![corners];
+    }
+    let k = corners.len() / 2;
+    let second = corners[k..].iter().chain(&corners[..1]).copied().collect();
+    [corners[..=k].to_vec(), second].into_iter().flat_map(halves).collect()
 }
 
 fn leaves(t: &Tree) -> usize {
@@ -196,25 +206,25 @@ pub fn emit(m: &Mesh, t: &Traversal, geo: &Geo, planes: &[[f32; 4]], trees: &[Tr
     let Emitter { rows, mut e, .. } = em;
     let out = &mut e.out;
     // polygon chunk: grouped by subobject (blocks are in index order), then first appearance
-    let mut out_id: HashMap<PolyId, u32> = HashMap::new();
+    let mut out_ids: HashMap<PolyId, std::ops::Range<u32>> = HashMap::new();
     out.poly_loop_start.push(0);
     for r in &rows {
         for &id in &r.list {
             let p = &geo.polys[id as usize];
-            out_id.insert(id, out.poly_source.len() as u32);
-            out.loop_vertex.extend(&p.verts);
-            out.loop_corner.extend(&p.corners);
-            out.poly_loop_start.push(out.loop_vertex.len() as u32);
-            out.poly_source.push(p.src);
-            out.poly_offset.push(e.pgon_bytes as u32);
-            let per_corner = if m.poly_flags[p.src as usize] & FLAG_UNTEXTURED != 0 { 4 } else { 6 };
-            let size = 13 + per_corner * p.verts.len() as u64;
-            e.pgon_bytes += size;
-            e.sub_pgon[r.sub] += size;
-            e.sub_polys[r.sub] += 1;
-            if p.verts.len() > crate::validate::MAX_CORNERS {
-                e.too_many_corners.push(p.src);
+            let first = out.poly_source.len() as u32;
+            for part in halves((0..p.verts.len()).collect()) {
+                out.loop_vertex.extend(part.iter().map(|&i| p.verts[i]));
+                out.loop_corner.extend(part.iter().map(|&i| p.corners[i]));
+                out.poly_loop_start.push(out.loop_vertex.len() as u32);
+                out.poly_source.push(p.src);
+                out.poly_offset.push(e.pgon_bytes as u32);
+                let per_corner = if m.poly_flags[p.src as usize] & FLAG_UNTEXTURED != 0 { 4 } else { 6 };
+                let size = 13 + per_corner * part.len() as u64;
+                e.pgon_bytes += size;
+                e.sub_pgon[r.sub] += size;
+                e.sub_polys[r.sub] += 1;
             }
+            out_ids.insert(id, first..out.poly_source.len() as u32);
         }
     }
     let resolve = |r: Ref| match r {
@@ -225,11 +235,13 @@ pub fn emit(m: &Mesh, t: &Traversal, geo: &Geo, planes: &[[f32; 4]], trees: &[Tr
     };
     out.node_list_start.push(0);
     for r in &rows {
+        let written = |list: &[PolyId]| list.iter().map(|id| out_ids[id].len() as u32).sum::<u32>();
+        let entries = written(&r.list) as u64;
         let size = match r.ty {
             4 => 3,
-            0 => 19 + 2 * r.list.len() as u64,
-            1 => 31 + 2 * r.list.len() as u64,
-            _ => 23 + 2 * r.list.len() as u64,
+            0 => 19 + 2 * entries,
+            1 => 31 + 2 * entries,
+            _ => 23 + 2 * entries,
         };
         out.node_type.push(r.ty);
         out.node_offset.push(e.node_bytes as u32);
@@ -240,9 +252,9 @@ pub fn emit(m: &Mesh, t: &Traversal, geo: &Geo, planes: &[[f32; 4]], trees: &[Tr
         out.node_plane.push(r.plane);
         out.node_plane_poly.push(r.plane_poly);
         out.node_sphere.push(m.subobjects[r.sub].sphere);
-        out.node_list.extend(r.list.iter().map(|id| out_id[id]));
+        out.node_list.extend(r.list.iter().flat_map(|id| out_ids[id].clone()));
         out.node_list_start.push(out.node_list.len() as u32);
-        out.node_before.push(r.before);
+        out.node_before.push(written(&r.list[..r.before as usize]));
     }
     out.subobj_node = sub_row;
     out.new_vertices = geo.new_vertices.clone();
@@ -252,7 +264,5 @@ pub fn emit(m: &Mesh, t: &Traversal, geo: &Geo, planes: &[[f32; 4]], trees: &[Tr
     out.corner_src = geo.corner_src.clone();
     out.corner_t = geo.corner_t.clone();
     out.input_planes = planes.to_vec();
-    e.too_many_corners.sort_unstable();
-    e.too_many_corners.dedup();
     e
 }

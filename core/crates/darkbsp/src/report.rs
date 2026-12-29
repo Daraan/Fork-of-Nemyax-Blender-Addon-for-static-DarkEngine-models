@@ -327,7 +327,7 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     // of it: they gained 2-3 % where lookahead gained 14-20 %.
     let key = |b: &Built| {
         let too_many = b.e.out.poly_source.len() > 65535 || v_count + b.e.out.new_vertices.len() > 65535;
-        (over(b) > 0 || too_many, over(b), b.e.too_many_corners.len(),
+        (over(b) > 0 || too_many, over(b),
          b.stats.unresolved + b.geo.uncuttable + b.stats.children_stuck.len(), b.e.pgon_bytes + b.e.node_bytes)
     };
     let mut score = "bytes";
@@ -421,9 +421,6 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     let mismatch = pieces_mismatch(m, &out, &val.planes);
     if !mismatch.is_empty() {
         errors.push(entry("PIECES_MISMATCH", &mismatch, format!("the pieces of {} face(s) do not add up to the face: they overlap or leave a gap (a bug in the core)", mismatch.len())));
-    }
-    if !e.too_many_corners.is_empty() {
-        errors.push(entry("TOO_MANY_CORNERS", &e.too_many_corners, format!("{} face(s) with a fragment of more than {} corners", e.too_many_corners.len(), crate::validate::MAX_CORNERS)));
     }
     if e.pgon_bytes > o.pgon_limit as u64 {
         let before = if over_before_cuts { ", over before any cut" } else { "" };

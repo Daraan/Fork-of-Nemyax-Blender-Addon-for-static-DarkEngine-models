@@ -428,7 +428,7 @@ as a fatal error, or as a plain message if it is a warning.
 | `NON_FINITE` | NaN or infinity in vertices, planes, spheres or anchors. `polys` lists the polygons that touch them. | false | none |
 | `PLANE_MISMATCH` | The `poly_planes` entry is wrong for a face that is itself flat enough: not unit length, facing against the winding, or the vertices fail the test of 8.1 against it while they pass against the face's own Newell plane. A wrapper bug. | false | none |
 | `PIECES_MISMATCH` | The pieces of these faces do not add up to the face: their area, seen along the face's normal, is not the face's (allowed: 1e-4 of it, and the f32 rounding of cut vertices). Pieces overlap or a part is missing. A bug in the core; checked on every build. | true | none, report it |
-| `TOO_MANY_CORNERS` | A polygon has more than 64 corners. The format allows 255, but DromEd (NewDark 1.27) crashes on 128 and draws 64; nothing between was tried. On an input polygon: not built. On a fragment (a cut can add one corner): built. | either | none |
+| `TOO_MANY_CORNERS` | A polygon has more than 64 corners. The format allows 255, but DromEd (NewDark 1.27) crashes on 128 and draws 64; nothing between was tried. Only input polygons get this error. A fragment can grow over the limit, because a cut can add one corner: it is written as two polygons, halved along a diagonal. | false | none |
 | `MODE_UNSUPPORTED` | `mode = "partial"` with `own_lists = "untrusted"` (5.4). | false | none |
 | `PGON_BUDGET` | Polygon bytes over `pgon_limit`. `msg` says if the input was already over before any cut. | true | none |
 | `NODE_BUDGET` | Node bytes over `node_limit`. | true | none |
