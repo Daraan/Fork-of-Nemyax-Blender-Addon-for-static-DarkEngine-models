@@ -32,8 +32,8 @@ PRESETS = {
 }
 # Search effort: the core's lookahead work limit (Options.work_limit), counted, so the same
 # model gives the same file on any PC. "fast" is plain greedy. Whole exports of dtrees_3b_lod
-# (2026-12-29, allowed overhang included, busy PC): fast 30 s (1.56 %), normal 112 s (0.81 %),
-# thorough and maximum 202 s (-5 % bytes). The small models finish their whole search far
+# (2026-12-29, allowed overhang included): fast 10 s (1.56 %), normal without the raise 40 s
+# (0.81 %), thorough and maximum 65 to 85 s (-5 % bytes). The small models finish their whole search far
 # under normal. Tuned on DTrees alone.
 EFFORTS = {"fast": 0, "normal": 250_000_000, "thorough": 700_000_000, "maximum": 5_000_000_000}
 DEFAULT_EFFORT = "normal"
@@ -62,7 +62,7 @@ MAX_SWEEP_PLANES = 2
 # the smallest share found that fits, from GRAZE_LOW (or the export option) to MAX_GRAZE:
 # GRAZE_STEPS builds without search, then with search at each of GRAZE_MARGINS times the share
 # found, until one fits (a searched tree usually fits with less). These use at most Thorough's work
-# limit: Maximum took 916 s instead of 256 s on skelc2 for the same file (2026-12-29).
+# limit: Maximum took 3.6 times as long on skelc2 for the same file (2026-12-29).
 MAX_GRAZE = 0.05  # also the export option's maximum
 VISIBLE_GRAZE = 0.02  # above it the report warns more strongly; plane-choice.md 4 (user, 2026-12-29)
 GRAZE_LOW = 0.0001

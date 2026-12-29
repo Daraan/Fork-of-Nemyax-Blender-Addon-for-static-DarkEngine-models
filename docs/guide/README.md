@@ -197,8 +197,8 @@ Each setting trades something. What it changes, measured on the test models (Sea
 
 | You want | Setting | Gain | Cost |
 |---|---|---|---|
-| Fewer cuts in a model that fits, or exact order for one just over the limit | *Search effort* Thorough or Maximum | Often fewer cuts ([measured](../dev/addon.md#search-effort)). A model that is too big gets Thorough with Normal too | A longer export. Maximum can take over ten minutes on a model that is just too big. You cannot work in Blender meanwhile; Esc cancels |
-| A fast export while you work | *Search effort* Fast | DTrees (849 faces, the largest test model): about a quarter of the time | More cuts; a big model needs a larger overhang |
+| Fewer cuts in a model that fits, or exact order for one just over the limit | *Search effort* Thorough or Maximum | Often fewer cuts ([measured](../dev/addon.md#search-effort)). A model that is too big gets Thorough with Normal too | A longer export: up to three minutes on the test models. You cannot work in Blender meanwhile; Esc cancels |
+| A fast export while you work | *Search effort* Fast | DTrees (849 faces, a tree that is too big): about 10 s instead of over a minute | More cuts; a big model needs a larger overhang |
 | A smaller file, and small spots drawn wrong are all right | *Allowed overhang* (Expert options), for example 1 % | Fewer cuts | A face is not cut if its piece across a split plane is no larger than a square of this size. Such pieces can be drawn in the wrong order |
 | No wrong order next to slightly warped faces | *Not quite flat faces* Better order, or *Planarity tolerance* lower (0 = exact) | A rock: 156 instead of 1251 doubtful face pairs | About 11 % bigger file there; tolerance 0 splits every warped face into triangles |
 | Fewer faces on a triangulated or tessellated model | *Merge faces* Flat | A triangulated crate: about 30 % smaller file | The tree is built twice. Nothing changes on models without such faces |
@@ -222,8 +222,8 @@ The report says what it did.
    be drawn in the wrong order.
 3. If that is not enough either, nothing is written. Use fewer faces or split the model.
 
-With *Search effort* Normal the export goes on as Thorough here. It builds the tree up to 15 times. A big model then takes some
-minutes. Esc cancels.
+With *Search effort* Normal the export goes on as Thorough here. It builds the tree up to 15 times. That took up to three
+minutes on the test models. Esc cancels.
 
 Above 2 % overhang the report warns that the errors can be easy to see near the player. In the game, a tree with 2.1 % looked
 acceptable; on a house with 3.4 % the rafters showed through the roof. Plain walls and roofs show errors most.

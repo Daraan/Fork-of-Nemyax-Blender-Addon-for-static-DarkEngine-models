@@ -63,22 +63,23 @@ processor cores. If a model does not fit in exact order with *Normal*, the expor
 ([below](#models-that-are-too-big)).
 
 Whole exports of DTrees (849 faces in), which does not fit in exact order and gets an
-[allowed overhang](#models-that-are-too-big). Measured 2026-12-29 on the development PC, one export each, with other
-work running beside it, so the times are upper values. Small models
+[allowed overhang](#models-that-are-too-big). Measured 2026-12-29 on the development PC (8 threads), one or
+two exports each. Small models
 finish their whole search at every level in well under a second:
 
 | Search effort | Work limit | Export time | Overhang | Faces | Polygon + node bytes | Wrong pairs (order_check) |
 |---|---|---|---|---|---|---|
-| Fast | none, quick tree only | 30 s | 1.56 % | 1681 | 77377 | 72300 |
-| Normal, not raised to Thorough | 250 million | 112 s | 0.81 % | 1792 | 84270 | 25798 |
-| Thorough | 700 million, four searches | 202 s | 0.81 % | 1773 | 79829 | 27481 |
+| Fast | none, quick tree only | 7 to 14 s | 1.56 % | 1681 | 77377 | 72300 |
+| Normal, not raised to Thorough | 250 million | about 40 s | 0.81 % | 1792 | 84270 | 25798 |
+| Thorough | 700 million, four searches | 65 to 85 s | 0.81 % | 1773 | 79829 | 27481 |
 | Maximum | 5000 million, four searches | as Thorough | as Thorough | | | |
 | Custom | *Work limit (millions)* | | | | | |
 
 If the search stops at the limit, the report says so: a higher level may give a smaller file. A build whose quick tree
 is more than 1.5 times over a size limit is not searched, because no search measured so far gains that much: the export
 raises the overhang anyway. The overhang builds of *Maximum* use the work limit of *Thorough*, so a model that is far too big
-gets the same file from both. Each build that is searched searches again from the start.
+gets the same file from both. Each build that is searched searches again from the start. The slowest export measured is skelc2
+with *Maximum*: 154 s.
 
 ### Not quite flat faces
 
@@ -358,7 +359,7 @@ says that the effort was raised. Why: of 11 such models Thorough had less wrong 
    - Six more builds without search: bisection in log space between the option's value (at least 0.01 %) and 5 %.
    - Up to four builds with the *Search effort*, at 0.76, 0.84, 0.92 and 1 times the overhang found (a searched tree
      usually fits with less). The first that fits is written. If none fits, the tree without search is written.
-     *Maximum* uses the work limit of *Thorough* here: on skelc2 its own took 916 s instead of 256 s for the same file.
+     *Maximum* uses the work limit of *Thorough* here: on skelc2 its own took 3.6 times as long for the same file.
 2. **Relaxed order**, without overhang. A face that lies across a split plane is cut only if it really crosses a face that
    lies on the plane.
 3. **Relaxed order, min part 5 %.** It also stays whole if the smaller piece is under 5 % of its area.
@@ -390,7 +391,7 @@ Measured on DTrees (849 faces) with the work limit of Normal, not raised to Thor
 | 9, with the search | 0.73 % (0.76 times 0.96) | 69357 |
 | 10, with the search | 0.81 % (0.84 times 0.96) | 64564, fits: written |
 
-All ten builds took 112 s on a busy PC. With the relaxed order instead, the same model has 65184 face pairs that may be drawn in the
+All ten builds took about 40 s. With the relaxed order instead, the same model has 65184 face pairs that may be drawn in the
 wrong order, against 25798 with the overhang.
 
 [The results page](results.md#relaxed-order) shows the effect of the relaxed order.

@@ -178,7 +178,14 @@ Wrong area is the share of the model's picture over 64 views, the patch the shar
   (24472 and 25798), the wrong area falls to less than half.
 - The size of the file jumps near the limit. With the depth rule 4aTree fits at 1.750 %, not at 1.753 or 1.80 %, and again
   at 1.85 %.
-- Seven times the search work gave the same tree on 4aTree (783 cuts, 928 s against 175 s) and on skelc2.
+- Seven times the search work gave the same tree on 4aTree (783 cuts, 5 times as long) and on skelc2.
+- Two ideas for the export of these models that are **not** worth it (11 models, simulated, 2026-12-29):
+  - Thorough with the shallow searches of Normal added. They never won. Normal's full search won on two models, by at most 6
+    cuts of 294.
+  - 11 overhang steps instead of 4. A smaller overhang then fits on 4 of the 10 models that need one, but only where the wrong
+    area was under 0.15 % already (wagon_m 0.08 to 0.03 %). house_l, 4aTree, DLeaves3b and DCart2 stay the same.
+- On those four the smallest overhang that fits also has the smallest wrong area, so the export need not simulate the picture to
+  choose.
 
 All engine tests below: DromEd, object with the property Renderer > Transparency (alpha) = 1.0. The same report says that
 without this property the engine depth-tests opaque faces, and then errors between them do not show. Glass and half-transparent

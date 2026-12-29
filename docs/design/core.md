@@ -122,13 +122,12 @@ fit if its object had that property. Statements about the missing depth test fur
 | Transparency property set | all | yes, `painter` and full mode |
 | ordinary | solid, solid texture | no |
 | ordinary | glass (material opacity below 1) | yes, also in front of solid faces: glass stored first hides what is behind it |
-| ordinary | half-transparent texture (alpha between 0 and 255) | yes: it hid a half-transparent face behind it. In front of a solid face it was right in the one case tested (alpha 128) |
-| ordinary | cutout texture, every texel alpha 0 or 255 | no, also cutout behind cutout; seen from near only |
-| ordinary | soft leaf edges, cutouts far away (smaller mip levels) | not tested, so treat it as yes |
+| ordinary | texture with any texel of alpha 1 to 254 | yes: what is drawn after it vanishes behind the whole face, solid faces too, also in its holes, at every distance. One texel at 128 or solid parts at 254 are enough |
+| ordinary | cutout texture, every texel alpha 0 or 255 (PNG) | no, also cutout behind cutout, up to 80 units away |
 
 - The material's opacity is not a sufficient check: a texture can be half transparent while the material says 1.0.
 - The game can load another texture under the same name, or a `.mtl`. The `.bin` does not show that.
-- Not tested: animated opacity, opacity from a `.mtl`, HWTL (NewDark 1.29), moving parts with glass.
+- Not tested: DDS and TGA textures (compression may add values in between), animated opacity, opacity from a `.mtl`, HWTL (NewDark 1.29), moving parts with glass.
 
 Full mode stays the default.
 
