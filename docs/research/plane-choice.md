@@ -231,10 +231,10 @@ The weights come from 12 models; 17 others were only used to check them. Quick t
 
 `auto` uses it next to the other scores. Exact order, 22 models:
 
-| | Cuts, new / old | Best | Worst | Time, all models |
+| | Cuts, new / old | Best | Worst | Time, all models, old / new |
 |---|---|---|---|---|
-| Quick trees only | 0.88 | 0.66 | 1.00 | 3 to 4 s |
-| Search effort Normal | 0.95 | 0.88 | 1.03 (28 to 29 cuts) | 124 to 127 s |
+| Quick trees only | 0.88 | 0.66 | 1.00 | 3 / 4 s |
+| Search effort Normal | 0.95 | 0.88 | 1.04 (28 to 29 cuts) | 124 / 127 s |
 
 Ten models over the size limit, the whole export with Normal (which goes on as Thorough): four fit with a smaller overhang, six
 stay the same, none gets worse.

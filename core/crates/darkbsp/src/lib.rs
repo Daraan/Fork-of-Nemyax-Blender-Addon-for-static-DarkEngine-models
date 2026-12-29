@@ -220,7 +220,7 @@ pub struct Options {
     #[serde(default)]
     pub time_budget_ms: u64,
     /// Lookahead work limit, counted, so the result is the same on any machine; 0 = no search
-    /// in `auto` (the better of its two greedy builds). Warning WORK_LIMIT_REACHED when the
+    /// in `auto` (the best of its three greedy builds). Warning WORK_LIMIT_REACHED when the
     /// search stops at it.
     #[serde(default = "d_work")]
     pub work_limit: u64,
