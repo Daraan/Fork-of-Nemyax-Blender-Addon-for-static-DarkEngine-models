@@ -181,13 +181,13 @@ Wrong area is the share of the model's picture over 64 views, the patch the shar
 - Seven times the search work gave the same tree on 4aTree (783 cuts, 928 s against 175 s) and on skelc2.
 
 All engine tests below: DromEd, object with the property Renderer > Transparency (alpha) = 1.0. The same report says that
-without this property the engine depth-tests opaque faces, and then none of these errors shows. Whether see-through faces need the
-order there too is still open (2026-12-29).
+without this property the engine depth-tests opaque faces, and then errors between them do not show. Glass and half-transparent
+textures need the order there too ([core.md, section 2](../design/core.md)).
 
 **In the engine, depth rule** (NewDark 1.27, simple models): a chair in exact order had no wrong pixel in 48 views. At
 0.5 % it had hairlines, at 1 and 2 % visible strips, at the faces the simulation names.
 
-**In the engine, area rule** (NewDark 1.27, 48 views each, search effort Normal, judged from still pictures; edge noise of
+**In the engine, area rule** (NewDark 1.27, 48 views each, search effort Normal unless named, judged from still pictures; edge noise of
 one pixel removed):
 
 | Model | Overhang | Wrong area, engine / simulated | Largest patch, engine / simulated | Verdict |
@@ -198,6 +198,7 @@ one pixel removed):
 | DCart2 | 1.4 % | 0.44 / 0.9 % | 0.40 / 0.26 % | small spots at the wheel hubs, hard to see |
 | 4aTree | 2.1 % | 0.87 / 1.3 % | 0.67 / 0.23 % | acceptable: slivers between leaves |
 | house_l | 3.4 % | 2.1 / 3.1 % | 0.78 / 0.7 % | not acceptable near the player: rafters show through the roof |
+| house_l, Thorough | 2.6 % | 0.73 / 1.4 % | 0.30 / 0.3 % | acceptable near the player; one board under the gable looks broken from one low side (slightly other views, Normal had 1.85 % there) |
 
 The house and the tree have patches of about the same size. A regular pattern on a plain surface stands out more than slivers
 between leaves, so the numbers alone do not tell a good result from a bad one.

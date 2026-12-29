@@ -76,7 +76,7 @@ raw node and `depth`, which a DromEd probe settled on 2026-12-24 ("Probe result"
 | `on_plane` | `facing_child`, `node_before`, `node_after` | Where polygons lying on a split plane go. `facing_child` is safe under back-face culling (5.2). The others exist to mimic LGS files once we can read some. | stock files |
 | `empty_child` | `raw0`, `offset0`, `offsetFFFF` | How a split node with one empty side is encoded. The builder never produces one (5.2); the reader and checker need it for stock files. | stock files; DromEd test 4 |
 | `backface_cull` | `true`, `false` | Polygons are single-sided (`format.md` 2.6). | — |
-| `depth` | `auto`, `painter`, `zbuffer_opaque` | Which pairs are order-sensitive (below). `auto` follows `Options.mode`: `painter` for full, `zbuffer_opaque` for partial. | `painter` is what NewDark does for an object with the Transparency (alpha) property. An ordinary object is depth-tested (below, "Correction") |
+| `depth` | `auto`, `painter`, `zbuffer_opaque` | Which pairs are order-sensitive (below). `auto` follows `Options.mode`: `painter` for full, `zbuffer_opaque` for partial. | `painter` is what NewDark does for an object with the Transparency (alpha) property. An ordinary object is depth-tested, but its see-through faces still need an order (below, "Correction") |
 
 Order-sensitive pairs, for a nearer fragment N and a farther fragment F on the same ray:
 
@@ -112,10 +112,25 @@ What it settles:
 - Full mode is required for a correct picture. Partial mode is not safe in NewDark (5.4).
 
 **Correction (DromEd, NewDark 1.27, 2026-12-29, from a test report).** An ordinary object is depth-tested: a wrong order of
-opaque faces does not show. File order shows only if the object has the property Renderer > Transparency (alpha), also at
-1.0. The probe above would fit if its object had that property. So `painter` and full mode are needed for objects that have it or may
-get it. Whether see-through faces (glass, textures with alpha) on ordinary objects need the order is not tested yet, and full
-mode stays the default until then. Statements about the missing depth test further down mean objects with the property.
+opaque faces does not show. An object with the property Renderer > Transparency (alpha), also at 1.0, is not. The probe above would
+fit if its object had that property. Statements about the missing depth test further down mean objects with the property.
+
+**The missing property alone does not mean that no order is needed.** The model can still have see-through faces:
+
+| Object | Faces | Order needed |
+|---|---|---|
+| Transparency property set | all | yes, `painter` and full mode |
+| ordinary | solid, solid texture | no |
+| ordinary | glass (material opacity below 1) | yes, also in front of solid faces: glass stored first hides what is behind it |
+| ordinary | half-transparent texture (alpha between 0 and 255) | yes: it hid a half-transparent face behind it. In front of a solid face it was right in the one case tested (alpha 128) |
+| ordinary | cutout texture, every texel alpha 0 or 255 | no, also cutout behind cutout; seen from near only |
+| ordinary | soft leaf edges, cutouts far away (smaller mip levels) | not tested, so treat it as yes |
+
+- The material's opacity is not a sufficient check: a texture can be half transparent while the material says 1.0.
+- The game can load another texture under the same name, or a `.mtl`. The `.bin` does not show that.
+- Not tested: animated opacity, opacity from a `.mtl`, HWTL (NewDark 1.29), moving parts with glass.
+
+Full mode stays the default.
 
 What it does not settle: which child of a split node is drawn first (`eye_front_first`), the sign
 of d (`plane_d_sign`), `own_lists`, `on_plane`, `empty_child`, and the order across subobjects.

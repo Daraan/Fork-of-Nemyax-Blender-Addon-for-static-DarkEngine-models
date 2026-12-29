@@ -203,7 +203,7 @@ Each setting trades something. What it changes, measured on the test models (Sea
 | No wrong order next to slightly warped faces | *Not quite flat faces* Better order, or *Planarity tolerance* lower (0 = exact) | A rock: 156 instead of 1251 doubtful face pairs | About 11 % bigger file there; tolerance 0 splits every warped face into triangles |
 | Fewer faces on a triangulated or tessellated model | *Merge faces* Flat | A triangulated crate: about 30 % smaller file | The tree is built twice. Nothing changes on models without such faces |
 | Round shapes with fewer polygons | *Merge faces* Folded | A barrel: 15 % smaller file | In the game such faces change shape where the edge of the screen cuts them. The 1998 viewer shows thin gaps at the outline |
-| A smaller file, and order inside the object does not matter | *Mode* Partial | Far fewer cuts | If the object has the property Transparency (alpha), solid faces can show through each other in the game |
+| A smaller file, and order inside the object does not matter | *Mode* Partial | Far fewer cuts | If the object has the property Transparency (alpha), solid faces can show through each other in the game. *Partial* orders glass by the material's alpha only: a half-transparent texture can hide what is behind it, also one that you add later under the same name |
 | A file to compare with the old exporter | *Draw order* Old exporter (for comparing) | The old exporter's sort. Its exact bytes also need `fix_zero_normals=False`, from a script only | The order is wrong from some sides |
 
 Settings to leave alone: *Free split planes* (on) and *Sweep planes* (1): both save cuts where a split plane can
