@@ -739,17 +739,21 @@ def scene_warnings(objs, materials, options):
 
 
 def texture_alpha(image):
-    """(any texel with alpha 1 to 254, any below 255) of the texture; None if it cannot be read."""
+    """(any texel with alpha 1 to 254, any the game may show as a hole) of the texture; None if it cannot be read."""
     if image is None or not len(image.pixels):
         return None
+    if image.source == 'GENERATED' and not image.is_dirty and not image.packed_file:
+        return None  # a placeholder of the import: the game shows another picture
+    # colour 0 of a GIF or PCX is a hole in the game (docs/dev/viewer2.md); Blender does not show it
+    keyed = texture_name(image.name).lower().endswith((".gif", ".pcx"))
     if image.alpha_mode == 'NONE' and image.depth in (32, 64, 128):
         return None  # Blender hides the file's alpha
     if image.channels < 4:
-        return False, False
+        return False, keyed
     px = np.empty(len(image.pixels), np.float32)
     image.pixels.foreach_get(px)
     a = np.rint(px[3::4] * 255)
-    return bool(((a > 0) & (a < 255)).any()), bool((a < 255).any())
+    return bool(((a > 0) & (a < 255)).any()), keyed or bool((a < 255).any())
 
 
 def material_ir(m, options):

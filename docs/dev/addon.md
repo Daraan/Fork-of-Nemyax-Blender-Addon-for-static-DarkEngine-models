@@ -209,7 +209,8 @@ read in Blender. The report lists these materials with the reason. `.mtl` files 
 
 `bsp_hidden`, `params.hidden` of the core ([core.md 5.4a](../design/core.md)). A face is left out where it lies inside a closed
 part, for example the end of a beam in a wall. Closed means: every edge has a face on both sides, and the normals point outward.
-Glass, textures with holes and open parts hide nothing. A moving part hides nothing of another part, and the other way round.
+Glass, textures with holes and open parts hide nothing. Neither do `.gif` and `.pcx` textures, whose colour 0 is a hole in the
+game, nor textures that Blender cannot read. The report lists these materials. A moving part hides nothing of another part, and the other way round.
 
 The whole export of models that are too big, *Normal*, without and with the option (simulated, 2026-12-29):
 

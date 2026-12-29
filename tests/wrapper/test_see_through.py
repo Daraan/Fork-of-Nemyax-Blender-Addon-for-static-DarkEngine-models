@@ -1,10 +1,14 @@
 """Only see-through faces sorted, hidden faces left out: textures read, the report, the files.
     blender -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_see_through.py"""
+import json
 import os
+import subprocess
 import sys
 import tempfile
 
 import bpy
+import mathutils as mu
+import mathutils.geometry
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path[:0] = [os.path.join(ROOT, "addon"), os.path.join(ROOT, "core", "python")]
@@ -92,5 +96,34 @@ cross(solid, lambda: material("wood", [255]))
 bpy.data.objects["across"].parent = bpy.data.objects["up"]
 bpy.data.objects["across"].name = "@s01wood"
 check("mode partial" in export("moving_solid", bsp_mode="partial")[1], "moving part, all solid: stays uncut")
+# hidden faces with the other options: a post through a rail loses its middle
+def post():
+    cross(solid, lambda: material("wood", [255]))
+
+
+tool = os.path.join(ROOT, "tools", "order_check", "target", "release", "order_check" + (".exe" if os.name == "nt" else ""))
+sys.path.insert(0, os.path.join(ROOT, "tools", "order_check"))
+import bin2json  # noqa: E402
+sizes = {}
+for merge in ("OFF", "FLAT", "FOLDED"):
+    post()
+    model, _ = export("merge_" + merge, bsp_hidden=True, bsp_merge=merge)
+    area = lambda f: mu.geometry.area_tri(*f[:3]) + sum(mu.geometry.area_tri(f[0], *f[i:i + 2]) for i in range(2, len(f) - 1))
+    sizes[merge] = sum(area([model["vertices"][v] for v in p["verts"]]) for p in model["polygons"])
+    if os.path.exists(tool):
+        with open(os.path.join(out, "m.json"), "w", encoding="utf-8") as f, open(os.path.join(out, f"merge_{merge}.bin"), "rb") as b:
+            json.dump(bin2json.convert(b.read()), f)
+        run = subprocess.run([tool, f.name], capture_output=True, text=True)
+        check(run.returncode == 0, f"hidden with Merge faces {merge}: order right {run.stdout[-300:] if run.returncode else ''}")
+check(max(sizes.values()) - min(sizes.values()) < 1e-4, f"Merge faces does not bring hidden pieces back or lose others: {sizes}")
+check(27.6 - 1e-3 < sizes["OFF"] < 32, f"hidden area is missing, visible area is not: {sizes}")  # 32.08 in all, 27.6 visible
+post()
+check("hidden faces: 0" in export("both", bsp_hidden=True, bsp_mode="partial")[1], "both options at once")
+cross(lambda: material("a.gif", [255]), lambda: material("b", [255]))
+bpy.data.images["a.gif.png"].name = "a.gif"
+check("cannot read): a.gif" in export("gif", bsp_hidden=True)[1], "colour 0 of a GIF may be a hole: it hides nothing")
+cross(solid, lambda: material("later", [255]))
+bpy.data.materials["later"].node_tree.nodes["Image Texture"].image = bpy.data.images.new("later.png", 8, 8)
+check("later.png (texture not readable" in export("placeholder", bsp_mode="partial")[1], "a placeholder picture is not read")
 print(f"{len(bad)} failed")
 sys.exit(bool(bad))

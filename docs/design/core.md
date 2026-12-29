@@ -1053,18 +1053,20 @@ The engine facts this rests on are listed in section 12.
 ### 5.4a Hidden faces (`params.hidden = 1`, off by default)
 
 `hidden.rs`. Faces and cut pieces that lie inside a closed solid part of the same subobject are left out of the tree and of
-the file. Nobody outside a solid can see them.
+the file. Nobody outside a solid sees them, but for an edge up to about 4 ε wide.
 
 - **Solid.** A group of opaque faces (no `FLAG_TRANSLUCENT`, no `FLAG_NO_COVER`) connected by edges, in which every edge is used
   as often in one direction as in the other and the volume is positive. An edge ends at every corner that lies on it, because cut
   models have a long edge on one side and several short ones on the other. A closed group with normals inward is a cavity.
 - **Hidden.** The piece, moved to its front and shrunk by 4 ε plus the warps involved, has a winding number over 0.5 in a solid,
-  no face of that solid crosses it, and no cavity is near. Everything else is kept: a gap in a mesh costs bytes, never a hole.
+  no face of that solid crosses it, and no cavity is near. Everything else is kept: a gap in a mesh costs bytes, not a hole.
 - **When.** Whole input faces before the tree, pieces after each cut. If a cut leaves one side empty that way, no split node is
   written and the rest is ordered anew. The rollouts of the search subtract the bytes saved.
 - **Report.** `hidden: {solids, faces}`: closed parts found, faces left out whole. Such faces do not count for
   `over_before_cuts`, and faces that may be hidden are exempt from `PIECES_MISMATCH`.
 - A subobject hides nothing of another one, since either may move.
+- **Checked** (2026-12-29): sampled points of all removed surface of house_l, yard_large, wagon_m, DCart2, skelc2 and SyrKitFL_flat
+  lie in a solid, except single points within 0.001 units of an edge.
 
 ### 5.5 Emission
 

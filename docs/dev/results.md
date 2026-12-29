@@ -19,7 +19,8 @@ How to read the simulations:
 *`lantern`.* [Turntable clip (5 s)](media/lantern_orbit.mp4).
 
 - Unsorted: the glass is painted over the posts and the lid.
-- Partial: glass and flame are sorted, but all opaque faces come first. The far glass covers the near post.
+- Partial (*Only see-through faces*): glass and flame are sorted, but all opaque faces come first. The far glass covers the near
+  post. The game shows this only on an object with the property Transparency (alpha).
 - Full: right.
 
 ![Mixed test model in three sorts](media/mixed.png)

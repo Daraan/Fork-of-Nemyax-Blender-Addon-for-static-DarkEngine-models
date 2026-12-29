@@ -119,7 +119,7 @@ def default_mode():
     return bsp.DEFAULT_MODE if bsp else "full"
 
 
-def mesh_buffers(ir, flag_translucent):
+def mesh_buffers(ir, flag_translucent, flag_no_cover=4):
     """darkbsp.Mesh fields from the IR: subobjects concatenated in index order, planes = the
     values the writer writes, sphere = the node sphere the writer writes, placement and joint =
     the matrix and motion the writer writes to the subobject record (root: identity, fixed)."""
@@ -140,7 +140,7 @@ def mesh_buffers(ir, flag_translucent):
             b["loop_vertex"].extend(base + i for i in p["v"])
             b["poly_loop_start"].append(len(b["loop_vertex"]))
             m = mats[p["mat"]] if p["mat"] < len(mats) else {}
-            b["poly_flags"].append((flag_translucent if see_through(m) else 0) | (FLAG_NO_COVER if m.get("holes") else 0))
+            b["poly_flags"].append((flag_translucent if see_through(m) else 0) | (flag_no_cover if m.get("holes") else 0))
             b["poly_subobject"].append(s)
             b["poly_planes"].extend(list(p["normal"]) + [poly_plane_d(p, vs)])
         b["subobj_parent"].append(-1 if sub["parent"] is None else sub["parent"])
@@ -154,9 +154,6 @@ def mesh_buffers(ir, flag_translucent):
         b["subobj_range"].extend([0.0, 0.0] if s == 0 else [motion["min"], motion["max"]])
         base += len(vs)
     return b
-
-
-FLAG_NO_COVER = 4  # darkbsp: the face hides nothing behind it (params.hidden)
 
 
 def see_through(material):
@@ -287,7 +284,7 @@ def build_steps(ir, mode=None, strategy="auto", work_limit=None, preset="H0",
                           planar_tol=min(float(planar_tol), MAX_PLANAR_TOL),
                           traversal=bsp.Traversal(name=preset, **PRESETS[preset]),
                           params=params)
-    mesh = bsp.Mesh(**mesh_buffers(ir, bsp.FLAG_TRANSLUCENT))
+    mesh = bsp.Mesh(**mesh_buffers(ir, bsp.FLAG_TRANSLUCENT, bsp.FLAG_NO_COVER))
     t0 = time.perf_counter()
     res = yield mesh, options
     wall_ms = (time.perf_counter() - t0) * 1000.0
@@ -295,6 +292,8 @@ def build_steps(ir, mode=None, strategy="auto", work_limit=None, preset="H0",
     report = dict(res.report)
     report.setdefault("backend", bsp.BACKEND)
     report["wall_ms"] = wall_ms
+    if report.get("hidden"):
+        report["hidden"]["no_cover"] = [m["name"] for i, m in enumerate(ir["materials"]) if i in used and (see_through(m) or m.get("holes"))]
     if mode == "partial":
         report["see_through"] = see
         flicker = solid_overlaps(ir)
@@ -693,6 +692,9 @@ def report_lines(report, summary=None):
     if report.get("hidden"):
         h = report["hidden"]
         lines.append(f"hidden faces: {h['faces']} left out completely, others in part ({h['solids']} closed solid parts found)")
+        if h.get("no_cover"):
+            lines.append("materials that hide nothing (glass, holes in the texture, or a texture that Blender cannot read): "
+                         + ", ".join(h["no_cover"]))
     search = report.get("search") or {}
     if search.get("work_limit_reached"):
         lines.append("search: stopped at the Search effort limit; a higher level may give a smaller file")

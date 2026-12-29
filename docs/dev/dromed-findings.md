@@ -55,14 +55,16 @@ Limits:
 - `order_check` uses the painter rule and reports the solid pairs of such a file. Only pairs with a see-through face count here.
 
 The export option is *Faces to sort* > *Only see-through faces* ([add-on reference](addon.md#only-see-through-faces)). Its files
-were checked with the cabinet of the first row: no difference to full sorting in 124 views.
+were checked with the cabinet of the first row: no difference to full sorting in 124 views. This check and the next one used a
+test build; the export has a new plane score since, so its trees differ.
 
 ## Hidden faces left out
 
 *Leave out hidden faces* ([add-on reference](addon.md#leave-out-hidden-faces)), checked 2026-12-29 with a house, a yard, a wagon,
 a gate with four moving parts and a cabinet with door and drawer, 56 to 124 views for each model and pose:
 
-- **No hole** was found from outside, also not behind parts that move.
+- **No hole** was seen from outside, also not behind parts that move. By calculation a line from outside can reach a few tiny
+  removed spots (the largest a strip 2 cm long on the house); the game shows no hole there from 0.6 units and more.
 - With Transparency (alpha) 1.0 the wagon has no order error and the yard a few specks. The house has 0.20 % wrong pixels on
   average; an earlier export with all its faces had 0.73 %.
 - Very close (0.2 to 0.85 units) the game sometimes paints a farther face of an ordinary object over a nearer one. Buried

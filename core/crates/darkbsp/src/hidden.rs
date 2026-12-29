@@ -1,12 +1,12 @@
 //! `params.hidden = 1` (core.md 5.4a): faces and cut pieces that lie inside a closed solid part of the
-//! same subobject are left out of the tree and of the file. Nobody outside a solid can see them.
+//! same subobject are left out of the tree and of the file. Nobody outside a solid sees them, but for hair-thin edges (`margin`).
 //!
 //! A solid is a connected group of opaque faces (`FLAG_NO_COVER` not set) in which every edge is
 //! used as often in one direction as in the other, with the normals outward (positive volume). A closed group with
 //! its normals inward is a cavity: nothing in it counts as hidden. A piece is hidden if a copy of
 //! it, moved a hair to its front and shrunk by a hair, lies in a solid, no face of that solid runs
 //! through the copy, and no cavity comes near it. Everything else is kept, so an open mesh or a
-//! gap costs bytes, never a hole.
+//! gap costs bytes, not a hole.
 
 use std::collections::HashMap;
 
