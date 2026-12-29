@@ -2,7 +2,7 @@
 
     python tests/wrapper/test_release.py
 
-The tag check, file names, SHA256SUMS, the check of the extension zip and the third-party licence list.
+The tag check, file names, SHA256SUMS, the check of the extension zip, the viewer2 zip for Linux and the third-party licence list.
 """
 
 import hashlib
@@ -69,6 +69,14 @@ try:
           "a required platform is missing: refused")
     check("no wheel" in refuses(lambda: release.verify_extension(
         extension_zip(*good, platforms='["windows-x64", "macos-arm64"]'))), "a declared platform without wheel: refused")
+
+    (tmp / "viewer2").write_bytes(b"elf")
+    with zipfile.ZipFile(release.viewer2(tmp / "viewer2", "linux-x64", tmp / "out")) as z:
+        names = {n.removeprefix("viewer2/") for n in z.namelist()}
+        check(z.filename.endswith("-linux-x64.zip") and names
+              == {"viewer2", "LICENSE", "README.md", "THIRD_PARTY_LICENSES.txt", "build_info.json"}, "files of viewer2 for Linux")
+        check(z.getinfo("viewer2/viewer2").external_attr >> 16 == 0o100755, "viewer2 for Linux is executable")
+        check("\nwayland-sys " in z.read("viewer2/THIRD_PARTY_LICENSES.txt").decode(), "its licences are those of the Linux build")
 
     text = release.third_party(REPO / "core", "darkbsp-py", ["x86_64-pc-windows-msvc"])
     check("\npyo3 " in text and "\nserde_json " in text and "Apache License" in text, "crates and licence texts")

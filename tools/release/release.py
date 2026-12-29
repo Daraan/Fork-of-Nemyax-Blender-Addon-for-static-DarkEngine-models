@@ -31,6 +31,7 @@ URL = "https://github.com/Daraan/Fork-of-Nemyax-Blender-Addon-for-static-DarkEng
 # Blender that builds (the first) and validates the extension: oldest supported, current LTS, latest.
 # The hashes are those of https://download.blender.org/release/BlenderX.Y/blender-X.Y.Z.sha256
 BLENDERS = {
+    "4.2.23": "82e791475779a7342424a480bdde9a20b43710da9264c60346125aa16cd910cb",
     "4.5.18": "a30713554b8fe83e92114d7792a75cbc5204333b6edd886852c82195572a6c34",
     "5.2.6": "005457c5228eb777adadc3587a8d8eef864cac730b92001f6cffd1918c1f033e",
     "5.3.1": "7545c1e6e505297e8ba63d2cd6939daeba6c90c91946a8f6b7ef741e334b8005",

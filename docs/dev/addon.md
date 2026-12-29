@@ -1,6 +1,6 @@
 # The add-on
 
-The extension `dark_bin` needs Blender 4.5 or newer. It adds:
+The extension `dark_bin` needs Blender 4.2 or newer (4.5 LTS recommended). It adds:
 
 - *File > Export > Dark Engine Static Model (.bin)*
 - *File > Import > Dark Engine Static Model (.bin)* ([Import](#import))

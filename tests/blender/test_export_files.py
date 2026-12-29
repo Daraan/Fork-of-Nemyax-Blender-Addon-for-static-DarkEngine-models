@@ -252,6 +252,27 @@ def test_batch_core_error():
           f"core error in one model: {got} {export_bin.LAST_REPORT['result']} {error}")
 
 
+def test_part_named_before_its_parent():
+    clear()
+    out = os.path.join(TMP, "chain")
+    os.makedirs(out)
+    m = material("plain")
+    part = cube("root", [m])
+    for name in ("middle", "z_arm", "a_hand"):  # the hand sorts before its parent, the arm
+        part = cube(name, [m], parent=part, at=(1, 0, 0))
+    error = export(os.path.join(out, "chain.bin"), copy_textures=False)
+    check(not error and os.path.isfile(os.path.join(out, "chain.bin")), f"child named before its parent {error}")
+
+
+def test_no_faces():
+    clear()
+    mesh = bpy.data.meshes.new("wire")
+    mesh.from_pydata([(0, 0, 0), (1, 0, 0)], [(0, 1)], [])
+    bpy.context.collection.objects.link(bpy.data.objects.new("wire", mesh))
+    error = export(os.path.join(TMP, "wire.bin"))
+    check("have no faces" in error, f"only a mesh without faces: {error.strip()}")
+
+
 def test_failed_write():
     """A .bin that cannot be written completely leaves the old file as it was, and nothing beside it."""
     clear()
