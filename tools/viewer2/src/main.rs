@@ -185,6 +185,7 @@ struct Slot {
     texture: Option<Texture2D>,
     note: String,
     replaced: bool, // by hand, for this session
+    soft: bool,     // the picture has half-transparent pixels, not only holes
 }
 
 /// A texture's NewDark material file and its maps. Its new text is `base` with the side panel's numbers and maps.
@@ -662,13 +663,13 @@ fn texture_from(img: &image::RgbaImage) -> Texture2D {
 
 impl Slot {
     fn load(file: Option<PathBuf>) -> Slot {
-        let Some(path) = file else { return Slot { file: None, texture: None, note: "no file found".into(), replaced: false } };
+        let Some(path) = file else { return Slot { file: None, texture: None, note: "no file found".into(), replaced: false, soft: false } };
         match read_image(&path) {
             Ok(img) if img.width() > 0 && img.width() <= 16384 && img.height() > 0 && img.height() <= 16384 => {
-                Slot { note: format!("{}x{}", img.width(), img.height()), texture: Some(texture_from(&img)), file: Some(path), replaced: false }
+                Slot { note: format!("{}x{}", img.width(), img.height()), texture: Some(texture_from(&img)), file: Some(path), replaced: false, soft: img.pixels().any(|p| (1..255).contains(&p[3])) }
             }
-            Ok(_) => Slot { file: Some(path), texture: None, note: "picture size not usable".into(), replaced: false },
-            Err(e) => Slot { file: Some(path), texture: None, note: format!("cannot read: {e}"), replaced: false },
+            Ok(_) => Slot { file: Some(path), texture: None, note: "picture size not usable".into(), replaced: false, soft: false },
+            Err(e) => Slot { file: Some(path), texture: None, note: format!("cannot read: {e}"), replaced: false, soft: false },
         }
     }
 }
@@ -688,7 +689,7 @@ impl Tab {
         let dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
         let mut slots: Vec<Slot> = model.materials.iter().map(|m| {
             if m.kind != 0 {
-                return Slot { file: None, texture: None, note: "colour".into(), replaced: false };
+                return Slot { file: None, texture: None, note: "colour".into(), replaced: false, soft: false };
             }
             let given = job.textures.iter().find(|(n, _)| stem(n) == stem(&m.name)).map(|(_, f)| f.clone());
             Slot::load(given.or_else(|| find_texture(&dir, &m.name)))
@@ -1220,9 +1221,9 @@ fn hue(i: usize) -> Color {
     macroquad::color::hsl_to_rgb((i as f32 * 0.618_034).fract(), 0.65, 0.35 + 0.3 * (i as f32 * 0.37).fract())
 }
 
-/// DromEd's "Joint 1" drives joint 0 of the file (seen in DromEd, NewDark 1.27).
+/// DromEd's "Joint 1" drives joint 0 of the file, and "Joint 6" is its last (seen in DromEd, NewDark 1.27).
 fn dromed_joint(joint: i32) -> String {
-    if joint < 0 { "not in DromEd".into() } else { format!("DromEd: Joint {}", joint as i64 + 1) }
+    if (0..6).contains(&joint) { format!("DromEd: Joint {}", joint + 1) } else { "not in DromEd".into() }
 }
 
 fn part_kind(s: &SubObject) -> String {
@@ -1235,7 +1236,7 @@ fn part_kind(s: &SubObject) -> String {
 }
 
 /// Paints the model and returns labels for the overlay as (screen x, screen y, text, colour).
-fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, area: (f32, f32), pick: Option<Pick>) -> Vec<(f32, f32, String, Color)> {
+fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, holes: Option<&Material>, hwtl: Option<&Hwtl>, area: (f32, f32), pick: Option<Pick>) -> Vec<(f32, f32, String, Color)> {
     let (m, r) = (&tab.model, tab.radius);
     let eye = vec3(-1.5 * r, 0.0, 0.0);
     let aspect = area.0 / area.1;
@@ -1266,6 +1267,10 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, 
     if view.reverse {
         order.reverse();
     }
+    if view.depth && view.mode == 0 {
+        // as NewDark draws an ordinary object (seen in DromEd, 1.27): faces with a half-transparent picture come last
+        order.sort_by_key(|&(p, _)| m.polys[p].kind & 7 == 3 && m.materials.iter().position(|mt| mt.slot as u16 == m.polys[p].data).is_some_and(|i| tab.slots[i].soft));
+    }
 
     let sun = vec3(view.light.1.cos() * view.light.0.cos(), view.light.1.cos() * view.light.0.sin(), view.light.1.sin());
     let (ambient, diffuse) = if view.fullbright { (1.0, 0.0) } else { (1.0 - view.diffuse, view.diffuse) };
@@ -1280,7 +1285,13 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, hwtl: Option<&Hwtl>, 
         if mesh.indices.is_empty() {
             return;
         }
-        let Some((h, sh, i)) = shading(batch) else { return draw_mesh(mesh) };
+        let Some((h, sh, i)) = shading(batch) else {
+            if let (true, Some(program)) = (view.depth, holes) {
+                gl_use_material(program);
+            }
+            draw_mesh(mesh);
+            return gl_use_default_material();
+        };
         let mat = &m.materials[i];
         let (program, t) = (if view.depth { &h.depth } else { &h.paint }, sh.drawn());
         let tile = t.tiles();
@@ -1882,7 +1893,7 @@ fn side_panel(ui: &mut Ui, tab: &Tab, view: &mut View, sections: &mut Sections, 
         }
         for (text, name, on, key, hint) in [
             ("Reverse paint order", "r", view.reverse, KeyCode::R, "Paints back to front reversed. If the picture changes, order matters in this view."),
-            ("Depth buffer", "0", view.depth, KeyCode::Key0, "On = how the game draws an ordinary object. Off = how it draws one with Transparency (alpha) set: in file order."),
+            ("Depth buffer", "0", view.depth, KeyCode::Key0, "On = how the game draws an ordinary object: glass hides what is stored after it. Off = one with Transparency (alpha) set: in file order."),
             ("Show back faces", "g", !view.cull, KeyCode::G, "Also paints polygons that face away (key g)."),
             ("See-through glass", "space", view.blend, KeyCode::Space, "Blends translucent materials (key space)."),
         ] {
@@ -2379,11 +2390,14 @@ uniform vec4 Height;     // scale, centre, force_opaque, channel to show
 uniform vec4 Diffuse;    // intensity, factor, tile u, tile v
 uniform vec4 Env;        // reflection intensity, factor, incidence, blur
 uniform vec4 Around;     // pixels of a cube map's side (0: a 2D picture), scale of a 2D picture, 1: the older env_map
-vec3 around(vec3 r) {
+vec3 around(vec3 r, vec3 face) {
     if (Around.x == 0.0) {
-        // like a mirrored ball seen from the eye
-        vec3 e = vec3(-r.y, -r.z, 1.0 - r.x);
-        return texture2D(EnvMap, e.xy / (2.0 * max(length(e), 1e-4)) * Around.y + 0.5).rgb;
+        // seen in DromEd (NewDark 1.27): along the axis the face looks to most, wherever the eye is. u goes with the
+        // smaller of the normal's x and z, v against the smaller of the other one and y
+        vec3 a = abs(face);
+        bool x = a.x < a.z - 0.001;
+        float u = x ? r.x : r.z, v = (x ? a.z : a.x) < a.y ? (x ? r.z : r.x) : r.y;
+        return texture2D(EnvMap, vec2(u, -v) * 0.5 * Around.y + 0.5).rgb;
     }
     // Direct3D's sides as seen in DromEd (NewDark 1.27): X+ toward -y, Y+ up, Z+ toward +x
     vec3 d = vec3(-r.y, r.z, r.x), a = abs(d);
@@ -2415,6 +2429,7 @@ void main() {
     }
     vec4 tex = texture2D(Texture, st); vec4 s = texture2D(SpecMap, st);
     float alpha = mix(tex.a * tint.a, 1.0, Height.z);
+    if (alpha <= 0.0) discard; // a hole must not hide what is behind it from the depth buffer
     vec3 albedo = Diffuse.x * mix(vec3(1.0), tex.rgb, Diffuse.y) * tint.rgb;
     float strength = Spec.x * mix(1.0, s.r, Spec.y);
     float gloss = GlossIllum.x * mix(1.0, s.g, GlossIllum.y);
@@ -2429,15 +2444,16 @@ void main() {
     if (mirror > 0.0) {
         // env_map: one direction per face, not smooth (seen in DromEd, NewDark 1.27)
         vec3 face = cross(dp1, dp2);
-        vec3 r = reflect(-V, Around.z > 0.0 && dot(face, face) > 0.0 ? normalize(face) : n);
+        face = dot(face, face) > 0.0 ? normalize(face) : n;
+        vec3 r = reflect(-V, Around.z > 0.0 ? face : n);
         float soft = Env.w * clamp(1.0 - gloss, 0.0, 1.0);
-        if (soft < 0.004) seen = around(r);
+        if (soft < 0.004) seen = around(r, face);
         else {
             // the mean of a cone around the mirrored direction
             vec3 a1 = normalize(cross(r, abs(r.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0))), a2 = cross(r, a1);
             for (int k = 0; k < 32; k++) {
                 float f = float(k) + 0.5, turn = f * 2.39996;
-                seen += around(r + (a1 * cos(turn) + a2 * sin(turn)) * soft * sqrt(f / 32.0)) / 32.0;
+                seen += around(r + (a1 * cos(turn) + a2 * sin(turn)) * soft * sqrt(f / 32.0), face) / 32.0;
             }
         }
     }
@@ -2453,13 +2469,33 @@ void main() {
     gl_FragColor = vec4(colour, alpha);
 }";
 
+/// The usual drawing with a depth buffer, but a hole in the picture does not hide what is behind it.
+fn load_holes() -> Option<Material> {
+    let program = ShaderSource::Glsl {
+        vertex: "#version 100
+attribute vec3 position; attribute vec2 texcoord; attribute vec4 color0;
+uniform mat4 Model; uniform mat4 Projection;
+varying lowp vec4 tint; varying highp vec2 uv;
+void main() { gl_Position = Projection * Model * vec4(position, 1.0); tint = color0 / 255.0; uv = texcoord; }",
+        fragment: "#version 100
+varying lowp vec4 tint; varying highp vec2 uv;
+uniform sampler2D Texture;
+void main() { gl_FragColor = tint * texture2D(Texture, uv); if (gl_FragColor.a <= 0.0) discard; }",
+    };
+    let pipeline_params = PipelineParams { color_blend: Some(alpha_blend()), depth_test: Comparison::LessOrEqual, depth_write: true, ..Default::default() };
+    load_material(program, MaterialParams { pipeline_params, ..Default::default() }).inspect_err(|e| eprintln!("error: holes hide what is behind them in depth buffer mode: {e}")).ok()
+}
+
+fn alpha_blend() -> BlendState {
+    BlendState::new(Equation::Add, BlendFactor::Value(BlendValue::SourceAlpha), BlendFactor::OneMinusValue(BlendValue::SourceAlpha))
+}
+
 fn load_hwtl() -> Option<Hwtl> {
     let program = |depth: bool| {
         let uniforms = ["Light", "Spec", "GlossIllum", "Height", "Diffuse", "Env", "Around"].iter().map(|n| UniformDesc::new(n, UniformType::Float4))
             .chain(["Eye", "Sun"].iter().map(|n| UniformDesc::new(n, UniformType::Float3))).collect();
-        let blend = BlendState::new(Equation::Add, BlendFactor::Value(BlendValue::SourceAlpha), BlendFactor::OneMinusValue(BlendValue::SourceAlpha));
         let pipeline_params = PipelineParams {
-            color_blend: Some(blend),
+            color_blend: Some(alpha_blend()),
             depth_test: if depth { Comparison::LessOrEqual } else { Comparison::Always },
             depth_write: depth,
             ..Default::default()
@@ -2823,6 +2859,7 @@ async fn main() {
         if (x / 4 + y / 4) % 2 == 0 { image::Rgba([230, 40, 200, 255]) } else { image::Rgba([40, 40, 40, 255]) }
     }));
     checker.set_filter(FilterMode::Nearest);
+    let holes = load_holes();
     let mut hwtl = if job.hwtl { load_hwtl() } else { None };
     let mut tried_hwtl = job.hwtl;
     if job.hwtl && hwtl.is_none() {
@@ -3237,7 +3274,7 @@ async fn main() {
         clear_background(view.back);
         let mut labels = Vec::new();
         if let Some(tab) = tabs.get(active) {
-            labels = draw_model(tab, &view, &checker, hwtl.as_ref(), area, hovered.or(tab.pick));
+            labels = draw_model(tab, &view, &checker, holes.as_ref(), hwtl.as_ref(), area, hovered.or(tab.pick));
         }
 
         // names on the model, each kept inside the model's area
@@ -3743,7 +3780,7 @@ mod tests {
         let of = |p: &str| { let p = Pick::parse(p).unwrap(); m.subs.iter().enumerate().map(|(s, sub)| p.holds(s, Some(sub), 7)).collect::<Vec<_>>() };
         assert_eq!((of("part=2"), of("joint=1"), of("joint=-1")), (vec![false, false, true], vec![false, true, true], vec![false; 3]));
         assert_eq!((of("slot=7"), of("slot=1")), (vec![true; 3], vec![false; 3]));
-        assert_eq!((dromed_joint(1), dromed_joint(-1)), ("DromEd: Joint 2".into(), "not in DromEd".to_string()));
+        assert_eq!([-1, 0, 5, 6].map(dromed_joint), ["not in DromEd", "DromEd: Joint 1", "DromEd: Joint 6", "not in DromEd"]);
         assert!(part_colour(&m, 1, 5) == part_colour(&m, 2, 5) && part_colour(&m, 0, 5) == GRAY);
         assert!(["part", "part=x", "slot=-1", "polygon=1", ""].iter().all(|s| Pick::parse(s).is_none()));
     }
@@ -3804,7 +3841,7 @@ mod tests {
         let model = Model::read(&data).unwrap();
         let n = model.materials.len();
         let slots = model.materials.iter()
-            .map(|m| Slot { file: Some(dir.join("txt16").join(&m.name)), texture: None, note: String::new(), replaced: false }).collect();
+            .map(|m| Slot { file: Some(dir.join("txt16").join(&m.name)), texture: None, note: String::new(), replaced: false, soft: false }).collect();
         let at = |name: &str| model.materials.iter().position(|m| m.name == name).unwrap();
         let (oak, iron, rune) = (at("oak.png"), at("iron.png"), at("rune.png"));
         let name_at = model.mat_off + 26 * iron;

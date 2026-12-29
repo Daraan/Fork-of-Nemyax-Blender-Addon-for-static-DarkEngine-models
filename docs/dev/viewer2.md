@@ -228,8 +228,11 @@ model or up to three folders above; the name is just the example in NewDark's do
   lies toward -y, X- toward +y, Z+ toward +x, Z- toward -x, Y+ up. The surroundings stand still when the model turns, like the light.
 - `env_map` takes **one normal per face**, also on a smooth face: each facet of a ball mirrors nearly one spot, as in DromEd.
   `shader environment` takes the smooth normals and the normal map, which is **our guess**.
-- A **2D picture** is laid out like the picture of a mirrored ball. **Known to be wrong:** NewDark 1.27 lays it out
-  differently, and we have not worked out how.
+- A **2D picture** is laid along one axis per face. With `n` the face's normal and `r` the mirrored direction (both in the
+  world, z up): `i` is the one of x and z with the smaller `|n|` (z if equal), `j` the one of the other two with the smaller
+  `|n|`, then `u = 0.5 + 0.5 * scale * r[i]` and `v = 0.5 - 0.5 * scale * r[j]`, repeated outside 0 to 1. **Read from DromEd pictures**
+  (NewDark 1.27) of a ball that mirrors a colour ramp: 353 views of faces, at most 0.02 off. The rule for `j` when y is the largest is the
+  simplest one that fits; the ball has no face that could tell it from a fixed limit for `|n.z|`.
 - **Blur** is the mean of 32 directions in a cone as wide as `blur * (1 - gloss)`. **Our guess**: the document says only
   that both matter.
 - The reflection is added to the lit colour. For `env_map` DromEd shows it, for `shader environment` it is **our guess**.
@@ -333,8 +336,16 @@ NewDark 1.27, Direct3D, 2026-12-29. The same in Viewer2 and in the game:
 
 **Depth buffer.** With `Renderer > Transparency (alpha)` set, also to 1.0, the faces of an object are drawn in file order. Without it
 they were depth-tested, in the editor and in the game. The test of 2026-12-24 on another computer saw file order; whether
-that object had the property is not known. Viewer2 starts without a depth buffer because it is there to find
-sorting mistakes.
+that object had the property is not known. The order of an ordinary object (`gl_good`, `gl_bad`), which `--depth` follows:
+
+- a material with opacity below 1 writes depth like a solid one and hides what is stored after it,
+- a picture with alpha 0 or 255 leaves holes open, in any order,
+- a picture with values between them came right over a solid face, but hid another such face stored after it. So Viewer2
+  draws these faces last (`Slot::soft`). Pictures with soft rims, and glass together with such pictures, are not tested.
+
+DromEd's Joint Positions has Joint 1 to Joint 6 (joints 0 to 5 of the file).
+
+Viewer2 starts without a depth buffer because it is there to find sorting mistakes.
 
 ## Kept in step with the checker
 
