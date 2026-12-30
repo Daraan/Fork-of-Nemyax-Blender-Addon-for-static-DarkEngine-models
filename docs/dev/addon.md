@@ -206,7 +206,8 @@ works for scripts and without the add-on's menu. The menu shows what the export 
 *drop*, and choosing *Normal* removes that property.
 
 A file made before this option that has `TRANSP` = 100 on a material changes: its faces are left out now. The report
-names their number.
+names their number. Where such a material had no Principled BSDF, the value 100 was written into the `.bin`, and NewDark
+draws that solid ([DromEd](dromed-findings.md)): those faces showed in the game and are gone now.
 
 How strong a plane is (`Node::prefer_hand` in the core, [core.md 5.3a](../design/core.md)):
 
