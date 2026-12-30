@@ -677,7 +677,8 @@ def prep_subs(all_objs, materials, use_origin, sorting, face_src=None, triangula
         root_sub.vhots.extend(rvh)
     for g2o, g2m, g2vh in zip(gen2, gen2_meshes, vhots[1]):
         mtx = origin_shift @ g2o.matrix_world
-        if is_helper(g2o):  # its planes go where its parent's faces are (under an Empty: not the world)
+        # its planes go where its parent's faces are: with Object origin not the world (under an Empty)
+        if use_origin == 'Custom' and is_helper(g2o):
             p = g2o.parent
             mtx = origin_shift @ p.matrix_local @ p.matrix_world.inverted_safe() @ g2o.matrix_world
         mtx = placed(g2o, mtx)

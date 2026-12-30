@@ -245,14 +245,16 @@ def check_spare_slot_and_origin():
     helper = mesh_object("A_helper", [(BETWEEN, material("cutter", "DROP"))])
     helper.data.materials.append(material("spare"))  # a slot that no face uses
     check(export_bin.is_helper(helper), "a spare slot does not stop it being a helper")
-    # the model under an Empty, its helper as its child, Origin: Object origin
-    o = base()
-    empty = bpy.data.objects.new("empty", None)
-    bpy.context.scene.collection.objects.link(empty)
-    empty.location, o.parent = (10, 0, 0), empty
-    mesh_object("helper", [(BETWEEN, material("cutter", "DROP"))], parent=o)
-    data, text = export(use_origin="Custom")
-    check("1 used" in text and "cuts: 0," in text, "the helper's plane is where the model is, under an Empty too")
+    # the model under an Empty, its helper as its child
+    for origin in ("Center", "World", "Custom"):
+        o = base()
+        empty = bpy.data.objects.new("empty", None)
+        bpy.context.scene.collection.objects.link(empty)
+        empty.location, o.parent = (10, 0, 0), empty
+        mesh_object("helper", [(BETWEEN, material("cutter", "DROP"))], parent=o)
+        data, text = export(use_origin=origin)
+        check("1 used" in text and "cuts: 0," in text,
+              f"origin {origin}: the helper's plane is where the model is, under an Empty too")
 
 
 def check_refused_and_hidden():

@@ -30,9 +30,10 @@ class BudgetError(BinLimitError):
 
 def transp_alpha(value):
     """The alpha of the custom property TRANSP. 0 to 1 is the alpha itself. Between 1 and 100 it is BSP.exe's
-    number, which BSP.exe writes as value / 100 and the game draws as opacity. 100 is a cutting plane (export_bin)."""
+    number, which BSP.exe writes as value / 100 and the game draws as opacity. 100 is a cutting plane (export_bin);
+    faces that are written nevertheless (BSP split and keep) are opaque."""
     value = float(value)
-    return value / 100.0 if 1.0 < value < 100.0 else value
+    return value / 100.0 if 1.0 < value <= 100.0 else value
 
 
 # --- float32 arithmetic as mathutils does it (main used mathutils for these values) ---------
