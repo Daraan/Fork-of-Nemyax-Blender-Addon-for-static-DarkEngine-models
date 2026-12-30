@@ -198,8 +198,9 @@ Materials:
 *drop* the material's faces give the tree their planes; *drop* faces are not exported. The custom property `TRANSP` with
 exactly the value 100 means *drop* too: BSP.exe's mark for a cutting plane ([BSP.exe](../research/bsp-exe.md#input-file)),
 where `TRANSP` is a percentage. It counts for any material, also with a Principled BSDF and with *TRANSP / ILLUM
-properties* off. A setting other than *Normal* wins over it. All other values of `TRANSP` are read as before (the
-alpha, 0 to 1).
+properties* off. A setting other than *Normal* wins over it. The other values of `TRANSP` are an alpha, read only without a
+Principled BSDF: 0 to 1 as it is, between 1 and 100 divided by 100 as BSP.exe does (`TRANSP` = 30: 0.3, 30 % opaque). 0
+and 1 are solid. Before, 2 to 99 went into the `.bin` unchanged.
 
 The setting is stored in the material's custom property `BSP_SPLIT` (`"KEEP"` or `"DROP"`, absent for *Normal*), so it
 works for scripts and without the add-on's menu. The menu shows what the export does: with `TRANSP` = 100 it shows

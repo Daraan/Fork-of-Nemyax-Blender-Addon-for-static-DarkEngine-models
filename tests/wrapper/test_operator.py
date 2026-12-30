@@ -781,6 +781,11 @@ m["TRANSP"], m["ILLUM"], m["DBL"], m["bright"] = 0.5, 0.25, 0, 1
 ir = mat_ir(m)
 check(ir == {"name": "emission_shader", "alpha": 0.5, "emission": 0.25, "transparent": True,
              "bright": True}, f"Emission shader on the output: TRANSP / ILLUM, DBL 0 off: {ir}")
+for value, alpha in ((0, 0.0), (0.3, 0.3), (1, 1.0), (2, 0.02), (30, 0.3), (99, 0.99)):  # over 1: BSP.exe's scale
+    m["TRANSP"] = value
+    ir = mat_ir(m)
+    check(close(ir["alpha"], alpha) and ir["transparent"] == (0 < alpha < 1), f"TRANSP {value}: alpha {alpha}: {ir}")
+m["TRANSP"] = 0.5
 ir = mat_ir(m, custom_props=False, bright_faces=False)
 check(ir["alpha"] == 1.0 and ir["emission"] == 0.0 and "bright" not in ir,
       f"custom_props / bright_faces off: {ir}")

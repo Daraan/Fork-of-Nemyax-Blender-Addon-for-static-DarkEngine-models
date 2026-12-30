@@ -10,6 +10,11 @@ IR matches the Blender fixtures in structure (counts, sizes, nodes), not byte fo
 
 import math
 
+try:
+    from . import writer
+except ImportError:  # the plain Python tests put this folder on sys.path
+    import writer
+
 
 def _normalise(v):
     n = math.sqrt(sum(c * c for c in v))
@@ -41,7 +46,7 @@ def material_ir(m):
     if m.get("principled", True):
         alpha, emission = m["alpha"], 0.0
     else:
-        alpha, emission = float(props.get("TRANSP", 1.0)), float(props.get("ILLUM", 0.0))
+        alpha, emission = writer.transp_alpha(props.get("TRANSP", 1.0)), float(props.get("ILLUM", 0.0))
     ir = {"name": m["name"], "alpha": alpha, "emission": emission, "transparent": m["transparent"]}
     if props.get("DBL"):
         ir["double_sided"] = True

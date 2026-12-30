@@ -89,7 +89,7 @@ Blender fixtures in structure but not byte for byte (`tests/test_json_models.py`
   the WIP branch's importer builds it); a linked node without `Strength` (a texture) uses the
   Emission Strength socket. This is main's path plus guards.
 - Otherwise (no node tree, no such shader): the NewDark Toolkit custom properties
-  `TRANSP` (default 1.0) and `ILLUM` (default 0.0), as the WIP branch read them. Operator switch
+  `TRANSP` (default 1.0; between 1 and 100 it is BSP.exe's scale and divided by 100) and `ILLUM` (default 0.0), as the WIP branch read them. Operator switch
   "TRANSP / ILLUM properties" (`custom_props`, default on); off gives 1.0 / 0.0.
 - `see_through`, `holes`: only with *Only see-through faces* or *Leave out hidden faces*, which read every pixel of the
   texture. A texture that Blender cannot read counts as both.

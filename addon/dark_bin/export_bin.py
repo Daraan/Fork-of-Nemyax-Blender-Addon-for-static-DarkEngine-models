@@ -69,7 +69,7 @@ SPLIT_KEY = "BSP_SPLIT"  # custom property of a material: "KEEP" or "DROP"; abse
 
 def _transp100(m):
     """The custom property TRANSP 100 is how BSP.exe marks a cutting plane (other values are an alpha,
-    material_ir)."""
+    writer.transp_alpha)."""
     try:
         return float(m.get("TRANSP", 0.0)) == 100.0
     except (TypeError, ValueError):
@@ -882,7 +882,7 @@ def material_ir(m, options):
     shaders = shader.inputs if shader is not None else None
     if shaders is None or 'Emission Color' not in shaders:
         if options.get('custom_props', True):
-            alpha, emission = float(m.get('TRANSP', 1.0)), float(m.get('ILLUM', 0.0))
+            alpha, emission = writer.transp_alpha(m.get('TRANSP', 1.0)), float(m.get('ILLUM', 0.0))
         else:  # main crashed here; the Principled defaults
             alpha, emission = 1.0, 0.0
         ir = {"name": name, "alpha": alpha, "emission": emission,
