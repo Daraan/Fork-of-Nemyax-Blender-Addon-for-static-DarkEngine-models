@@ -23,7 +23,7 @@ except ImportError:  # plain-Python tests
     from bsp_encode import poly_plane_d
 
 STRATEGIES = ("auto", "none", "greedy", "lookahead", "restarts", "baseline_old", "baseline_qbsp", "visible")
-# The strategy that cuts nothing (core.md 5.6). It has no search effort and no fallbacks
+# The order by what is seen (core.md 5.6). It has no search effort and no fallbacks
 VISIBLE = "visible"
 # Traversal presets (core.md section 2). H0 is the core default; the own_lists variants are the
 # fallbacks core.md risk 2 names. Field values beyond these are the core's business.
@@ -586,7 +586,8 @@ def visible_plain(report):
     v = report.get("visible")
     if not v:
         return None
-    text = f"Order by what is seen: no face was cut, {v['planes']} split planes"
+    cuts = report.get("counts", {}).get("cuts", 0)
+    text = f"Order by what is seen: {cuts or 'no'} {'cut' if cuts == 1 else 'cuts'}, {v['planes']} split planes"
     if not v["worst"]:
         return {"level": "INFO", "text": text + ". No wrong order was found", "polys": []}
     text += (f". About {v['wrong']:.1f} % of the model's picture shows the wrong face, {v['worst']:.1f} % from the worst"

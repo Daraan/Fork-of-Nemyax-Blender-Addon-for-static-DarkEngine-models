@@ -1,4 +1,4 @@
-//! The visible order (core.md 5.6): a tree that cuts no face, with the order that shows the
+//! The visible order (core.md 5.6): a tree that needs few cuts or none, with the order that shows the
 //! fewest errors.
 //!
 //! The model is looked at from many directions. For each pixel the faces under it say which one
@@ -7,19 +7,23 @@
 //! centre is. The result is not right from every side, so this is a mode of its own: the exact
 //! strategies stay as they are.
 //!
+//! Faces that run through each other cannot be right uncut. While polygon bytes are left, the ones
+//! that cost most are cut (`Visible::cut`).
+//!
 //! Where an order exists that is right from every side it is kept: only faces on a conflict cycle
 //! (conflict.rs) are ordered by what is seen.
 //!
 //! The same input gives the same result on any PC: no time limit, no `sin` or `cos` (they differ
 //! between systems), integer weights, and threads only share out work whose order is fixed.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::census::fixed_directions;
 use crate::conflict::Graph;
 use crate::geom::{Geo, PolyId, V3, dist, dot, len, sub};
 use crate::strategy::{Env, Strategy, Tree};
-use crate::{FLAG_NO_COVER, FLAG_TRANSLUCENT, Mesh, control};
+use crate::{FLAG_NO_COVER, FLAG_TRANSLUCENT, FLAG_UNTEXTURED, Mesh, control};
 
 /// The share of a face that is solid at a point, for measurements with the real texture. The
 /// export does not have it: there a face with holes counts as `Settings::hole` everywhere.
@@ -42,6 +46,8 @@ pub struct Settings {
     pub tries: usize,
     /// Rounds in which single faces may move to another place in the tree.
     pub rounds: usize,
+    /// Rounds in which the faces that cost most are cut. 0: no cuts.
+    pub cuts: usize,
     pub threads: usize,
 }
 
@@ -53,6 +59,8 @@ pub struct Visible<'a> {
     pub set: Settings,
     /// Bytes the node chunk may have.
     pub node_limit: usize,
+    /// Polygon bytes that cuts may add in the whole model.
+    pub room: usize,
     /// Per subobject: the planes used and the estimated errors, for the report.
     pub seen: std::sync::Mutex<Vec<Seen>>,
 }
@@ -74,6 +82,8 @@ const UNIT: f64 = 1e6;
 /// Two faces closer than this share of the model's size are not compared: at a shared edge or where
 /// two faces cross, their order does not show.
 const NEAR: f64 = 0.001;
+/// No cut leaves a piece smaller than this share of its face.
+const SLIVER: f64 = 0.05;
 /// A gap over this share of the model's size counts double: a face from the far side of a crown.
 const FAR: f64 = 0.075;
 
@@ -339,7 +349,7 @@ struct Search<'a> {
     pairs: Vec<Pair>,
     /// Per item: its centre, and for a child all its points (a child must not lie across a plane).
     centre: Vec<V3>,
-    hull: Vec<Option<&'a [V3]>>,
+    hull: Vec<Option<Vec<V3>>>,
     /// Per item: its own plane, and that plane's id in the kernel. None for a child.
     plane: Vec<Option<([f64; 4], u32)>>,
     /// The exact rule: `before[i]` has j if i must be drawn before j.
@@ -442,7 +452,7 @@ impl Search<'_> {
         for &i in items {
             let i = i as usize;
             side[i] = dist(plane, &self.centre[i]) > 0.0;
-            if let Some(hull) = self.hull[i]
+            if let Some(hull) = &self.hull[i]
                 && hull.iter().any(|p| if side[i] { dist(plane, p) < -self.eps } else { dist(plane, p) > self.eps })
             {
                 return None;
@@ -555,7 +565,7 @@ impl Search<'_> {
     fn between(&self, items: &[u32]) -> Vec<Plane> {
         let mut out = Vec::new();
         for d in fixed_directions() {
-            let mut spans: Vec<(f64, f64)> = items.iter().filter_map(|&i| self.hull[i as usize])
+            let mut spans: Vec<(f64, f64)> = items.iter().filter_map(|&i| self.hull[i as usize].as_ref())
                 .map(|h| h.iter().map(|p| dot(&d, p)).fold((f64::INFINITY, f64::NEG_INFINITY), |(l, u), x| (l.min(x), u.max(x)))).collect();
             spans.sort_by(|a, b| a.0.total_cmp(&b.0));
             let mut top = f64::NEG_INFINITY;
@@ -739,6 +749,45 @@ impl Search<'_> {
         }
     }
 
+    /// What the tree still draws wrong: per pair of items its weight, and per item and split node
+    /// the weight against faces on the other side.
+    fn bad(&self, nodes: &[Node]) -> (BTreeMap<(u32, u32), i64>, BTreeMap<(u32, u32), i64>) {
+        let n = self.centre.len();
+        let (mut ways, mut rank) = (vec![Vec::new(); n], vec![0u32; n]);
+        let mut stack = vec![(0usize, Vec::<(u32, bool)>::new())];
+        while let Some((k, way)) = stack.pop() {
+            match &nodes[k] {
+                Node::Leaf(l) => l.items.iter().enumerate().for_each(|(r, &i)| (ways[i as usize], rank[i as usize]) = (way.clone(), r as u32)),
+                Node::Split(_, neg, pos) => for (kid, side) in [(*neg, false), (*pos, true)] {
+                    let mut way = way.clone();
+                    way.push((k as u32, side));
+                    stack.push((kid, way));
+                },
+            }
+        }
+        let eye: Vec<Vec<bool>> = nodes.iter().map(|node| match node {
+            Node::Split(plane, ..) => self.eyes.iter().map(|e| dist(&plane.at, &e.at) >= 0.0).collect(),
+            _ => Vec::new(),
+        }).collect();
+        let (mut pairs, mut across) = (BTreeMap::new(), BTreeMap::new());
+        for p in &self.pairs {
+            let (a, b, w) = (p.front, p.back, p.weight as i64);
+            let split = ways[a as usize].iter().zip(&ways[b as usize]).find(|(x, y)| x != y).map(|(x, _)| *x);
+            let wrong = match split {
+                Some((node, side)) => side != eye[node as usize][p.view as usize],
+                None => rank[a as usize] < rank[b as usize],
+            };
+            if wrong {
+                *pairs.entry((a.min(b), a.max(b))).or_insert(0) += w;
+                if let Some((node, _)) = split {
+                    *across.entry((a, node)).or_insert(0) += w;
+                    *across.entry((b, node)).or_insert(0) += w;
+                }
+            }
+        }
+        (pairs, across)
+    }
+
     /// The list in an order that keeps every exact rule which some order can keep: groups of faces
     /// on one cycle stay together in the order found, and the groups follow the rule.
     fn exact(&self, items: &[u32]) -> Vec<u32> {
@@ -806,12 +855,14 @@ impl Visible<'_> {
     /// The faces of subobject `s` and of everything attached to it, in the space of `s`, joints at rest.
     fn faces(&self, s: u32, set: &[PolyId], env: &Env<'_>) -> Vec<Face> {
         let m = self.mesh;
-        let mut item = vec![NONE; m.poly_flags.len()];
+        // per input face its place in the set; if it was cut, one per piece
+        let mut item: Vec<Vec<u32>> = vec![Vec::new(); m.poly_flags.len()];
         let mut kid = vec![NONE; m.subobjects.len()];
         for (k, &p) in set.iter().enumerate() {
-            match env.geo.child(&env.geo.polys[p as usize]) {
+            let poly = &env.geo.polys[p as usize];
+            match env.geo.child(poly) {
                 Some(c) => kid[c.sub as usize] = k as u32,
-                None => item[p as usize] = k as u32,
+                None => item[poly.src as usize].push(k as u32),
             }
         }
         let mut out = Vec::new();
@@ -835,7 +886,7 @@ impl Visible<'_> {
             if at != s || env.geo.dropped.contains(&(p as u32)) {
                 continue;
             }
-            let id = if top == NONE { item[p] } else { kid[top as usize] };
+            let id = if top == NONE { item[p].first().copied().unwrap_or(NONE) } else { kid[top as usize] };
             let flags = m.poly_flags[p];
             let (holes, clear) = (flags & FLAG_NO_COVER != 0, flags & FLAG_TRANSLUCENT != 0);
             if id == NONE && (holes || clear || top != NONE) {
@@ -845,34 +896,49 @@ impl Visible<'_> {
                 let mid = [0, 1, 2].map(|k| pts.iter().map(|q| q[k]).sum::<f64>() / pts.len() as f64);
                 [n[0], n[1], n[2], -dot(&n, &mid)]
             };
-            out.push(Face { item: id, pts, plane, poly: p as u32, solid: if holes || clear { self.set.hole } else { 1.0 }, holes: holes || clear });
+            let solid = if holes || clear { self.set.hole } else { 1.0 };
+            let mut put = |item: u32, pts: Vec<V3>| out.push(Face { item, pts, plane, poly: p as u32, solid, holes: holes || clear });
+            if top == NONE && item[p].len() > 1 {
+                for &k in &item[p] {
+                    put(k, env.geo.polys[set[k as usize] as usize].verts.iter().map(|&v| env.geo.pos[v as usize]).collect());
+                }
+            } else {
+                put(id, pts);
+            }
         }
         out
     }
 }
 
-impl Strategy for Visible<'_> {
-    fn name(&self) -> &'static str {
-        "visible"
-    }
+/// One finished search: what `build` needs of it.
+struct Learned<'a> {
+    faces: Vec<Face>,
+    search: Search<'a>,
+    nodes: Vec<Node>,
+    cycles: usize,
+    children: usize,
+    edges: usize,
+    lo: V3,
+    hi: V3,
+    size: f64,
+    z_up: bool,
+}
 
-    fn build(&self, set: Vec<PolyId>, env: &mut Env<'_>) -> Tree {
-        if set.len() < 2 {
-            return Tree::List(set);
-        }
+impl Visible<'_> {
+    /// Looks at the faces of `set` and finds their order and planes. None: nothing to look at.
+    fn learn<'e>(&self, set: &[PolyId], env: &mut Env<'e>) -> Option<Learned<'e>> {
         let s = env.subobject;
-        let faces = self.faces(s, &set, env);
+        let faces = self.faces(s, set, env);
         let all = faces.iter().flat_map(|f| &f.pts);
         let (lo, hi) = all.fold(([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]), |(l, h), p| ([0, 1, 2].map(|k| l[k].min(p[k])), [0, 1, 2].map(|k| h[k].max(p[k]))));
         if lo[0] > hi[0] {
-            return Tree::List(set);
+            return None;
         }
         let size = len(&sub(&hi, &lo));
         let (n, z_up) = (set.len(), self.mesh.subobjects[s as usize].parent < 0);
 
         // the exact rule, and coplanar faces that overlap in the order of the input
-        let graph = Graph::new(env.geo, &set, env.eps, false);
-        env.stats.conflict_edges += graph.edges;
+        let graph = Graph::new(env.geo, set, env.eps, false);
         let mut before = graph.succ.clone();
         for i in 0..n {
             for j in i + 1..n {
@@ -893,17 +959,16 @@ impl Strategy for Visible<'_> {
             eyes: eyes(&lo, &hi, self.set.views, z_up, 0),
             pairs: Vec::new(),
             centre: set.iter().map(|&p| centre(p)).collect(),
-            hull: hulls.iter().map(|h| h.as_deref()).collect(),
             plane: set.iter().zip(&hulls).map(|(&p, h)| h.is_none().then(|| (geo.planes[geo.polys[p as usize].src as usize], geo.polys[p as usize].src))).collect(),
             before,
             hand: env.hand,
+            hull: hulls,
             eps: env.eps,
         };
         // a set whose rule has no cycle needs neither views nor planes: one list is right from every side
         let rule = Graph { n, cls: Vec::new(), succ: search.before.clone(), edges: 0 };
         let (_, cycles, _) = rule.cyclic();
-        env.stats.cyclic_sccs += cycles;
-        let children = hulls.iter().flatten().count();
+        let children = search.hull.iter().flatten().count();
         let nodes = if cycles == 0 && children < 2 {
             vec![Node::Leaf(Leaf { items: (0..n as u32).collect(), pairs: Vec::new(), wrong: 0, split: None })]
         } else {
@@ -915,13 +980,116 @@ impl Strategy for Visible<'_> {
             let out = |i: u32| search.plane[i as usize].map_or(0.0, |(pl, _)| dot(&[pl[0], pl[1], pl[2]], &sub(&search.centre[i as usize], &mid)));
             let mut items: Vec<u32> = (0..n as u32).collect();
             items.sort_by(|&a, &b| out(a).total_cmp(&out(b)).then(a.cmp(&b)));
-            let share = self.node_limit.saturating_sub(4 * self.mesh.poly_flags.len()) * n / self.mesh.poly_flags.len().max(n);
+            let total = self.mesh.poly_flags.len() + env.geo.cuts;
+            let share = self.node_limit.saturating_sub(4 * total) * n / total.max(n);
             let mut nodes = search.grow(items, self.set.planes.min(share / 50));
             search.settle(&mut nodes);
             nodes
         };
+        Some(Learned { faces, search, nodes, cycles, children, edges: graph.edges, lo, hi, size, z_up })
+    }
+
+    /// Cuts the faces that cost most, for about `share` bytes and never over `room`: by the plane of a face that runs through
+    /// them, or by a split plane they lie across. No order can be right there. Each face once.
+    /// Returns the new set and the bytes used; None if no cut is worth it.
+    fn cut(&self, l: &Learned, set: &[PolyId], env: &mut Env<'_>, share: usize, room: usize) -> Option<(Vec<PolyId>, usize)> {
+        let (pairs, across) = l.search.bad(&l.nodes);
+        // a card and its back share one plane: one cut by it settles both
+        let mut known = BTreeMap::new();
+        let same: Vec<u32> = l.search.plane.iter().enumerate().map(|(i, p)| match p {
+            Some((pl, _)) => {
+                let sign = if pl.iter().find(|x| **x != 0.0).is_some_and(|x| *x < 0.0) { -1.0 } else { 1.0 };
+                *known.entry(pl.map(|x| (sign * x + 0.0).to_bits())).or_insert(i as u32)
+            }
+            None => i as u32,
+        }).collect();
+        let whole = |i: u32| l.search.hull[i as usize].is_none();
+        let poly = |geo: &'_ Geo, i: u32| geo.polys[set[i as usize] as usize].clone();
+        // (face, false, first face of the plane) or (face, true, split node): the weight a cut there settles
+        let mut gain: BTreeMap<(u32, bool, u32), i64> = BTreeMap::new();
+        for (&(a, b), &w) in pairs.iter().filter(|((a, b), _)| whole(*a) && whole(*b)) {
+            if env.geo.touches(&poly(env.geo, a), &poly(env.geo, b), env.eps) {
+                *gain.entry((a, false, same[b as usize])).or_insert(0) += w;
+                *gain.entry((b, false, same[a as usize])).or_insert(0) += w;
+            }
+        }
+        across.iter().filter(|((i, _), _)| whole(*i)).for_each(|(&(i, node), &w)| {
+            gain.insert((i, true, node), w);
+        });
+        let least = (self.set.gain * l.search.eyes.len() as f64) as i64;
+        let mut order: Vec<(i64, (u32, bool, u32))> = gain.into_iter().filter(|g| g.1 > least).map(|(k, w)| (-w, k)).collect();
+        order.sort_unstable();
+        let mut pieces: BTreeMap<u32, (PolyId, PolyId)> = BTreeMap::new();
+        let (mut settled, mut added, mut used) = (BTreeSet::new(), BTreeMap::new(), 0);
+        for (_, (i, split, by)) in order {
+            if used >= share {
+                break;
+            }
+            if pieces.contains_key(&i) || !split && settled.contains(&(by, same[i as usize])) {
+                continue;
+            }
+            let face = poly(env.geo, i);
+            let plane = if !split { l.search.plane[by as usize].unwrap().1 } else {
+                let Node::Split(p, ..) = &l.nodes[by as usize] else { unreachable!() };
+                p.id.unwrap_or_else(|| *added.entry(by).or_insert_with(|| env.geo.add_plane(p.at)))
+            };
+            let Some(plan) = env.geo.plan(plane, &face, env.eps) else { continue };
+            let untextured = env.flags[face.src as usize] & FLAG_UNTEXTURED != 0;
+            let bytes = 13 + if untextured { 4 } else { 6 } * (plan.front + plan.back - face.verts.len());
+            if used + bytes > room || env.geo.minor_share(plane, &face) < SLIVER {
+                continue;
+            }
+            if let Some(two) = env.geo.cut(plane, set[i as usize], env.eps, env.subobject) {
+                pieces.insert(i, two);
+                used += bytes;
+                if !split {
+                    settled.insert((same[i as usize], by));
+                }
+            }
+        }
+        // the pieces take the place of their face: decals keep their order
+        let next = set.iter().enumerate().flat_map(|(i, &p)| pieces.get(&(i as u32)).map_or(vec![p], |&(a, b)| vec![a, b])).collect();
+        (!pieces.is_empty()).then_some((next, used))
+    }
+}
+
+impl Strategy for Visible<'_> {
+    fn name(&self) -> &'static str {
+        "visible"
+    }
+
+    fn build(&self, set: Vec<PolyId>, env: &mut Env<'_>) -> Tree {
+        if set.len() < 2 {
+            return Tree::List(set);
+        }
+        let s = env.subobject;
+        let mut set = set;
+        let Some(mut now) = self.learn(&set, env) else { return Tree::List(set) };
+        // the faces that cost most are cut while bytes are left, a few at a time: each cut changes
+        // what the others are worth. A round that does not help is undone.
+        let weight = |l: &Learned| l.search.bad(&l.nodes).0.values().sum::<i64>();
+        let mut wrong = weight(&now);
+        let mut room = self.room * set.len() / self.mesh.poly_flags.len().max(1);
+        for round in 0..self.set.cuts {
+            let mark = env.geo.mark();
+            let Some((next, used)) = self.cut(&now, &set, env, room.div_ceil(self.set.cuts - round), room).filter(|_| wrong > 0 && room > 0) else {
+                env.geo.rollback(mark);
+                break;
+            };
+            let better = self.learn(&next, env).map(|l| (weight(&l), l)).filter(|x| x.0 < wrong);
+            let Some((less, learned)) = better else {
+                env.geo.rollback(mark);
+                break;
+            };
+            (set, now, wrong, room) = (next, learned, less, room.saturating_sub(used));
+        }
+        let n = set.len();
+        let Learned { faces, search, nodes, cycles, children, edges, lo, hi, size, z_up } = now;
+        env.stats.conflict_edges += edges;
+        env.stats.cyclic_sccs += cycles;
+        let geo: &Geo = env.geo;
         env.stats.children_stuck.extend(nodes.iter().filter_map(|n| match n {
-            Node::Leaf(l) => Some(l.items.iter().filter(|&&i| hulls[i as usize].is_some()).map(|&i| geo.child(&geo.polys[set[i as usize] as usize]).unwrap().sub).collect::<Vec<u32>>()),
+            Node::Leaf(l) => Some(l.items.iter().filter(|&&i| search.hull[i as usize].is_some()).map(|&i| geo.child(&geo.polys[set[i as usize] as usize]).unwrap().sub).collect::<Vec<u32>>()),
             _ => None,
         }).filter(|kids| kids.len() > 1).flatten());
 

@@ -1,5 +1,5 @@
-//! The visible order (`StrategyName::Visible`, core.md 5.6): no cuts, the order that shows the
-//! fewest errors, the same bytes every time.
+//! The visible order (`StrategyName::Visible`, core.md 5.6): no cuts, or few within the free bytes, the
+//! order that shows the fewest errors, the same bytes every time.
 
 mod common;
 
@@ -14,6 +14,14 @@ fn visible() -> Options {
     // smaller than the default, for a debug build
     o.params.insert("visible_views".into(), 48.0);
     o.params.insert("visible_size".into(), 48.0);
+    o.params.insert("visible_fill".into(), 0.0); // no cuts
+    o
+}
+
+/// `visible`, and the faces that cost most are cut.
+fn cutting() -> Options {
+    let mut o = visible();
+    o.params.remove("visible_fill");
     o
 }
 
@@ -85,6 +93,70 @@ fn the_number_of_threads_and_the_run_change_nothing() {
     for threads in [1, 2, 3, 7] {
         assert_eq!(with(threads), one, "{threads} threads");
     }
+}
+
+#[test]
+fn cuts_leave_less_wrong_and_stay_in_the_file() {
+    let m = cards(40);
+    let whole = run(&m, &visible());
+    let before = sound(&m, &whole, &visible()).0;
+    let free = 65535 - whole.report["budgets"]["pgon_bytes"].as_u64().unwrap() as u32;
+    let mut last = f64::MAX;
+    // bytes for a handful of cuts, then as many as are worth it
+    for limit in [65535 - free + 400, 65535] {
+        let mut o = cutting();
+        o.pgon_limit = limit;
+        o.params.insert("visible_fill".into(), 1.0);
+        let out = run(&m, &o);
+        let v = check(&m, &out, &o);
+        assert!(v.structure.is_empty(), "{:?}", v.structure);
+        assert_eq!(out.report["ok"], true, "{}", out.report["errors"]);
+        assert!(count(&out, "cuts") > 0 && out.report["budgets"]["pgon_bytes"].as_u64().unwrap() <= limit as u64);
+        let wrong = out.report["visible"]["wrong"].as_f64().unwrap();
+        assert!(wrong < before && wrong < last, "{wrong} % wrong, before {before}, with fewer bytes {last}");
+        last = wrong;
+    }
+    assert!(last < 0.5 * before, "{last} of {before}");
+}
+
+#[test]
+fn the_number_of_threads_changes_nothing_with_cuts() {
+    let m = cards(30);
+    let with = |threads: u32| {
+        let mut o = cutting();
+        o.threads = threads;
+        arrays(run(&m, &o))
+    };
+    assert_eq!(with(1), with(3));
+}
+
+#[test]
+fn crossing_quads_are_cut_and_then_right() {
+    for name in ["crossing_planes", "cyclic_quads"] {
+        let (m, o) = (model(name), cutting());
+        let out = run(&m, &o);
+        assert!(rays(&m, &out, &o).top_errors <= rays(&m, &run(&m, &visible()), &visible()).top_errors, "{name}");
+    }
+    let (m, o) = (model("crossing_planes"), cutting());
+    let out = run(&m, &o);
+    assert_eq!(count(&out, "cuts"), 1);
+    assert_clean(&m, &out, &o);
+}
+
+#[test]
+fn a_cut_wall_keeps_its_decal_on_top() {
+    // a shelf runs through the wall beside the decal, so the wall is cut
+    let faces = vec![
+        quad([0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [0.0, 0.0, 4.0]),
+        quad([0.0, 0.0, 2.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+        quad([0.0, 0.0, -1.0], [3.0, 0.0, 0.0], [0.0, 3.0, 0.0]),
+        quad([0.0, 0.0, -1.0], [3.0, 0.0, 0.0], [0.0, -3.0, 0.0]),
+    ];
+    let m = OwnedMesh::from_polygons(&faces, &[]);
+    let o = cutting();
+    let out = run(&m, &o);
+    assert!(count(&out, "cuts") > 0, "{}", out.report["counts"]);
+    assert_clean(&m, &out, &o);
 }
 
 #[test]

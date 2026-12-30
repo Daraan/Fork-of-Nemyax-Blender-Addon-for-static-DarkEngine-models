@@ -1,4 +1,4 @@
-"""The draw order "By what is seen", from a Blender scene: no cuts, the report, double-sided faces, a moving
+"""The draw order "By what is seen", from a Blender scene: few cuts, the report, double-sided faces, a moving
 part, a hand split plane, a flat model.
 
     blender -b --factory-startup --python-exit-code 1 --python tests/blender/test_visible.py
@@ -92,12 +92,13 @@ def panel(level=None):
 def check_crown():
     add("tree", crown(), [leaf_material()])
     data = export()
-    check(faces(data) == 80, f"every face twice (double-sided), none cut: {faces(data)}")
-    said = [t for t in panel("WARNING") if t.startswith("Order by what is seen: no face was cut")]
+    seen = faces(data)
+    check(80 < seen < 108, f"every face twice (double-sided), few cuts: {seen}")
+    said = [t for t in panel("WARNING") if t.startswith("Order by what is seen: ")]
     check(len(said) == 1 and "worst side" in said[0], f"the report says what stays wrong: {panel()}")
     check(export() == data, "the same scene gives the same bytes")
     tree = export(sorting="tree")
-    check(faces(tree) > 80 and not any("what is seen" in t for t in panel()), "the BSP tree cuts, and says nothing of it")
+    check(faces(tree) > seen and not any("what is seen" in t for t in panel()), "the BSP tree cuts, and says nothing of it")
     # effort and tolerance options belong to the BSP tree only
     check(export(bsp_effort="fast") == data, "Search effort changes nothing")
 
@@ -108,7 +109,7 @@ def check_moving_part():
     part.location = (0, 0, 1)
     bpy.context.view_layer.update()
     m = binreader.summary(binreader.read_bin(export("parts")))
-    check((m["subobjects"], m["polygons"]) == (2, 49), f"both parts are written, nothing is cut: {m}")
+    check(m["subobjects"] == 2 and m["polygons"] >= 49, f"both parts are written: {m}")
 
 
 def check_hand_plane():
@@ -117,7 +118,7 @@ def check_hand_plane():
     m.dark_split = "DROP"
     add("tree", quads, [leaf_material(), m])
     data = export("hand")
-    check(faces(data) == 80, f"the helper face is not drawn, nothing is cut: {faces(data)}")
+    check(export_bin.LAST_REPORT["stats"]["cuts"] == faces(data) - 80, f"the helper face is not drawn: {faces(data)}")
     check(any("split plane" in t and "1" in t for t in panel("INFO") + panel("WARNING")), f"the report names it: {panel()}")
 
 

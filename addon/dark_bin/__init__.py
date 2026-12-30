@@ -176,9 +176,10 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             ("none", "Don't sort", "The mesh's own order. No cuts", 'BLANK', 3),
             ("tree", "Automatic (BSP tree)",
              "Right order from every side, with few cuts. Recommended", 'NONE', 4),
-            ("visible", "By what is seen (no cuts, test)",
-             "For trees and bushes that are too big for the BSP tree. Cuts no face: the order that shows the fewest"
-             " errors from all round. A few errors stay. Not for houses, furniture and other flat-sided models", 'HIDE_OFF', 5)),
+            ("visible", "By what is seen (test)",
+             "For trees and bushes that are too big for the BSP tree. The order that shows the fewest errors from all"
+             " round; only the faces that cost most are cut, while there is room. A few errors stay. Not for models"
+             " that the BSP tree can hold", 'HIDE_OFF', 5)),
         default="tree",
         description="The order in which the game draws the faces")
     bsp_mode: EnumProperty(

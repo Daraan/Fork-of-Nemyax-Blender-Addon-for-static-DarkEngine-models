@@ -128,7 +128,7 @@ fn self_check(mesh: &Mesh, o: &Options, out: &mut Output) {
         let mut polys: Vec<u32> = v.wrong_polys.iter().map(|&q| out.poly_source[q as usize]).collect();
         polys.sort_unstable();
         polys.dedup();
-        let msg = format!("no face was cut; about {:.1} % of the model's pixels show the wrong face, {:.1} % in the worst of 24 views (estimated)",
+        let msg = format!("{} cut(s); about {:.1} % of the model's pixels show the wrong face, {:.1} % in the worst of 24 views (estimated)", r["counts"]["cuts"],
                           r["visible"]["wrong"].as_f64().unwrap_or(0.0), r["visible"]["worst"].as_f64().unwrap_or(0.0));
         r["warnings"].as_array_mut().unwrap().push(json!({ "code": "ORDER_VISIBLE", "pairs": v.wrong_total, "polys": polys, "msg": msg }));
     }
