@@ -14,7 +14,8 @@ FLAG_NO_COVER = 4      # hides nothing behind it: its texture has holes (params.
 DEFAULT_MODE = "full"
 
 MODES = ("full", "partial")
-STRATEGIES = ("auto", "none", "greedy", "lookahead", "restarts", "baseline_old", "baseline_qbsp")
+STRATEGIES = ("auto", "none", "greedy", "lookahead", "restarts", "baseline_old", "baseline_qbsp",
+              "visible")
 MAX_TIME_BUDGET_MS = 120000
 DEFAULT_WORK_LIMIT = 250_000_000  # lookahead work limit, as the core's DEFAULT_WORK_LIMIT
 MAX_PLANAR_TOL = 0.1

@@ -126,6 +126,15 @@ pub trait Strategy: Sync {
     fn build(&self, set: Vec<PolyId>, env: &mut Env<'_>) -> Tree;
 }
 
+impl<S: Strategy> Strategy for &S {
+    fn name(&self) -> &'static str {
+        (**self).name()
+    }
+    fn build(&self, set: Vec<PolyId>, env: &mut Env<'_>) -> Tree {
+        (**self).build(set, env)
+    }
+}
+
 /// A split plane the driver could use at one tree node, with what it would do to the set.
 #[derive(Clone, Debug)]
 pub struct Candidate {

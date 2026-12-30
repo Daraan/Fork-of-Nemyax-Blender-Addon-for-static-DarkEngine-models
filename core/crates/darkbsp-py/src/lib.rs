@@ -122,7 +122,17 @@ fn self_check(mesh: &Mesh, o: &Options, out: &mut Output) {
         let msg = format!("{} of {} pairs of written faces may be drawn in the wrong order, seen from some side (a face was cut only where it really crosses another)", v.wrong_total, q * q.saturating_sub(1) / 2);
         r["warnings"].as_array_mut().unwrap().push(json!({ "code": "ORDER_RELAXED", "pairs": v.wrong_total, "polys": polys, "msg": msg }));
     }
-    if (within > 0 && !relaxed) || !v.structure.is_empty() {
+    // The strategy `visible` promises no exact order either. Its own number is what is seen.
+    let visible = !r["visible"].is_null();
+    if visible {
+        let mut polys: Vec<u32> = v.wrong_polys.iter().map(|&q| out.poly_source[q as usize]).collect();
+        polys.sort_unstable();
+        polys.dedup();
+        let msg = format!("no face was cut; about {:.1} % of the model's pixels show the wrong face, {:.1} % in the worst of 24 views (estimated)",
+                          r["visible"]["wrong"].as_f64().unwrap_or(0.0), r["visible"]["worst"].as_f64().unwrap_or(0.0));
+        r["warnings"].as_array_mut().unwrap().push(json!({ "code": "ORDER_VISIBLE", "pairs": v.wrong_total, "polys": polys, "msg": msg }));
+    }
+    if (within > 0 && !relaxed && !visible) || !v.structure.is_empty() {
         let msg = format!("{within} ordering violation(s), {} structure error(s) under traversal {}", v.structure.len(), t.name);
         r["errors"].as_array_mut().unwrap().push(json!({ "code": "SELF_CHECK_FAILED", "polys": inside, "msg": msg }));
         r["ok"] = Value::Bool(false);

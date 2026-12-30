@@ -22,6 +22,7 @@ pub mod model_json;
 mod report;
 pub mod strategy;
 mod validate;
+pub mod visible;
 
 pub const FLAG_TRANSLUCENT: u8 = 1;
 pub const FLAG_UNTEXTURED: u8 = 2;
@@ -109,6 +110,8 @@ pub enum StrategyName {
     Restarts,
     BaselineOld,
     BaselineQbsp,
+    /// Cuts nothing; the order that shows the fewest errors (visible.rs).
+    Visible,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -336,6 +339,11 @@ pub fn build(mesh: &Mesh, options: &Options) -> Result<Output, InputError> {
 /// `build` that another thread can watch and stop. Cancelled: it unwinds with
 /// `control::Cancelled`.
 pub fn build_with(mesh: &Mesh, options: &Options, control: std::sync::Arc<control::Control>) -> Result<Output, InputError> {
+    build_covered(mesh, options, control, None)
+}
+
+/// `build_with` for measurements of the strategy `visible`: it learns with the real holes of the textures.
+pub fn build_covered(mesh: &Mesh, options: &Options, control: std::sync::Arc<control::Control>, cover: Option<&dyn visible::Cover>) -> Result<Output, InputError> {
     validate::check_input(mesh, options)?;
     // deep trees recurse deeply: run on a thread with a large stack
     std::thread::scope(|s| {
@@ -343,7 +351,7 @@ pub fn build_with(mesh: &Mesh, options: &Options, control: std::sync::Arc<contro
             .stack_size(512 << 20)
             .spawn_scoped(s, || {
                 control::enter(control);
-                report::run(mesh, options)
+                report::run(mesh, options, cover)
             })
             .expect("spawn build thread")
             .join()
