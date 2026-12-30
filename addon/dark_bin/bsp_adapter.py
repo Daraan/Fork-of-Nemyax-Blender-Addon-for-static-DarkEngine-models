@@ -22,7 +22,9 @@ except ImportError:  # plain-Python tests
     import writer
     from bsp_encode import poly_plane_d
 
-STRATEGIES = ("auto", "none", "greedy", "lookahead", "restarts", "baseline_old", "baseline_qbsp")
+STRATEGIES = ("auto", "none", "greedy", "lookahead", "restarts", "baseline_old", "baseline_qbsp", "visible")
+# The strategy that cuts nothing (core.md 5.6). It has no search effort and no fallbacks
+VISIBLE = "visible"
 # Traversal presets (core.md section 2). H0 is the core default; the own_lists variants are the
 # fallbacks core.md risk 2 names. Field values beyond these are the core's business.
 PRESETS = {
@@ -351,6 +353,8 @@ def raises_effort(strategy="auto", work_limit=None, portfolio=False):
 
 def most_builds(strategy="auto", graze=0.0, work_limit=None, portfolio=False):
     """The most tree builds fit_steps can need."""
+    if strategy == VISIBLE:
+        return 1
     overhang = strategy in GRAZE_STRATEGIES and max(graze, GRAZE_LOW) < MAX_GRAZE
     return (1 + raises_effort(strategy, work_limit, portfolio) + len(RELAXED_STEPS)
             + overhang * (GRAZE_STEPS + len(GRAZE_MARGINS)))
@@ -433,7 +437,7 @@ def fit_steps(ir, *args, built=None, fold=None, say=None):
         # only the chunk budgets: other overflows (over 255 materials, vhots or subobjects) do
         # not shrink with fewer cuts
         too_big = size_failed(report) or isinstance(err, writer.BudgetError)
-        if (not too_big or len(tried) == len(RELAXED_STEPS)
+        if (not too_big or strategy == VISIBLE or len(tried) == len(RELAXED_STEPS)
                 or report.get("budgets", {}).get("over_before_cuts")  # no cut rule can help
                 # the core did not apply the last step (no echo; strategy none or a baseline)
                 or tried and float(report.get("cut_rule", 0.0)) != tried[-1]["cut_rule"]):
@@ -577,6 +581,19 @@ def overhang_plain(report):
             "button": f"Select these faces ({len(polys)})"}
 
 
+def visible_plain(report):
+    """The visible order in plain words, as a panel message; None for the other strategies."""
+    v = report.get("visible")
+    if not v:
+        return None
+    text = f"Order by what is seen: no face was cut, {v['planes']} split planes"
+    if not v["worst"]:
+        return {"level": "INFO", "text": text + ". No wrong order was found", "polys": []}
+    text += (f". About {v['wrong']:.1f} % of the model's picture shows the wrong face, {v['worst']:.1f} % from the worst"
+             " side (estimated). On leaves this hardly shows, on plain walls and roofs it does: check the model in the game")
+    return {"level": "WARNING", "text": text, "polys": []}
+
+
 def relaxed_rule(step):
     return f"cut rule: crossing only, min part {step['min_part'] * 100:g} %"
 
@@ -674,8 +691,8 @@ def messages(report):
     for kind in ("errors", "warnings"):
         for e in report.get(kind, []):
             code, msg, polys = e.get("code"), e.get("msg", ""), list(e.get("polys", []))
-            if code == "ORDER_GRAZED" and report.get("overhang"):
-                continue  # overhang_plain says it
+            if code == "ORDER_GRAZED" and report.get("overhang") or code == "ORDER_VISIBLE":
+                continue  # overhang_plain, visible_plain say it
             text, noun = PLAIN.get(code, (None, None))
             n = re.search(r"\d+", msg)
             if e.get("names"):  # "subobject(s) [1, 2]: ..." from the core: the names, not the numbers
@@ -701,6 +718,8 @@ def messages(report):
     overhang = overhang_plain(report)
     if overhang:
         out.append(overhang)
+    if visible_plain(report):
+        out.append(visible_plain(report))
     split = split_plain(report)
     if split:
         out.append({"level": "INFO", "text": split, "polys": []})

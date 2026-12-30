@@ -915,7 +915,7 @@ def material_ir(m, options):
         # Alpha = 1 is fully visible, as is alpha = 0! Low values are more transparent.
         alpha = shaders["Alpha"].default_value
         ir = {"name": name, "alpha": alpha, "emission": emission, "transparent": 0.0 < alpha < 1.0}
-    if options.get('bsp_mode') == 'partial' or options.get('bsp_hidden'):
+    if options.get('bsp_mode') == 'partial' or options.get('bsp_hidden') or options.get('bsp_strategy') == bsp_adapter.VISIBLE:
         alphas = texture_alpha(_base_image(m, options))
         if alphas is None or alphas[0]:
             ir["see_through"] = "texture not readable in Blender" if alphas is None else "soft alpha in the texture"
