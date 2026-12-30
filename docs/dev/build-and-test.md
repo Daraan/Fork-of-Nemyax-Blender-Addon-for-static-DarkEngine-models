@@ -79,6 +79,7 @@ python bench/models/gen_models.py --check    # simple models against their claim
 "$B53" -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_operator.py
 "$B53" -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_see_through.py
 "$B53" -b --factory-startup --python-exit-code 1 --python tests/blender/test_split.py
+"$B53" -b --factory-startup --python-exit-code 1 --python tests/blender/test_visible.py
 "$B53" -b --factory-startup --python-exit-code 1 --python tests/blender/test_import.py
 "$B53" -b --factory-startup --python-exit-code 1 --python tests/blender/test_export_files.py
 "$B53" -b --factory-startup --python-exit-code 1 --python tests/blender/test_light.py

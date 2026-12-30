@@ -108,6 +108,29 @@ in these numbers:
 
 The file sizes are the same with and without the rule.
 
+## Order by what is seen
+
+Measured 2026-12-30 with `compare.py`: wrong pixels in %, mean / worst of 44 views. Not checked in DromEd. Times on a PC with 4 cores
+and other work running.
+
+| Model | Overhang, Normal | Fast | Normal | By what is seen | No cuts | Time, Normal / seen |
+|---|---|---|---|---|---|---|
+| 4aTreeS4 | does not fit | cannot be written | cannot be written | 1.6 / 3.7 | 2.2 / 5.6 | 180 / 16 s |
+| 1aLeavesS1 | 5.0 % | 4.1 / 5.6 | 4.1 / 5.4 | 3.5 / 7.1 | 3.7 / 6.8 | 346 / 100 s |
+| 2aLeavesS2 | 4.1 % | 3.2 / 4.8 | 3.1 / 4.8 | 2.7 / 6.3 | 3.0 / 5.7 | 359 / 60 s |
+| 1bTreeS1 | 3.1 % | 1.0 / 1.5 | 1.1 / 1.6 | 0.9 / 2.7 | 1.4 / 2.8 | 431 / 20 s |
+| 4bTreeS4 | 2.6 % | 1.3 / 1.9 | 0.9 / 1.3 | 1.0 / 6.0 | 2.2 / 6.9 | 257 / 20 s |
+| house_u | 2.6 % | 2.2 / 4.9 | 1.2 / 2.8 | 1.1 / 6.7 | 6.1 / 15.3 | 49 / 10 s |
+| cart_n | 1.4 % | 1.0 / 6.1 | 1.0 / 4.4 | 0.6 / 4.6 | 1.0 / 7.9 | 312 / 13 s |
+| 3aTreeS3 | 0.6 % | 0.3 / 0.7 | 0.1 / 0.3 | 0.3 / 1.1 | 1.4 / 2.7 | 149 / 14 s |
+| wagon_o | 0.4 % | 0.2 / 1.2 | 0.0 / 0.1 | 0.9 / 3.8 | 4.6 / 25.8 | 100 / 17 s |
+
+- Of 27 models that do not fit in exact order it has less wrong than Normal on 8, and on 18 less than Fast. The worst view is
+  mostly worse than with Normal.
+- It pays where the overhang would be over about 2.5 %, or nothing fits.
+- 36 models fit in exact order. There the BSP tree is right and this order is not (chair_ok: 1.9 / 52 %). Do not use it there.
+- 1aTreeS1, 2aTreeS2, 2bTreeS2 and 3bTreeS3 are over the limit before any cut. No order helps.
+
 ## DromEd screenshots still missing
 
 Only the user can take these. For each picture:

@@ -46,6 +46,7 @@ Draw orders:
 | Draw order | What it does |
 |---|---|
 | Automatic (BSP tree) | The default. A real BSP tree from the new core: every face in the right order from every side, few cuts |
+| By what is seen (test) | For trees and bushes that are too big for the BSP tree. The order that shows the fewest errors; only the faces that cost most are cut ([results](results.md#order-by-what-is-seen)). Search effort and overhang do not apply |
 | By vertex group | Faces in the alphabetical order of their vertex group names: you set the order by hand. No cuts |
 | Don't sort | Keeps the mesh's own order. No cuts |
 | Old exporter (for comparing) | The old exporter's sort: cuts faces, then writes one fixed list, so the order is wrong from some sides wherever a tree is needed. For comparing with old files |

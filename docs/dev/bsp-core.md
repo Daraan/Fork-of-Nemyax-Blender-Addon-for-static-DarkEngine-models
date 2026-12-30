@@ -62,6 +62,7 @@ Each plane is therefore drawn only inside the region that it splits.
 | `greedy` | Takes a plane without cuts, else the one whose cuts add the fewest bytes | Fast, repeatable |
 | `lookahead` | Tries the 8 best planes of each node to the end, then chooses | Fewer cuts, slower |
 | `restarts` | Builds 64 times with random picks among the 4 best planes, keeps the best | Small gain, for comparison |
+| `visible` | A test: the order that shows the fewest errors, with few cuts ([core.md 5.6](../design/core.md)) | Trees that are too big for an exact tree |
 | `none` | Builds no tree, keeps the input order | Comparison with the old exporter |
 | `baseline_qbsp` | Textbook BSP: splits by every face plane | Shows what stopping early saves |
 | `baseline_old` | The old exporter's sort: cuts, but one fixed list. Fails the check wherever a tree is needed | Comparison |
@@ -186,6 +187,9 @@ What to expect:
 | `lookahead_depth` | to the leaves | Levels looked ahead | No |
 | `restarts`, `top_k`, `temperature` | 64, 4, 40 | Random search | No |
 | `child_order` | 1 | 0 = children hang in the tree as in the old exporter | No |
+| `visible_fill` | 0.99 | `visible`: share of the polygon bytes that cuts may fill. 0 = no cuts | No |
+| `visible_cut_rounds` | 4 | `visible`: rounds of cuts | No |
+| `visible_views`, `_size`, `_hole`, `_gain`, `_planes`, `_tries`, `_rounds` | 200, 110, 0.5, 10, 1000, 4, 6 | `visible`: the search | No |
 | `census` | 0 | 1 = extra counters for `bench/census_table.py` | No |
 
 ## Where to look in the code
@@ -200,6 +204,7 @@ Rust, in `core/crates/darkbsp/src/`:
 | `conflict.rs` | Which face must be drawn first, cycles |
 | `strategy.rs` | Splitting loop, strategies, free and sweep planes, relaxed rule |
 | `child.rs` | Children as items in the parent's tree, swept joints |
+| `visible.rs` | The order by what is seen |
 | `emit.rs` | Tree to nodes and polygon order. Only this file knows the traversal model |
 | `report.rs` | The build from start to end, sizes, counts, warnings |
 | `control.rs` | Progress and cancel of a build on another thread |

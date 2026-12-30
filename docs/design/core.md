@@ -1111,6 +1111,40 @@ orders the polygon records (grouped by subobject in index order, then by first a
 that subobject's node lists; the guarantees of 3.3), computes all byte offsets and fills the
 budgets. Fork nodes are emitted literally and do not pass through the table above.
 
+### 5.6 The order by what is seen (strategy `visible`, a test)
+
+`visible.rs`. For models whose exact tree does not fit. It does not promise an order that is right from every side; it looks
+for the one that shows the fewest errors.
+
+1. Look at the model from 200 directions, 110 x 110 pixels each. Per pixel note which face should cover which. The weight is
+   the share of the picture, times 3 if only one of the two has holes, times 2 if they are far apart. A face with holes counts as
+   half solid (`FLAG_NO_COVER`). The real alpha was tried: 2.39 against 2.27 % wrong on tree 4a, so it is not passed in.
+2. Order one list: single faces move while less is wrong. The best order is a weighted feedback arc set, which is NP-hard, so
+   this is a local search.
+3. Split where it saves most. A face goes to the side of its centre. The best 4 planes by a quick rating are tried with both
+   sides newly ordered. Two children always get a plane between them if there is one. Hand planes go first.
+4. Let every face look for a better place in the whole tree.
+5. Cut. Faces that run through each other cannot be right uncut; they are 60 to 70 % of what is left. In 4 rounds the faces that
+   cost most are cut, by the plane of the face that crosses them or by a split plane they lie across, until 99 % of the polygon
+   bytes are used. Steps 1 to 4 then run again. A round that does not help is undone.
+
+- A set whose rule has no conflict cycle gets its exact list, without steps 1 to 5. Decals keep the order of the input.
+- Same input, same bytes: integer weights, no clock, no `sin` or `cos`, threads only share out work of fixed order.
+- A 20 times longer search for step 2 to 4 (30 random restarts) gained 0.5 % on 4a. Cutting 119 faces gained 27 %.
+- `report["visible"]`: planes, and the wrong pixels estimated from 24 other views. Warning `ORDER_VISIBLE`.
+- It has no fallbacks: too big without cuts means too big.
+- Moving parts are ordered as one item, for the rest pose or their sweep, as in the exact tree.
+
+Earlier tries without cuts (2025-12-25, `v4`) put faces into given planes with a fixed "outer faces later" rule and kept about
+half of the unsorted errors. Here planes and order are chosen together, by what is seen.
+
+Not done, proposals:
+
+- **Automatic fallback.** After the overhang step: if there is no result, or its overhang is over 2.5 %, also build `visible`, rate both
+  with the same estimate, keep the better one. The estimate has to be made for the exact strategies too.
+- **The user's own order in a box.** Pairs of faces whose order was set by hand would get a very large weight in step 1; the search
+  then keeps them without another rule. Hand split planes already work.
+
 ---
 
 ## 6. Ordering checker (`tools/order_check`)
