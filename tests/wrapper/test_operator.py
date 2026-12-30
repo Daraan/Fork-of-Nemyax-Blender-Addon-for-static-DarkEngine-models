@@ -827,6 +827,14 @@ def two_images():
 by_name["two_images"] = (two_images, {})
 
 
+def game_has(*textures):
+    """Puts these textures beside the exported files, as a mission folder that has them: no missing texture."""
+    os.makedirs(os.path.join(out_dir, "txt16"), exist_ok=True)
+    for name in textures:
+        with open(os.path.join(out_dir, "txt16", name + ".png"), "wb") as f:
+            f.write(b"there")
+
+
 def names_written(**props):
     """(texture names in the file, warnings about them), the same with and without the tree."""
     got = []
@@ -842,6 +850,7 @@ def names_written(**props):
 
 
 two_images()
+game_has("wood", "oak")
 check(sorted(i.name for i in bpy.data.images) == ["wood.gif", "wood.gif.001"], "two images, the second numbered")
 names, warnings = names_written()
 check(names == ["wood.gif"] and len(warnings) == 1 and warnings[0].startswith("warning: ")
@@ -1058,7 +1067,9 @@ faces = sorted(len(p.vertices) for o in bpy.data.objects if o.type == 'MESH' for
 check(back == {"FINISHED"} and len(faces) == len(folded), f"the folded file imports: {back}, faces {faces}")
 
 # 4c. the window texts: one result sentence; Nothing written per filter; warnings that do not stop the export
-result, path = export("cube_opaque")
+by_name["cube_opaque"][0]()
+game_has(*(os.path.splitext(m.name)[0] for m in bpy.data.materials))
+result, path = export("cube_opaque", setup=False)
 check(report()["result"] == ("INFO", "Exported cube_opaque.bin: 6 faces, 0 cuts, 1 % of the size limit."),
       f"result sentence: {report()['result']}")
 load_model.clear_scene()
@@ -1073,9 +1084,10 @@ plane.data.uv_layers.remove(plane.data.uv_layers[0])
 plane.data.materials.append(bpy.data.materials.new("a_very_long_texture"))
 result, path = export("cube_opaque", setup=False, export_filter="all", node_texture=False)
 texts = [m["text"] for m in report()["messages"]]
-check(result == {"FINISHED"} and report()["result"][0] == "WARNING" and report()["result"][1].endswith(", 2 warnings.")
+check(result == {"FINISHED"} and report()["result"][0] == "WARNING" and report()["result"][1].endswith(", 3 warnings.")
       and f"{plane.name} has no UV map: its texture will not show correctly. Unwrap it (Edit Mode > U)" in texts
-      and any(t.startswith("Texture name too long: a_very_long_texture was cut to a_very_long_text.") for t in texts),
+      and any(t.startswith("Texture name too long: a_very_long_texture was cut to a_very_long_text.") for t in texts)
+      and any(t.startswith("No texture file for a_very_long_texture:") for t in texts),
       f"no UV map, long texture name: warned, written {result} {report()['result']} {texts}")
 
 # 4c'. the check boxes of Material > Dark BIN are the custom properties DBL and bright

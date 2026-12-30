@@ -61,12 +61,13 @@ def compressed_without_mips(head):
     return struct.unpack_from("<I", head, 28)[0] <= 1 and max(width, height) > 1
 
 
-def mip_warnings(file_path, materials, options):
-    """A sentence per DXT .dds without mip levels among the textures: the game makes none for those (NewDark's
-    modders_notes.txt). Looked at: the file beside the .bin if there is one, else the picture in Blender."""
+def file_warnings(file_path, materials, options):
+    """What the game will miss among the textures, looked at where it looks: beside the .bin, else the picture in
+    Blender. A name with neither has no texture (a material named after a texture that is there is fine). A DXT
+    .dds without mip levels gets none from the game (NewDark's modders_notes.txt)."""
     pictures, stems = _pictures(materials, options)
     where = material_import.folders(os.path.dirname(os.path.abspath(file_path)))
-    out = []
+    out, missing = [], []
     for name, img in pictures.items():
         try:
             found = material_import.find(where, stems[name], mf.IMAGE_EXTS)
@@ -74,12 +75,26 @@ def mip_warnings(file_path, materials, options):
                 with open(found, "rb") as f:
                     head = f.read(128)
             else:
-                head = (source(img)[0] or b"")[:128] if img else b""
+                data = source(img)[0] if img else None
+                if not data:
+                    missing.append(name)
+                    continue
+                head = data[:128]
         except (NotCopied, OSError):  # copy() says so
             continue
         if compressed_without_mips(head):
             out.append(f"Texture {name} is a DXT .dds without mip levels: the game makes none, so it will look grainy"
                        " and shimmer at a distance. Save it with mipmaps")
+    if missing:
+        # the common way to get here with a picture: a node between it and the shader
+        behind = [m.name for m in materials
+                  if mf.texture_name(m, options) in missing and m.node_tree
+                  and not export_bin._base_image(m, {"node_texture": True})
+                  and any(n.type == 'TEX_IMAGE' and n.image for n in m.node_tree.nodes)]
+        out.insert(0, f"No texture file for {', '.join(missing)}: there is no picture in Blender to copy, and txt16 and"
+                   " txt beside the .bin have none. The game needs a picture of that name there, or in the mission's"
+                   " obj/txt16" + (f". {', '.join(behind)}: the picture is not plugged straight into Base Color of the"
+                                   " Principled BSDF" if behind else ""))
     return out
 
 
@@ -89,7 +104,7 @@ def copy(file_path, materials, options):
     model_dir = os.path.dirname(os.path.abspath(file_path))
     where = material_import.folders(model_dir)  # txt16, txt
     target = next((f for f in where if f.lower().endswith("txt16")), os.path.join(model_dir, "txt16"))
-    copied, there, nothing, problems, unsaved = [], [], [], [], []
+    copied, there, problems, unsaved = [], [], [], []
     for name, img in pictures.items():
         stem = stems[name]
         try:
@@ -100,8 +115,7 @@ def copy(file_path, materials, options):
                 there.append(os.path.basename(found))
                 continue
             data, ext = source(img) if img else (None, "")
-            if data is None:
-                nothing.append(name)
+            if data is None:  # file_warnings() says so
                 continue
             dest = os.path.join(target, stem + ext)
             os.makedirs(target, exist_ok=True)
@@ -126,7 +140,4 @@ def copy(file_path, materials, options):
         out.append(("INFO", f"Textures copied to txt16: {', '.join(copied)}"))
     if there:
         out.append(("INFO", f"Textures already there, not replaced: {', '.join(there)}"))
-    if nothing:
-        out.append(("INFO", f"Not copied, no picture file in Blender: {', '.join(nothing)}. The game needs"
-                            " them in txt16 beside the .bin or in the mission's textures"))
     return out

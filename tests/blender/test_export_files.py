@@ -101,7 +101,7 @@ def test_copy():
     got = messages()
     check(("WARNING", "Texture photo.jpg not copied: the game cannot read .jpg files, save it as PNG") in got,
           f"jpg said {got}")
-    check(any(level == "INFO" and "no picture file in Blender: hand.gif, lost.png." in t for level, t in got),
+    check(any(level == "WARNING" and t.startswith("No texture file for hand.gif, lost.png:") for level, t in got),
           f"no file said {got}")
     check(export_bin.LAST_REPORT["result"][0] == "WARNING", "a picture the game cannot read is a warning")
 
@@ -243,6 +243,54 @@ def test_dxt_without_mip_levels():
     dds(os.path.join(out, "txt16", "own.dds"), b"DXT1", 1)
     export(os.path.join(out, "box.bin"))
     check(len(about("mip")) == 1 and "own.dds" in about("mip")[0], f"the file in txt16 has none: {about('mip')}")
+
+
+def test_missing_textures():
+    """A material named after a texture of the game is fine. Only a name with no file and no picture is not."""
+    clear()
+    src, out = os.path.join(TMP, "miss_src"), os.path.join(TMP, "miss_out")
+    os.makedirs(os.path.join(out, "txt16"))
+    with open(os.path.join(out, "txt16", "stonewall.png"), "wb") as f:
+        f.write(b"there")
+    cube("box", [material("stonewall.png"), material("Material"), material("c", picture(src, "wood.png"))])
+    for copy in (False, True):  # without the copy a linked picture is the user's business
+        export(os.path.join(out, "box.bin"), copy_textures=copy)
+        got = about("No texture file")
+        check(len(got) == 1 and got[0].startswith("No texture file for Material:") and "Base Color" not in got[0]
+              and export_bin.LAST_REPORT["result"][0] == "WARNING", f"copy {copy}: only the name without a file: {got}")
+    # a picture that is there but not plugged straight in: say so
+    m = material("leaf", picture(src, "leaf.png"))
+    tree = m.node_tree
+    tex = next(n for n in tree.nodes if n.bl_idname == 'ShaderNodeTexImage')
+    hue = tree.nodes.new('ShaderNodeHueSaturation')
+    tree.links.new(tex.outputs["Color"], hue.inputs["Color"])
+    tree.links.new(hue.outputs["Color"], next(n for n in tree.nodes if n.bl_idname == 'ShaderNodeBsdfPrincipled').inputs["Base Color"])
+    cube("bush", [m])
+    export(os.path.join(out, "box.bin"))
+    got = about("No texture file")
+    check(len(got) == 1 and "leaf" in got[0] and "Base Color" in got[0], f"an image behind a node: {got}")
+
+
+def test_objects_left_out():
+    clear()
+    out = os.path.join(TMP, "left")
+    os.makedirs(out)
+    cube("box", [material("a")])
+    scene = bpy.context.scene.collection.objects
+    text = bpy.data.objects.new("sign", bpy.data.curves.new("sign", 'FONT'))
+    rope = bpy.data.objects.new("rope", bpy.data.curves.new("rope", 'CURVE'))
+    rope.data.bevel_depth = 0.1
+    guide = bpy.data.objects.new("guide", bpy.data.curves.new("guide", 'CURVE'))  # no thickness: not a part
+    vhot = bpy.data.objects.new("vhot1", None)
+    for o in (text, rope, guide, vhot):
+        scene.link(o)
+    cube("lid", [material("b")], parent=bpy.data.objects["box"]).hide_set(True)
+    export(os.path.join(out, "box.bin"), copy_textures=False, export_filter="visible")
+    got = about("Not exported")
+    check(len(got) == 1 and "sign (text)" in got[0] and "rope (curve)" in got[0] and "guide" not in got[0]
+          and "lid (hidden or not selected)" in got[0],
+          f"non-mesh parts are named: {got}")
+    check(any("vhot1" in t for t in about("belongs to no object")), f"a loose vhot: {about('vhot')}")
 
 
 def test_more_than_64_materials():

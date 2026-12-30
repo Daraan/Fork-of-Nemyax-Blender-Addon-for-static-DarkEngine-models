@@ -5,6 +5,7 @@ every value read from Blender come from main's exporter (io_scene_dark_bin.py 0.
 fixes listed in tests/fixtures/README.md. The bytes are written by the bpy-free writer.py.
 """
 
+import math
 import os
 import re
 import time
@@ -129,6 +130,38 @@ def lost_faces(objs):
 def dropped_materials(materials):
     """The indices of the split-and-drop materials."""
     return {i for i, m in enumerate(materials) if split_mode(m) == "drop"}
+
+
+NOT_MESHES = {'FONT': "text", 'CURVE': "curve", 'SURFACE': "surface", 'META': "metaball"}
+
+
+def left_out(objs, options):
+    """Warnings about what looks like a part of the model but is not written."""
+    exported = set(objs)
+    children = [c for o in objs for c in o.children]
+    # one file per model: only what hangs on this model, or every file would name the same
+    pool = children if options.get('objects') else list(objects_of(options['export_filter']))
+    gone, loose = {}, []
+    for o in pool:
+        if o.type in NOT_MESHES:
+            if o.type != 'CURVE' or o.data.bevel_depth or o.data.extrude or o.data.bevel_object:  # else no shape
+                gone[o.name] = NOT_MESHES[o.type]
+        elif o.type == 'EMPTY' and o.instance_type == 'COLLECTION' and o.instance_collection:
+            gone[o.name] = "collection instance"
+        elif o.type == 'EMPTY' and o.name.lower().startswith("vhot") and o.parent not in exported:
+            loose.append(o.name)
+    for o in children:
+        if (o.type == 'MESH' and o not in exported and o.data.polygons and not is_helper(o)
+                and not o.name.lower().startswith("bbox")):
+            gone[o.name] = "hidden or not selected"
+    out = []
+    if gone:
+        out.append("Not exported: " + ", ".join(f"{n} ({why})" for n, why in sorted(gone.items()))
+                   + ". Only mesh objects that are chosen are written (Object > Convert > Mesh)")
+    if loose:
+        out.append(f"{', '.join(sorted(loose))} belongs to no object: a vhot is written only as a child of a mesh"
+                   " object (Ctrl P)")
+    return out
 
 
 def helper_warnings(objs, options):
@@ -382,19 +415,88 @@ def combine_meshes(bms, matrices):
     return result
 
 
+JOINT_TYPES = ('LIMIT_ROTATION', 'LIMIT_LOCATION')  # motion types 1 and 2 of a .bin
+
+
+def joint_constraint(obj):
+    """The limit constraint that makes a part move, the last one; None without."""
+    found = [c for c in obj.constraints if c.type in JOINT_TYPES]
+    return found[-1] if found else None
+
+
+def ranged_axes(c):
+    """The axes (0 X, 1 Y, 2 Z) of a limit constraint that are ticked and have a range."""
+    boxes = ("use_limit_",) if c.type == 'LIMIT_ROTATION' else ("use_min_", "use_max_")
+    return [i for i, a in enumerate("xyz")
+            if any(getattr(c, box + a) for box in boxes) and getattr(c, "min_" + a) != getattr(c, "max_" + a)]
+
+
+def joint_axis(c):
+    """The axis the part moves on. X without a ticked range: the importer writes X values and ticks nothing."""
+    return (ranged_axes(c) or [0])[0]
+
+
+def joint_turn(obj):
+    """A .bin moves a part on the X axis of the part's frame. The rotation of that frame that puts the limited
+    axis there (its columns: the exported X, Y, Z in the object's own axes); None for X, which needs none."""
+    c = joint_constraint(obj)
+    a = joint_axis(c) if c else 0
+    if not a:
+        return None
+    return mu.Matrix([[float(row == (a + col) % 3) for col in range(3)] for row in range(3)]).to_4x4()
+
+
+def turn_mesh(bm, rotation):
+    """A part's mesh into its turned frame, the light normals too."""
+    bm.transform(rotation)
+    ln = bm.loops.layers.float_vector.get(LIGHT_LAYER)
+    for f in bm.faces:
+        f.normal_update()
+        if ln is not None:
+            for loop in f.loops:
+                loop[ln] = rotation.to_3x3() @ loop[ln]
+
+
+def joint_notes(objs):
+    """(warnings, sentences) about the moving parts among objs: every child with faces is one."""
+    warnings, notes = [], []
+    for o in objs:
+        if o.parent not in objs or not o.data.polygons or is_helper(o) or o.name.lower().startswith("bbox"):
+            continue
+        c = joint_constraint(o)
+        kind, low, high = get_motion(o)
+        if c is None:
+            if re_joint.match(o.name):
+                warnings.append(f"{o.name} never moves: it has a joint number but no Limit Rotation or Limit Location")
+            else:
+                notes.append(f"{o.name} is a part of its own without limits: it stays still")
+            continue
+        axis = "XYZ"[joint_axis(c)]
+        if low == high:
+            warnings.append(f"{o.name} never moves: its {c.name} has no range on a ticked axis. Tick the axis and set"
+                            " Min and Max")
+        else:
+            span = (f"turns {math.degrees(low):.0f}\u00b0 to {math.degrees(high):.0f}\u00b0" if kind == 1
+                    else f"slides {low:.3g} to {high:.3g} units")
+            notes.append(f"{o.name} {span} on its {axis} axis")
+        others = ["XYZ"[i] for i in ranged_axes(c)[1:]]
+        if others:
+            warnings.append(f"{o.name}: only {axis} moves, a part has one axis. The limit on {' and '.join(others)} is"
+                            " not exported")
+    return warnings, notes
+
+
 def get_motion(obj):
     if not obj:
         mot_type = 0
         min = max = 0.0
     else:
-        types = ('LIMIT_ROTATION','LIMIT_LOCATION')
-        limits = [c for c in obj.constraints if
-            c.type in types]
-        if limits:
-            c = limits.pop()
-            mot_type = types.index(c.type) + 1
-            min = c.min_x
-            max = c.max_x
+        c = joint_constraint(obj)
+        if c:
+            mot_type = JOINT_TYPES.index(c.type) + 1
+            axis = "xyz"[joint_axis(c)]
+            min = getattr(c, "min_" + axis)
+            max = getattr(c, "max_" + axis)
         else:
             mot_type = 1
             min = max = 0.0
@@ -495,6 +597,18 @@ def prep_subs(all_objs, materials, use_origin, sorting, face_src=None, triangula
     root_meshes = [get_mesh(o, materials, face_src, triangulate, shading) for o in root]
     gen2_meshes = [get_mesh(o, materials, face_src, triangulate, shading) for o in gen2]
     gen3_plus_meshes = [get_mesh(o, materials, face_src, triangulate, shading) for o in gen3_plus]
+    # parts limited on Y or Z: their frame is turned, the geometry stays where it is (joint_turn)
+    turned = {o: t for o in gen2 + gen3_plus if not is_helper(o) for t in [joint_turn(o)] if t}
+    for o, bm in zip(gen2 + gen3_plus, gen2_meshes + gen3_plus_meshes):
+        if o in turned:
+            turn_mesh(bm, turned[o].transposed())
+
+    def placed(o, matrix):
+        return matrix @ turned[o] if o in turned else matrix
+
+    def in_part(o, point):
+        return turned[o].transposed() @ point if o in turned else point
+
     if sorting == 'vgs':
         prep_vg_based_ordering(root, root_meshes)
         for a, b in zip(gen2, gen2_meshes):
@@ -514,8 +628,8 @@ def prep_subs(all_objs, materials, use_origin, sorting, face_src=None, triangula
     # Use custom or calced bbox
     real_bbox = find_common_bbox(
         [mu.Matrix.Identity(4)] +
-        [o.matrix_world for o in gen2] +
-        [o.matrix_world for o in gen3_plus],
+        [placed(o, o.matrix_world) for o in gen2] +
+        [placed(o, o.matrix_world) for o in gen3_plus],
         [root_mesh] + gen2_meshes + gen3_plus_meshes, dropped)
     if not bbox:
         bbox = real_bbox
@@ -550,10 +664,10 @@ def prep_subs(all_objs, materials, use_origin, sorting, face_src=None, triangula
         [[(e.name, origin_shift @ e.matrix_world.translation)
             for e in o.children if e.type == 'EMPTY']
                 for o in root],
-        [[(e.name, e.matrix_local.translation)
+        [[(e.name, in_part(o, e.matrix_local.translation))
             for e in o.children if e.type == 'EMPTY']
                 for o in gen2],
-        [[(e.name, e.matrix_local.translation)
+        [[(e.name, in_part(o, e.matrix_local.translation))
             for e in o.children if e.type == 'EMPTY']
                 for o in gen3_plus]])
     obj_lookup = {}
@@ -566,6 +680,7 @@ def prep_subs(all_objs, materials, use_origin, sorting, face_src=None, triangula
         if is_helper(g2o):  # its planes go where its parent's faces are (under an Empty: not the world)
             p = g2o.parent
             mtx = origin_shift @ p.matrix_local @ p.matrix_world.inverted_safe() @ g2o.matrix_world
+        mtx = placed(g2o, mtx)
         m_type, m_min, m_max = get_motion(g2o)
         sub = Subobject(g2o.name, g2m, mtx, m_type, m_min, m_max, g2vh)
         sub.set_parent(root_sub)
@@ -574,6 +689,9 @@ def prep_subs(all_objs, materials, use_origin, sorting, face_src=None, triangula
     while todo:  # by name, but a parent before its children, whatever they are called
         g3po, g3pm, g3pvh = todo.pop(next(i for i, t in enumerate(todo) if t[0].parent in obj_lookup))
         mtx = g3po.matrix_local
+        if g3po.parent in turned:  # relative to the parent's turned frame
+            mtx = turned[g3po.parent].transposed() @ mtx
+        mtx = placed(g3po, mtx)
         m_type, m_min, m_max = get_motion(g3po)
         sub = Subobject(g3po.name, g3pm, mtx, m_type, m_min, m_max, g3pvh)
         sub.set_parent(obj_lookup[g3po.parent])
@@ -611,8 +729,8 @@ NOTHING = {  # no mesh object for the export filter
 }
 
 
-def get_objs_toexport(export_filter):
-    # Also for draw layout
+def objects_of(export_filter):
+    """The objects of the chosen kind, of every type."""
     if (export_filter == 'visible'):
         raw_objs = bpy.context.visible_objects
     elif (export_filter == 'selected'):
@@ -624,7 +742,12 @@ def get_objs_toexport(export_filter):
         raw_objs = bpy.data.objects
     else:
         return []
+    return raw_objs
 
+
+def get_objs_toexport(export_filter):
+    # Also for draw layout
+    raw_objs = objects_of(export_filter)
     # Sort alphabetically. Depending on the filter the order is not constant by default!
     # raw_objs = sorted(raw_objs, key=lambda kv: (kv.name.casefold() if kv.name[0] != "@" else kv.name[1:].casefold())) 
     #raw_objs = sorted(raw_objs, key=lambda kv: (kv.name.casefold() if kv.name[0] != "@" else re.search(r"\d+(.*)", kv.name, flags=re.IGNORECASE)[1]))
@@ -996,9 +1119,11 @@ def extract_ir(options, face_ids=None, triangulate=()):
         return None, ("Nothing written: every face has BSP split and drop (materials: "
                       f"{', '.join(m.name for m in materials)}), so nothing is left to export.")
     lost = lost_faces([o for o in parts if o.data.polygons]) if dropped else []
+    moving, LAST_REPORT["notes"] = joint_notes(objs)
     written = [m for i, m in enumerate(materials) if i not in dropped]
     LAST_REPORT["textures"] = texture_clashes(written, options) + scene_warnings(
-        [o for o in parts if o.data.polygons and not is_helper(o)], written, options) + helper_warnings(objs, options)
+        [o for o in parts if o.data.polygons and not is_helper(o)], written, options) + helper_warnings(objs, options
+        ) + left_out(parts, options) + moving
     LAST_REPORT["materials"] = written
     face_src = [] if face_ids is not None else None
     root_sub, bbox = prep_subs(
@@ -1063,7 +1188,7 @@ def name_warning(file_path):
 # index) per polygon id, "textures" (texture_clashes and scene_warnings), "result" (level, the one
 # sentence for the status bar), "messages" (plain text per problem, for the panel), "stats".
 LAST_REPORT = {"lines": [], "items": [], "face_ids": [], "relaxed": None, "textures": [], "result": None,
-               "messages": [], "stats": None, "materials": []}
+               "messages": [], "stats": None, "materials": [], "notes": []}
 LIMIT = 65535  # polygon bytes and node bytes of a .bin, each
 DETAILS = " Details: sidebar (N) > Dark BIN"  # after the status bar sentence
 STEPS = []  # what the running (or last) tree export has done so far, a line per tree build
@@ -1074,12 +1199,14 @@ WRITTEN = []  # the files of the running (or last) export, to name them if it is
 def _set_report(report, data=None, face_ids=()):
     summary = binreader.summary(binreader.read_bin(data)) if data else None
     LAST_REPORT.update(
-        lines=bsp_adapter.report_lines(report, summary) + ["warning: " + t for t in LAST_REPORT["textures"]],
+        lines=bsp_adapter.report_lines(report, summary) + ["warning: " + t for t in LAST_REPORT["textures"]]
+        + ["info: " + t for t in LAST_REPORT["notes"]],
         items=[(e.get("code", "?"), list(e.get("polys", [])))
                for kind in ("errors", "warnings") for e in report.get(kind, []) if e.get("polys")],
         face_ids=list(face_ids),
-        messages=bsp_adapter.messages(report) + [{"level": "WARNING", "text": t, "polys": []}
-                                                 for t in LAST_REPORT["textures"]])
+        messages=bsp_adapter.messages(report) + [{"level": level, "text": t, "polys": []} for level, texts in
+                                                 (("WARNING", LAST_REPORT["textures"]), ("INFO", LAST_REPORT["notes"]))
+                                                 for t in texts])
     if summary:
         LAST_REPORT["stats"] = {"faces": summary["polygons"], "cuts": report.get("counts", {}).get("cuts", 0),
                                 "share": max(summary["polygon_bytes"], summary["node_bytes"] or 0) / LIMIT}
@@ -1124,7 +1251,7 @@ def export_steps(file_path, options):
         from . import textures  # it needs material_files, which needs this module
         said = textures.copy(file_path, LAST_REPORT["materials"], options) if options.get('copy_textures') else []
         # after the copy: it looks at the files the game will find
-        said += [("WARNING", t) for t in textures.mip_warnings(file_path, LAST_REPORT["materials"], options)]
+        said += [("WARNING", t) for t in textures.file_warnings(file_path, LAST_REPORT["materials"], options)]
         for level, text in said:
             LAST_REPORT["lines"].append(f"{level.lower()}: {text}")
             LAST_REPORT["messages"].append({"level": level, "text": text, "polys": []})
@@ -1242,7 +1369,7 @@ def batch_steps(directory, options):
 
 def reset_report():
     LAST_REPORT.update(lines=[], items=[], face_ids=[], relaxed=None, textures=[], result=None, messages=[],
-                       stats=None, materials=[])
+                       stats=None, materials=[], notes=[])
 
 
 def retry(op, *args):
