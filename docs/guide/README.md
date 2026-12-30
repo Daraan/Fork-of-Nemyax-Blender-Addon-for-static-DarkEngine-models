@@ -451,6 +451,8 @@ Each folder has the Blender file, the exported `.bin` and its textures.
 | Something behind glass or leaves is missing | See [Leaves, grates and glass](modelling.md#leaves-grates-and-glass). Often a leaf texture with soft edges |
 | Two surfaces speckle or flicker | They lie [in the same plane](modelling.md#faces-in-the-same-plane). Move one a little |
 | "... has no UV map" | Unwrap the object: *Edit Mode > U* |
+| "... is a DXT .dds without mip levels" | Save the picture again with mipmaps (an option of the DDS export), or use a PNG |
+| "... the old game engine has room for 64 textures" | Join materials that show the same picture, or split the model |
 | The new object is grey after an import | Switch the 3D view to *Material Preview* |
 | Wrong texture name in the game | See [Texture names](#texture-names) |
 | Coloured faces have no colour after an export | The exporter writes all faces as textured. Give them a small texture |

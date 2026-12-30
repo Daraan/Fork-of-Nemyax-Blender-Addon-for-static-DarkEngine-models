@@ -391,6 +391,8 @@ report has one entry per model, a failed one as an error, each followed by the m
 | File name over 15 characters | DromEd does not load the file. It is written anyway |
 | "Texture name too long: ... was cut to ..." | The .bin holds 16 characters of the texture name, extension included. Rename the image or material |
 | "... has no UV map" | The texture will not show correctly. Unwrap the object |
+| "... is a DXT .dds without mip levels" | NewDark makes none for DXT (its `modders_notes.txt`). Checked: the file in `txt16` or `txt`, else the linked picture |
+| "N materials: the old game engine has room for 64 textures" | `MAX_TEX_PER_OBJ` 64 of the engine before NewDark, not checked there. NewDark's limit is not tested |
 | "N different images are written as texture ..." | Two pictures get one name ([Texture names](#texture-names)) |
 | "Texture ... not copied: ..." | The game cannot read the type, the name cannot be a file name, or the file could not be written. The `.bin` is written |
 | "Unsaved paint changes are not in the copy of ..." | The copy is the file on the disk. Save the image first |

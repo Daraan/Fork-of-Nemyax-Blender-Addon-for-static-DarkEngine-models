@@ -840,9 +840,12 @@ def upstream(outs, used=False):
     return seen
 
 
+MAX_TEXTURES = 64  # MAX_TEX_PER_OBJ of the old engine: its table per object, filled without a check
+
+
 def scene_warnings(objs, materials, options):
     """What the game will show wrong although the export works: no UV map, a texture name cut at 16
-    characters (writer.encode_names)."""
+    characters (writer.encode_names), more textures than the game has room for."""
     out = [f"{o.name} has no UV map: its texture will not show correctly. Unwrap it (Edit Mode > U)"
             for o in objs if not o.data.uv_layers]
     for m in materials:
@@ -851,6 +854,9 @@ def scene_warnings(objs, materials, options):
         if len(ascii(name)) - 2 > 16:
             out.append(f"Texture name too long: {name} was cut to {ascii(name)[1:17]}. Rename the"
                        f" {'image' if img else 'material'} to at most 16 characters, extension included")
+    if len(materials) > MAX_TEXTURES:
+        out.append(f"{len(materials)} materials: the old game engine has room for {MAX_TEXTURES} textures per object,"
+                   " and whether NewDark has more is not tested. Join materials")
     return out
 
 
@@ -1115,11 +1121,13 @@ def export_steps(file_path, options):
             LAST_REPORT["lines"].append("warning: " + long_name)
             LAST_REPORT["messages"].append({"level": "WARNING", "text": long_name[0].upper() + long_name[1:],
                                             "polys": []})
-        if options.get('copy_textures'):
-            from . import textures  # it needs material_files, which needs this module
-            for level, text in textures.copy(file_path, LAST_REPORT["materials"], options):
-                LAST_REPORT["lines"].append(f"{level.lower()}: {text}")
-                LAST_REPORT["messages"].append({"level": level, "text": text, "polys": []})
+        from . import textures  # it needs material_files, which needs this module
+        said = textures.copy(file_path, LAST_REPORT["materials"], options) if options.get('copy_textures') else []
+        # after the copy: it looks at the files the game will find
+        said += [("WARNING", t) for t in textures.mip_warnings(file_path, LAST_REPORT["materials"], options)]
+        for level, text in said:
+            LAST_REPORT["lines"].append(f"{level.lower()}: {text}")
+            LAST_REPORT["messages"].append({"level": level, "text": text, "polys": []})
         if options.get('mtl_files'):
             from . import material_text
             for level, text in material_text.write_beside(file_path, LAST_REPORT["materials"], options):

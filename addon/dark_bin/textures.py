@@ -4,6 +4,7 @@ Never replaces a file: a texture that is in txt16 or txt already, with whatever 
 
 import os
 import re
+import struct
 
 import bpy
 
@@ -41,14 +42,50 @@ def source(img):
     return None, ""
 
 
-def copy(file_path, materials, options):
-    """[(level, sentence)] for the report: what was copied, what was there, what could not be copied."""
+def _pictures(materials, options):
+    """({texture name, as the .bin has it: its image, None: no picture linked}, {name: file name without extension},
+    the folders the game looks in: txt16, txt)"""
     pictures = {}  # texture name, as the .bin has it -> its image, None: no picture linked
     for m in materials:
         name = mf.texture_name(m, options)
         # without "Texture name from image" the linked picture still is the texture
         pictures[name] = pictures.get(name) or export_bin._base_image(m, {"node_texture": True})
-    stems = mf.base_names(pictures)
+    return pictures, mf.base_names(pictures)
+
+
+def compressed_without_mips(head):
+    """True for a DXT .dds without mip levels. head: the first 128 bytes of a picture file."""
+    if len(head) < 128 or head[:4] != b"DDS " or head[84:87] != b"DXT":
+        return False
+    height, width = struct.unpack_from("<2I", head, 12)
+    return struct.unpack_from("<I", head, 28)[0] <= 1 and max(width, height) > 1
+
+
+def mip_warnings(file_path, materials, options):
+    """A sentence per DXT .dds without mip levels among the textures: the game makes none for those (NewDark's
+    modders_notes.txt). Looked at: the file beside the .bin if there is one, else the picture in Blender."""
+    pictures, stems = _pictures(materials, options)
+    where = material_import.folders(os.path.dirname(os.path.abspath(file_path)))
+    out = []
+    for name, img in pictures.items():
+        try:
+            found = material_import.find(where, stems[name], mf.IMAGE_EXTS)
+            if found:
+                with open(found, "rb") as f:
+                    head = f.read(128)
+            else:
+                head = (source(img)[0] or b"")[:128] if img else b""
+        except (NotCopied, OSError):  # copy() says so
+            continue
+        if compressed_without_mips(head):
+            out.append(f"Texture {name} is a DXT .dds without mip levels: the game makes none, so it will look grainy"
+                       " and shimmer at a distance. Save it with mipmaps")
+    return out
+
+
+def copy(file_path, materials, options):
+    """[(level, sentence)] for the report: what was copied, what was there, what could not be copied."""
+    pictures, stems = _pictures(materials, options)
     model_dir = os.path.dirname(os.path.abspath(file_path))
     where = material_import.folders(model_dir)  # txt16, txt
     target = next((f for f in where if f.lower().endswith("txt16")), os.path.join(model_dir, "txt16"))

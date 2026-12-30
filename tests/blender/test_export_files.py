@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import struct
 import sys
 import tempfile
 import threading
@@ -208,6 +209,58 @@ def test_batch():
     ids = [i for m in export_bin.LAST_REPORT["messages"] for i in m["polys"]]
     named = {export_bin.LAST_REPORT["face_ids"][i][0] for i in ids}
     check(ids and named == {"warped"}, f"Select picks the faces of the right model {named}")
+
+
+def dds(path, fourcc, levels, size=8):
+    """A .dds header with blocks of zeros behind it."""
+    head = struct.pack("<7I44x", 124, 0x1007 | (0x20000 if levels > 1 else 0), size, size, 0, 0, levels)
+    head += struct.pack("<2I4s5I5I", 32, 4, fourcc, 0, 0, 0, 0, 0, 0x1000, 0, 0, 0, 0)
+    with open(path, "wb") as f:
+        f.write(b"DDS " + head + bytes(512))
+
+
+def about(word):
+    return [t for level, t in messages() if level == "WARNING" and word in t]
+
+
+def test_dxt_without_mip_levels():
+    clear()
+    src, out = os.path.join(TMP, "mip_src"), os.path.join(TMP, "mip_out")
+    os.makedirs(src), os.makedirs(out)
+    for name, fourcc, levels in (("bare.dds", b"DXT5", 1), ("own.dds", b"DXT1", 4)):
+        dds(os.path.join(src, name), fourcc, levels)
+    mats = [material(n, bpy.data.images.load(os.path.join(src, n))) for n in ("bare.dds", "own.dds")]
+    cube("box", mats + [material("c", picture(src, "wood.png"))])
+    for copy in (True, False):  # with and without the copy: the linked picture is what the user will give the game
+        export(os.path.join(out, "box.bin"), copy_textures=copy)
+        got = about("mip")
+        check(len(got) == 1 and "bare.dds" in got[0] and export_bin.LAST_REPORT["result"][0] == "WARNING",
+              f"copy {copy}: a DXT .dds without mip levels is named: {got}")
+    # the file in txt16 is what the game reads, not the linked one
+    dds(os.path.join(out, "txt16", "bare.dds"), b"DXT5", 4)
+    export(os.path.join(out, "box.bin"))
+    check(not about("mip"), f"the file in txt16 has them: {about('mip')}")
+    dds(os.path.join(out, "txt16", "own.dds"), b"DXT1", 1)
+    export(os.path.join(out, "box.bin"))
+    check(len(about("mip")) == 1 and "own.dds" in about("mip")[0], f"the file in txt16 has none: {about('mip')}")
+
+
+def test_more_than_64_materials():
+    clear()
+    out = os.path.join(TMP, "many")
+    os.makedirs(out)
+    for n, warned in ((64, False), (65, True)):
+        clear()
+        mesh = bpy.data.meshes.new("strip")
+        mesh.from_pydata([(x, y, 0) for x in range(n + 1) for y in (0, 1)], [],
+                         [(2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1) for i in range(n)])
+        for i, face in enumerate(mesh.polygons):
+            mesh.materials.append(material(f"m{i}"))
+            face.material_index = i
+        bpy.context.scene.collection.objects.link(bpy.data.objects.new("strip", mesh))
+        export(os.path.join(out, "strip.bin"), copy_textures=False)
+        got = about("64 textures")
+        check(bool(got) == warned and (not got or f"{n} materials" in got[0]), f"{n} materials: {got}")
 
 
 def test_device_names():
