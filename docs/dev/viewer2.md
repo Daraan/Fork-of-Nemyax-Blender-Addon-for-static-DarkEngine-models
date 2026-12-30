@@ -198,7 +198,7 @@ texture folders: a path in the file is not followed. Files of 1 MB or more are n
 | `shader normal`, `height`, `specular`, `gloss`, `illumination`, `diffuse` | drawn |
 | `tile_factor` | drawn: 4 shows a quarter of the picture, -4 repeats it 4 times (seen in DromEd, NewDark 1.27) |
 | `force_opaque` | drawn |
-| `force_alpha_key`, `force_full_alpha` | followed, also without `--hwtl` (`Tab::soft`, `Tab::picture`). The first was seen in the game, the second is **our reading** of the documents. With both, the first counts (**our guess**) |
+| `force_alpha_key`, `force_full_alpha` | followed, also without `--hwtl` (`Tab::soft`, `Tab::picture`). Both seen in the game. With both, `force_full_alpha` counts |
 | `.ifdef HWTL` / `.ifndef` / `.else` / `.endif`, `include` | followed (HWTL set, DX6 and variables not; include 4 deep) |
 | `shader environment`, `shader map environment`, `shader use_location_envtex` | drawn, [below](#reflections) |
 | `env_map` | drawn like `shader environment` with only a strength, if there are no `shader` lines; of several, the last one |
@@ -298,10 +298,10 @@ offer to split). Where the documents give no range, none is checked; the stepper
 typed value may lie outside it.
 
 **Not drawn:** `ani_*`, `terrain_scale`, `legacy_chroma_key`,
-`chroma_key_to_alpha`, `force_local_pal`, `no_mipmap`, `uv_clamp`, `edge_padding`, `render_material_only`,
+`chroma_key_to_alpha`, `force_local_pal`, `uv_clamp`, `edge_padding`, `render_material_only`,
 `render_pass` with all inside it, `illum_map`, `shader water`. `env_map` is drawn only if no `shader` line is read, and
 of several the last one. `terrain_scale` is not offered: an object does not use it. Files of more than 2000 lines are not
-opened in the builder. Checked against the game (1.27) are only `tile_factor`, `env_map` and `force_alpha_key`.
+opened in the builder. Checked against the game (1.27) are only `tile_factor`, `env_map`, `force_alpha_key` and `force_full_alpha`.
 
 ## Code map
 
@@ -318,7 +318,10 @@ opened in the builder. Checked against the game (1.27) are only `tile_factor`, `
 ## Known limits
 
 - `vcall` nodes (models attached by the game) are skipped.
-- No mipmaps.
+- Smaller copies for distance (mipmaps), as far as we know the game's way: a `.dds` brings its own, other pictures
+  get theirs made by halving (colour weighted by alpha), a DXT `.dds` without any has none. Trilinear and 16x
+  anisotropic, as in the game's `cam_ext.cfg`; `no_mipmap` in a `.mtl` turns them off. The game's edge padding of the
+  picture itself (`tex_edge_padding`) is not done.
 - Linux and macOS builds have not been tried by hand. [What Linux lacks](../guide/viewer2.md#linux) follows from the
   code of miniquad 0.4.11 and rfd 0.15. miniquad takes a drop only as plain text paths, not as `text/uri-list`, and we
   use its X11 side only: under Wayland the window goes through XWayland.
@@ -351,15 +354,19 @@ that object had the property set. The order of an ordinary object (`gl_good`, `g
 - a picture with alpha 0 or 255 leaves holes open, in any order,
 - one pixel with a value between them (`Slot::soft`) is enough, and the whole face hides what is drawn after it, holes
   included (`lf_good`, `lf_bad`). Such faces are not drawn in file order. `held_back` keeps each one until another
-  see-through face (such a picture or glass) covers one of them on the screen, or the end. **Inferred** from pictures: it is
-  the only rule tried that gives the game's picture for `gl_*`, `lf_*`, `pl_*`, `tx_u` and `lv_bad` (`lf_bad` with two faces
-  moved). Refuted: waiting for another picture (`lv_bad`), at most two faces wait (`tx_u`). Not known: how the game measures
-  "covers" (here: bounding rectangles), and whether glass ends the waiting of faces it does not cover,
+  see-through face (such a picture or glass) covers one of them on the screen, or the end. The first face drawn never waits:
+  in `cv_none` (a soft face, then a solid one behind it) the solid one is gone. **Inferred** from pictures: this gives the
+  game's picture for `gl_*`, `lf_*`, `pl_*`, `tx_u`, `lv_bad` (`lf_bad` with two faces moved), `cv_*`, `cs_*` and `cg_*`. **Not the only
+  rule that does:** a solid face inside the outline of a waiting one could end the waiting instead, or the object could have
+  too few faces. `models_soft_order_127.zip` is made to tell them apart. Refuted: waiting for another picture (`lv_bad`), at most
+  two faces wait (`tx_u`), one batch per texture (`tx_u`, `lf_bad`), plain file order (`lf_bad`). Not known: how the game
+  measures "covers" (here: bounding rectangles), and whether glass ends the waiting of faces it does not cover,
 - without such a pixel, a pixel of the picture is drawn fully or not at all. The limit, alpha 0.5, is **our guess**,
-- `dds` in DXT3 and DXT5 behaves like `png`. A DXT1 picture is solid unless its `.mtl` has `force_alpha_key` (seen) or
-  `force_full_alpha` (documents). `force_alpha_key` also makes a soft picture count as one with plain holes. Seen with
-  `models_dds_alpha_127.zip` in DromEd and `Thief2.exe`. The game's dark fringes around DXT1 holes are not drawn. In file
-  order (Transparency) a keyed picture still blends here; that case was not looked at.
+- `dds` in DXT3, DXT5 and without compression, and `tga` with 32 bits, behave like `png`. A DXT1 picture is solid unless its `.mtl` has `force_alpha_key` (seen) or
+  `force_full_alpha` (seen). `force_alpha_key` also makes a soft picture count as one with plain holes, `force_full_alpha` a hard one
+  as soft. With both lines `force_full_alpha` wins (`dex1b`). Seen with `models_dds_alpha_127.zip` in DromEd and `Thief2.exe`, and with
+  `models_viewer2_alpha2.zip` in DromEd. The game's dark fringes around DXT1 holes are not drawn. In file
+  order (Transparency) a keyed picture still blends here; the order is that of the game (`ddx3k`), its edges were not compared.
 
 DromEd's Joint Positions has Joint 1 to Joint 6 (joints 0 to 5 of the file).
 

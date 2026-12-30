@@ -241,7 +241,8 @@ def main():
     check("DXT1 with force_alpha_key: holes", keyed is not None and brightness(keyed, *front) > 20)
     check("DXT1 with force_full_alpha: holes", differ(solid, alpha("dxt1_full", dxt1, "force_full_alpha\n")))
     order = {n: alpha(n, soft, line, "--depth", "--no-cull", *more) for n, line, more in (
-        ("soft", "", ()), ("soft_rev", "", ("--reverse",)), ("key", "force_alpha_key\n", ()), ("key_rev", "force_alpha_key\n", ("--reverse",)))}
+        ("soft", "", ()), ("soft_rev", "", ("--reverse",)), ("key", "force_alpha_key\n", ()), ("key_rev", "force_alpha_key\n", ("--reverse",)),
+        ("both", "force_alpha_key\nforce_full_alpha\n", ()))}
     def changed(a, b):
         step = a[2]
         return sum(p[i:i + 3] != q[i:i + 3] for p, q in zip(a[1], b[1]) for i in range(0, len(p), step))
@@ -249,6 +250,7 @@ def main():
     check("soft picture, depth buffer: the order shows", all(order.values()) and changed(order["soft"], order["soft_rev"]) > 10000)
     # not 0: a few back faces of the iron lie in the plane of the oak
     check("the same with force_alpha_key: it does not", all(order.values()) and changed(order["key"], order["key_rev"]) < 1000)
+    check("with force_full_alpha as well: soft again", same(order["soft"], order["both"]))
 
     broken = {
         "binary": bytes(range(256)) * 64,
