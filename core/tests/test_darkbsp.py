@@ -7,6 +7,7 @@ They run against both backends. With the native module present they also compare
 stub (strategy "none" must give identical buffers).
 """
 
+import dataclasses
 import hashlib
 import json
 import math
@@ -751,6 +752,44 @@ class WarpedFaces(unittest.TestCase):
         self.assertIn("as if it were flat on its plane", band["msg"])
         self.assertTrue(band["polys"])
         self.assertTrue(set(band["polys"]) & set(codes(r.report["warnings"])["OFF_PLANE"]))
+
+
+# a floor and a wall beside it: each crosses the other's plane, they do not touch
+APART = [[(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)], [(3, 0, -1), (5, 0, -1), (5, 0, 1), (3, 0, 1)]]
+
+
+def with_planes(planes, subobject=None, **kw):
+    return dataclasses.replace(quad_mesh(APART, **kw), split_planes=array("f", [x for p in planes for x in p]),
+                               split_subobject=array("I", subobject if subobject is not None else [0] * len(planes)))
+
+
+class SplitPlanes(unittest.TestCase):
+    def test_the_count_of_distinct_planes_is_reported(self):
+        planes = [(1, 0, 0, -2), (-1, 0, 0, 2), (0, 0, 1, -7)]
+        for build in (darkbsp.build, _stub.build):
+            r = build(with_planes(planes), none())
+            self.assertEqual(r.report["split_planes"], {"given": 2, "used": 0, "cuts": 0, "idle": [0, 2]})
+            self.assertNotIn("split_planes", build(quad_mesh(APART), none()).report)
+
+    def test_both_buffers_or_neither_and_one_subobject_per_plane(self):
+        good = with_planes([(1, 0, 0, -2)])
+        bad = (dataclasses.replace(good, split_subobject=None), dataclasses.replace(good, split_planes=None),
+               with_planes([(1, 0, 0, -2)], subobject=[]), with_planes([(1, 0, 0, -2)], subobject=[1]),
+               with_planes([(0, 0, 0, 0)]), with_planes([(math.nan, 0, 0, 0)]))
+        for build in (darkbsp.build, _stub.build):
+            for i, mesh in enumerate(bad):
+                with self.subTest(case=i, build=build.__module__), self.assertRaises(ValueError):
+                    build(mesh, none())
+
+    @unittest.skipIf(darkbsp.BACKEND != "native", "needs the native core")
+    def test_a_split_plane_replaces_a_cut_also_in_the_background(self):
+        options = darkbsp.Options(strategy="greedy")
+        self.assertEqual(darkbsp.build(quad_mesh(APART), options).report["counts"]["cuts"], 1)
+        mesh = with_planes([(1, 0, 0, -2)])
+        for r in (darkbsp.build(mesh, options), darkbsp.start(mesh, options).result()):
+            self.assertEqual((r.report["counts"]["cuts"], r.report["split_planes"]["used"]), (0, 1))
+            self.assertIn(-1, [r.node_plane_poly[i] for i, t in enumerate(r.node_type) if t == 1])
+            self.assertTrue(r.report["ok"], r.report["errors"])
 
 
 if __name__ == "__main__":

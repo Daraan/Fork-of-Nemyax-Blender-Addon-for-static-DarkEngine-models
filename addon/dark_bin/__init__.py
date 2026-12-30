@@ -352,7 +352,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             return
         layout.label(text=f"Exports {len(objs)} object{'' if len(objs) == 1 else 's'}:")
         for o in objs:
-            layout.label(text=o.name)
+            layout.label(text=o.name + " (split planes only)" * export_bin.is_helper(o))
 
     def invoke(self, context, event):
         self.ask = True
@@ -605,6 +605,10 @@ class DARKBIN_PT_material(bpy.types.Panel):
         row = self.layout.row()
         row.enabled = not context.material.dark_mtl_text  # then the text has the line
         labelled(row, context.material, "dark_mtl_alpha")
+        m = context.material
+        labelled(self.layout, m, "dark_split")
+        if export_bin.SPLIT_KEY not in m and export_bin.split_mode(m):
+            self.layout.label(text="From the custom property TRANSP 100", icon='INFO')
 
 
 def custom_switch(key):
@@ -649,6 +653,10 @@ def register():
         name="Shading", items=export_bin.SHADERS, default=export_bin.DEFAULT_SHADER,
         description="Light normals of this material's faces in the exported .bin, instead of the"
                     " export option. The Blender mesh is not changed")
+    bpy.types.Material.dark_split = EnumProperty(
+        name="BSP split planes", items=export_bin.SPLITS, get=export_bin.split_get, set=export_bin.split_set,
+        description="Split planes set by hand, for the Draw order Automatic (BSP tree). A plane is used where"
+                    " faces have to be cut apart and it has faces on both sides")
     get, set = custom_switch("DBL")
     bpy.types.Material.dark_dbl = BoolProperty(
         name="Double-sided (DBL)", get=get, set=set,
@@ -671,5 +679,6 @@ def unregister():
     bpy.types.TOPBAR_MT_file_export.remove(menu_func_export_bin)
     bpy.types.TOPBAR_MT_file_import.remove(menu_func_import_bin)
     del bpy.types.Material.dark_shader, bpy.types.Material.dark_dbl, bpy.types.Material.dark_bright
+    del bpy.types.Material.dark_split
     for c in reversed(CLASSES):
         bpy.utils.unregister_class(c)

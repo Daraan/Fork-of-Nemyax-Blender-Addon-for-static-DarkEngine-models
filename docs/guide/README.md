@@ -9,8 +9,8 @@ The add-on *Dark Engine Static Model* brings Thief / DromEd object models (`.bin
 Contents: [Getting started](#getting-started) · [Install](#install) · [Import](#import) · [Export](#export) ·
 [Import and export again](#import-and-export-again) · [Materials](#materials) ·
 [Many models at once](#many-models-at-once) · [Textures beside the .bin](#textures-beside-the-bin) ·
-[Texture names](#texture-names) · [Moving parts](#moving-parts) · [Vhots](#vhots) · [Examples](#examples) ·
-[If something is wrong](#if-something-is-wrong)
+[Texture names](#texture-names) · [Moving parts](#moving-parts) · [Vhots](#vhots) ·
+[Split planes by hand](#split-planes-by-hand) · [Examples](#examples) · [If something is wrong](#if-something-is-wrong)
 
 How to build a model that needs few cuts and draws right: [Building models that draw right](modelling.md).
 
@@ -262,6 +262,7 @@ This does **not** come back, because the format has no place for it:
 | Names | Cut to 8 letters for moving parts, 16 for textures |
 | Your material nodes | Texture, alpha, glow and *Unlit*. For bumps and highlights see [material files](materials.md#the-full-cycle) |
 | Double-sided materials (DBL) | A front and a back face. The import option *Double-sided faces to DBL* turns them back |
+| [Split planes by hand](#split-planes-by-hand) | Gone. *Drop* faces are not in the file, *keep* faces are ordinary faces |
 | Faces with a colour instead of a texture (files of others) | Blender keeps the colour, but the export writes them as textured |
 
 The new `.bin` is not the same byte for byte, even if you change nothing. **Your `.blend` is the original. Keep it.**
@@ -279,6 +280,7 @@ settings:
 | Faces without shading | *Material Properties > Dark BIN > Unlit (bright)* |
 | Faces visible from both sides | *Material Properties > Dark BIN > Double-sided (DBL)* |
 | Own shading for one material | *Material Properties > Dark BIN > Shading* |
+| A split plane of your own | *Material Properties > Dark BIN > BSP split planes* ([more](#split-planes-by-hand)) |
 
 ![Material settings of the lantern's flame, and its vhot](media/material.png)
 
@@ -384,6 +386,35 @@ small cubes named `@h01...` and helper lines named `@x...` or `@z...` instead of
 - Do not use it with this exporter. It takes the cubes for moving parts and refuses the export, because they have no
   material.
 
+## Split planes by hand
+
+The export chooses the planes of its BSP tree itself. If you know a good one, for example a wall between two groups of
+faces that keep cutting each other, you can give it one. Most models do not need this: try the defaults first.
+
+1. *Add > Mesh > Plane* and put it where the split should be. Its size does not matter: a split plane is endless.
+   Use single flat faces, not a box or a curved surface: each face gives its own plane.
+2. Make it a child of your model: select the plane, then the model, Ctrl P, *Object*. For a moving part, make it a
+   child of that part.
+3. Give the plane a material of its own. In *Material Properties > Dark BIN > BSP split planes* choose:
+   - *BSP split and drop*: the face is only a plane. It is not in the `.bin`.
+   - *BSP split and keep*: the face is in the model as usual, and the tree can split along it.
+4. Export with *Draw order: Automatic (BSP tree)*. The report says how many split planes were used.
+
+Good to know:
+
+- A plane is a preference, not a forced cut. It is used only where faces have to be cut apart, and only if it has faces
+  on both sides there. Elsewhere it has no effect, and the report names it.
+- Where it is used, it is taken before other planes, also if it cuts more faces. Compare the cuts in the report with
+  and without it.
+- With *Free split planes* on (the default), the tree often finds such a plane by itself.
+- An object with only *drop* faces is a helper. It is no moving part, needs no UV map or texture, and is not in the file.
+  Keep it visible: a hidden object is not exported, and the report warns.
+- Set it on the plane's material only. On the material of a whole model it takes faces out (*drop*), or costs cuts and
+  time (*keep*, more than 32 planes). The report warns in both cases.
+- The menu shows what the export does. Choosing *Normal* for a material with `TRANSP` = 100 removes that property.
+- The other draw orders make no tree. There the planes do nothing, and *drop* faces are still left out.
+- Used to `BSP.exe`? A material with the custom property `TRANSP` = 100 also means *split and drop*.
+
 ## Examples
 
 Each folder has the Blender file, the exported `.bin` and its textures.
@@ -402,6 +433,10 @@ Each folder has the Blender file, the exported `.bin` and its textures.
 | A test grid instead of the texture | The texture is not in `txt16` or `txt`. Put it there and import again |
 | A black texture, and "... texture Blender cannot read" | It is a PCX or a damaged file. Save a PNG copy beside it and import again |
 | "Faces of ... have no material" | Give those objects a material |
+| "Split planes: ... had no effect" | Nothing is wrong. There the faces needed no cut, or the plane has faces on one side only. Move the named plane or delete it |
+| "Not exported, as the material has BSP split and drop" | A part of your model has the material of a split plane. Give those faces another material |
+| "Split plane objects not exported ..." | Unhide the helper objects, or select them with the model (*Objects: Selected*) |
+| Faces are missing from the exported model | Their material is set to *BSP split and drop*, or has `TRANSP` = 100. The report counts them |
 | "... faces are not flat" "... not convex" or "... have over 64 edges" | Turn on *Repair bad faces* (Expert options) |
 | "Model too big" | Look for [parts that run through each other](modelling.md#parts-that-touch), use fewer faces, or split the model |
 | "The model only fits with an allowed overhang" | The file is written. Check the model in the game. If the errors bother you, use fewer faces or split the model. After Fast or Custom, *Search effort* Thorough may need less overhang |

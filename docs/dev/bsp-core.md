@@ -97,6 +97,12 @@ With *Free split planes* on:
 - With free planes: no cuts. Planes 3 and 6 are free, the other four are planes of faces.
 - The user found both versions right in DromEd. The option is off by default.
 
+## Split planes set by hand
+
+A face of a material with *BSP split planes* gives its plane to the tree. The core gets the planes apart from the faces
+(`Mesh.split_planes`); where a node must split and such a plane divides it, the plane goes before the core's own, as
+[core.md 5.3a](../design/core.md) says. The user's side: [add-on reference](addon.md#split-planes-set-by-hand).
+
 ## Child subobjects and joints
 
 A child subobject is, for example, a door leaf or a lid.

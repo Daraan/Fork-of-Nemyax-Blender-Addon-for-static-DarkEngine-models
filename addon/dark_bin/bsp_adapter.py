@@ -119,10 +119,11 @@ def default_mode():
     return bsp.DEFAULT_MODE if bsp else "full"
 
 
-def mesh_buffers(ir, flag_translucent, flag_no_cover=4):
+def mesh_buffers(ir, flag_translucent, flag_no_cover=4, labels=None):
     """darkbsp.Mesh fields from the IR: subobjects concatenated in index order, planes = the
     values the writer writes, sphere = the node sphere the writer writes, placement and joint =
-    the matrix and motion the writer writes to the subobject record (root: identity, fixed)."""
+    the matrix and motion the writer writes to the subobject record (root: identity, fixed).
+    labels: a list to fill with where each split plane comes from, for the report."""
     b = {k: array(t) for k, t in (("vertices", "f"), ("poly_loop_start", "I"),
                                   ("loop_vertex", "I"), ("poly_flags", "B"),
                                   ("poly_subobject", "I"), ("subobj_parent", "i"),
@@ -130,6 +131,8 @@ def mesh_buffers(ir, flag_translucent, flag_no_cover=4):
                                   ("poly_planes", "f"), ("subobj_basis", "f"),
                                   ("subobj_motion", "B"), ("subobj_range", "f"))}
     b["poly_loop_start"].append(0)
+    split, split_of = array("f"), array("I")  # planes set by hand (writer.split_off, "split": "keep")
+    labels = [] if labels is None else labels
     mats = ir["materials"]
     base = 0
     for s, sub in enumerate(ir["subobjects"]):
@@ -143,6 +146,15 @@ def mesh_buffers(ir, flag_translucent, flag_no_cover=4):
             b["poly_flags"].append((flag_translucent if see_through(m) else 0) | (flag_no_cover if m.get("holes") else 0))
             b["poly_subobject"].append(s)
             b["poly_planes"].extend(list(p["normal"]) + [poly_plane_d(p, vs)])
+            # a face without area has no normal; the core reports it as DEGENERATE
+            if m.get("split") == "keep" and abs(math.hypot(*p["normal"]) - 1.0) <= 1e-3:
+                split.extend(list(p["normal"]) + [poly_plane_d(p, vs)])
+                split_of.append(s)
+                labels.append("material " + m["name"])
+        for plane, who in zip(sub.get("split_planes", ()), sub.get("split_from", ())):
+            split.extend(plane)
+            split_of.append(s)
+            labels.append(who)
         b["subobj_parent"].append(-1 if sub["parent"] is None else sub["parent"])
         b["subobj_sphere"].extend(unpack("<4f", writer.encode_sphere(*writer._local_bbox(vs))))
         m = sub["matrix"]
@@ -153,6 +165,8 @@ def mesh_buffers(ir, flag_translucent, flag_no_cover=4):
         b["subobj_motion"].append(0 if s == 0 else writer.MOTION_TYPES[motion["type"]])
         b["subobj_range"].extend([0.0, 0.0] if s == 0 else [motion["min"], motion["max"]])
         base += len(vs)
+    if split_of:  # keys omitted without: default input unchanged
+        b["split_planes"], b["split_subobject"] = split, split_of
     return b
 
 
@@ -284,7 +298,8 @@ def build_steps(ir, mode=None, strategy="auto", work_limit=None, preset="H0",
                           planar_tol=min(float(planar_tol), MAX_PLANAR_TOL),
                           traversal=bsp.Traversal(name=preset, **PRESETS[preset]),
                           params=params)
-    mesh = bsp.Mesh(**mesh_buffers(ir, bsp.FLAG_TRANSLUCENT, bsp.FLAG_NO_COVER))
+    labels = []
+    mesh = bsp.Mesh(**mesh_buffers(ir, bsp.FLAG_TRANSLUCENT, bsp.FLAG_NO_COVER, labels))
     t0 = time.perf_counter()
     res = yield mesh, options
     wall_ms = (time.perf_counter() - t0) * 1000.0
@@ -310,6 +325,11 @@ def build_steps(ir, mode=None, strategy="auto", work_limit=None, preset="H0",
     report["sweep_planes"] = int(sweep_planes)
     if relaxed:
         report["relaxed"] = dict(relaxed)
+    if ir.get("split"):
+        report["split_faces"] = ir["split"]
+    if report.get("split_planes"):
+        planes = report["split_planes"] = dict(report["split_planes"])
+        planes["idle_from"] = sorted({labels[i] for i in planes.get("idle", ())})
     if float(report.get("graze") or 0.0) > 0:  # the core's echo: what was applied
         report["overhang"] = {"share": report["graze"], "units": report["graze"] * largest_side(ir)}
     for w in report.get("warnings", []):  # SUBOBJECT_MOTION / _UNORDERED / _BASIS name them
@@ -460,6 +480,76 @@ def hidden_hint(report):
                                             " enough")
 
 
+def _faces(n):
+    return f"{n} face{'s' * (n != 1)}"
+
+
+def split_line(report):
+    """The report line about split planes set by hand, else None."""
+    planes, faces = report.get("split_planes"), report.get("split_faces")
+    parts = []
+    if planes:
+        parts.append(f"split planes: {planes['given']} given, {planes['used']} used ({planes['cuts']} cuts),"
+                     f" {planes['given'] - planes['used']} had no effect")
+    if faces and faces["dropped"]:
+        parts.append(f"{_faces(faces['dropped'])} with BSP split and drop not exported")
+    return "; ".join(parts) or None
+
+
+MANY_PLANES = 32  # more split planes than this: most likely set on a whole model
+
+
+def split_lost(faces):
+    """The warning for objects that lose some of their faces; faces: report["split_faces"]."""
+    lost = (faces or {}).get("lost")
+    if not lost:
+        return None
+    listed = ", ".join(f"{o}: {_faces(n)} ({m})" for o, m, n in lost[:6]) + (", ..." if len(lost) > 6 else "")
+    return (f"Not exported, as the material has BSP split and drop: {listed}. For a split plane only, use a"
+            " separate object")
+
+
+def split_warnings(report):
+    planes = report.get("split_planes")
+    out = [split_lost(report.get("split_faces"))]
+    if planes and planes["given"] > MANY_PLANES:
+        out.append(f"{planes['given']} split planes: they are taken before better ones, which costs cuts and"
+                   " time. Set BSP split only on the faces that should split")
+    return [t for t in out if t]
+
+
+def split_plain(report):
+    """The split planes in plain words, as a panel message; None without any."""
+    planes, faces = report.get("split_planes"), report.get("split_faces")
+    text = []
+    if planes:
+        idle = planes["given"] - planes["used"]
+        line = f"Split planes: {planes['used']} used"
+        if idle:
+            names = planes.get("idle_from", [])
+            line += (f", {idle} had no effect: {', '.join(names[:6])}{', ...' if len(names) > 6 else ''}. A split"
+                     " plane is a preference, not a forced cut: it is used only in its own model part, where faces"
+                     " have to be cut apart and lie on both sides of it. A plane of the model that cuts nothing goes"
+                     " first, and the relaxed order takes none that cuts")
+            if report.get("mode") == "partial":
+                line += ". With Only see-through faces, only those count"
+        text.append(line + ".")
+    if faces and faces["dropped"]:
+        n = faces["dropped"]
+        text.append(f"{_faces(n)} with BSP split and drop {'was' if n == 1 else 'were'} not exported.")
+    if faces and faces["degenerate"]:
+        n = faces["degenerate"]
+        text.append(f"{n} of them {'has' if n == 1 else 'have'} no area and gave no plane.")
+    return " ".join(text) or None
+
+
+def split_hint(report):
+    """For a model that is too big: what the split planes cost."""
+    cuts = (report.get("split_planes") or {}).get("cuts")
+    return (f". The split planes cost {cuts} cut{'s' * (cuts != 1)}; without them the file may get smaller"
+            if cuts else "")
+
+
 def overhang_plain(report):
     """The allowed overhang in plain words, as a panel message; None for a tree built without."""
     o = report.get("overhang")
@@ -481,6 +571,8 @@ def overhang_plain(report):
         if not report.get("portfolio"):
             text += ", Search effort Thorough often a smaller overhang"
         text += hidden_hint(report)
+    if raised:
+        text += split_hint(report)
     return {"level": "WARNING" if pairs else "INFO", "text": text, "polys": polys,
             "button": f"Select these faces ({len(polys)})"}
 
@@ -566,14 +658,14 @@ def relaxed_plain(report):
     faces = report.get("counts", {}).get("polys_out") or 0
     if not w or float(report.get("cut_rule", 0.0)) != step["cut_rule"] or faces < 2:
         return ("The model only just fits. To save space, some face pairs may be drawn in the wrong order"
-                " (how many is unknown). Fewer faces give a clean result" + hidden_hint(report))
+                " (how many is unknown). Fewer faces give a clean result" + hidden_hint(report) + split_hint(report))
     pairs = (w.get("pairs") or 0) + grazed_pairs(report)
     if not pairs:
         return ("The model only just fits. To save space, a relaxed order was used; the self-check found no"
                 " face pair in the wrong order")
     share = 100 * pairs / (faces * (faces - 1) / 2)
     return (f"The model only just fits. To save space, {share:.2g} % of its face pairs ({pairs}) may be"
-            " drawn in the wrong order. Fewer faces give a clean result" + hidden_hint(report))
+            " drawn in the wrong order. Fewer faces give a clean result" + hidden_hint(report) + split_hint(report))
 
 
 def messages(report):
@@ -609,6 +701,10 @@ def messages(report):
     overhang = overhang_plain(report)
     if overhang:
         out.append(overhang)
+    split = split_plain(report)
+    if split:
+        out.append({"level": "INFO", "text": split, "polys": []})
+    out += [{"level": "WARNING", "text": t, "polys": []} for t in split_warnings(report)]
     return sorted(out, key=lambda m: ("ERROR", "WARNING", "INFO").index(m["level"]))
 
 
@@ -630,7 +726,7 @@ def failure(first, report, repair):
                 (f"its {faces} faces alone need" if faces else "its faces alone need")
                 if b.get("over_before_cuts") else "after the cuts its faces need")
         return (f"Model too big: {what} {space}. Nothing written. Reduce the faces (Decimate, lower"
-                " Subdivision level) or split the model" + hidden_hint(report) + ".")
+                " Subdivision level) or split the model" + hidden_hint(report) + split_hint(report) + ".")
     bad = {"NOT_PLANAR": "are not flat", "NOT_CONVEX": "are not convex", "TOO_MANY_CORNERS": "have over 64 edges"}.get(code)
     if bad:
         cure = ("They could not be repaired: triangulate them by hand." if repair
@@ -677,6 +773,9 @@ def report_lines(report, summary=None):
     for key in ("merge", "fold"):  # merge_faces
         if report.get(key):
             lines.append(report[key])
+    if split_line(report):
+        lines.append(split_line(report))
+    lines += ["warning: " + t for t in split_warnings(report)]
     if report and not report.get("built", True):
         lines.append("not built: fix the errors in this report")
     if "wall_ms" in report:

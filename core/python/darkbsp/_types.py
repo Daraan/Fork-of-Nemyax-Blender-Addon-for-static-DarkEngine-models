@@ -46,6 +46,10 @@ class Mesh:
     subobj_basis: object = None  # f32[9S]  row-major 3x3 B: p_parent = B * p + subobj_anchor
     subobj_motion: object = None  # u8[S]   0 none, 1 rotate about local x, 2 slide along local x
     subobj_range: object = None  # f32[2S]  joint min, max as in the file: radians / model units
+    # Split planes set by hand (K of them; both or neither). A tree node that has to split takes
+    # one before the planes the builder finds (core.md 5.3a).
+    split_planes: object = None     # f32[4K] (nx, ny, nz, d), unit normal, in its subobject's space
+    split_subobject: object = None  # u32[K]
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,7 +163,8 @@ def options_json(o):
 
 _KINDS = {"vertices": "f", "poly_loop_start": "I", "loop_vertex": "I", "poly_flags": "B",
           "poly_subobject": "I", "subobj_parent": "i", "subobj_sphere": "f", "subobj_anchor": "f",
-          "poly_planes": "f", "subobj_basis": "f", "subobj_motion": "B", "subobj_range": "f"}
+          "poly_planes": "f", "subobj_basis": "f", "subobj_motion": "B", "subobj_range": "f",
+          "split_planes": "f", "split_subobject": "I"}
 _JOINT = ("subobj_basis", "subobj_motion", "subobj_range")
 
 
@@ -201,6 +206,16 @@ def mesh_views(mesh):
     need("subobj_anchor", 3 * S, "3 S")
     if v["poly_planes"] is not None:
         need("poly_planes", 4 * P, "4 P")
+    if (v["split_planes"] is None) != (v["split_subobject"] is None):
+        raise ValueError("darkbsp mesh: split_planes and split_subobject come together")
+    if v["split_planes"] is not None:
+        need("split_planes", 4 * len(v["split_subobject"]), "4 per split_subobject")
+        planes = v["split_planes"]
+        if any(i >= S for i in v["split_subobject"]):
+            raise ValueError("darkbsp mesh: split_subobject index out of range")
+        if not all(abs(math.hypot(*planes[i:i + 3]) - 1.0) <= 1e-3 and math.isfinite(planes[i + 3])
+                   for i in range(0, len(planes), 4)):
+            raise ValueError("darkbsp mesh: split_planes: not a finite plane with a unit normal")
     given = [name for name in _JOINT if v[name] is not None]
     if given:
         if len(given) != len(_JOINT):

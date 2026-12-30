@@ -166,6 +166,7 @@ class ExportDarkMtl(bpy.types.Operator):
             return {'CANCELLED'}
         objs = export_bin.get_objs_toexport(self.export_filter)
         materials, _ = export_bin.gather_materials(objs)
+        materials = [m for m in materials if export_bin.split_mode(m) != "drop"]  # not in the .bin
         try:
             p = mf.plan(self.directory, materials, objs, per_material=per_material(materials),
                         **options_of(self))

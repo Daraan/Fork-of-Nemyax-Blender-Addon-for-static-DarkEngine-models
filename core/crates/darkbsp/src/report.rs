@@ -249,6 +249,23 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
         return Ok(Output { report, ..Default::default() });
     }
 
+    // Hand planes per subobject, each once: both sides of a face, or the faces of one flat
+    // helper, give the same plane
+    let mut hand: Vec<Vec<[f64; 4]>> = vec![Vec::new(); s_count];
+    // (subobject, place in `hand`, index in split_planes) of each of them, for the report
+    let mut given_as: Vec<(u32, u32, u32)> = Vec::new();
+    for (i, (plane, &s)) in m.split_planes.iter().zip(m.split_subobject).enumerate() {
+        let (s, p) = (s as usize, plane.map(|x| x as f64 + 0.0));
+        let same = |q: &[f64; 4]| {
+            let sign = if dot(&[p[0], p[1], p[2]], &[q[0], q[1], q[2]]) < 0.0 { -1.0 } else { 1.0 };
+            (0..3).all(|k| (p[k] - sign * q[k]).abs() <= 1e-5) && (p[3] - sign * q[3]).abs() <= val.eps[s]
+        };
+        if !hand[s].iter().any(same) {
+            given_as.push((s as u32, hand[s].len() as u32, i as u32));
+            hand[s].push(p);
+        }
+    }
+
     // Child subobjects are ordered inside their parent's tree as volumes (core.md 5.4). Not
     // for `none` and the baselines, which keep the legacy layout; `params.child_order = 0`
     // asks for that layout too.
@@ -316,7 +333,8 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
             let cuts_before = geo.cuts;
             geo.graze = graze * val.size[s];
             let mut env = Env { geo: &mut geo, flags: m.poly_flags, eps: val.eps[s], subobject: s as u32, own_lists: o.traversal.own_lists,
-                                free_planes: param(o, "free_planes", 0.0) >= 1.0, sweep_planes: param(o, "sweep_planes", 0.0).clamp(0.0, 2.0) as u8, relaxed, outer: Vec::new(), stats: &mut stats };
+                                free_planes: param(o, "free_planes", 0.0) >= 1.0, sweep_planes: param(o, "sweep_planes", 0.0).clamp(0.0, 2.0) as u8,
+                                hand: if conflict_driven { &hand[s] } else { &[] }, relaxed, outer: Vec::new(), stats: &mut stats };
             trees.push(strategy.build(set, &mut env));
             sub_cuts.push((geo.cuts - cuts_before) as u64);
         }
@@ -530,6 +548,12 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
             "cover_lower": c.cover.0, "cover_upper": c.cover.1,
             "picks": c.picks, "seconds": c.seconds,
         });
+    }
+    if !given_as.is_empty() {
+        let used: std::collections::HashSet<(u32, u32)> = stats.hand.iter().map(|h| (h.0, h.1)).collect();
+        let idle: Vec<u32> = given_as.iter().filter(|g| !used.contains(&(g.0, g.1))).map(|g| g.2).collect();
+        out.report["split_planes"] = json!({ "given": given_as.len(), "used": used.len(), "idle": idle,
+            "cuts": stats.hand.iter().map(|h| h.2 as u64).sum::<u64>() });
     }
     if hidden.iter().any(|h| h.is_some()) {
         let mut written = vec![false; p_count];

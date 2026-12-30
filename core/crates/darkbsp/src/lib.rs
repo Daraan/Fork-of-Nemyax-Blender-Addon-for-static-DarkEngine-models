@@ -47,6 +47,12 @@ pub struct Mesh<'a> {
     pub subobjects: &'a [Subobject],
     /// (nx, ny, nz, d) with n.p + d = 0: the values the writer stores. None: Newell planes.
     pub poly_planes: Option<&'a [[f32; 4]]>,
+    /// Split planes set by hand (a face of a material with a BSP split setting), each
+    /// (nx, ny, nz, d) with n.p + d = 0 in the space of its subobject. A tree node that has
+    /// to split takes one before the planes the builder finds (strategy.rs, `Node::prefer_hand`).
+    pub split_planes: &'a [[f32; 4]],
+    /// The subobject of each of them.
+    pub split_subobject: &'a [u32],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -138,7 +138,7 @@ With *Expert options* opened:
 | Option | Default | What it does |
 |---|---|---|
 | Use Alpha, Use Emission | on | Switches in the file header: the game uses the materials' transparency and glow. Off: all opaque, nothing glows. The values: the Principled BSDF's Alpha; Emission strength from an Emission node, else the highest of R, G, B of Emission |
-| TRANSP / ILLUM properties | on | Where those values come from for a material without a Principled BSDF: its custom properties `TRANSP` and `ILLUM`. With a Principled BSDF they come from Alpha and Emission |
+| TRANSP / ILLUM properties | on | Where those values come from for a material without a Principled BSDF: its custom properties `TRANSP` and `ILLUM`. With a Principled BSDF they come from Alpha and Emission. `TRANSP` = 100 is not such a value: it is a [split plane](#split-planes-set-by-hand) |
 | Unlit faces (bright) | on | Material property `bright`: writes unlit polygons |
 | Built .mtl files (`mtl_files`) | on | For materials whose `.mtl` was built in Blender: writes it into `txt16` beside the `.bin`, with missing maps that can be copied ([details](material-files.md#the-bin-export)) |
 
@@ -192,6 +192,57 @@ Materials:
 - Every face needs a material. An empty slot or no slot cancels the export, with any sort.
 - Exception: if no exported face has a material, the export still works.
 
+### Split planes set by hand
+
+*Material Properties > Dark BIN > BSP split planes* (`Material.dark_split`: `NORMAL`, `KEEP`, `DROP`). With *keep* and
+*drop* the material's faces give the tree their planes; *drop* faces are not exported. The custom property `TRANSP` with
+exactly the value 100 means *drop* too: BSP.exe's mark for a cutting plane ([BSP.exe](../research/bsp-exe.md#input-file)),
+where `TRANSP` is a percentage. It counts for any material, also with a Principled BSDF and with *TRANSP / ILLUM
+properties* off. A setting other than *Normal* wins over it. All other values of `TRANSP` are read as before (the
+alpha, 0 to 1).
+
+The setting is stored in the material's custom property `BSP_SPLIT` (`"KEEP"` or `"DROP"`, absent for *Normal*), so it
+works for scripts and without the add-on's menu. The menu shows what the export does: with `TRANSP` = 100 it shows
+*drop*, and choosing *Normal* removes that property.
+
+A file made before this option that has `TRANSP` = 100 on a material changes: its faces are left out now. The report
+names their number.
+
+How strong a plane is (`Node::prefer_hand` in the core, [core.md 5.3a](../design/core.md)):
+
+- It counts only at a tree node that has to split, and only if faces of the node lie on both sides of it or are cut
+  by it. Faces that need no split get none.
+- Planes set by hand that cut nothing are taken first. Failing that, an automatic plane that cuts nothing. Failing
+  that, a plane set by hand that cuts, before every automatic plane that cuts, whatever it costs.
+- It keeps this place in every Search effort and with the allowed overhang. Under the last fallback, the
+  [relaxed order](#models-that-are-too-big), only planes that cut nothing are taken.
+- A plane that would cut through a moving part's sweep is not taken.
+- A model that is too big with split planes is not retried without them. The message says what they cost in cuts.
+
+Dropped faces are taken out before anything else (`writer.split_off`): no polygons, no vertices of their own, no material
+in the file, no texture copy, no `.mtl`, not in the bounding box or the *Bounding Box center* origin, and they do not
+bend the light of faces they touch. Their shape is free: warped, concave and many-cornered faces are fine, each gives the
+plane through its centre. A face without area gives none; the report says so.
+
+Faces dropped from an object that keeps other faces are most likely a mistake: the report warns, with object, material
+and number.
+
+**Helper objects.** An object whose faces are all dropped (by the materials its faces use; spare slots do not count) is no
+subobject. Its planes go to the part it is a child of
+(without a parent: the main model), in that part's space. A helper that carries other meshes or VHots refuses the export.
+In a batch a helper without a parent belongs to no model and is left out, with a note that says to parent it. A helper that is hidden or not
+selected gives a warning.
+
+**Draw order** *Old exporter*, *By vertex group*, *Don't sort*: no tree, so the planes do nothing. Dropped faces are
+still left out, and the report says both. *Only see-through faces*: the tree holds only the see-through faces, so the
+planes act on those alone.
+
+The report: `split planes: 2 given, 1 used (0 cuts), 1 had no effect; 6 faces with BSP split and drop not exported`.
+Equal planes, such as the two halves of a helper or both sides of a `DBL` face, count once.
+
+The panel names the planes without effect, by the object for a *drop* face and by the material for a *keep* face, and
+says why that happens. Over 32 distinct planes it warns: most likely the setting is on a whole model.
+
 ### Only see-through faces
 
 *Faces to sort* > *Only see-through faces* (`bsp_mode="partial"`). The game compares the depth of solid faces, unless the object
@@ -242,7 +293,8 @@ If two different pictures get the same name, the export writes it for both and w
 
 The export option *Shading* decides the light normals in the file: *Smooth* (default, close to the old
 exporter), *Flat*, or *From Blender* (exactly what Blender shows, custom normals too). A material can
-override it in *Material Properties > Dark BIN*. The mesh is never changed. That panel also has the check boxes
+override it in *Material Properties > Dark BIN*. The mesh is never changed. That panel also has
+[BSP split planes](#split-planes-set-by-hand) and the check boxes
 *Double-sided (DBL)* and *Unlit (bright)*. They read and write the custom properties `DBL` and `bright`
 (`custom_switch()`: on sets 1, off removes the property), so files and scripts that set them by hand keep working.
 How this works and what is unproven: [shading.md](shading.md).

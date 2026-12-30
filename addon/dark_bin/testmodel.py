@@ -47,6 +47,9 @@ def material_ir(m):
         ir["double_sided"] = True
     if props.get("bright"):
         ir["bright"] = True
+    split = m.get("split") or ("drop" if props.get("TRANSP") == 100 else None)  # export_bin.split_mode
+    if split:
+        ir["split"] = split
     return ir
 
 
@@ -73,13 +76,19 @@ def to_ir(model, use_trans=True, use_illum=True):
             "polygons": [{"v": p["v"], "mat": p["mat"], "uv": [[u, 1.0 - v] for u, v in p["uv"]],
                           "normal": n} for p, n in zip(s["polygons"], normals)],
         })
-    pts = [_apply(world[i], v) for i, s in enumerate(model["subobjects"]) for v in s["vertices"]]
+    materials = [material_ir(m) for m in model["materials"]]
+    pts = []  # without the vertices only split-and-drop faces use, as the exporter's bounding box
+    for i, s in enumerate(model["subobjects"]):
+        dropped = {k for p in s["polygons"] if materials[p["mat"]].get("split") == "drop" for k in p["v"]}
+        dropped -= {k for p in s["polygons"] if materials[p["mat"]].get("split") != "drop" for k in p["v"]}
+        pts += [_apply(world[i], v) for k, v in enumerate(s["vertices"]) if k not in dropped]
+    pts = pts or [[0.0, 0.0, 0.0]]  # every face dropped: writer.split_off refuses the model
     return {
         "schema": "dark-bin-ir/1",
         "use_trans": use_trans,
         "use_illum": use_illum,
         "bbox": {"min": [min(p[i] for p in pts) for i in range(3)],
                  "max": [max(p[i] for p in pts) for i in range(3)]},
-        "materials": [material_ir(m) for m in model["materials"]],
+        "materials": materials,
         "subobjects": subs,
     }

@@ -35,6 +35,11 @@ class Mesh:
     # f32[2*S]: min, max exactly as written to the file's subobject record: radians for
     # rotate (Blender's Limit Rotation min_x / max_x), model units for slide.
     subobj_range: Buffer | None = None
+    # Split planes set by hand, both or neither: f32[4*K] (nx, ny, nz, d) with a unit normal,
+    # in the space of subobject split_subobject[k] (u32[K]). A node that has to split takes one
+    # before the builder's own planes; report["split_planes"] = {given, used, cuts, idle}.
+    split_planes: Buffer | None = None
+    split_subobject: Buffer | None = None
 
 @dataclass(frozen=True, slots=True)
 class Traversal:

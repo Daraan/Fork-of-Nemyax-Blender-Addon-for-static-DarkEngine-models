@@ -34,6 +34,8 @@ pub struct Stats {
     /// Builds the search finished on the subobject that got the fewest, restart 0 included;
     /// 0 if no subobject needed a search.
     pub restarts_done: usize,
+    /// Per split node on a hand plane (`Env::hand`): subobject, plane, faces cut.
+    pub hand: Vec<(u32, u32, u32)>,
     /// Cuts where the face that gave the plane really touches the face it cut. The rest were
     /// cut by the infinite plane only.
     pub cuts_touching: usize,
@@ -65,6 +67,7 @@ impl Stats {
         self.conflict_edges += o.conflict_edges;
         self.cyclic_sccs += o.cyclic_sccs;
         self.unresolved += o.unresolved;
+        self.hand.extend(&o.hand);
         self.cuts_touching += o.cuts_touching;
         self.mutual_pairs += o.mutual_pairs;
         self.mutual_touching += o.mutual_touching;
@@ -90,6 +93,8 @@ pub struct Env<'a> {
     /// Also try such planes along the normals of the node's faces and 13 fixed directions,
     /// at the offset that cuts nothing (`params.sweep_planes`).
     pub sweep_planes: u8,
+    /// Split planes set by hand for this subobject (`Mesh::split_planes`), each once.
+    pub hand: &'a [[f64; 4]],
     /// Relaxed cut rule (`params.cut_rule = 1`): a straddler is cut only if it really crosses
     /// a face that lies on the plane, and only if the smaller piece holds at least this share of
     /// its area (`params.min_part`). Otherwise it stays whole. None: every straddler is cut.
@@ -149,6 +154,8 @@ pub struct Free {
     /// Per set member: -1 / +1 for the side it goes to, 0 if it is cut (only planes along a
     /// child cut anything).
     pub side: Vec<i8>,
+    /// The plane's index in `Env::hand`, if it was set by hand.
+    pub hand: Option<u32>,
 }
 
 /// Pairs of faces per node that free planes are derived from, and free planes kept per node.
@@ -290,7 +297,43 @@ impl<'a> Node<'a> {
         if stop && child_cycle && node.candidates.is_empty() && env.relaxed.is_none() && (node.children_are_clear(env) || node.set_aside(env).is_some_and(|s| s.broken)) {
             node.add_child_planes(env);
         }
+        node.prefer_hand(env);
         node
+    }
+
+    /// Puts the hand planes before the planes found above. Those that cut nothing replace all
+    /// others. Failing that, a plane found above that cuts nothing still wins; failing that, the
+    /// hand planes that cut replace all others. Under the relaxed cut rule, which is there to
+    /// save cuts, a hand plane that cuts is not taken.
+    fn prefer_hand(&mut self, env: &Env<'_>) {
+        let first = self.set.len() + self.candidates.len();
+        let mut found = Vec::new();
+        for (k, &plane) in env.hand.iter().enumerate() {
+            // Only with faces on both sides, those lying on it not counted (a cut face is on
+            // both). Then nothing below is left to divide, and a path takes a plane once.
+            let mut sides = 0;
+            let divides = self.middle.iter().any(|&m| {
+                let poly = &env.geo.polys[self.set[m] as usize];
+                sides |= env.geo.classify_at(&plane, env.geo.width(0.0, poly, env.eps), poly);
+                sides == FRONT | BACK
+            });
+            if !divides {
+                continue;
+            }
+            let Some(mut cand) = self.free_candidate(plane, env, true).filter(|c| c.cut_bytes < UNCUTTABLE) else { continue };
+            cand.member = first + k;
+            if let Some(free) = &mut cand.free {
+                free.hand = Some(k as u32);
+            }
+            found.push(cand);
+        }
+        let cut_free = |c: &Candidate| c.cut_bytes == 0;
+        if found.iter().any(cut_free) {
+            found.retain(cut_free);
+            self.candidates = found;
+        } else if !found.is_empty() && env.relaxed.is_none() && !self.candidates.iter().any(cut_free) {
+            self.candidates = found;
+        }
     }
 
     /// Whether no face on a cycle runs through a child on a cycle, as far as the directions of
@@ -451,7 +494,7 @@ impl<'a> Node<'a> {
             cand.neg += (side[m] <= 0) as u32;
             cand.pos += (side[m] >= 0) as u32;
         }
-        cand.free = Some(Free { plane, side });
+        cand.free = Some(Free { plane, side, hand: None });
         Some(cand)
     }
 
@@ -796,6 +839,7 @@ fn grow(set: Vec<PolyId>, cls: Option<Vec<u8>>, env: &mut Env<'_>, top: bool, st
         // the whole input face that gave the plane: arena entry `src`
         env.stats.cuts_touching += env.geo.touches(&env.geo.polys[face.src as usize], &env.geo.polys[set[m] as usize], env.eps) as usize;
     }
+    let hand = cand.free.as_ref().and_then(|f| f.hand).map(|k| (env.subobject, k, cand.cuts));
     let t = Instant::now();
     let (plane, neg, pos) = node.partition(cand, env);
     env.stats.census.seconds[3] += t.elapsed().as_secs_f64();
@@ -810,6 +854,7 @@ fn grow(set: Vec<PolyId>, cls: Option<Vec<u8>>, env: &mut Env<'_>, top: bool, st
         return Tree::List(node.order(env, &all));
     }
     let (before, after) = (node.order(env, &node.before), node.order(env, &node.after));
+    env.stats.hand.extend(hand);
     let (neg_cls, pos_cls) = (node.inherit(env.geo, &neg, env.eps), kept(&node, env, &pos));
     drop(node);
     Tree::Split {
@@ -1215,7 +1260,7 @@ impl Lookahead {
         if limit == 0 {
             return 0;
         }
-        env.stats.work += (set.len() * set.len()) as u64;  // a node rates every plane against every face
+        env.stats.work += (set.len() * (set.len() + env.hand.len())) as u64;  // a node rates every plane against every face
         let node = Node::new(set, env, true, cls);
         if node.candidates.is_empty() {
             if node.sccs == 0 {
@@ -1377,12 +1422,12 @@ impl Strategy for Restarts {
         "restarts"
     }
     fn build(&self, set: Vec<PolyId>, env: &mut Env<'_>) -> Tree {
-        let (flags, eps, subobject, own_lists, free_planes, sweep_planes, relaxed) = (env.flags, env.eps, env.subobject, env.own_lists, env.free_planes, env.sweep_planes, env.relaxed);
+        let (flags, eps, subobject, own_lists, free_planes, sweep_planes, relaxed, hand) = (env.flags, env.eps, env.subobject, env.own_lists, env.free_planes, env.sweep_planes, env.relaxed, env.hand);
         let (best, done) = {
             let base: &Geo = env.geo;
             let one = |i: usize| {
                 let (mut geo, mut stats) = (base.clone(), Stats::default());
-                let mut e = Env { geo: &mut geo, flags, eps, subobject, own_lists, free_planes, sweep_planes, relaxed, outer: Vec::new(), stats: &mut stats };
+                let mut e = Env { geo: &mut geo, flags, eps, subobject, own_lists, free_planes, sweep_planes, hand, relaxed, outer: Vec::new(), stats: &mut stats };
                 let tree = if i == 0 {
                     conflict_driven(set.clone(), &mut e, true, true, &mut |node, e| greedy_pick(node, e, Score::Bytes))
                 } else {
@@ -1553,7 +1598,7 @@ mod tests {
         let mut geo = Geo::new(m.vertices.iter().map(|v| v.map(|x| x as f64)).collect(), val.planes.iter().map(f64s).collect(), val.dev.clone(), polys.collect());
         let mut stats = Stats::default();
         let mut env = Env { geo: &mut geo, flags: m.poly_flags, eps: val.eps[0], subobject: 0, own_lists: OwnLists::BeforeChildrenAfter,
-                            free_planes: true, sweep_planes: 1, relaxed, outer: Vec::new(), stats: &mut stats };
+                            free_planes: true, sweep_planes: 1, hand: &[], relaxed, outer: Vec::new(), stats: &mut stats };
         test(&set, &mut env);
     }
 

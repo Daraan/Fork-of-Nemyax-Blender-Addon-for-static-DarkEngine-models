@@ -216,6 +216,9 @@ class Options:
     traversal: Traversal = Traversal()
     params: Mapping[str, float] = field(default_factory=dict)   # restarts, top_k, temperature, lookahead_width, lookahead_depth, free_planes, sweep_planes, cut_rule, min_part, search_reach, progress, portfolio (5.3); child_order (5.4); hidden (5.4a); warp_band, graze (8.1)
 
+# Mesh also takes, both or neither: split_planes f32[4K] (nx, ny, nz, d; unit normal) and
+# split_subobject u32[K]: split planes set by hand (5.3a)
+
 def build(mesh: Mesh, options: Options = Options()) -> Result: ...
 def start(mesh: Mesh, options: Options = Options()) -> Job: ...   # build on a native thread; not in the stub
 def version() -> str: ...
@@ -911,6 +914,29 @@ Measured with `auto`, 5 s, full mode. "Rays" = wrong ones of the bench's 48 × 4
 The other bench models (banners, fence, glass_table, lantern, potted_plant, twin_doors, window)
 come out the same under both rules with 0 wrong pairs. The rule does not pay on small models,
 which fit anyway; it is a fallback, not a default.
+
+### 5.3a Split planes set by hand
+
+`Mesh.split_planes` / `split_subobject`: planes that the user gave, each in the space of its subobject. They are not
+polygons: they are never written, never cut and take no part in the order. Equal planes, either way round, count once.
+
+A node that has to split (5.2) rates them like free planes, and takes one only if faces of the middle lie on both sides
+or are cut, faces lying on the plane not counted. So a plane is used at most once on a path, and it cannot repeat without
+progress. Then (`Node::prefer_hand`):
+
+1. Hand planes that cut nothing replace all other candidates.
+2. Else, if another candidate cuts nothing, the hand planes are not used here.
+3. Else the hand planes that cut replace all other candidates, unless `cut_rule` 1 is on: the relaxed rule is there to
+   save cuts.
+
+So every strategy, the search and its rollouts honour them alike. `none` and the baselines ignore them. A hand plane
+that is used is written as a free plane (`node_plane_poly` -1). The report has
+`"split_planes": {"given": K, "used": U, "cuts": C, "idle": [i, ...]}` if any were given: distinct planes, those in at
+least one node, the faces cut at those nodes, and for every distinct plane in no node one index into `split_planes`
+(the first of the equal ones). The search's work counts the hand planes of a node like its other candidates.
+
+BSP.exe's `TRANSP 100` faces differ: they are part of its face list until it writes the file, so they can need cuts of
+their own.
 
 ### 5.4 Modes and hierarchy
 

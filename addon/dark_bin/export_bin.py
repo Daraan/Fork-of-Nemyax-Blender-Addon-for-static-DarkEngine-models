@@ -55,6 +55,98 @@ DEFAULT_SHADER = "FOLLOW"
 FOLLOW = {"SMOOTH": "GOURAUD", "FLAT": "FLAT", "BLENDER": "BLENDER"}  # export option -> shader
 LIGHT_LAYER = "dark_ln"  # float vector loop layer: light normal per corner
 
+SPLITS = (  # per material (Material.dark_split): split planes set by hand
+    ("NORMAL", "Normal", "Faces like any other"),
+    ("KEEP", "BSP split and keep", "Where the tree has to split, it takes the planes of these faces first."
+                                   " The faces are exported"),
+    ("DROP", "BSP split and drop", "Where the tree has to split, it takes the planes of these faces first."
+                                   " The faces are not exported"),
+)
+
+
+SPLIT_KEY = "BSP_SPLIT"  # custom property of a material: "KEEP" or "DROP"; absent: Normal
+
+
+def _transp100(m):
+    """The custom property TRANSP 100 is how BSP.exe marks a cutting plane (other values are an alpha,
+    material_ir)."""
+    try:
+        return float(m.get("TRANSP", 0.0)) == 100.0
+    except (TypeError, ValueError):
+        return False
+
+
+def split_mode(m):
+    """"keep", "drop" or None: the material's setting, else TRANSP 100."""
+    value = str(m.get(SPLIT_KEY, "")).upper()
+    if value in ("KEEP", "DROP"):
+        return value.lower()
+    return "drop" if _transp100(m) else None
+
+
+def split_get(m):
+    """Material.dark_split, as an index into SPLITS: what the export does."""
+    return (None, "keep", "drop").index(split_mode(m))
+
+
+def split_set(m, index):
+    if index:
+        m[SPLIT_KEY] = SPLITS[index][0]
+        return
+    if SPLIT_KEY in m:
+        del m[SPLIT_KEY]
+    if _transp100(m):  # else the material would stay at BSP split and drop
+        del m["TRANSP"]
+
+
+def is_helper(o):
+    """A mesh object that only gives split planes: the materials of all its faces are split and drop."""
+    if o.type != 'MESH' or not o.data.polygons:
+        return False
+    slots = o.material_slots
+    return all(i < len(slots) and slots[i].material and split_mode(slots[i].material) == "drop"
+               for i in {p.material_index for p in o.data.polygons})
+
+
+def lost_faces(objs):
+    """[[object, material, faces]]: what BSP split and drop takes from objects that are not helpers."""
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    out = []
+    for o in objs:
+        if is_helper(o) or o.name.lower().startswith("bbox"):
+            continue
+        ev = o.evaluated_get(depsgraph)
+        slots = [s.material and s.material.original for s in ev.material_slots]
+        count = {}
+        for p in ev.data.polygons:
+            m = slots[p.material_index] if p.material_index < len(slots) else None
+            if m and split_mode(m) == "drop":
+                count[m.name] = count.get(m.name, 0) + 1
+        out += [[o.name, name, n] for name, n in sorted(count.items())]
+    return out
+
+
+def dropped_materials(materials):
+    """The indices of the split-and-drop materials."""
+    return {i for i, m in enumerate(materials) if split_mode(m) == "drop"}
+
+
+def helper_warnings(objs, options):
+    """A warning about helper objects that belong to this export but are not part of it."""
+    exported, left = set(objs), []
+    for o in bpy.context.scene.objects:
+        if o in exported or not is_helper(o):
+            continue
+        above, up = [], o.parent
+        while up:
+            above.append(up)
+            up = up.parent
+        # its model is exported, or (not in a batch) it belongs to no model
+        if exported.intersection(above) or not (options.get('objects') or any(a.type == 'MESH' for a in above)):
+            left.append(o.name)
+    return [f"Split plane objects not exported (hidden or not selected), so they have no effect:"
+            f" {', '.join(sorted(left))}"] if left else []
+
 
 class Subobject(object):
     def __init__(self,
@@ -128,13 +220,15 @@ def deep_count(deepList):
     return sum([len(i) for i in deepList])
 
 
-def find_common_bbox(ms, bms):
+def find_common_bbox(ms, bms, dropped=()):
+    """dropped: material indices whose faces are not exported; vertices only they use do not count."""
     xs = set()
     ys = set()
     zs = set()
     for pair in zip(ms, bms):
         matrix, bm = pair
-        coords = [matrix @ v.co for v in bm.verts]
+        coords = [matrix @ v.co for v in bm.verts
+                  if not dropped or any(f.material_index not in dropped for f in v.link_faces)]
         [xs.add(c[0]) for c in coords]
         [ys.add(c[1]) for c in coords]
         [zs.add(c[2]) for c in coords]
@@ -217,6 +311,11 @@ def get_mesh(obj, materials, face_src=None, triangulate=(), shading=DEFAULT_SHAD
             # triangulate already sets each triangle's face normal; this refreshes the vertex
             # normals too, as append_bmesh does for the root (children are not re-normalised)
             bm.normal_update()
+    dropped = dropped_materials(materials)
+    helpers = [f for f in bm.faces if mat_slot_lookup.get(f.material_index) in dropped] if dropped else []
+    if helpers:  # loose from the model: they must not bend its light or vertex normals
+        bmesh.ops.split(bm, geom=helpers)
+        bm.normal_update()
     if shading:  # after the repair: FLAT uses the triangles' own normals
         shaders = [getattr(s.material.original if s.material else None, "dark_shader", DEFAULT_SHADER)
                    for s in ev.material_slots]
@@ -384,6 +483,8 @@ def prep_vg_based_ordering(objs, bms):
 
 def prep_subs(all_objs, materials, use_origin, sorting, face_src=None, triangulate=(), shading=DEFAULT_SHADING):
     bbox, root, gen2, gen3_plus = categorize_objs(all_objs)
+    root.sort(key=is_helper)  # a helper must not name the model or place its origin
+    dropped = dropped_materials(materials)
     # Sort
     # Ordering by their @s__XX name in case of some extreme sub joints are wanted.
     # @s04bb can have child @s03cc. This fixes a index not found error in the gen3 as its not ordered by 03 < 04.
@@ -415,7 +516,7 @@ def prep_subs(all_objs, materials, use_origin, sorting, face_src=None, triangula
         [mu.Matrix.Identity(4)] +
         [o.matrix_world for o in gen2] +
         [o.matrix_world for o in gen3_plus],
-        [root_mesh] + gen2_meshes + gen3_plus_meshes)
+        [root_mesh] + gen2_meshes + gen3_plus_meshes, dropped)
     if not bbox:
         bbox = real_bbox
     # Origin shift
@@ -430,9 +531,20 @@ def prep_subs(all_objs, materials, use_origin, sorting, face_src=None, triangula
     root_mesh.transform(origin_shift)
     bbox = shift_box(bbox, origin_shift)
     
+    removed = 0
     if sorting == 'bsp':
         for el in gen2_meshes + gen3_plus_meshes + [root_mesh]:
-            do_bsp(el)
+            helpers = [f for f in el.faces if f.material_index in dropped]
+            if helpers:  # the old sort would cut the model with them
+                removed += len(helpers)
+                bmesh.ops.delete(el, geom=helpers, context='FACES')
+                for seq in (el.verts, el.edges, el.faces):  # do_bsp goes by the indices
+                    seq.index_update()
+                    seq.ensure_lookup_table()
+                # rebuilt without the holes the deletion left: bisect orders its new vertices by them
+                reorder_faces(el, range(len(el.faces)))
+            if el.faces:
+                do_bsp(el)
     
     vhots = tag_vhots([
         [[(e.name, origin_shift @ e.matrix_world.translation)
@@ -451,6 +563,9 @@ def prep_subs(all_objs, materials, use_origin, sorting, face_src=None, triangula
         root_sub.vhots.extend(rvh)
     for g2o, g2m, g2vh in zip(gen2, gen2_meshes, vhots[1]):
         mtx = origin_shift @ g2o.matrix_world
+        if is_helper(g2o):  # its planes go where its parent's faces are (under an Empty: not the world)
+            p = g2o.parent
+            mtx = origin_shift @ p.matrix_local @ p.matrix_world.inverted_safe() @ g2o.matrix_world
         m_type, m_min, m_max = get_motion(g2o)
         sub = Subobject(g2o.name, g2m, mtx, m_type, m_min, m_max, g2vh)
         sub.set_parent(root_sub)
@@ -463,6 +578,7 @@ def prep_subs(all_objs, materials, use_origin, sorting, face_src=None, triangula
         sub = Subobject(g3po.name, g3pm, mtx, m_type, m_min, m_max, g3pvh)
         sub.set_parent(obj_lookup[g3po.parent])
         obj_lookup[g3po] = sub
+    root_sub.removed = removed  # faces left out before writer.split_off could count them
     return root_sub, bbox
 
 
@@ -805,6 +921,8 @@ def material_ir(m, options):
             ir["see_through"] = "texture not readable in Blender" if alphas is None else "soft alpha in the texture"
         if alphas is None or alphas[1]:
             ir["holes"] = True
+    if split_mode(m):
+        ir["split"] = split_mode(m)
     # WIP branch material switches; the keys are only present when true (docs/model_ir.md)
     if options.get('double_sided', True) and _flag(m, 'DBL'):
         ir["double_sided"] = True
@@ -867,9 +985,15 @@ def extract_ir(options, face_ids=None, triangulate=()):
         return None, (", ".join(empty) + " has no faces but carries other parts. A part without faces"
                       " cannot be exported yet: give it a face, or parent its children to another part."
                       " Nothing written.")
-    LAST_REPORT["textures"] = texture_clashes(materials, options) + scene_warnings(
-        [o for o in parts if o.data.polygons], materials, options)
-    LAST_REPORT["materials"] = materials
+    dropped = dropped_materials(materials)
+    if len(dropped) == len(materials):
+        return None, ("Nothing written: every face has BSP split and drop (materials: "
+                      f"{', '.join(m.name for m in materials)}), so nothing is left to export.")
+    lost = lost_faces([o for o in parts if o.data.polygons]) if dropped else []
+    written = [m for i, m in enumerate(materials) if i not in dropped]
+    LAST_REPORT["textures"] = texture_clashes(written, options) + scene_warnings(
+        [o for o in parts if o.data.polygons and not is_helper(o)], written, options) + helper_warnings(objs, options)
+    LAST_REPORT["materials"] = written
     face_src = [] if face_ids is not None else None
     root_sub, bbox = prep_subs(
         objs,
@@ -895,6 +1019,16 @@ def extract_ir(options, face_ids=None, triangulate=()):
     ir["subobjects"][0]["matrix"] = [[float(i == j) for j in range(4)] for i in range(4)]
     for s in subs:
         s.mesh.free()
+    try:  # before the tree and the double-sided copies: these faces are not part of the model
+        ir, ids = writer.split_off(ir, face_ids)
+    except writer.SplitError as e:
+        return None, str(e)
+    if face_ids is not None:
+        face_ids[:] = ids
+    if "split" in ir:
+        ir["split"]["dropped"] += root_sub.removed
+        if lost:
+            ir["split"]["lost"] = lost
     if options.get('fix_zero_normals', writer.FIX_ZERO_NORMALS):
         ir = writer.fix_zero_normals(ir)
     # before any BSP build, so the tree contains the copies; face_ids follow the copies
@@ -1011,6 +1145,9 @@ def split_models(objs):
             loose.append(top.name)
         else:
             groups.setdefault(top, []).append(o)
+    for top in [top for top, parts in groups.items() if all(map(is_helper, parts))]:
+        del groups[top]
+        loose.append(top.name)
     return list(groups.items()), loose
 
 
@@ -1086,6 +1223,8 @@ def batch_steps(directory, options):
         msg += f". {replaced} old file{'s' * (replaced > 1)} replaced"
     if loose:
         msg += f". Left out, as they belong to no model: {', '.join(loose)}"
+        if any(o and is_helper(o) for o in map(bpy.data.objects.get, loose)):
+            msg += " (parent a split plane object to the model it should cut: Ctrl P)"
     msg += "."
     reset_report()
     LAST_REPORT.update(lines=lines, messages=messages, face_ids=face_ids,
@@ -1135,6 +1274,19 @@ def _export_plain(file_path, options):
                 " level), split the model, or use Draw order: Automatic (BSP tree).", {'CANCELLED'})
     write_file(file_path, bin_bytes)
     _set_report({}, bin_bytes)
+    dropped = (ir.get("split") or {}).get("dropped", 0)
+    if dropped or any(m.get("split") for m in ir["materials"]):
+        faces = f"{dropped} face{'s' * (dropped != 1)} with BSP split and drop"
+        LAST_REPORT["lines"].append("split planes: no effect with this Draw order"
+                                    + (f"; {faces} not exported" if dropped else ""))
+        text = "Split planes have no effect with this Draw order."
+        if dropped:
+            text += f" {faces} {'was' if dropped == 1 else 'were'} not exported."
+        LAST_REPORT["messages"].append({"level": "INFO", "text": text, "polys": []})
+    lost = bsp_adapter.split_lost(ir.get("split"))
+    if lost:
+        LAST_REPORT["lines"].append("warning: " + lost)
+        LAST_REPORT["messages"].append({"level": "WARNING", "text": lost, "polys": []})
     return ("", {'FINISHED'})
 
 

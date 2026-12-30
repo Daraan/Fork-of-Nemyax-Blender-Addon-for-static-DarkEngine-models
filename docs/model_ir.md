@@ -28,6 +28,7 @@ Blender fixtures in structure but not byte for byte (`tests/test_json_models.py`
   "use_trans": true,          // header mat_flags bit 0 (UI "Use Alpha")
   "use_illum": true,          // header mat_flags bit 1 (UI "Use Emission")
   "leave_out_hidden": true,   // optional: export option Leave out hidden faces (params.hidden of the core)
+  "split": {"dropped": 6, "degenerate": 0, "helpers": ["plane"]},  // optional: what split_off took out
   "bbox": {"min": [x, y, z], "max": [x, y, z]},   // model space, after the origin shift
   "materials": [
     {"name": "glass",         // written name: image name or material name, max 16 chars
@@ -36,6 +37,7 @@ Blender fixtures in structure but not byte for byte (`tests/test_json_models.py`
      "transparent": true,     // classification hint for the BSP core; the writer ignores it
      "see_through": "soft alpha in the texture",  // optional: why faces of it need an order in any object
      "holes": true,           // optional: the texture has texels with alpha below 255; such faces hide nothing
+     "split": "keep",         // optional: "keep" or "drop", split planes set by hand; "drop" goes in split_off
      "double_sided": true,    // optional, only when true: see "IR transforms"
      "bright": true}          // optional, only when true: polygons written unlit (type 0x03)
   ],
@@ -58,6 +60,8 @@ Blender fixtures in structure but not byte for byte (`tests/test_json_models.py`
                                          // the Blender exporter fills it (export option Shading)
          "d": 0.0}                      // optional: plane constant (else derived, see below)
       ],
+      "split_planes": [[nx, ny, nz, d], ...],  // optional: planes of the dropped faces, in subobject space
+      "split_from": ["object", ...],     // with split_planes: what each plane came from, for the report
       "plane_normals": [[x, y, z], ...]  // optional: normals of free BSP split planes (bsp_encode),
                                          // added after the polygons' normals, same de-duplication
     }
@@ -95,6 +99,11 @@ Blender fixtures in structure but not byte for byte (`tests/test_json_models.py`
 
 ## IR transforms (`writer.py`, run by `extract_ir` before any sort or BSP build)
 
+- `split_off(ir, face_ids)`, first: the polygons of materials with `"split": "drop"` go, with the vertices only they
+  used and the materials. Each leaves its plane (Newell normal through the centroid) in `split_planes`. A child left
+  without polygons is removed and its planes move into the parent's space. Nothing changes without such a material.
+- A material has `"split"` if it has the custom property `BSP_SPLIT` (`KEEP` or `DROP`, what `Material.dark_split`
+  stores), or else `TRANSP` = 100.
 - `fix_zero_normals(ir)`: face normal components `-0.0` become `0.0` (the WIP branch's fix in
   `extend_faces`). On by default since 2026-12-24 (user's decision): operator switch "Positive
   zero in normals" (`fix_zero_normals`), default `writer.FIX_ZERO_NORMALS = True`. It changes the

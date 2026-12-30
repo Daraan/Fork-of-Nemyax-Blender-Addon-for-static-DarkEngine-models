@@ -32,7 +32,7 @@ bash core/build_wheel.sh                              # wheel, and the native mo
 ```
 
 Without the first command, `core/python/darkbsp` uses its stub. The stub does not sort, and the report says so.
-`test_greedy.py`, `test_unsplit.py`, `test_merge.py`, `test_import.py` and `test_operator.py` then fail on purpose.
+`test_greedy.py`, `test_unsplit.py`, `test_merge.py`, `test_split.py`, `test_import.py` and `test_operator.py` then fail on purpose.
 `test_mtl.py` and `test_material_builder.py` also fail: the material builder has no stub.
 `test_determinism.py` skips.
 
@@ -66,6 +66,7 @@ python tests/wrapper/test_build_zip.py       # wheel versions in the zip
 python tests/wrapper/test_release.py         # release script: tag, names, sums, zip contents, licences
 python tests/wrapper/test_unsplit.py         # undo BSP cuts, needs the native core
 python tests/wrapper/test_merge.py           # merge faces before the tree, needs the native core
+python tests/wrapper/test_split.py           # split planes set by hand, needs the native core
 "$PY311" tests/wrapper/test_determinism.py   # same model, same bytes; needs the native core
 "$PY311" tests/wrapper/test_greedy.py        # core to .bin to checker
 "$PY311" core/tests/test_darkbsp.py          # Python API of the core
@@ -77,6 +78,7 @@ python bench/models/gen_models.py --check    # simple models against their claim
 "$B53" -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_greedy.py
 "$B53" -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_operator.py
 "$B53" -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_see_through.py
+"$B53" -b --factory-startup --python-exit-code 1 --python tests/blender/test_split.py
 "$B53" -b --factory-startup --python-exit-code 1 --python tests/blender/test_import.py
 "$B53" -b --factory-startup --python-exit-code 1 --python tests/blender/test_export_files.py
 "$B53" -b --factory-startup --python-exit-code 1 --python tests/blender/test_light.py
