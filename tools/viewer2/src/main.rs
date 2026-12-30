@@ -2576,6 +2576,7 @@ uniform mat4 Model; uniform mat4 Projection;
 varying lowp vec4 tint; varying highp vec2 uv;
 void main() { gl_Position = Projection * Model * vec4(position, 1.0); tint = color0 / 255.0; uv = texcoord; }",
         fragment: "#version 100
+precision mediump float;
 varying lowp vec4 tint; varying highp vec2 uv;
 uniform sampler2D Texture;
 void main() { vec4 t = texture2D(Texture, uv); if (t.a < 0.5) discard; gl_FragColor = tint * vec4(t.rgb, 1.0); }",
