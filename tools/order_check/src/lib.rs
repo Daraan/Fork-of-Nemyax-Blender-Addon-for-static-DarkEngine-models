@@ -10,6 +10,7 @@
 /// Marks a containment violation: the polygon is on the wrong side of a split plane.
 use std::collections::HashMap;
 
+pub mod look;
 mod raster;
 mod world;
 pub use raster::{RasterVerdict, draw_order, raster, raster_inside};

@@ -1,4 +1,5 @@
 //! Hand-built node tables: the certificate must accept correct orders and catch wrong ones.
+use order_check::look::{Look, Mask, look};
 use order_check::{Model, NO_POLY, Traversal, certify, certify_flat, raster, raster_inside};
 
 /// Two parallel quads facing +z: A at z = 0, B at z = 1. B is nearer for every eye that sees
@@ -519,4 +520,32 @@ fn the_grazing_limit_lets_a_face_reach_across_a_plane_with_a_small_piece() {
         // what the limit excuses is no epsilon band: that is for warp
         assert_eq!((v.hard.len(), v.band, v.structure.len()), (hard, 0, 0), "graze {graze}: {v:?}");
     }
+}
+
+/// The mean share of wrong pixels in the views that see something.
+fn looked(list: &[u32], masks: &[Option<Mask>]) -> (f64, f64) {
+    let f = Fixture::one_list(list);
+    let uv = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]].repeat(2);
+    let views = look(&f.model(), &Traversal::h0(), &Look { uv: &uv, material: &[0, 1], masks }, 64, 2);
+    let seen: Vec<_> = views.iter().map(|v| &v.0).filter(|v| v.covered > 0.0).collect();
+    let mean = |f: fn(&order_check::look::View) -> f64| seen.iter().map(|v| f(v)).sum::<f64>() / seen.len() as f64;
+    (mean(|v| v.wrong), mean(|v| v.material))
+}
+
+#[test]
+fn look_counts_the_pixels_that_show_the_farther_face() {
+    assert_eq!(looked(&[0, 1], &[]), (0.0, 0.0));
+    let (wrong, material) = looked(&[1, 0], &[]);
+    assert!(wrong > 1.0, "{wrong}");
+    assert_eq!(wrong, material, "the two have different materials");
+}
+
+#[test]
+fn look_sees_through_the_holes_of_a_texture() {
+    // the near face is empty: the far one is right wherever it is drawn
+    let empty = || Some(Mask { w: 1, h: 1, alpha: vec![0] });
+    assert_eq!(looked(&[1, 0], &[None, empty()]).0, 0.0);
+    // the left half of the near face is empty
+    let (all, half) = (looked(&[1, 0], &[]).0, looked(&[1, 0], &[None, Some(Mask { w: 2, h: 1, alpha: vec![0, 255] })]).0);
+    assert!(half > 0.2 * all && half < 0.8 * all, "{half} of {all}");
 }

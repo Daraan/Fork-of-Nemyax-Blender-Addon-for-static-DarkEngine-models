@@ -30,19 +30,19 @@ pub struct RasterVerdict {
     pub pairs: Vec<(u32, u32)>,
 }
 
-fn sub(a: &V, b: &V) -> V {
+pub(crate) fn sub(a: &V, b: &V) -> V {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
-fn dot(a: &V, b: &V) -> f64 {
+pub(crate) fn dot(a: &V, b: &V) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-fn cross(a: &V, b: &V) -> V {
+pub(crate) fn cross(a: &V, b: &V) -> V {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
-fn unit(a: &V) -> V {
+pub(crate) fn unit(a: &V) -> V {
     let l = dot(a, a).sqrt();
     a.map(|x| x / l)
 }
