@@ -1373,7 +1373,9 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, holes: Option<&Materi
     let ctx = unsafe { get_internal_gl() }.quad_context;
     for (i, slot) in tab.slots.iter().enumerate() {
         let copies = if tab.no_mipmap(i) { miniquad::MipmapFilterMode::None } else { miniquad::MipmapFilterMode::Linear };
-        for t in [&slot.texture, &slot.solid].into_iter().flatten() {
+        // the normal and the specular map have copies too; a reflection map has none
+        let maps = tab.shading[i].iter().flat_map(|s| s.maps[..2].iter().flatten()).map(|m| &m.0);
+        for t in [&slot.texture, &slot.solid].into_iter().flatten().chain(maps) {
             ctx.texture_set_min_filter(t.raw_miniquad_id(), FilterMode::Linear, copies);
         }
     }
