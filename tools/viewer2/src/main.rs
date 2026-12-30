@@ -333,7 +333,7 @@ fn load_map(file: &Path) -> Result<(Texture2D, bool), String> {
     if img.width() == 0 || img.width() > 16384 || img.height() > 16384 {
         return Err(format!("{}x{} is too large", img.width(), img.height()));
     }
-    Ok((texture_from(&img), img.pixels().any(|p| p[3] != 255)))
+    Ok((model_texture(&img, &smaller_copies(file, &img, false)), img.pixels().any(|p| p[3] != 255)))
 }
 
 /// A picture for reflections: a cube map is its six sides (X+ X- Y+ Y- Z+ Z-) below each other, as `image_dds`
@@ -688,6 +688,56 @@ fn read_image(path: &Path) -> Result<image::RgbaImage, String> {
     }
 }
 
+/// The smaller copies of a picture for distance, without the picture itself. A .dds brings its own; for other
+/// pictures the game makes them. A DXT .dds without any stays without (NewDark's modders_notes.txt).
+fn smaller_copies(path: &Path, picture: &image::RgbaImage, cut: bool) -> Vec<image::RgbaImage> {
+    if extension(path) == "dds" {
+        let Some(dds) = std::fs::File::open(path).ok().and_then(|f| image_dds::ddsfile::Dds::read(f).ok()) else { return Vec::new() };
+        let levels = dds.get_num_mipmap_levels().min(16);
+        if levels > 1 {
+            let (w, h) = picture.dimensions();
+            return (1..levels)
+                .map_while(|n| image_dds::image_from_dds(&dds, n).ok().filter(|m| m.dimensions() == ((w >> n).max(1), (h >> n).max(1))))
+                .collect();
+        }
+        if image_dds::dds_image_format(&dds).is_ok_and(|f| format!("{f:?}").starts_with("BC")) {
+            return Vec::new(); // BC1 to BC7: the compressed ones
+        }
+    }
+    viewer2::mip_chain(picture, cut)
+}
+
+/// A texture of a model, with its smaller copies, sampled as the game is set up (trilinear, 16x anisotropic).
+fn model_texture(picture: &image::RgbaImage, copies: &[image::RgbaImage]) -> Texture2D {
+    let t = texture_from(picture);
+    add_copies(&t, copies);
+    t
+}
+
+/// Straight to OpenGL: miniquad 0.4.11 gives every level it uploads the size of the first.
+#[allow(irrefutable_let_patterns)] // on Apple there is a second kind of id
+fn add_copies(t: &Texture2D, copies: &[image::RgbaImage]) {
+    use miniquad::gl::*;
+    const BINDING_2D: u32 = 0x8069;
+    const MAX_ANISOTROPY: u32 = 0x84FE; // EXT_texture_filter_anisotropic
+    let ctx = unsafe { get_internal_gl() }.quad_context;
+    let miniquad::RawId::OpenGl(id) = (unsafe { ctx.texture_raw_id(t.raw_miniquad_id()) }) else { return };
+    unsafe {
+        let mut bound = 0;
+        glGetIntegerv(BINDING_2D, &mut bound);
+        glBindTexture(GL_TEXTURE_2D, id);
+        for (n, copy) in copies.iter().enumerate() {
+            let (w, h) = (copy.width() as i32, copy.height() as i32);
+            // the unsized GL_RGBA, as miniquad made the first level: with another the driver ignores them all
+            glTexImage2D(GL_TEXTURE_2D, n as i32 + 1, GL_RGBA as i32, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, copy.as_raw().as_ptr().cast());
+        }
+        // also with none: else a filter that wants copies reads the texture as black
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, copies.len() as i32);
+        glTexParameterf(GL_TEXTURE_2D, MAX_ANISOTROPY, 16.0);
+        glBindTexture(GL_TEXTURE_2D, bound as u32);
+    }
+}
+
 fn texture_from(img: &image::RgbaImage) -> Texture2D {
     let t = Texture2D::from_rgba8(img.width() as u16, img.height() as u16, img.as_raw());
     // model UVs tile
@@ -705,14 +755,16 @@ impl Slot {
         let Some(path) = file else { return Slot { file: None, texture: None, note: "no file found".into(), replaced: false, soft: false, holes: false, solid: None } };
         match read_image(&path) {
             Ok(mut img) if img.width() > 0 && img.width() <= 16384 && img.height() > 0 && img.height() <= 16384 => {
+                let mut copies = smaller_copies(&path, &img, true);
                 let mut slot = Slot {
-                    note: format!("{}x{}", img.width(), img.height()), texture: Some(texture_from(&img)), replaced: false, solid: None,
+                    note: format!("{}x{}", img.width(), img.height()), texture: Some(model_texture(&img, &copies)), replaced: false, solid: None,
                     soft: img.pixels().any(|p| (1..255).contains(&p[3])), holes: img.pixels().any(|p| p[3] < 255),
                     file: None,
                 };
                 if slot.holes && is_dxt1(&path) {
                     img.pixels_mut().for_each(|p| p[3] = 255);
-                    slot.solid = Some(texture_from(&img));
+                    copies.iter_mut().flat_map(|c| c.pixels_mut()).for_each(|p| p[3] = 255);
+                    slot.solid = Some(model_texture(&img, &copies));
                     slot.note += ", DXT1: holes only with force_alpha_key";
                 }
                 Slot { file: Some(path), ..slot }
@@ -805,6 +857,11 @@ impl Tab {
     /// What slot `i`'s `.mtl` forces: `force_alpha_key`, `force_full_alpha`. Both: the second wins (seen in the game).
     fn forced(&self, i: usize) -> (bool, bool) {
         self.shading.get(i).and_then(Option::as_ref).map_or((false, false), |s| (s.drawn().force_alpha_key, s.drawn().force_full_alpha))
+    }
+
+    /// Slot `i`'s `.mtl` turns the smaller copies for distance off.
+    fn no_mipmap(&self, i: usize) -> bool {
+        self.shading.get(i).and_then(Option::as_ref).is_some_and(|s| s.drawn().no_mipmap)
     }
 
     /// Slot `i`'s picture blends, so it hides what is drawn after it.
@@ -1312,6 +1369,14 @@ fn part_kind(s: &SubObject) -> String {
 /// Paints the model and returns labels for the overlay as (screen x, screen y, text, colour).
 fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, holes: Option<&Material>, hwtl: Option<&Hwtl>, area: (f32, f32), pick: Option<Pick>) -> Vec<(f32, f32, String, Color)> {
     let (m, r) = (&tab.model, tab.radius);
+    // set here, not at loading: a .mtl can be edited while the window is open
+    let ctx = unsafe { get_internal_gl() }.quad_context;
+    for (i, slot) in tab.slots.iter().enumerate() {
+        let copies = if tab.no_mipmap(i) { miniquad::MipmapFilterMode::None } else { miniquad::MipmapFilterMode::Linear };
+        for t in [&slot.texture, &slot.solid].into_iter().flatten() {
+            ctx.texture_set_min_filter(t.raw_miniquad_id(), FilterMode::Linear, copies);
+        }
+    }
     let eye = vec3(-1.5 * r, 0.0, 0.0);
     let aspect = area.0 / area.1;
     let camera = Camera3D {
@@ -3865,6 +3930,25 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn distant_copies_come_from_a_dds_or_are_made() {
+        use image_dds::ddsfile::{D3DFormat, Dds, NewD3dParams};
+        let dir = std::env::temp_dir().join(format!("viewer2_mips_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let copies = |name: &str, format: D3DFormat, levels: u32| {
+            let dds = Dds::new_d3d(NewD3dParams { height: 8, width: 8, depth: None, format, mipmap_levels: Some(levels), caps2: None }).unwrap();
+            dds.write(&mut std::fs::File::create(dir.join(name)).unwrap()).unwrap();
+            let picture = read_image(&dir.join(name)).unwrap();
+            smaller_copies(&dir.join(name), &picture, true).iter().map(|m| m.width()).collect::<Vec<_>>()
+        };
+        assert_eq!(copies("own.dds", D3DFormat::DXT1, 3), [4, 2], "the file's levels, and no more");
+        assert_eq!(copies("bare.dds", D3DFormat::DXT5, 1), [] as [u32; 0], "the game makes none for DXT");
+        assert_eq!(copies("plain.dds", D3DFormat::A8R8G8B8, 1), [4, 2, 1], "made, as for a png");
+        image::RgbaImage::new(8, 8).save(dir.join("a.png")).unwrap();
+        assert_eq!(smaller_copies(&dir.join("a.png"), &image::RgbaImage::new(8, 8), true).len(), 3);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn palette_colour_0_is_a_hole_in_pcx_and_gif() {
