@@ -1066,7 +1066,7 @@ impl Strategy for Visible<'_> {
         let mut set = set;
         let Some(mut now) = self.learn(&set, env) else { return Tree::List(set) };
         // the faces that cost most are cut while bytes are left, a few at a time: each cut changes
-        // what the others are worth. A round that does not help is undone.
+        // what the others are worth. A round that does not help is undone, the next one cuts more.
         let weight = |l: &Learned| l.search.bad(&l.nodes).0.values().sum::<i64>();
         let mut wrong = weight(&now);
         let mut room = self.room * set.len() / self.mesh.poly_flags.len().max(1);
@@ -1079,7 +1079,7 @@ impl Strategy for Visible<'_> {
             let better = self.learn(&next, env).map(|l| (weight(&l), l)).filter(|x| x.0 < wrong);
             let Some((less, learned)) = better else {
                 env.geo.rollback(mark);
-                break;
+                continue; // the next round has a larger share of the bytes
             };
             (set, now, wrong, room) = (next, learned, less, room.saturating_sub(used));
         }

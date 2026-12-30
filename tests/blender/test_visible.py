@@ -93,12 +93,12 @@ def check_crown():
     add("tree", crown(), [leaf_material()])
     data = export()
     seen = faces(data)
-    check(80 < seen < 108, f"every face twice (double-sided), few cuts: {seen}")
+    check(seen > 80 and export_bin.LAST_REPORT["stats"]["cuts"] == seen - 80, f"every face twice (double-sided), and some cuts: {seen}")
     said = [t for t in panel("WARNING") if t.startswith("Order by what is seen: ")]
     check(len(said) == 1 and "worst side" in said[0], f"the report says what stays wrong: {panel()}")
     check(export() == data, "the same scene gives the same bytes")
     tree = export(sorting="tree")
-    check(faces(tree) > seen and not any("what is seen" in t for t in panel()), "the BSP tree cuts, and says nothing of it")
+    check(faces(tree) > 80 and not any("what is seen" in t for t in panel()), "the BSP tree cuts, and says nothing of it")
     # effort and tolerance options belong to the BSP tree only
     check(export(bsp_effort="fast") == data, "Search effort changes nothing")
 
