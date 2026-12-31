@@ -282,6 +282,32 @@ struct Pair {
     weight: i32,
 }
 
+/// The same rule from all views: `front` has to be drawn after `back`.
+struct Rule {
+    front: u32,
+    back: u32,
+    /// The weight of all views together, and where the single ones are in `Search::shown`.
+    weight: i64,
+    from: u32,
+    to: u32,
+}
+
+/// The pairs of all views by faces: the rules, and per rule its views with their weights.
+fn rules(items: usize, seen: Vec<Vec<Pair>>) -> (Vec<Rule>, Vec<(u32, i32)>) {
+    let mut of: Vec<Vec<Pair>> = vec![Vec::new(); items];
+    seen.iter().flatten().for_each(|p| of[p.front as usize].push(*p));
+    let (mut out, mut shown) = (Vec::new(), Vec::with_capacity(seen.iter().map(Vec::len).sum()));
+    for mut list in of {
+        list.sort_by_key(|p| p.back);
+        for same in list.chunk_by(|a, b| a.back == b.back) {
+            let from = shown.len() as u32;
+            shown.extend(same.iter().map(|p| (p.view, p.weight)));
+            out.push(Rule { front: same[0].front, back: same[0].back, weight: same.iter().map(|p| p.weight as i64).sum(), from, to: shown.len() as u32 });
+        }
+    }
+    (out, shown)
+}
+
 /// What one view asks for.
 fn pairs(faces: &[Face], items: usize, view: u32, frags: &[Frag], size: f64) -> Vec<Pair> {
     let mut sum = vec![0.0f32; items * items];
@@ -363,10 +389,11 @@ fn spread<R: Send>(n: usize, threads: usize, f: impl Fn(usize) -> R + Sync) -> V
 }
 
 /// Everything that does not change while the tree is built.
-struct Search<'a> {
+struct Search {
     set: Settings,
     eyes: Vec<Eye>,
-    pairs: Vec<Pair>,
+    rules: Vec<Rule>,
+    shown: Vec<(u32, i32)>,
     /// Per item: its centre, and for a child all its points (a child must not lie across a plane).
     centre: Vec<V3>,
     hull: Vec<Option<Vec<V3>>>,
@@ -374,7 +401,7 @@ struct Search<'a> {
     plane: Vec<Option<([f64; 4], u32)>>,
     /// The exact rule: `before[i]` has j if i must be drawn before j.
     before: Vec<Vec<u32>>,
-    hand: &'a [[f64; 4]],
+    hand: Vec<[f64; 4]>,
     /// How far a child may reach over a plane: two that touch are apart.
     eps: f64,
 }
@@ -389,7 +416,8 @@ struct Plane {
 
 struct Leaf {
     items: Vec<u32>,
-    pairs: Vec<u32>,
+    /// The rules between its items, as places in `Search::rules`.
+    rules: Vec<u32>,
     wrong: i64,
     /// The best split: how much less is wrong, the plane, both sides.
     split: Option<(i64, Plane, Box<[Leaf; 2]>)>,
@@ -401,9 +429,14 @@ enum Node {
     Split(Plane, usize, usize),
 }
 
-impl Search<'_> {
+impl Search {
+    /// The weight of a rule in the views whose eye is on side `at` of a plane. `eye`: the side per view.
+    fn from_side(&self, r: &Rule, eye: &[bool], at: bool) -> i64 {
+        self.shown[r.from as usize..r.to as usize].iter().map(|&(v, w)| w as i64 * (eye[v as usize] == at) as i64).sum()
+    }
+
     /// The order of `items` with the least wrong weight found: single faces move while it helps.
-    fn arrange(&self, items: &[u32], pairs: &[u32]) -> (Vec<u32>, i64) {
+    fn arrange(&self, items: &[u32], rules: &[u32]) -> (Vec<u32>, i64) {
         let n = items.len();
         let mut at = vec![NONE; self.centre.len()];
         items.iter().enumerate().for_each(|(k, &i)| at[i as usize] = k as u32);
@@ -416,9 +449,9 @@ impl Search<'_> {
             after[a * n + b] = after[a * n + b].saturating_add(w);
             after[b * n + a] = after[b * n + a].saturating_sub(w);
         };
-        for &p in pairs {
-            let p = &self.pairs[p as usize];
-            add(p.back, p.front, p.weight);
+        for &r in rules {
+            let r = &self.rules[r as usize];
+            add(r.back, r.front, r.weight.min(i32::MAX as i64) as i32);
         }
         // the exact rule decides where nothing was seen
         for &i in items {
@@ -426,28 +459,46 @@ impl Search<'_> {
                 add(i, j, 1);
             }
         }
-        let mut list: Vec<u32> = (0..n as u32).collect();
+        // the list, and where each face is in it
+        let (mut list, mut place): (Vec<u32>, Vec<u32>) = ((0..n as u32).collect(), (0..n as u32).collect());
+        // a face stays at its best place until one that it has a weight with moves
+        let (mut look, mut row) = (vec![true; n], vec![0i32; n]);
         for _ in 0..40 {
             let mut moved = false;
-            for f in 0..n as u32 {
-                let from = list.iter().position(|&x| x == f).unwrap();
-                let row = &after[f as usize * n..][..n];
-                // the cost of f behind the first k others
-                let (mut cost, mut best, mut to, mut here, mut k) = (0i64, 0i64, 0usize, 0i64, 0usize);
-                for (i, &g) in list.iter().enumerate() {
-                    if i == from {
-                        here = cost;
-                        continue;
-                    }
-                    cost += row[g as usize] as i64;
-                    k += 1;
-                    if cost < best {
-                        (best, to) = (cost, k);
-                    }
+            for f in 0..n {
+                if !std::mem::take(&mut look[f]) {
+                    continue;
                 }
+                // a copy: the table is larger than the cache, and the walk below reads the row in the order of the list
+                row.copy_from_slice(&after[f * n..][..n]);
+                let from = place[f] as usize;
+                // the cost of f behind the first `to` of the list. f itself counts 0, so it is never the best place.
+                // No branches: this loop takes most of the time, and which way they go is hard to foresee
+                let (mut cost, mut best, mut to) = (0i64, 0i64, 0usize);
+                let mut walk = |part: std::ops::Range<usize>| {
+                    let first = part.start + 1;
+                    for (i, &g) in list[part].iter().enumerate() {
+                        cost += row[g as usize] as i64;
+                        let less = cost < best;
+                        best = if less { cost } else { best };
+                        to = if less { first + i } else { to };
+                    }
+                    cost
+                };
+                let here = walk(0..from);
+                walk(from..n);
                 if best < here {
-                    list.remove(from);
-                    list.insert(to, f);
+                    // the others between the two places make room
+                    let to = if to > from { to - 1 } else { to };
+                    let between = if to > from {
+                        list[from..=to].rotate_left(1);
+                        from..to + 1
+                    } else {
+                        list[to..=from].rotate_right(1);
+                        to..from + 1
+                    };
+                    between.for_each(|k| place[list[k] as usize] = k as u32);
+                    look.iter_mut().zip(&row).for_each(|(l, w)| *l |= *w != 0);
                     moved = true;
                 }
             }
@@ -456,15 +507,15 @@ impl Search<'_> {
             }
         }
         let order: Vec<u32> = list.iter().map(|&k| items[k as usize]).collect();
-        let wrong = self.wrong(&order, pairs);
+        let wrong = self.wrong(&order, rules);
         (order, wrong)
     }
 
     /// The weight that one list draws in the wrong order.
-    fn wrong(&self, order: &[u32], pairs: &[u32]) -> i64 {
+    fn wrong(&self, order: &[u32], rules: &[u32]) -> i64 {
         let mut rank = vec![0u32; self.centre.len()];
         order.iter().enumerate().for_each(|(k, &i)| rank[i as usize] = k as u32);
-        pairs.iter().map(|&p| &self.pairs[p as usize]).filter(|p| rank[p.front as usize] < rank[p.back as usize]).map(|p| p.weight as i64).sum()
+        rules.iter().map(|&r| &self.rules[r as usize]).filter(|r| rank[r.front as usize] < rank[r.back as usize]).map(|r| r.weight).sum()
     }
 
     /// Per item: in front of the plane? None if a child lies across it.
@@ -501,10 +552,10 @@ impl Search<'_> {
         let mut rank = vec![0u32; self.centre.len()];
         leaf.items.iter().enumerate().for_each(|(k, &i)| rank[i as usize] = k as u32);
         let mut bad = vec![0i64; self.centre.len()];
-        for p in leaf.pairs.iter().map(|&p| &self.pairs[p as usize]) {
-            if rank[p.front as usize] < rank[p.back as usize] {
-                bad[p.front as usize] += p.weight as i64;
-                bad[p.back as usize] += p.weight as i64;
+        for r in leaf.rules.iter().map(|&r| &self.rules[r as usize]) {
+            if rank[r.front as usize] < rank[r.back as usize] {
+                bad[r.front as usize] += r.weight;
+                bad[r.back as usize] += r.weight;
             }
         }
         let mut faces: Vec<u32> = leaf.items.iter().copied().filter(|&i| self.plane[i as usize].is_some()).collect();
@@ -526,9 +577,9 @@ impl Search<'_> {
         }
         let mut rank = vec![0u32; self.centre.len()];
         leaf.items.iter().enumerate().for_each(|(k, &i)| rank[i as usize] = k as u32);
-        // front, back, view, weight, and the weight that is wrong now
-        let rows: Vec<(u32, u32, u32, i64, i64)> = leaf.pairs.iter().map(|&p| &self.pairs[p as usize])
-            .map(|p| (p.front, p.back, p.view, p.weight as i64, if rank[p.front as usize] < rank[p.back as usize] { p.weight as i64 } else { 0 })).collect();
+        // the rules, and what each has wrong now
+        let rows: Vec<(&Rule, i64)> = leaf.rules.iter().map(|&r| &self.rules[r as usize]).map(|r| (r, if rank[r.front as usize] < rank[r.back as usize] { r.weight } else { 0 })).collect();
+        let shown: usize = rows.iter().map(|(r, _)| (r.to - r.from) as usize).sum();
         // wrong across the plane, plus what the present order has wrong on each side
         let quick = |plane: &Plane| -> Option<i64> {
             let side = self.sides(&leaf.items, &plane.at)?;
@@ -538,20 +589,20 @@ impl Search<'_> {
             }
             let eye: Vec<bool> = self.eyes.iter().map(|e| dist(&plane.at, &e.at) >= 0.0).collect();
             let mut sum = 0i64;
-            for &(a, b, v, w, now) in &rows {
-                let (a, b) = (side[a as usize], side[b as usize]);
-                sum += if a == b { now } else if a != eye[v as usize] { w } else { 0 };
+            for &(r, now) in &rows {
+                let (a, b) = (side[r.front as usize], side[r.back as usize]);
+                sum += if a == b { now } else { self.from_side(r, &eye, !a) };
             }
             Some(sum)
         };
         // starting threads costs more than a small node does
         let threads = |work: usize| if work > 400_000 { self.set.threads } else { 1 };
         let best = |planes: Vec<Plane>, tries: usize| -> Option<(i64, Plane, Box<[Leaf; 2]>)> {
-            let rated = spread(planes.len(), threads(planes.len() * rows.len()), |k| quick(&planes[k]));
+            let rated = spread(planes.len(), threads(planes.len() * shown), |k| quick(&planes[k]));
             let mut order: Vec<(i64, usize)> = rated.into_iter().enumerate().filter_map(|(k, r)| r.map(|r| (r, k))).collect();
             order.sort_unstable();
             order.truncate(tries.max(1));
-            let halves = spread(order.len(), with_room(threads(order.len() * (4 * leaf.items.len() * leaf.items.len() + rows.len())), leaf.items.len()), |k| self.halve(&leaf, &planes[order[k].1]));
+            let halves = spread(order.len(), with_room(threads(order.len() * (4 * leaf.items.len() * leaf.items.len() + shown)), leaf.items.len()), |k| self.halve(&leaf, &planes[order[k].1]));
             let (k, (wrong, sides)) = halves.into_iter().enumerate().min_by_key(|(k, h)| (h.0, *k))?;
             Some((leaf.wrong - wrong, planes[order[k].1], sides))
         };
@@ -605,29 +656,29 @@ impl Search<'_> {
         let side = self.sides(&leaf.items, &plane.at).expect("rated before");
         let eye: Vec<bool> = self.eyes.iter().map(|e| dist(&plane.at, &e.at) >= 0.0).collect();
         let (mut wrong, mut parts) = (0i64, [Vec::new(), Vec::new()]);
-        for &k in &leaf.pairs {
-            let p = &self.pairs[k as usize];
-            let (a, b) = (side[p.front as usize], side[p.back as usize]);
+        for &k in &leaf.rules {
+            let r = &self.rules[k as usize];
+            let (a, b) = (side[r.front as usize], side[r.back as usize]);
             if a == b {
                 parts[a as usize].push(k);
-            } else if a != eye[p.view as usize] {
-                wrong += p.weight as i64;
+            } else {
+                wrong += self.from_side(r, &eye, !a);
             }
         }
         let halves = [false, true].map(|s| {
             let items: Vec<u32> = leaf.items.iter().copied().filter(|&i| side[i as usize] == s).collect();
-            let pairs = std::mem::take(&mut parts[s as usize]);
-            let (items, wrong) = self.arrange(&items, &pairs);
-            Leaf { items, pairs, wrong, split: None }
+            let rules = std::mem::take(&mut parts[s as usize]);
+            let (items, wrong) = self.arrange(&items, &rules);
+            Leaf { items, rules, wrong, split: None }
         });
         (wrong + halves[0].wrong + halves[1].wrong, Box::new(halves))
     }
 
     /// Splits leaves, the one that gains most first, until nothing gains enough.
     fn grow(&self, items: Vec<u32>, planes: usize) -> Vec<Node> {
-        let all: Vec<u32> = (0..self.pairs.len() as u32).collect();
+        let all: Vec<u32> = (0..self.rules.len() as u32).collect();
         let (items, wrong) = self.arrange(&items, &all);
-        let mut nodes = vec![Node::Leaf(self.rate(Leaf { items, pairs: all, wrong, split: None }))];
+        let mut nodes = vec![Node::Leaf(self.rate(Leaf { items, rules: all, wrong, split: None }))];
         for _ in 0..planes {
             let gain = |n: &Node| match n {
                 Node::Leaf(l) => l.split.as_ref().map(|s| s.0),
@@ -671,13 +722,7 @@ impl Search<'_> {
             Node::Split(plane, ..) => self.eyes.iter().map(|e| dist(&plane.at, &e.at) >= 0.0).collect(),
             _ => Vec::new(),
         }).collect();
-        // where the ways to two leaves part: the split, and the side of the first leaf
-        let part = |a: usize, b: usize| {
-            let (pa, pb): (&[(usize, bool)], &[(usize, bool)]) = (&paths[a].1, &paths[b].1);
-            pa.iter().zip(pb).find(|(x, y)| x != y).map(|(x, _)| *x).unwrap_or((0, false))
-        };
         let count = paths.len();
-        let parts: Vec<(usize, bool)> = (0..count * count).map(|k| part(k / count, k % count)).collect();
         let mut lists: Vec<Vec<u32>> = paths.iter().map(|(k, _)| match &nodes[*k] {
             Node::Leaf(l) => l.items.clone(),
             _ => unreachable!(),
@@ -688,60 +733,52 @@ impl Search<'_> {
                 (leaf_of[i as usize], rank[i as usize]) = (l, r as u32);
             }
         }
-        let mut of: Vec<Vec<u32>> = vec![Vec::new(); n];
-        for (k, p) in self.pairs.iter().enumerate() {
-            of[p.front as usize].push(k as u32);
-            of[p.back as usize].push(k as u32);
+        // per face its rules: the other face, whether the face itself is in front
+        let mut of: Vec<Vec<(u32, bool, &Rule)>> = vec![Vec::new(); n];
+        for r in &self.rules {
+            of[r.front as usize].push((r.back, true, r));
+            of[r.back as usize].push((r.front, false, r));
         }
+        // a face stays at its best place until one that it has a rule with moves
+        let mut look: Vec<bool> = (0..n).map(|i| self.hull[i].is_none() && !of[i].is_empty()).collect();
+        let (mut across, mut start, mut step) = (vec![[0i64; 2]; nodes.len()], vec![0i64; count], vec![0i64; n]);
         for _ in 0..self.set.rounds {
             let mut moved = false;
             for i in 0..n {
-                if self.hull[i].is_some() || of[i].is_empty() {
+                if !std::mem::take(&mut look[i]) {
                     continue;
                 }
                 control::check();
-                // per leaf: wrong against the faces of the other leaves
-                let mut cost = vec![0i64; count];
-                // per leaf and place: what changes there against its own faces
-                let mut steps: Vec<Vec<(u32, i64)>> = vec![Vec::new(); count];
-                for &k in &of[i] {
-                    let p = &self.pairs[k as usize];
-                    let (front, other) = (p.front as usize == i, if p.front as usize == i { p.back } else { p.front } as usize);
-                    let (home, w) = (leaf_of[other], p.weight as i64);
-                    for (l, c) in cost.iter_mut().enumerate().filter(|(l, _)| *l != home) {
-                        let (node, side) = parts[l * count + home];
+                // per split node and side: wrong if the face goes to that side, against the faces on the other
+                across.fill([0; 2]);
+                // per leaf: wrong against its faces if the face comes first there; per face: what coming after it changes
+                start.fill(0);
+                step.fill(0);
+                for &(other, front, r) in &of[i] {
+                    let (home, w) = (leaf_of[other as usize], r.weight);
+                    for &(node, there) in &paths[home].1 {
                         // the face in front has to be on the eye's side
-                        if (side == eye[node][p.view as usize]) != front {
-                            *c += w;
-                        }
+                        across[node][!there as usize] += self.from_side(r, &eye[node], there == front);
                     }
-                    // in its own leaf: wrong while in front it comes before the other, or behind it after
+                    // in one leaf: wrong while in front it comes before the other, or behind it after
                     if front {
-                        cost[home] += w;
-                        steps[home].push((rank[other], -w));
-                    } else {
-                        steps[home].push((rank[other], w));
+                        start[home] += w;
                     }
+                    step[other as usize] += if front { -w } else { w };
                 }
                 let (mut best, mut here) = ((i64::MAX, 0usize, 0u32), i64::MAX);
-                for l in 0..count {
-                    // place r: right before the face of rank r in the present list
-                    let mut now = cost[l];
-                    steps[l].sort_unstable();
-                    let mut places = vec![(0u32, now)];
-                    for &(r, w) in &steps[l] {
-                        now += w;
-                        places.push((r + 1, now));
+                for (l, list) in lists.iter().enumerate() {
+                    let mut now = start[l] + paths[l].1.iter().map(|&(node, side)| across[node][side as usize]).sum::<i64>();
+                    if now < best.0 {
+                        best = (now, l, 0);
                     }
-                    for (j, &(r, c)) in places.iter().enumerate() {
-                        if places.get(j + 1).is_some_and(|x| x.0 == r) {
-                            continue; // more pairs with the same face follow
+                    for (r, &other) in list.iter().enumerate() {
+                        if other as usize == i {
+                            here = now;
                         }
-                        if l == leaf_of[i] && r <= rank[i] {
-                            here = c;
-                        }
-                        if c < best.0 {
-                            best = (c, l, r);
+                        now += step[other as usize];
+                        if now < best.0 {
+                            best = (now, l, r as u32 + 1);
                         }
                     }
                 }
@@ -756,6 +793,7 @@ impl Search<'_> {
                     for l in [old, l] {
                         lists[l].iter().enumerate().for_each(|(r, &i)| rank[i as usize] = r as u32);
                     }
+                    of[i].iter().for_each(|x| look[x.0 as usize] = self.hull[x.0 as usize].is_none());
                     moved = true;
                 }
             }
@@ -791,14 +829,15 @@ impl Search<'_> {
             _ => Vec::new(),
         }).collect();
         let (mut pairs, mut across) = (BTreeMap::new(), BTreeMap::new());
-        for p in &self.pairs {
-            let (a, b, w) = (p.front, p.back, p.weight as i64);
+        for r in &self.rules {
+            let (a, b) = (r.front, r.back);
             let split = ways[a as usize].iter().zip(&ways[b as usize]).find(|(x, y)| x != y).map(|(x, _)| *x);
-            let wrong = match split {
-                Some((node, side)) => side != eye[node as usize][p.view as usize],
-                None => rank[a as usize] < rank[b as usize],
+            let w = match split {
+                Some((node, side)) => self.from_side(r, &eye[node as usize], !side),
+                None if rank[a as usize] < rank[b as usize] => r.weight,
+                None => 0,
             };
-            if wrong {
+            if w > 0 {
                 *pairs.entry((a.min(b), a.max(b))).or_insert(0) += w;
                 if let Some((node, _)) = split {
                     *across.entry((a, node)).or_insert(0) += w;
@@ -932,9 +971,9 @@ impl Visible<'_> {
 }
 
 /// One finished search: what `build` needs of it.
-struct Learned<'a> {
+struct Learned {
     faces: Vec<Face>,
-    search: Search<'a>,
+    search: Search,
     nodes: Vec<Node>,
     cycles: usize,
     children: usize,
@@ -947,7 +986,7 @@ struct Learned<'a> {
 
 impl Visible<'_> {
     /// Looks at the faces of `set` and finds their order and planes. None: nothing to look at.
-    fn learn<'e>(&self, set: &[PolyId], env: &mut Env<'e>) -> Option<Learned<'e>> {
+    fn learn(&self, set: &[PolyId], env: &mut Env<'_>) -> Option<Learned> {
         let s = env.subobject;
         let faces = self.faces(s, set, env);
         let all = faces.iter().flat_map(|f| &f.pts);
@@ -959,7 +998,15 @@ impl Visible<'_> {
         let (n, z_up) = (set.len(), self.mesh.subobjects[s as usize].parent < 0);
 
         // the exact rule, and coplanar faces that overlap in the order of the input
-        let graph = Graph::new(env.geo, set, env.eps, false);
+        let (geo, eps, child): (&Geo, f64, Vec<bool>) = (env.geo, env.eps, Graph::children(env.geo, set));
+        // a few rows of the table at a time, on all threads
+        let cls = spread(n.div_ceil(32), self.set.threads, |k| {
+            let rows = 32 * k..n.min(32 * k + 32);
+            let mut part = vec![0u8; rows.len() * n];
+            rows.zip(part.chunks_mut(n)).for_each(|(a, row)| Graph::classify(geo, set, &child, eps, a, row));
+            part
+        }).concat();
+        let graph = Graph::from_cls(cls, &child, false);
         let mut before = graph.succ.clone();
         for i in 0..n {
             for j in i + 1..n {
@@ -968,7 +1015,6 @@ impl Visible<'_> {
                 }
             }
         }
-        let geo: &Geo = env.geo;
         let points = |p: PolyId| geo.points(&geo.polys[p as usize]);
         let centre = |p: PolyId| {
             let v = &geo.polys[p as usize].verts;
@@ -978,11 +1024,12 @@ impl Visible<'_> {
         let mut search = Search {
             set: self.set,
             eyes: eyes(&lo, &hi, self.set.views, z_up, 0),
-            pairs: Vec::new(),
+            rules: Vec::new(),
+            shown: Vec::new(),
             centre: set.iter().map(|&p| centre(p)).collect(),
             plane: set.iter().zip(&hulls).map(|(&p, h)| h.is_none().then(|| (geo.planes[geo.polys[p as usize].src as usize], geo.polys[p as usize].src))).collect(),
             before,
-            hand: env.hand,
+            hand: env.hand.to_vec(),
             hull: hulls,
             eps: env.eps,
         };
@@ -991,11 +1038,11 @@ impl Visible<'_> {
         let (_, cycles, _) = rule.cyclic();
         let children = search.hull.iter().flatten().count();
         let nodes = if cycles == 0 && children < 2 {
-            vec![Node::Leaf(Leaf { items: (0..n as u32).collect(), pairs: Vec::new(), wrong: 0, split: None })]
+            vec![Node::Leaf(Leaf { items: (0..n as u32).collect(), rules: Vec::new(), wrong: 0, split: None })]
         } else {
             let near = 1e-3 * size;
             let seen = spread(search.eyes.len(), with_room(self.set.threads, n), |v| pairs(&faces, n, v as u32, &picture(&faces, &search.eyes[v], self.set.size, near, self.cover), size));
-            search.pairs = seen.into_iter().flatten().collect();
+            (search.rules, search.shown) = rules(n, seen);
             // first guess for the list: outer faces last
             let mid = [0, 1, 2].map(|k| 0.5 * (lo[k] + hi[k]));
             let out = |i: u32| search.plane[i as usize].map_or(0.0, |(pl, _)| dot(&[pl[0], pl[1], pl[2]], &sub(&search.centre[i as usize], &mid)));
@@ -1075,16 +1122,16 @@ impl Visible<'_> {
 }
 
 /// A finished build of one subobject: the faces and their pieces, the nodes, the order of each list.
-struct Built<'a> {
+struct Built {
     set: Vec<PolyId>,
-    learned: Learned<'a>,
+    learned: Learned,
     lists: Vec<Vec<u32>>,
     seen: Seen,
 }
 
 impl Visible<'_> {
     /// Learns the order of `set`, cuts, and rates the result. None: nothing to look at.
-    fn attempt<'e>(&self, mut set: Vec<PolyId>, env: &mut Env<'e>) -> Option<Built<'e>> {
+    fn attempt(&self, mut set: Vec<PolyId>, env: &mut Env<'_>) -> Option<Built> {
         let s = env.subobject;
         let mut now = self.learn(&set, env)?;
         // the faces that cost most are cut while bytes are left, a few at a time: each cut changes
@@ -1155,31 +1202,33 @@ impl Strategy for Visible<'_> {
             return Tree::List(set);
         }
         let s = env.subobject;
-        let mark = env.geo.mark();
-        let Some(mut built) = self.attempt(set.clone(), env) else { return Tree::List(set) };
         // how much cutting is best differs from model to model: with much of it more faces are right, but
-        // the search has more to order. The estimate comes from views that neither build learned from.
-        if self.set.both && self.set.cuts > 0 && self.room > 0 && built.seen.wrong > 0.0 {
-            let more = Visible {
-                set: Settings { gain: self.set.gain / 5.0, cuts: 3 * self.set.cuts, ..self.set },
-                seen: Default::default(),
-                ..*self
-            };
-            let first = env.geo.clone();
-            env.geo.rollback(mark);
-            let second = more.attempt(set, env);
-            let other = second.as_ref().map(|b| b.seen.wrong);
-            match second.filter(|b| b.seen.wrong < built.seen.wrong) {
-                Some(mut b) => {
-                    (b.seen.more_cuts, b.seen.other) = (true, Some(built.seen.wrong));
-                    built = b;
-                }
-                None => {
-                    *env.geo = first;
-                    built.seen.other = other;
-                }
+        // the search has more to order. So both ways are built, side by side, and the better one is kept. The estimate
+        // comes from views that neither build learned from. (With room for cuts a set is small enough for the memory of two.)
+        let more = Visible {
+            set: Settings { gain: self.set.gain / 5.0, cuts: 3 * self.set.cuts, ..self.set },
+            seen: Default::default(),
+            ..*self
+        };
+        let ways = if self.set.both && self.set.cuts > 0 && self.room > 0 { vec![self, &more] } else { vec![self] };
+        let start: &Geo = env.geo;
+        let (flags, eps, own_lists, hand) = (env.flags, env.eps, env.own_lists, env.hand);
+        let mut done = spread(ways.len(), self.set.threads, |k| {
+            let (mut geo, mut stats) = (start.clone(), Default::default());
+            let mut env = Env { geo: &mut geo, flags, eps, subobject: s, own_lists, free_planes: false, sweep_planes: 0, hand, relaxed: None, outer: Vec::new(), stats: &mut stats };
+            let built = ways[k].attempt(set.clone(), &mut env)?;
+            Some((built, geo))
+        }).into_iter().flatten();
+        let Some((mut built, mut geo)) = done.next() else { return Tree::List(set) };
+        if let Some((mut second, cut)) = done.next().filter(|_| built.seen.wrong > 0.0) {
+            if second.seen.wrong < built.seen.wrong {
+                (second.seen.more_cuts, second.seen.other) = (true, Some(built.seen.wrong));
+                (built, geo) = (second, cut);
+            } else {
+                built.seen.other = Some(second.seen.wrong);
             }
         }
+        *env.geo = geo;
         let Built { set, learned: Learned { search, nodes, cycles, edges, .. }, lists, seen } = built;
         self.seen.lock().unwrap().push(seen);
         env.stats.conflict_edges += edges;

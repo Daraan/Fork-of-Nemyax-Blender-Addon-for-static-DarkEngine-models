@@ -1127,7 +1127,7 @@ for the one that shows the fewest errors.
 5. Cut. Faces that run through each other cannot be right uncut; they are 60 to 70 % of what is left. In 4 rounds the faces that
    cost most are cut, by the plane of the face that crosses them or by a split plane they lie across, until 99 % of the polygon
    bytes are used. Steps 1 to 4 then run again. A round that does not help is undone.
-6. Do all this a second time with more cuts: 12 rounds, and a fifth of the least gain a plane or cut must have. Keep the build with
+6. At the same time, do all this with more cuts: 12 rounds, and a fifth of the least gain a plane or cut must have. Keep the build with
    the better estimate, for each subobject on its own. Which one is better differs from model to model.
 
 - A set whose rule has no conflict cycle gets its exact list, without steps 1 to 6. Decals keep the order of the input.

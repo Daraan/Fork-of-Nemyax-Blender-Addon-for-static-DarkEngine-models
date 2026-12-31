@@ -160,6 +160,8 @@ So the order is now built both ways and the one with the better estimate is kept
 | Time, all 74 builds added up | 146 s | 553 s |
 
 - Today's export stays better on 8 of the 11 (their mean with Normal: 0.56).
+- Later the same day the search was made faster. All 74 files stayed the same, byte for byte. All builds added up: 365 s instead of 553 s,
+  three at once. One export at a time: 4aTree 48 to 11 s, DBush3 21 to 8 s, DCart2 19 to 9 s, house_l 25 to 12 s.
 - One model got worse: DWeed9 shows a wrong patch of 35 % in one of 44 views. The estimate does not see it. This model fits in exact order.
 
 ## DromEd screenshots still missing
