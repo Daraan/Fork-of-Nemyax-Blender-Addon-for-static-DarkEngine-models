@@ -222,7 +222,7 @@ The report says what it did.
    smallest overhang that fits, up to a square with 5 % of the model's size as its side. Such small pieces may be drawn in
    the wrong order.
 2. **Order by what is seen.** If the overhang is over 1 %, or 5 % is not enough, the export also tries the order that shows the
-   fewest errors. It takes it only if clearly less of the picture is wrong. The report then gives the share in percent.
+   fewest errors ([when it switches](#when-the-export-switches-the-order)).
 3. **Relaxed order.** If that does not fit either, a face is cut only where it really crosses another face. Then whole faces may
    be drawn in the wrong order.
 4. If that is not enough either, nothing is written. Use fewer faces or split the model.
@@ -241,9 +241,23 @@ to the size limit that is nearly all of them, however small the errors are. You 
 steps 2 and 3 work without it.
 0, the default, means exact order as long as the model fits.
 
+#### When the export switches the order
+
+*Automatic (BSP tree)* switches to the order by what is seen only for a model that does not fit in exact order, and only in two cases:
+
+- No overhang up to 5 % fits. Then this order is better than no file.
+- The model needs more than 1 % overhang, clearly less of the picture is wrong with this order (at most about two thirds), and its worst
+  view is not worse.
+
+The add-on estimates this from 96 directions; it does not know what you will look at. The limits come from few models. So compare
+yourself if the model matters to you: the report names the order it used and, if it built both, the estimate for the other one. Export
+again with *Draw order* **By what is seen (test)** to get that one, and look at both files in [Viewer2](viewer2.md) or DromEd.
+
 Which draw order when:
 
 - **Automatic (BSP tree)**: every model. It cuts only where two faces really need an order.
+- **By what is seen (test)**: for a model that is too big for the exact order. No file has every face right, but it shows few errors.
+  Not for a model that fits.
 - **By vertex group**: you set the draw order yourself by naming vertex groups; nothing is cut.
   Only right if your order is right from every side.
 - **Don't sort**: the mesh's own order; fine for a model where no face can hide another (a convex

@@ -456,7 +456,7 @@ says that the effort was raised. Why: of 11 such models Thorough had less wrong 
    - The six builds end with an overhang over 1 % (`SEEN_FROM`). Then the core estimates for both how much of the picture is wrong
      (`visible_rate`). If this order has under half of what the tree without search has (`SEEN_SURE`), it is written and the
      searched builds are left out. Otherwise they run, and it is written only if it has under 0.7 times what their
-     tree has (`SEEN_BETTER`). [Why these numbers](results.md#automatic-fallback).
+     tree has (`SEEN_BETTER`). In both cases its worst view must also be no worse than the tree's. [Why these numbers](results.md#automatic-fallback).
 3. **Relaxed order**, without overhang. A face that lies across a split plane is cut only if it really crosses a face that
    lies on the plane.
 4. **Relaxed order, min part 5 %.** It also stays whole if the smaller piece is under 5 % of its area.

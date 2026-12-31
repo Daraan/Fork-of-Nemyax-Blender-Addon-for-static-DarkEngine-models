@@ -73,8 +73,8 @@ GRAZE_MARGINS = (0.76, 0.84, 0.92, 1.0)
 GRAZE_STRATEGIES = ("auto", "greedy", "lookahead", "restarts")  # the others ignore graze
 # Over this overhang the order by what is seen is built too, and may replace the tree. docs/dev/results.md, Automatic fallback.
 SEEN_FROM = 0.01
-# It must show less than this share of what the tree with the overhang shows. Its worst views are worse, and
-# the estimate flatters it on some trees (DLeaves3b: 1.02 against 1.24 %, measured 1.48 against 1.22 %).
+# It must show less than this share of what the tree with the overhang shows, and its worst view must not be worse
+# than that tree's (user, 2026-12-31: many small errors are less of an issue than a broken chimney). The estimate flatters it on some trees (DLeaves3b: 1.02 against 1.24 %, measured 1.48 against 1.22 %).
 SEEN_BETTER = 0.7
 # It is taken without the long search for a smaller overhang if it shows less than this share of what
 # the quick tree shows.
@@ -435,10 +435,10 @@ def fit_steps(ir, *args, built=None, fold=None, say=None):
             if not seen:
                 return cand
             mine, other = cand[1], seen[1]
-            if shown_wrong(other) >= SEEN_BETTER * shown_wrong(mine):
-                mine["seen_too"] = shown_wrong(other)
+            if not shows_less(other, mine, SEEN_BETTER):
+                mine["seen_too"] = {k: rating(other)[k] for k in ("wrong", "worst")}
                 return cand
-            other["instead"] = {"overhang": mine["graze"], "wrong": shown_wrong(mine)}
+            other["instead"] = {"overhang": mine["graze"], **{k: rating(mine)[k] for k in ("wrong", "worst")}}
             return seen
         seen = None
         if low >= MAX_GRAZE:
@@ -457,7 +457,7 @@ def fit_steps(ir, *args, built=None, fold=None, say=None):
                 lo = mid
         if hi > SEEN_FROM and shown_wrong(best[1]) is not None:
             seen = yield from by_sight()
-            if seen and shown_wrong(seen[1]) < SEEN_SURE * shown_wrong(best[1]):
+            if seen and shows_less(seen[1], best[1], SEEN_SURE):
                 return choose(best)
         for share in dict.fromkeys(max(m * hi, low) for m in GRAZE_MARGINS):
             if share <= graze:  # the first build, which did not fit
@@ -516,9 +516,19 @@ def warning(report, code):
     return next((w for w in report.get("warnings", []) if w.get("code") == code), {})
 
 
+def rating(report):
+    """How much of the picture shows the wrong face, in % (estimated by the core): {wrong: mean, worst: worst view}; {} if
+    it was not rated."""
+    return report.get("rating") or report.get("visible") or {}
+
+
 def shown_wrong(report):
-    """How much of the picture shows the wrong face, in % (estimated by the core); None if it was not rated."""
-    return (report.get("rating") or report.get("visible") or {}).get("wrong")
+    return rating(report).get("wrong")
+
+
+def shows_less(seen, tree, share):
+    """The order by what is seen shows less than `share` of the wrong pixels of the tree, and its worst view is no worse."""
+    return shown_wrong(seen) < share * shown_wrong(tree) and rating(seen)["worst"] <= rating(tree)["worst"]
 
 
 def grazed_pairs(report):
@@ -626,8 +636,9 @@ def overhang_plain(report):
     if raised:
         text += split_hint(report)
     if report.get("seen_too") is not None:
-        text += (f". About {shown_wrong(report):.1f} % of its picture shows the wrong face (estimated); the order by what is"
-                 f" seen would show {report['seen_too']:.1f} %")
+        mine, other = rating(report), report["seen_too"]
+        text += (f". About {mine['wrong']:.1f} % of its picture shows the wrong face, {mine['worst']:.1f} % from the worst side"
+                 f" (estimated); the order by what is seen would show {other['wrong']:.1f} and {other['worst']:.1f} %")
     return {"level": "WARNING" if pairs else "INFO", "text": text, "polys": polys,
             "button": f"Select these faces ({len(polys)})"}
 
@@ -649,7 +660,7 @@ def visible_plain(report):
              " side (estimated). On leaves this hardly shows, on plain walls and roofs it does: check the model in the game")
     if instead:
         text += (f". With an allowed overhang ({instead['overhang'] * 100:.3g} % of the model's size) it would be about"
-                 f" {instead['wrong']:.1f} %")
+                 f" {instead['wrong']:.1f} %, {instead['worst']:.1f} % from the worst side")
     if instead is not None:
         text += ". Fewer faces give a clean result" + hidden_hint(report) + split_hint(report)
     return {"level": "WARNING", "text": text, "polys": []}

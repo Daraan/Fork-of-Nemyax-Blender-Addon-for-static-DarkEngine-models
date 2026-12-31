@@ -479,7 +479,7 @@ check(result == {"FINISHED"} and os.path.exists(path) and ladder.seen == [9] and
       and "it would be about 3.0 %" in seen_messages()[0], f"far less wrong: taken without the long search: {calls} {report()['messages']}")
 result, path, calls = ladder("cube_opaque", tight + [rated(3.0)], seen=seen_wrong(2.5), bsp_strategy="auto")
 check(result == {"FINISHED"} and ladder.seen == [9] and len(calls) == 10
-      and "the order by what is seen would show 2.5 %" in seen_messages()[0], f"hardly less wrong: the overhang stays: {calls} {report()['messages']}")
+      and "the order by what is seen would show 2.5 and 9.0 %" in seen_messages()[0], f"hardly less wrong: the overhang stays: {calls} {report()['messages']}")
 result, path, calls = ladder("cube_opaque", [over, over], seen=seen_wrong(2.0), **own)
 check(result == {"FINISHED"} and calls == [{}, MAXG] and ladder.seen == [2] and report()["relaxed"] is None
       and "also not with an allowed overhang" in seen_messages()[0], f"no overhang fits: before the relaxed order: {calls}")

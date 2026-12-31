@@ -175,7 +175,7 @@ Measured 2026-12-31. *Automatic (BSP tree)* builds this order by itself if a mod
 | 4aTreeS4 | does not fit | does not fit | 2.2 / 4.9 | cannot be written | 1.6 / 3.7 | by what is seen | 155 / 26 s |
 | DCart2_m | 1.5 / 3.6 | 1.1 / 3.2 | 0.4 / 3.3 | 0.9 / 2.6 | 0.4 / 2.0 | by what is seen | 313 / 69 s |
 | DCart2 | 1.6 / 5.1 | 1.5 / 5.1 | 0.6 / 3.3 | 1.3 / 3.9 | 0.5 / 4.2 | by what is seen | 336 / 74 s |
-| house_l | 2.5 / 6.2 | 1.3 / 3.8 | 0.8 / 15.5 | 1.2 / 2.8 | 1.0 / 4.7 | by what is seen | 57 / 31 s |
+| house_l | 2.5 / 6.2 | 1.3 / 3.8 | 0.8 / 15.5 | 1.2 / 2.8 | 1.0 / 4.7 | overhang | 52 / 61 s, alone |
 | 1aLeavesS1 | 4.3 / 8.1 | 4.3 / 8.1 | 3.3 / 9.2 | 4.1 / 5.4 | 3.5 / 7.1 | overhang | 347 / 443 s |
 | 2aLeavesS2 | 2.7 / 3.8 | 2.9 / 4.8 | 2.2 / 5.1 | 3.1 / 4.8 | 2.7 / 6.3 | overhang | 362 / 420 s |
 | 1bTreeS1 | 1.2 / 1.8 | 1.2 / 1.8 | 0.9 / 2.6 | 1.1 / 1.6 | 0.9 / 2.7 | overhang | 421 / 438 s |
@@ -184,14 +184,18 @@ Measured 2026-12-31. *Automatic (BSP tree)* builds this order by itself if a mod
 | crown of DLeaves3b with a leaf texture | 0.6 / 0.9 | 0.5 / 1.4 | 0.5 / 1.8 | 0.4 / 0.8 | 0.5 / 2.2 | overhang | 221 / 289 s |
 | 4aTree | 1.7 / 2.6 | 1.4 / 2.3 | 1.8 / 7.9 | 1.3 / 1.9 | 1.8 / 5.4 | overhang | 238 / 226 s |
 
-- The four that switch take 200 s together instead of 861 s, because the searched builds are left out. The seven that keep the
-  overhang take 14 % longer, and their files stay the same, byte for byte.
+- The three that switch take 169 s together instead of 804 s, because the searched builds are left out. The seven trees that keep the
+  overhang take 14 % longer. All files that keep the overhang stay the same, byte for byte.
 - The lower estimate alone is not enough: on DLeaves3b and 4bTreeS4 it is lower, but measured the overhang is better. Hence the
   limit of 0.7. Three trees are at 0.76; there the mean is better by what is seen and the worst view is worse.
 - Under 1 % overhang (6 models) the exact strategies were always clearly better, so nothing extra is built and nothing changes.
-- house_l is the doubtful one: fewer wrong pixels, but a worse worst view, and in DromEd larger jumps (below). It takes the short way
-  (0.34 of the quick tree), so a smaller `SEEN_BETTER` alone does not change it.
-- These limits are set from 11 models.
+- **The worst view must not be worse** (user decision, 2026-12-31). This decides on one model only, house_l: by what is seen it has fewer
+  wrong pixels, but 15.5 % in its worst view, and in DromEd a broken chimney and larger jumps (below). Many small errors
+  are less of an issue. A smaller `SEEN_BETTER` would not do: 0.34 of the quick tree is under `SEEN_SURE` too, as with the carts.
+- 11 more trees over 1 % (smaller versions and crowns of the DTrees set) all keep the overhang: by what is seen they show 0.86
+  times what the final tree shows, or more.
+- **The evidence is thin.** Of the models over 1 % overhang only three are not trees, and two of these are the same cart (DCart2_m has its
+  flat faces merged). The other four models that are not trees and do not fit (wagon_m, yard_large, SyrKitFL, skelc2) stay under 1 %.
 
 ### In DromEd
 
