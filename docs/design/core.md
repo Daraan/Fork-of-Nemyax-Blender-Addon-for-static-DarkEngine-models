@@ -1140,7 +1140,7 @@ half of the unsorted errors. Here planes and order are chosen together, by what 
 
 Not done, proposals:
 
-- **Automatic fallback.** After the overhang step: if there is no result, or its overhang is over 2.5 %, also build `visible`, rate both
+- **Automatic fallback.** After the overhang step: if there is no result, or its overhang is over 1 %, also build `visible`, rate both
   with the same estimate, keep the better one. The estimate has to be made for the exact strategies too.
 - **The user's own order in a box.** Pairs of faces whose order was set by hand would get a very large weight in step 1; the search
   then keeps them without another rule. Hand split planes already work.

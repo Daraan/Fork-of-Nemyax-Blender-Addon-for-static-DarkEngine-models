@@ -3,7 +3,7 @@
     python -I tools/order_check/compare.py OUT MASKS ORDERS MODEL [MODEL ...]
 
 MODEL    A .bin (its cuts are undone first), a JSON test model (tests/models, bench/models) or a
-         stored IR (tests/fixtures/ir/*.json.gz).
+         stored IR (tests/fixtures/ir/*.json.gz, or the same as plain .json).
 ORDERS   Comma separated: none (unsorted), fast, normal, thorough, maximum (the add-on's Search effort, with everything
          it does for a model that is too big), visible, relaxed (the relaxed order with min part 5 %,
          without search, also where the exact order fits).
@@ -43,7 +43,9 @@ def load(path):
             return json.loads(f.read())
     if path.endswith(".json"):
         with open(path, encoding="utf-8") as f:
-            return writer.double_sided(testmodel.to_ir(json.load(f)))[0]
+            model = json.load(f)
+        # both have subobjects; the schema tells a stored IR from a test model
+        return model if model.get("schema", "").startswith("dark-bin-ir/") else writer.double_sided(testmodel.to_ir(model))[0]
     with open(path, "rb") as f:
         m = binreader.read_bin(f.read())
     return bin_to_ir.to_ir(m, unsplit.undo_cuts(m)[0])

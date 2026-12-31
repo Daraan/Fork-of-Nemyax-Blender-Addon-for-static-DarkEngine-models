@@ -127,9 +127,30 @@ and other work running.
 
 - Of 27 models that do not fit in exact order it has less wrong than Normal on 8, and on 18 less than Fast. The worst view is
   mostly worse than with Normal.
-- It pays where the overhang would be over about 2.5 %, or nothing fits.
+- It pays where nothing fits, and for some models with an overhang over 1 %. The overhang alone does not tell which (next table).
 - 36 models fit in exact order. There the BSP tree is right and this order is not (chair_ok: 1.9 / 52 %). Do not use it there.
 - 1aTreeS1, 2aTreeS2, 2bTreeS2 and 3bTreeS3 are over the limit before any cut. No order helps.
+
+A second set, 2026-12-31: 75 models as the add-on gives them to its core. 11 of them do not fit in exact order. Three exports at once.
+
+| Model | Overhang, Normal | Normal | By what is seen | Time, Normal / seen |
+|---|---|---|---|---|
+| DLeaves3b | 2.6 % | 1.2 / 2.3 | 1.5 / 6.5 | 282 / 14 s |
+| house_l | 2.6 % | 1.2 / 2.8 | 1.1 / 6.7 | 75 / 6 s |
+| 4aTree | 2.1 % | 1.3 / 1.9 | 1.8 / 5.4 | 278 / 15 s |
+| DCart2 | 1.4 % | 1.3 / 3.9 | 0.5 / 3.8 | 373 / 6 s |
+| DCart2_m | 1.1 % | 0.9 / 2.6 | 0.4 / 2.0 | 338 / 6 s |
+| the other 6 | under 1 % | 0.0 to 0.2 | 0.3 to 1.0 | 105 to 305 / 1 to 14 s |
+
+- With an overhang over 1 %, built models (cart, house) gain and trees lose. These are only five models.
+- house_l without the views from below the ground: 1.15 with Normal, 0.88 with this order.
+- After the cuts, 74 % of what is wrong in house_l is between faces that do not cross. In 4aTree it is 42 %.
+- Tried without a clear gain (mean of 11 models 0.77 before): each wrong pixel counts once, shared between its faces (0.93), and bad views
+  count more (0.87).
+- Split planes chosen together with the cuts they need: 0.76 instead of 0.82 on four built models.
+- 12 cutting rounds and a smaller least gain (`visible_cut_rounds` 12, `visible_gain` 2) help built models: house_l 0.98, wagon_m 0.70
+  instead of 0.97, skelc2 0.26 instead of 0.51. SyrKitFL gets much worse (2.2 instead of 0.3). Building both and keeping the one with the
+  better estimate gives 0.69 on the 11 models. This is not built in.
 
 ## DromEd screenshots still missing
 
