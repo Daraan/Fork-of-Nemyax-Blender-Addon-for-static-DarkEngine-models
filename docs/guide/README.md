@@ -371,10 +371,12 @@ A part that turns or slides is its own object and a child of the main object.
 1. Select the part, then the main object, and press Ctrl P, *Object*.
 2. Name it with its joint number: `@s01door` is joint 1. Parts with the same number move together.
    DromEd counts from 1: this part is its *Joint 2*. DromEd has *Joint 1* to *Joint 6*, so use the numbers 0 to 5.
-3. Put its origin on the hinge. A part turns around, or slides along, **its own X axis**. The axis of a door points up.
+3. Put its origin on the hinge.
 4. Add an object constraint, owner *Local Space*:
-   - *Limit Rotation* for a part that turns, with Min X and Max X
-   - *Limit Location* for a part that slides, with Min X and Max X
+   - *Limit Rotation* for a part that turns
+   - *Limit Location* for a part that slides
+5. Tick the axis the part moves on and set its Min and Max. It is **the part's own** X, Y or Z: for an upright door
+   that was not rotated, *Limit Z*. A part has one axis. The report says for each part how it moves.
 
 An imported part has its number in the custom property `dark_joint`. That property wins over the name.
 
@@ -467,6 +469,11 @@ Each folder has the Blender file, the exported `.bin` and its textures.
 | Something behind glass or leaves is missing | See [Leaves, grates and glass](modelling.md#leaves-grates-and-glass). Often a leaf texture with soft edges |
 | Two surfaces speckle or flicker | They lie [in the same plane](modelling.md#faces-in-the-same-plane). Move one a little |
 | "... has no UV map" | Unwrap the object: *Edit Mode > U* |
+| "No texture file for ..." | The game has no picture of that name. Put it in `obj\txt16`, or plug your Image Texture straight into *Base Color* of the Principled BSDF |
+| "... never moves" | Tick the axis in the part's limit constraint and give it a Min and a Max |
+| "Not exported: ..." | Only mesh objects are written. *Object > Convert > Mesh*, or show and select the object |
+| "... is a DXT .dds without mip levels" | Save the picture again with mipmaps (an option of the DDS export), or use a PNG |
+| "... the old game engine has room for 64 textures" | Join materials that show the same picture, or split the model |
 | The new object is grey after an import | Switch the 3D view to *Material Preview* |
 | Wrong texture name in the game | See [Texture names](#texture-names) |
 | Coloured faces have no colour after an export | The exporter writes all faces as textured. Give them a small texture |

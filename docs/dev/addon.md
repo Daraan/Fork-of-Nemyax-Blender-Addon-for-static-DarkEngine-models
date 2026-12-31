@@ -325,6 +325,12 @@ If a step before 8 fails, no file is written, and an old file stays as it was. I
 
 ## Joint numbers
 
+A `.bin` moves a part on the X axis of the part's frame. The export takes the axis from the last limit constraint: the
+first of X, Y, Z that is ticked and has a range (`export_bin.joint_axis`), and turns the part's frame so that this axis
+is X (`joint_turn`: vertices, light normals, vhots, child parts; nothing moves). Without a ticked range the X values
+count, as the importer writes them. The report has a line per part, and warns about a part with a limit or a joint
+number that never moves and about ranges on two axes. For X nothing is turned, and the bytes are as before.
+
 Every child object is a moving part (it rotates unless it has a *Limit Location* constraint). The
 number in its name is its joint: `@s03arm` is joint 3. The first number after `@` counts.
 
@@ -392,6 +398,12 @@ report has one entry per model, a failed one as an error, each followed by the m
 | File name over 15 characters | DromEd does not load the file. It is written anyway |
 | "Texture name too long: ... was cut to ..." | The .bin holds 16 characters of the texture name, extension included. Rename the image or material |
 | "... has no UV map" | The texture will not show correctly. Unwrap the object |
+| "No texture file for ..." | The texture name has no file in `txt16` or `txt` beside the `.bin` and no picture in Blender. A material named after a texture that is there is fine. With *Copy textures* off a linked picture is not reported |
+| "... never moves" | A part with a limit constraint or a joint number whose range is empty |
+| "Not exported: ..." | Text, curves with a thickness, surfaces, metaballs, collection instances; child meshes that are hidden or not selected. A batch looks only at each model's children |
+| "... belongs to no object" | A `vhot` Empty that is no child of an exported mesh |
+| "... is a DXT .dds without mip levels" | NewDark makes none for DXT (its `modders_notes.txt`). Checked: the file in `txt16` or `txt`, else the linked picture |
+| "N materials: the old game engine has room for 64 textures" | `MAX_TEX_PER_OBJ` 64 of the engine before NewDark, not checked there. NewDark's limit is not tested |
 | "N different images are written as texture ..." | Two pictures get one name ([Texture names](#texture-names)) |
 | "Texture ... not copied: ..." | The game cannot read the type, the name cannot be a file name, or the file could not be written. The `.bin` is written |
 | "Unsaved paint changes are not in the copy of ..." | The copy is the file on the disk. Save the image first |

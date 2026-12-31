@@ -236,7 +236,8 @@ def check_lost_faces():
     o = base()
     mesh_object("helper", [(BETWEEN, material("cutter", "DROP"))], parent=o)
     data, text = export()
-    check(not panel("WARNING"), f"a helper object needs no warning: {panel('WARNING')}")
+    got = [t for t in panel("WARNING") if not t.startswith("No texture file")]  # the test's materials have none
+    check(not got, f"a helper object needs no warning: {got}")
 
 
 def check_spare_slot_and_origin():
@@ -252,7 +253,8 @@ def check_spare_slot_and_origin():
         empty.location, o.parent = (10, 0, 0), empty
         mesh_object("helper", [(BETWEEN, material("cutter", "DROP"))], parent=o)
         data, text = export(use_origin=origin)
-        check("1 used" in text and "cuts: 0," in text, f"origin {origin}: the helper's plane is where the model is, under an Empty too")
+        check("1 used" in text and "cuts: 0," in text,
+              f"origin {origin}: the helper's plane is where the model is, under an Empty too")
 
 
 def check_refused_and_hidden():
