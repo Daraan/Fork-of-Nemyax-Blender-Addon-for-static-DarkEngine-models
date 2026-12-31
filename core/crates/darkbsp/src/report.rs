@@ -173,7 +173,7 @@ struct Built {
 }
 
 /// `visible`. Tuned by `params`: `visible_views`, `visible_size`, `visible_hole`, `visible_gain`,
-/// `visible_planes`, `visible_tries`, `visible_rounds`, `visible_cut_rounds`, `visible_fill`.
+/// `visible_planes`, `visible_tries`, `visible_rounds`, `visible_cut_rounds`, `visible_fill`, `visible_both`.
 fn visible_settings(o: &Options) -> Settings {
     let whole = |name: &str, default: f64, max: f64| param(o, name, default).clamp(0.0, max) as usize;
     Settings {
@@ -185,6 +185,7 @@ fn visible_settings(o: &Options) -> Settings {
         tries: whole("visible_tries", 4.0, 64.0),
         rounds: whole("visible_rounds", 6.0, 100.0),
         cuts: whole("visible_cut_rounds", 4.0, 20.0),
+        both: param(o, "visible_both", 1.0) >= 1.0,
         threads: if o.threads > 0 { o.threads as usize } else { std::thread::available_parallelism().map_or(1, |n| n.get()) },
     }
 }
@@ -587,7 +588,8 @@ pub fn run(m: &Mesh, o: &Options, cover: Option<&dyn Cover>) -> Result<Output, I
     }
     if seen_only {
         let seen = visible.seen.lock().unwrap();
-        let list: Vec<Value> = seen.iter().map(|s| json!({ "subobject": s.subobject, "planes": s.planes, "wrong": s.wrong, "worst": s.worst })).collect();
+        let list: Vec<Value> = seen.iter().map(|s| json!({ "subobject": s.subobject, "planes": s.planes, "wrong": s.wrong, "worst": s.worst,
+            "more_cuts": s.more_cuts, "other": s.other })).collect();
         out.report["visible"] = json!({ "planes": seen.iter().map(|s| s.planes).sum::<usize>(), "views": visible.set.views,
             "wrong": seen.iter().map(|s| s.wrong).fold(0.0, f64::max), "worst": seen.iter().map(|s| s.worst).fold(0.0, f64::max), "per_subobject": list });
     }

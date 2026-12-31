@@ -48,6 +48,8 @@ pub struct Settings {
     pub rounds: usize,
     /// Rounds in which the faces that cost most are cut. 0: no cuts.
     pub cuts: usize,
+    /// Also build with more cuts (a fifth of `gain`, three times the rounds) and keep the better one.
+    pub both: bool,
     pub threads: usize,
 }
 
@@ -73,6 +75,9 @@ pub struct Seen {
     /// Expected wrong pixels in % of the subobject's picture: the mean of all views, the worst view.
     pub wrong: f64,
     pub worst: f64,
+    /// Kept: the build with more cuts. And what the other one had wrong, if there were two.
+    pub more_cuts: bool,
+    pub other: Option<f64>,
 }
 
 /// Cosine and sine of the golden angle: a turn that spreads directions evenly.
@@ -86,6 +91,10 @@ const NEAR: f64 = 0.001;
 const SLIVER: f64 = 0.05;
 /// A gap over this share of the model's size counts double: a face from the far side of a crown.
 const FAR: f64 = 0.075;
+
+/// Views that rate a finished build. They cost little, and with 24 the estimate was clearly too low (wagon_m 0.36 %,
+/// with 96 0.56 %, measured 0.70 %).
+pub const RATED: usize = 96;
 
 #[derive(Clone, Copy)]
 struct Eye {
@@ -1053,18 +1062,19 @@ impl Visible<'_> {
     }
 }
 
-impl Strategy for Visible<'_> {
-    fn name(&self) -> &'static str {
-        "visible"
-    }
+/// A finished build of one subobject: the faces and their pieces, the nodes, the order of each list.
+struct Built<'a> {
+    set: Vec<PolyId>,
+    learned: Learned<'a>,
+    lists: Vec<Vec<u32>>,
+    seen: Seen,
+}
 
-    fn build(&self, set: Vec<PolyId>, env: &mut Env<'_>) -> Tree {
-        if set.len() < 2 {
-            return Tree::List(set);
-        }
+impl Visible<'_> {
+    /// Learns the order of `set`, cuts, and rates the result. None: nothing to look at.
+    fn attempt<'e>(&self, mut set: Vec<PolyId>, env: &mut Env<'e>) -> Option<Built<'e>> {
         let s = env.subobject;
-        let mut set = set;
-        let Some(mut now) = self.learn(&set, env) else { return Tree::List(set) };
+        let mut now = self.learn(&set, env)?;
         // the faces that cost most are cut while bytes are left, a few at a time: each cut changes
         // what the others are worth. A round that does not help is undone, the next one cuts more.
         let weight = |l: &Learned| l.search.bad(&l.nodes).0.values().sum::<i64>();
@@ -1084,14 +1094,8 @@ impl Strategy for Visible<'_> {
             (set, now, wrong, room) = (next, learned, less, room.saturating_sub(used));
         }
         let n = set.len();
-        let Learned { faces, search, nodes, cycles, children, edges, lo, hi, size, z_up } = now;
-        env.stats.conflict_edges += edges;
-        env.stats.cyclic_sccs += cycles;
-        let geo: &Geo = env.geo;
-        env.stats.children_stuck.extend(nodes.iter().filter_map(|n| match n {
-            Node::Leaf(l) => Some(l.items.iter().filter(|&&i| search.hull[i as usize].is_some()).map(|&i| geo.child(&geo.polys[set[i as usize] as usize]).unwrap().sub).collect::<Vec<u32>>()),
-            _ => None,
-        }).filter(|kids| kids.len() > 1).flatten());
+        let Learned { faces, search, nodes, cycles, children, lo, hi, size, z_up, .. } = &now;
+        let (size, geo): (f64, &Geo) = (*size, env.geo);
 
         // from directions of its own: what is still wrong
         let lists: Vec<Vec<u32>> = nodes.iter().map(|node| match node {
@@ -1107,8 +1111,8 @@ impl Strategy for Visible<'_> {
             _ => Vec::new(),
         }).collect();
         let mut report = Seen { subobject: s, planes: nodes.iter().filter(|n| matches!(n, Node::Split(..))).count(), ..Default::default() };
-        if cycles > 0 || children > 1 {
-            let views = eyes(&lo, &hi, 24, z_up, 1009);
+        if *cycles > 0 || *children > 1 {
+            let views = eyes(lo, hi, RATED, *z_up, 1009);
             let shares = spread(views.len(), self.set.threads, |v| {
                 let (mut rank, mut next, mut stack) = (vec![0u32; n], 0, vec![0usize]);
                 while let Some(k) = stack.pop() {
@@ -1120,13 +1124,59 @@ impl Strategy for Visible<'_> {
                         },
                     }
                 }
-                wrong_share(&faces, &picture(&faces, &views[v], self.set.size, 1e-3 * size, self.cover), &rank, size)
+                wrong_share(faces, &picture(faces, &views[v], self.set.size, 1e-3 * size, self.cover), &rank, size)
             });
             report.wrong = shares.iter().sum::<f64>() / shares.len() as f64;
             report.worst = shares.iter().copied().fold(0.0, f64::max);
         }
-        self.seen.lock().unwrap().push(report);
-        drop(search);
+        Some(Built { set, learned: now, lists, seen: report })
+    }
+}
+
+impl Strategy for Visible<'_> {
+    fn name(&self) -> &'static str {
+        "visible"
+    }
+
+    fn build(&self, set: Vec<PolyId>, env: &mut Env<'_>) -> Tree {
+        if set.len() < 2 {
+            return Tree::List(set);
+        }
+        let s = env.subobject;
+        let mark = env.geo.mark();
+        let Some(mut built) = self.attempt(set.clone(), env) else { return Tree::List(set) };
+        // how much cutting is best differs from model to model: with much of it more faces are right, but
+        // the search has more to order. The estimate comes from views that neither build learned from.
+        if self.set.both && self.set.cuts > 0 && self.room > 0 && built.seen.wrong > 0.0 {
+            let more = Visible {
+                set: Settings { gain: self.set.gain / 5.0, cuts: 3 * self.set.cuts, ..self.set },
+                seen: Default::default(),
+                ..*self
+            };
+            let first = env.geo.clone();
+            env.geo.rollback(mark);
+            let second = more.attempt(set, env);
+            let other = second.as_ref().map(|b| b.seen.wrong);
+            match second.filter(|b| b.seen.wrong < built.seen.wrong) {
+                Some(mut b) => {
+                    (b.seen.more_cuts, b.seen.other) = (true, Some(built.seen.wrong));
+                    built = b;
+                }
+                None => {
+                    *env.geo = first;
+                    built.seen.other = other;
+                }
+            }
+        }
+        let Built { set, learned: Learned { search, nodes, cycles, edges, .. }, lists, seen } = built;
+        self.seen.lock().unwrap().push(seen);
+        env.stats.conflict_edges += edges;
+        env.stats.cyclic_sccs += cycles;
+        let geo: &Geo = env.geo;
+        env.stats.children_stuck.extend(nodes.iter().filter_map(|n| match n {
+            Node::Leaf(l) => Some(l.items.iter().filter(|&&i| search.hull[i as usize].is_some()).map(|&i| geo.child(&geo.polys[set[i as usize] as usize]).unwrap().sub).collect::<Vec<u32>>()),
+            _ => None,
+        }).filter(|kids| kids.len() > 1).flatten());
         let stats = &mut *env.stats;
         tree(&nodes, 0, &mut lists.into_iter().map(Some).collect::<Vec<_>>(), &set, env.geo, &mut |hand| stats.hand.push((s, hand, 0)))
     }

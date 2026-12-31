@@ -120,6 +120,28 @@ fn cuts_leave_less_wrong_and_stay_in_the_file() {
 }
 
 #[test]
+fn of_two_ways_to_cut_the_better_one_is_kept() {
+    let with = |both: f64, gain: f64, rounds: f64| {
+        let mut o = cutting();
+        o.params.extend([("visible_both".into(), both), ("visible_gain".into(), gain), ("visible_cut_rounds".into(), rounds)]);
+        o
+    };
+    let wrong = |out: &Output| out.report["visible"]["wrong"].as_f64().unwrap();
+    let mut kept = [0, 0];
+    for n in [12, 13, 28, 30, 35, 40] {
+        let m = cards(n);
+        let (few, more) = (run(&m, &with(0.0, 10.0, 4.0)), run(&m, &with(0.0, 2.0, 12.0)));
+        let (both, second) = (run(&m, &with(1.0, 10.0, 4.0)), wrong(&more) < wrong(&few));
+        kept[second as usize] += 1;
+        assert_eq!(wrong(&both), wrong(&few).min(wrong(&more)), "{n} cards");
+        assert_eq!(both.report["visible"]["per_subobject"][0]["more_cuts"], second);
+        // nothing of the other one stays behind
+        assert_eq!(arrays(both), arrays(if second { more } else { few }), "{n} cards");
+    }
+    assert!(kept[0] > 0 && kept[1] > 0, "both kinds seen: {kept:?}");
+}
+
+#[test]
 fn the_number_of_threads_changes_nothing_with_cuts() {
     let m = cards(30);
     let with = |threads: u32| {

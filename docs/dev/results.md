@@ -149,8 +149,18 @@ A second set, 2026-12-31: 75 models as the add-on gives them to its core. 11 of 
   count more (0.87).
 - Split planes chosen together with the cuts they need: 0.76 instead of 0.82 on four built models.
 - 12 cutting rounds and a smaller least gain (`visible_cut_rounds` 12, `visible_gain` 2) help built models: house_l 0.98, wagon_m 0.70
-  instead of 0.97, skelc2 0.26 instead of 0.51. SyrKitFL gets much worse (2.2 instead of 0.3). Building both and keeping the one with the
-  better estimate gives 0.69 on the 11 models. This is not built in.
+  instead of 0.97, skelc2 0.26 instead of 0.51. SyrKitFL gets much worse (2.2 instead of 0.3).
+
+So the order is now built both ways and the one with the better estimate is kept (`visible_both`). The tables above are from before that.
+
+| | Before | Both ways |
+|---|---|---|
+| 11 models that do not fit in exact order, mean / worst view | 0.77 / 4.2 | 0.69 / 3.9 |
+| 63 that fit | 0.22 / 3.3 | 0.16 / 2.8 |
+| Time, all 74 builds added up | 146 s | 553 s |
+
+- Today's export stays better on 8 of the 11 (their mean with Normal: 0.56).
+- One model got worse: DWeed9 shows a wrong patch of 35 % in one of 44 views. The estimate does not see it. This model fits in exact order.
 
 ## DromEd screenshots still missing
 

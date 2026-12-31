@@ -189,6 +189,7 @@ What to expect:
 | `child_order` | 1 | 0 = children hang in the tree as in the old exporter | No |
 | `visible_fill` | 0.99 | `visible`: share of the polygon bytes that cuts may fill. 0 = no cuts | No |
 | `visible_cut_rounds` | 4 | `visible`: rounds of cuts | No |
+| `visible_both` | 1 | `visible`: also build with more cuts (3 x the rounds, 1/5 of `visible_gain`) and keep the better one. 0 = off | No |
 | `visible_views`, `_size`, `_hole`, `_gain`, `_planes`, `_tries`, `_rounds` | 200, 110, 0.5, 10, 1000, 4, 6 | `visible`: the search | No |
 | `census` | 0 | 1 = extra counters for `bench/census_table.py` | No |
 

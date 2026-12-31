@@ -1127,11 +1127,14 @@ for the one that shows the fewest errors.
 5. Cut. Faces that run through each other cannot be right uncut; they are 60 to 70 % of what is left. In 4 rounds the faces that
    cost most are cut, by the plane of the face that crosses them or by a split plane they lie across, until 99 % of the polygon
    bytes are used. Steps 1 to 4 then run again. A round that does not help is undone.
+6. Do all this a second time with more cuts: 12 rounds, and a fifth of the least gain a plane or cut must have. Keep the build with
+   the better estimate, for each subobject on its own. Which one is better differs from model to model.
 
-- A set whose rule has no conflict cycle gets its exact list, without steps 1 to 5. Decals keep the order of the input.
+- A set whose rule has no conflict cycle gets its exact list, without steps 1 to 6. Decals keep the order of the input.
 - Same input, same bytes: integer weights, no clock, no `sin` or `cos`, threads only share out work of fixed order.
 - A 20 times longer search for step 2 to 4 (30 random restarts) gained 0.5 % on 4a. Cutting 119 faces gained 27 %.
-- `report["visible"]`: planes, and the wrong pixels estimated from 24 other views. Warning `ORDER_VISIBLE`.
+- `report["visible"]`: planes, and the wrong pixels estimated from 96 other views; per subobject if the build with `more_cuts` was kept,
+  and what the `other` one had wrong. Warning `ORDER_VISIBLE`.
 - It has no fallbacks: too big without cuts means too big.
 - Moving parts are ordered as one item, for the rest pose or their sweep, as in the exact tree.
 
