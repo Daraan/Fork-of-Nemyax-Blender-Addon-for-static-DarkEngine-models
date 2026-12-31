@@ -302,3 +302,26 @@ fn odd_settings_do_no_harm() {
         run(&m, &visible());
     }
 }
+
+#[test]
+fn parts_with_many_layers_do_not_overflow_the_weights() {
+    // two parts of many sheets, seen from both sides, behind a card that is seen from its front only
+    let sheets = 60;
+    let mut faces: Vec<Face> = vec![quad([0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [0.0, 0.0, 4.0])];
+    for start in [0.5f32, 5.0] {
+        for k in 0..sheets {
+            let f = quad([0.0, start + 0.1 * k as f32, 0.0], [4.0, 0.0, 0.0], [0.0, 0.0, 4.0]);
+            faces.push(f.iter().rev().copied().collect());
+            faces.push(f);
+        }
+    }
+    let mut m = OwnedMesh::from_polygons(&faces, &[]);
+    m.poly_flags[0] = FLAG_NO_COVER;
+    m.poly_subobject = (0..faces.len()).map(|k| if k == 0 { 0 } else { 1 + (k > 2 * sheets) as u32 }).collect();
+    let part = Subobject::fixed(0, [0.0, 0.0, 0.0, 8.0], [0.0; 3]);
+    m.subobjects.extend([part, part]);
+    let mut o = visible();
+    o.params.extend([("visible_views".into(), 1500.0), ("visible_size".into(), 12.0)]);
+    let out = run(&m, &o);
+    sound(&m, &out, &o);
+}

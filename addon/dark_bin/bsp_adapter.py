@@ -584,7 +584,7 @@ def overhang_plain(report):
 def visible_plain(report):
     """The visible order in plain words, as a panel message; None for the other strategies."""
     v = report.get("visible")
-    if not v:
+    if not v or report.get("errors"):  # no file: how it would look does not matter
         return None
     cuts = report.get("counts", {}).get("cuts", 0)
     text = f"Order by what is seen: {cuts or 'no'} {'cut' if cuts == 1 else 'cuts'}, {v['planes']} split planes"

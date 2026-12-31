@@ -96,6 +96,17 @@ const FAR: f64 = 0.075;
 /// with 96 0.56 %, measured 0.70 %).
 pub const RATED: usize = 96;
 
+/// More faces than this are not searched: they take over five times the bytes a file has, and the search needs memory
+/// for every pair of faces.
+const MOST: usize = 14_000;
+/// Bytes that the threads may take together for tables of all pairs of faces.
+const TABLES: usize = 1 << 30;
+
+/// As many of `threads` as have room for a table of `n` x `n` numbers each. The result does not depend on it.
+fn with_room(threads: usize, n: usize) -> usize {
+    threads.min(TABLES / (4 * n * n).max(1)).max(1)
+}
+
 #[derive(Clone, Copy)]
 struct Eye {
     at: V3,
@@ -401,8 +412,9 @@ impl Search<'_> {
         let mut add = |first: u32, second: u32, w: i32| {
             // `second` before `first` is wrong by w
             let (a, b) = (at[first as usize] as usize, at[second as usize] as usize);
-            after[a * n + b] += w;
-            after[b * n + a] -= w;
+            // parts with many layers can add up to more than fits
+            after[a * n + b] = after[a * n + b].saturating_add(w);
+            after[b * n + a] = after[b * n + a].saturating_sub(w);
         };
         for &p in pairs {
             let p = &self.pairs[p as usize];
@@ -539,7 +551,7 @@ impl Search<'_> {
             let mut order: Vec<(i64, usize)> = rated.into_iter().enumerate().filter_map(|(k, r)| r.map(|r| (r, k))).collect();
             order.sort_unstable();
             order.truncate(tries.max(1));
-            let halves = spread(order.len(), threads(order.len() * (4 * leaf.items.len() * leaf.items.len() + rows.len())), |k| self.halve(&leaf, &planes[order[k].1]));
+            let halves = spread(order.len(), with_room(threads(order.len() * (4 * leaf.items.len() * leaf.items.len() + rows.len())), leaf.items.len()), |k| self.halve(&leaf, &planes[order[k].1]));
             let (k, (wrong, sides)) = halves.into_iter().enumerate().min_by_key(|(k, h)| (h.0, *k))?;
             Some((leaf.wrong - wrong, planes[order[k].1], sides))
         };
@@ -982,7 +994,7 @@ impl Visible<'_> {
             vec![Node::Leaf(Leaf { items: (0..n as u32).collect(), pairs: Vec::new(), wrong: 0, split: None })]
         } else {
             let near = 1e-3 * size;
-            let seen = spread(search.eyes.len(), self.set.threads, |v| pairs(&faces, n, v as u32, &picture(&faces, &search.eyes[v], self.set.size, near, self.cover), size));
+            let seen = spread(search.eyes.len(), with_room(self.set.threads, n), |v| pairs(&faces, n, v as u32, &picture(&faces, &search.eyes[v], self.set.size, near, self.cover), size));
             search.pairs = seen.into_iter().flatten().collect();
             // first guess for the list: outer faces last
             let mid = [0, 1, 2].map(|k| 0.5 * (lo[k] + hi[k]));
@@ -1139,7 +1151,7 @@ impl Strategy for Visible<'_> {
     }
 
     fn build(&self, set: Vec<PolyId>, env: &mut Env<'_>) -> Tree {
-        if set.len() < 2 {
+        if set.len() < 2 || set.len() > MOST {
             return Tree::List(set);
         }
         let s = env.subobject;
@@ -1220,4 +1232,15 @@ fn on_top(geo: &Geo, a: PolyId, b: PolyId, eps: f64) -> bool {
         q.iter().all(|x| dot(&inward, &sub(x, &p[i])) <= eps)
     });
     !apart(&qa, &qb, &na) && !apart(&qb, &qa, &nb)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn many_faces_get_fewer_threads_not_more_memory() {
+        assert_eq!((with_room(16, 0), with_room(16, 2000), with_room(16, MOST), with_room(1, MOST)), (16, 16, 1, 1));
+        assert!((1..MOST).step_by(500).all(|n| with_room(64, n) == 1 || with_room(64, n) * 4 * n * n <= TABLES));
+    }
 }
