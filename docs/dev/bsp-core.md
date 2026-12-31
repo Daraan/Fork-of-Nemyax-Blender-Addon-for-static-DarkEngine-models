@@ -191,6 +191,7 @@ What to expect:
 | `visible_cut_rounds` | 4 | `visible`: rounds of cuts | No |
 | `visible_both` | 1 | `visible`: also build with more cuts (3 x the rounds, 1/5 of `visible_gain`) and keep the better one. 0 = off | No |
 | `visible_views`, `_size`, `_hole`, `_gain`, `_planes`, `_tries`, `_rounds` | 200, 110, 0.5, 10, 1000, 4, 6 | `visible`: the search | No |
+| `visible_rate` | 0 | 1 = estimate how much of the picture is wrong, for any strategy: `report["rating"]` (0.1 to 0.3 s) | Set by the fallback |
 | `census` | 0 | 1 = extra counters for `bench/census_table.py` | No |
 
 ## Where to look in the code

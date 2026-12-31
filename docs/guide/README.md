@@ -221,22 +221,24 @@ The report says what it did.
 1. **Allowed overhang.** A face with only a small piece across a split plane is not cut. The export looks for the
    smallest overhang that fits, up to a square with 5 % of the model's size as its side. Such small pieces may be drawn in
    the wrong order.
-2. **Relaxed order.** If 5 % is not enough, a face is cut only where it really crosses another face. Then whole faces may
+2. **Order by what is seen.** If the overhang is over 1 %, or 5 % is not enough, the export also tries the order that shows the
+   fewest errors. It takes it only if clearly less of the picture is wrong. The report then gives the share in percent.
+3. **Relaxed order.** If that does not fit either, a face is cut only where it really crosses another face. Then whole faces may
    be drawn in the wrong order.
-3. If that is not enough either, nothing is written. Use fewer faces or split the model.
+4. If that is not enough either, nothing is written. Use fewer faces or split the model.
 
 If parts of the model run into each other, turn on *Leave out hidden faces* (Expert options) first: a file without the buried
 faces needs a smaller overhang or none.
 
-With *Search effort* Normal the export goes on as Thorough here. It builds the tree up to 15 times. That took up to three
-minutes on the test models. Esc cancels.
+With *Search effort* Normal the export goes on as Thorough here. It builds the tree up to 16 times. That took from half a
+minute to seven minutes on the test models, with a second export running. Esc cancels.
 
 Above 2 % overhang the report warns that the errors can be easy to see near the player. In the game, a tree with 2.1 % looked
 acceptable; on a house with 3.4 % the rafters showed through the roof. Plain walls and roofs show errors most.
 
 The report names the overhang in percent and in model units. *Select these faces* selects the faces it may affect; close
-to the size limit that is nearly all of them, however small the errors are. You can also set *Allowed overhang* yourself (Expert options). The export then starts at your value; only the
-relaxed order (step 2) works without it.
+to the size limit that is nearly all of them, however small the errors are. You can also set *Allowed overhang* yourself (Expert options). The export then starts at your value; only
+steps 2 and 3 work without it.
 0, the default, means exact order as long as the model fits.
 
 Which draw order when:

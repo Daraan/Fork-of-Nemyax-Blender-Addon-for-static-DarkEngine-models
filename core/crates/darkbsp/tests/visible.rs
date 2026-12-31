@@ -325,3 +325,30 @@ fn parts_with_many_layers_do_not_overflow_the_weights() {
     let out = run(&m, &o);
     sound(&m, &out, &o);
 }
+
+#[test]
+fn every_strategy_is_rated_by_the_same_measure() {
+    let rating = |out: &Output| (out.report["rating"]["wrong"].as_f64().unwrap(), out.report["rating"]["worst"].as_f64().unwrap());
+    let rated = |mut o: Options| {
+        o.params.insert("visible_rate".into(), 1.0);
+        o
+    };
+    // the order's own estimate, read again from the finished tree: with cuts, and with moving parts
+    for (m, o) in [(cards(40), visible()), (cards(28), cutting()), (two_parts(0.0), visible()), (two_parts(-0.5), visible())] {
+        let out = run(&m, &rated(o.clone()));
+        let own = &out.report["visible"];
+        assert_eq!(rating(&out), (own["wrong"].as_f64().unwrap(), own["worst"].as_f64().unwrap()));
+        assert_eq!(arrays(out), arrays(run(&m, &o)), "the rating changes nothing");
+    }
+    // the exact order has nothing wrong, no order at all has a lot
+    let m = cards(28);
+    let mut o = visible();
+    let of = |o: &Options, s: StrategyName| rating(&run(&m, &rated(Options { strategy: s, ..o.clone() })));
+    let (exact, plain) = (of(&o, StrategyName::Greedy), of(&o, StrategyName::None));
+    assert!(exact.0 < 0.05 && plain.0 > 2.0, "{exact:?} {plain:?}");
+    // an allowed overhang lies between them
+    o.params.insert("graze".into(), 0.05);
+    let loose = of(&o, StrategyName::Greedy);
+    assert!(loose.0 > exact.0 && loose.0 < plain.0, "{loose:?}");
+    assert!(run(&m, &visible()).report["rating"].is_null());
+}

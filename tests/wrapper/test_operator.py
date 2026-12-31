@@ -162,12 +162,20 @@ class Edited:
         return getattr(self._res, key)
 
 
-def ladder(name, plan, encode_errors=(), setup=True, **props):
+def ladder(name, plan, encode_errors=(), setup=True, seen=None, **props):
     """Export `name` with plan[i](report) applied to the report of build call i and
-    encode_errors[i] (an exception or None) raised by encode call i. Returns result, path, params."""
+    encode_errors[i] (an exception or None) raised by encode call i. Returns result, path, params.
+    The order by what is seen, built by itself, is not one of these calls: it does not fit, or `seen`(report) is applied;
+    ladder.seen has the number of calls made before each of them."""
     real_build, real_encode, calls, encodes = darkbsp.build, export_bin.bsp_adapter.bsp_encode.encode, [], []
 
     def build(mesh, options):
+        if options.strategy == "visible" and props.get("bsp_strategy") != "visible":
+            ladder.seen.append(len(calls))
+            res = real_build(mesh, options)
+            rep = dict(res.report)
+            (seen or over)(rep)
+            return Edited(res, rep)
         ladder.work.append(options.work_limit)
         t0 = time.perf_counter()
         res = real_build(mesh, options)
@@ -180,10 +188,10 @@ def ladder(name, plan, encode_errors=(), setup=True, **props):
         ladder.reach.append((options.params.get("search_reach"), rep.get("search", {}).get("out_of_reach")))
         ladder.planes.append((options.params.get("free_planes"), options.params.get("sweep_planes")))
         calls.append({k: v for k, v in options.params.items()
-                      if k not in ("progress", "search_reach", "free_planes", "sweep_planes")})
+                      if k not in ("progress", "search_reach", "free_planes", "sweep_planes", "visible_rate")})
         ladder.kept.append((options.strategy, str(options.mode), options.work_limit,
                             options.planar_tol, options.traversal.name,
-                            sorted((k, v) for k, v in options.params.items() if k not in STEP3 and k not in ("progress", "search_reach"))))
+                            sorted((k, v) for k, v in options.params.items() if k not in STEP3 and k not in ("progress", "search_reach", "visible_rate"))))
         return Edited(res, rep)
 
     def encode(ir, res, fold=None):
@@ -194,7 +202,7 @@ def ladder(name, plan, encode_errors=(), setup=True, **props):
         return real_encode(ir, res, fold)
 
     ladder.kept, ladder.seconds, ladder.progress, ladder.reach, ladder.warp = [], [], [], [], []
-    ladder.planes, ladder.work = [], []
+    ladder.planes, ladder.work, ladder.seen = [], [], []
     darkbsp.build, export_bin.bsp_adapter.bsp_encode.encode = build, encode
     try:
         result, path = export(name, setup, **props)
@@ -434,8 +442,8 @@ check(result == {"FINISHED"} and len(calls) == 10 and all(c.get("portfolio") == 
       f"Normal, too big for Thorough too: the overhang builds search as Thorough: {calls} {ladder.work}")
 result, path, calls = ladder("cube_opaque", [over] * 14, bsp_strategy="auto", bsp_graze=0.001)
 check(len(calls) <= adapter.most_builds("auto", 0.00001), f"no more builds than announced: {len(calls)}")
-check(adapter.most_builds("auto") == 15 and adapter.most_builds("auto", work_limit=3) == 14
-      and adapter.most_builds("auto", work_limit=700_000_000, portfolio=True) == 14, "most builds, with and without the raise")
+check(adapter.most_builds("auto") == 16 and adapter.most_builds("auto", work_limit=3) == 15
+      and adapter.most_builds("auto", work_limit=700_000_000, portfolio=True) == 15, "most builds, with and without the raise")
 
 
 def far_over(rep):
@@ -447,6 +455,34 @@ result, path, calls = ladder("cube_opaque", [far_over], bsp_strategy="auto")
 check(calls[:2] == [{}, {"portfolio": 1.0, "graze": 0.05}], f"out of reach of any search: no second exact build: {calls}")
 result, path, calls = ladder("cube_opaque", [], bsp_strategy="auto")
 check(calls == [{}] and RAISED not in report()["lines"], f"a model that fits stays at Normal: {calls}")
+# the order by what is seen, tried by itself (which one is taken: test_fallback.py)
+
+
+def rated(wrong):
+    def edit(rep):
+        if rep.get("rating"):
+            rep["rating"] = {"wrong": wrong, "worst": 9.0}
+    return edit
+
+
+def seen_wrong(wrong):
+    return lambda rep: rep.update(visible=dict(rep["visible"], wrong=wrong, worst=9.0))
+
+
+def seen_messages():
+    return [m["text"] for m in report()["messages"] if "order by what is seen" in m["text"]]
+
+
+tight = [over, over, rated(3.0)] + [over] * 6  # only 5 % fits
+result, path, calls = ladder("cube_opaque", tight, seen=seen_wrong(1.0), bsp_strategy="auto")
+check(result == {"FINISHED"} and os.path.exists(path) and ladder.seen == [9] and len(calls) == 9 and not overhang_messages()[1:]
+      and "it would be about 3.0 %" in seen_messages()[0], f"far less wrong: taken without the long search: {calls} {report()['messages']}")
+result, path, calls = ladder("cube_opaque", tight + [rated(3.0)], seen=seen_wrong(2.5), bsp_strategy="auto")
+check(result == {"FINISHED"} and ladder.seen == [9] and len(calls) == 10
+      and "the order by what is seen would show 2.5 %" in seen_messages()[0], f"hardly less wrong: the overhang stays: {calls} {report()['messages']}")
+result, path, calls = ladder("cube_opaque", [over, over], seen=seen_wrong(2.0), **own)
+check(result == {"FINISHED"} and calls == [{}, MAXG] and ladder.seen == [2] and report()["relaxed"] is None
+      and "also not with an allowed overhang" in seen_messages()[0], f"no overhang fits: before the relaxed order: {calls}")
 # report texts and counting
 grazed = {"built": True, "overhang": {"share": 0.01, "units": 0.25}, "overhang_raised": True,
           "warnings": [{"code": "ORDER_GRAZED", "pairs": 4, "polys": [2, 3], "msg": "x"}]}

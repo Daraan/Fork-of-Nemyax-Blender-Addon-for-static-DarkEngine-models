@@ -46,7 +46,7 @@ Draw orders:
 | Draw order | What it does |
 |---|---|
 | Automatic (BSP tree) | The default. A real BSP tree from the new core: every face in the right order from every side, few cuts |
-| By what is seen (test) | For trees and bushes that are too big for the BSP tree. The order that shows the fewest errors; only the faces that cost most are cut ([results](results.md#order-by-what-is-seen)). Search effort and overhang do not apply |
+| By what is seen (test) | For trees and bushes that are too big for the BSP tree. The order that shows the fewest errors; only the faces that cost most are cut ([results](results.md#order-by-what-is-seen)). Search effort and overhang do not apply. *Automatic* tries it by itself for a model that is [too big](#models-that-are-too-big) |
 | By vertex group | Faces in the alphabetical order of their vertex group names: you set the order by hand. No cuts |
 | Don't sort | Keeps the mesh's own order. No cuts |
 | Old exporter (for comparing) | The old exporter's sort: cuts faces, then writes one fixed list, so the order is wrong from some sides wherever a tree is needed. For comparing with old files |
@@ -450,11 +450,18 @@ says that the effort was raised. Why: of 11 such models Thorough had less wrong 
    - Up to four builds with the *Search effort*, at 0.76, 0.84, 0.92 and 1 times the overhang found (a searched tree
      usually fits with less). The first that fits is written. If none fits, the tree without search is written.
      *Maximum* uses the work limit of *Thorough* here: on skelc2 its own took 3.6 times as long for the same file.
-2. **Relaxed order**, without overhang. A face that lies across a split plane is cut only if it really crosses a face that
+2. **The order by what is seen** ([core.md 5.6](../design/core.md)), one build. It has no exact order anywhere, but looks for the
+   fewest errors. It is built in two cases:
+   - No overhang fits. Then it is written if it fits.
+   - The six builds end with an overhang over 1 % (`SEEN_FROM`). Then the core estimates for both how much of the picture is wrong
+     (`visible_rate`). If this order has under half of what the tree without search has (`SEEN_SURE`), it is written and the
+     searched builds are left out. Otherwise they run, and it is written only if it has under 0.7 times what their
+     tree has (`SEEN_BETTER`). [Why these numbers](results.md#automatic-fallback).
+3. **Relaxed order**, without overhang. A face that lies across a split plane is cut only if it really crosses a face that
    lies on the plane.
-3. **Relaxed order, min part 5 %.** It also stays whole if the smaller piece is under 5 % of its area.
+4. **Relaxed order, min part 5 %.** It also stays whole if the smaller piece is under 5 % of its area.
 
-So such an export makes up to 14 builds, 15 with Normal; the status bar, the panel and the console name each one. If step 3 is still too
+So such an export makes up to 15 builds, 16 with Normal; the status bar, the panel and the console name each one. If step 4 is still too
 big, the export is cancelled ("Model too big: ... A relaxed drawing order did not fit either."). The add-on stops
 earlier in two cases:
 
@@ -465,7 +472,8 @@ The report of a file from step 1 says "The model only fits with an allowed overh
 across a split plane is no larger than a square of N % of the model's size (M units) a side; such pieces may be drawn in
 the wrong order", with a *Select* button. Above 2 % (`VISIBLE_GRAZE`) it adds that the errors can be easy to see near the
 player. The limit comes from six models in DromEd ([plane-choice.md, section 4](../research/plane-choice.md)): 2.1 % was
-acceptable on a tree, 3.4 % was not on a house. A file from step 2 or 3 carries a warning with the share and number of face pairs.
+acceptable on a tree, 3.4 % was not on a house. A file from step 2 says how much of the
+picture is wrong (estimated), and what an overhang would give. A file from step 3 or 4 carries a warning with the share and number of face pairs.
 
 ![Report of a tree that only fits with the relaxed order](media/ui_relaxed.png)
 
@@ -484,7 +492,7 @@ All nine builds took about 20 s. With the relaxed order instead, the same model 
 wrong order, against 22949 with the overhang.
 
 [The results page](results.md#relaxed-order) shows the effect of the relaxed order.
-`tests/wrapper/test_operator.py` tests the steps with the real core.
+`tests/wrapper/test_operator.py` tests the steps with the real core, `tests/wrapper/test_fallback.py` the choice in step 2 without it.
 
 ## Import
 

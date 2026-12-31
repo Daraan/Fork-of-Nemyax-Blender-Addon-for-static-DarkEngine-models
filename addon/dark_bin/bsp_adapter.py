@@ -71,6 +71,14 @@ GRAZE_LOW = 0.0001
 GRAZE_STEPS = 7
 GRAZE_MARGINS = (0.76, 0.84, 0.92, 1.0)
 GRAZE_STRATEGIES = ("auto", "greedy", "lookahead", "restarts")  # the others ignore graze
+# Over this overhang the order by what is seen is built too, and may replace the tree. docs/dev/results.md, Automatic fallback.
+SEEN_FROM = 0.01
+# It must show less than this share of what the tree with the overhang shows. Its worst views are worse, and
+# the estimate flatters it on some trees (DLeaves3b: 1.02 against 1.24 %, measured 1.48 against 1.22 %).
+SEEN_BETTER = 0.7
+# It is taken without the long search for a smaller overhang if it shows less than this share of what
+# the quick tree shows.
+SEEN_SURE = 0.5
 # Automatic fallback when the tree is over the size budgets (user, 2026-12-25): retry with
 # params.cut_rule 1 (cut a face only where it really crosses another one; a face lying across a
 # split plane stays whole), then also min_part (no cut leaving a piece under this area share).
@@ -258,7 +266,7 @@ def fit(ir, *args, **kw):
 
 def build_steps(ir, mode=None, strategy="auto", work_limit=None, preset="H0",
                 planar_tol=DEFAULT_PLANAR_TOL, free_planes=False, sweep_planes=0, warp_band=None,
-                portfolio=False, graze=0.0, relaxed=None, progress=False):
+                portfolio=False, graze=0.0, relaxed=None, progress=False, rate=False):
     """Steps for `drive`: run darkbsp.build on the IR. Returns (result as a dict of lists, report dict).
     `relaxed`: one of RELAXED_STEPS, or None for today's cut rule. `work_limit`: the search's
     counted work (Options.work_limit), None for the core's default. `progress`: the core prints
@@ -267,6 +275,7 @@ def build_steps(ir, mode=None, strategy="auto", work_limit=None, preset="H0",
     (WARP_BANDS); a relaxed step always uses the core's rule (on DTrees 0 made it worse).
     `portfolio`: PORTFOLIO_EFFORTS. `graze`: the allowed overhang as a share (0 = exact order);
     with it the report has "overhang": {share, units}.
+    `rate`: the report gets "rating", how much of the picture shows the wrong face (0.1 to 0.3 s).
     `free_planes`, `sweep_planes`: off here as in the core; the export passes its options
     (default DEFAULT_FREE_PLANES, DEFAULT_SWEEP_PLANES). Raises ImportError if darkbsp is missing."""
     bsp = load()
@@ -292,6 +301,8 @@ def build_steps(ir, mode=None, strategy="auto", work_limit=None, preset="H0",
         params["warp_band"] = float(warp_band)
     if progress:
         params["progress"] = 1.0
+    if rate:
+        params["visible_rate"] = 1.0
     if strategy == "auto":  # no search where only relaxed order can help (core.md 5.3)
         params["search_reach"] = SEARCH_REACH
     options = bsp.Options(mode=mode or bsp.DEFAULT_MODE, strategy=strategy,
@@ -357,13 +368,14 @@ def most_builds(strategy="auto", graze=0.0, work_limit=None, portfolio=False):
         return 1
     overhang = strategy in GRAZE_STRATEGIES and max(graze, GRAZE_LOW) < MAX_GRAZE
     return (1 + raises_effort(strategy, work_limit, portfolio) + len(RELAXED_STEPS)
-            + overhang * (GRAZE_STEPS + len(GRAZE_MARGINS)))
+            + overhang * (GRAZE_STEPS + len(GRAZE_MARGINS)) + (strategy in GRAZE_STRATEGIES))
 
 
 def fit_steps(ir, *args, built=None, fold=None, say=None):
     """Steps for `drive`: build(), encode, and while the result is over a size limit: go on with
-    RAISED_EFFORT if the effort is Normal, raise the allowed overhang (graze) until it fits, then, if MAX_GRAZE does not, the relaxed steps without
-    overhang. built: (result, report) of a build already made with these arguments.
+    RAISED_EFFORT if the effort is Normal, raise the allowed overhang (graze) until it fits. Over SEEN_FROM, or if
+    MAX_GRAZE does not fit, also build the order by what is seen, and keep it if it shows clearly less wrong. If that does
+    not fit either, the relaxed steps without overhang. built: (result, report) of a build already made with these arguments.
     fold: merge_faces.Fold, applied to every tree before it is written. Sizes count after it,
     so a tree the core calls too big is written if it fits once folded.
     say: called with a line before each build made here; those builds print their progress.
@@ -395,20 +407,46 @@ def fit_steps(ir, *args, built=None, fold=None, say=None):
                 report["counts"]["polys_written"] = fold.faces
         return res, report, bin_bytes, err
 
+    def by_sight():
+        """encoded() of the order by what is seen; None if it does not fit."""
+        try:
+            cand = encoded(*(yield from run(": over the size limit, order by what is seen", strategy=VISIBLE, graze=0.0)))
+        except Exception:  # the other ways to make it fit are still there
+            traceback.print_exc()
+            return None
+        if not cand[2]:
+            return None
+        cand[1]["instead"] = {}  # chosen here, not by the user
+        return cand
+
     def overhang():
-        """encoded() of the tree that fits with the smallest overhang found; None if none fits."""
+        """encoded() of the tree that fits with the smallest overhang found, or of the order by what is
+        seen if that shows clearly less wrong; None if nothing fits."""
         low = max(graze, GRAZE_LOW)
 
         def attempt(share, note="", **kw):
             why = f": over the size limit, allowed overhang {share * 100:.3g} %{note}"
-            cand = encoded(*(yield from run(why, graze=share, **kw)))
+            # rated where the order by what is seen may be the better choice
+            cand = encoded(*(yield from run(why, graze=share, rate=share > SEEN_FROM or seen is not None, **kw)))
             return cand if cand[2] else None
+
+        def choose(cand):
+            """cand or the order by what is seen, each with the numbers of the other in its report."""
+            if not seen:
+                return cand
+            mine, other = cand[1], seen[1]
+            if shown_wrong(other) >= SEEN_BETTER * shown_wrong(mine):
+                mine["seen_too"] = shown_wrong(other)
+                return cand
+            other["instead"] = {"overhang": mine["graze"], "wrong": shown_wrong(mine)}
+            return seen
+        seen = None
         if low >= MAX_GRAZE:
-            return None
+            return (yield from by_sight())
         less_work = {"work_limit": EFFORTS["thorough"]} if opts.get("portfolio") else {}
         best = yield from attempt(MAX_GRAZE, ", no search", work_limit=0)
         if not best:
-            return None
+            return (yield from by_sight())
         lo, hi = low, MAX_GRAZE
         for _ in range(GRAZE_STEPS - 1):  # bisection in log space
             mid = math.sqrt(lo * hi)
@@ -417,6 +455,10 @@ def fit_steps(ir, *args, built=None, fold=None, say=None):
                 hi, best = mid, cand
             else:
                 lo = mid
+        if hi > SEEN_FROM and shown_wrong(best[1]) is not None:
+            seen = yield from by_sight()
+            if seen and shown_wrong(seen[1]) < SEEN_SURE * shown_wrong(best[1]):
+                return choose(best)
         for share in dict.fromkeys(max(m * hi, low) for m in GRAZE_MARGINS):
             if share <= graze:  # the first build, which did not fit
                 continue
@@ -426,8 +468,8 @@ def fit_steps(ir, *args, built=None, fold=None, say=None):
                 traceback.print_exc()
                 break
             if cand:
-                return cand
-        return best
+                return choose(cand)
+        return choose(best)
     res, report = built or (yield from run())
     strict_warp = opts.get("warp_band")
     tried = []  # relaxed steps run because the tree was over a size limit
@@ -455,7 +497,8 @@ def fit_steps(ir, *args, built=None, fold=None, say=None):
         if not tried and strategy in GRAZE_STRATEGIES:
             fitted = yield from overhang()
             if fitted:
-                fitted[1]["overhang_raised"] = True
+                if fitted[1].get("overhang"):
+                    fitted[1]["overhang_raised"] = True
                 return (*fitted, tried)
             no_overhang = True
         tried.append(RELAXED_STEPS[len(tried)])
@@ -471,6 +514,11 @@ def size_failed(report):
 
 def warning(report, code):
     return next((w for w in report.get("warnings", []) if w.get("code") == code), {})
+
+
+def shown_wrong(report):
+    """How much of the picture shows the wrong face, in % (estimated by the core); None if it was not rated."""
+    return (report.get("rating") or report.get("visible") or {}).get("wrong")
 
 
 def grazed_pairs(report):
@@ -577,6 +625,9 @@ def overhang_plain(report):
         text += hidden_hint(report)
     if raised:
         text += split_hint(report)
+    if report.get("seen_too") is not None:
+        text += (f". About {shown_wrong(report):.1f} % of its picture shows the wrong face (estimated); the order by what is"
+                 f" seen would show {report['seen_too']:.1f} %")
     return {"level": "WARNING" if pairs else "INFO", "text": text, "polys": polys,
             "button": f"Select these faces ({len(polys)})"}
 
@@ -588,10 +639,19 @@ def visible_plain(report):
         return None
     cuts = report.get("counts", {}).get("cuts", 0)
     text = f"Order by what is seen: {cuts or 'no'} {'cut' if cuts == 1 else 'cuts'}, {v['planes']} split planes"
+    instead = report.get("instead")
+    if instead is not None:  # the fallback of fit_steps
+        text = ("The model does not fit in exact order" + ("" if instead else ", also not with an allowed overhang")
+                + f", so it has the order by what is seen ({cuts} cuts)")
     if not v["worst"]:
         return {"level": "INFO", "text": text + ". No wrong order was found", "polys": []}
     text += (f". About {v['wrong']:.1f} % of the model's picture shows the wrong face, {v['worst']:.1f} % from the worst"
              " side (estimated). On leaves this hardly shows, on plain walls and roofs it does: check the model in the game")
+    if instead:
+        text += (f". With an allowed overhang ({instead['overhang'] * 100:.3g} % of the model's size) it would be about"
+                 f" {instead['wrong']:.1f} %")
+    if instead is not None:
+        text += ". Fewer faces give a clean result" + hidden_hint(report) + split_hint(report)
     return {"level": "WARNING", "text": text, "polys": []}
 
 

@@ -1135,7 +1135,10 @@ for the one that shows the fewest errors.
 - A 20 times longer search for step 2 to 4 (30 random restarts) gained 0.5 % on 4a. Cutting 119 faces gained 27 %.
 - `report["visible"]`: planes, and the wrong pixels estimated from 96 other views; per subobject if the build with `more_cuts` was kept,
   and what the `other` one had wrong. Warning `ORDER_VISIBLE`.
-- It has no fallbacks: too big without cuts means too big.
+- It has no fallbacks: too big without cuts means too big. The add-on uses it as a fallback for the other strategies
+  ([which model gets it](../dev/addon.md#models-that-are-too-big)).
+- `params.visible_rate = 1` makes the same estimate for the tree of any strategy: `report["rating"]`, wrong pixels in % (mean and worst
+  view, the subobject with the most). It flatters `visible` a little, because that chose its order by the same kind of picture.
 - Moving parts are ordered as one item, for the rest pose or their sweep, as in the exact tree.
 
 Earlier tries without cuts (2025-12-25, `v4`) put faces into given planes with a fixed "outer faces later" rule and kept about
@@ -1143,8 +1146,6 @@ half of the unsorted errors. Here planes and order are chosen together, by what 
 
 Not done, proposals:
 
-- **Automatic fallback.** After the overhang step: if there is no result, or its overhang is over 1 %, also build `visible`, rate both
-  with the same estimate, keep the better one. The estimate has to be made for the exact strategies too.
 - **The user's own order in a box.** Pairs of faces whose order was set by hand would get a very large weight in step 1; the search
   then keeps them without another rule. Hand split planes already work.
 

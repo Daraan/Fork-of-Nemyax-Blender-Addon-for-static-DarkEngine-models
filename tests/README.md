@@ -83,6 +83,7 @@ python tests/wrapper/test_encode.py   # Result path == .none fixtures; hand-buil
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_greedy.py   # same, from scenes
 python tests/wrapper/test_unsplit.py  # native core: cut models come back bit for bit (17 models, 5 variants, DTrees)
 python tests/wrapper/test_merge.py    # native core: export option "Merge faces" (hand-built cases; 19 models as they are, triangulated, subdivided)
+python tests/wrapper/test_fallback.py  # which way a model that is too big goes; made-up builds, no core needed
 python tests/wrapper/test_split.py    # native core: split planes set by hand, faces left out, helper objects
 python tests/wrapper/test_background.py  # native core: darkbsp.start gives the same tree, progress, cancel
 python tests/wrapper/test_full_speed.py  # the Windows slowdown is off during an export, then as before
@@ -156,6 +157,7 @@ $env:BLENDER_USER_RESOURCES = "$env:TEMP\dark_bin_install\4.5.18"
 | `wrapper/test_full_speed.py` | the Windows slowdown is off during an export, then as before (plain Python) |
 | `wrapper/test_determinism.py` | same model, same bytes in every run (plain Python, native core) |
 | `wrapper/test_operator.py` | BSP-tree export operator, report, repair, relaxed-order fallback, selection (Blender) |
+| `wrapper/test_fallback.py` | a model that is too big: overhang, order by what is seen or relaxed order, and the report text (plain Python, made-up builds) |
 | `wrapper/test_split.py` | split planes set by hand without Blender: `writer.split_off`, the file without the dropped faces byte for byte, the tree with keep, drop and `TRANSP` 100, *Merge faces*, the report (plain Python, native core) |
 | `blender/test_split.py` | the same from scenes: the material setting, `TRANSP` 100, helper objects, origin, every draw order, batch (Blender) |
 | `wrapper/test_see_through.py` | *Only see-through faces* and *Leave out hidden faces*: what the export reads from materials and textures, the report (Blender) |

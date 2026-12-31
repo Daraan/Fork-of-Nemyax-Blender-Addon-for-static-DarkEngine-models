@@ -165,6 +165,7 @@ fn pieces_mismatch(m: &Mesh, out: &Output, geo: &Geo, planes: &[[f32; 4]]) -> Ve
 /// One complete build with one strategy.
 struct Built {
     geo: Geo,
+    trees: Vec<Tree>,
     stats: Stats,
     sub_cuts: Vec<u64>,
     e: emit::Emitted,
@@ -174,6 +175,7 @@ struct Built {
 
 /// `visible`. Tuned by `params`: `visible_views`, `visible_size`, `visible_hole`, `visible_gain`,
 /// `visible_planes`, `visible_tries`, `visible_rounds`, `visible_cut_rounds`, `visible_fill`, `visible_both`.
+/// `visible_rate` 1: a build with any strategy gets this estimate, in `report["rating"]`.
 fn visible_settings(o: &Options) -> Settings {
     let whole = |name: &str, default: f64, max: f64| param(o, name, default).clamp(0.0, max) as usize;
     Settings {
@@ -366,7 +368,7 @@ pub fn run(m: &Mesh, o: &Options, cover: Option<&dyn Cover>) -> Result<Output, I
         let t_build = ms(t1);
         let t2 = Instant::now();
         let e = emit::emit(m, &o.traversal, &geo, &val.planes, &trees, &opaque);
-        Built { geo, stats, sub_cuts, e, t_build, t_emit: ms(t2) }
+        Built { geo, trees, stats, sub_cuts, e, t_build, t_emit: ms(t2) }
     };
     let over = |b: &Built| b.e.pgon_bytes.saturating_sub(o.pgon_limit as u64) + b.e.node_bytes.saturating_sub(o.node_limit as u64);
     let mut built = attempt(&*strategy, &at_rest);
@@ -481,7 +483,9 @@ pub fn run(m: &Mesh, o: &Options, cover: Option<&dyn Cover>) -> Result<Output, I
             }
         }
     }
-    let Built { geo, stats, sub_cuts, e, t_build, t_emit } = built;
+    let Built { geo, trees, stats, sub_cuts, e, t_build, t_emit } = built;
+    let rating = (param(o, "visible_rate", 0.0) >= 1.0)
+        .then(|| trees.iter().enumerate().map(|(s, tree)| visible.rate(s as u32, tree, &geo)).fold((0.0, 0.0), |a: (f64, f64), b| (a.0.max(b.0), a.1.max(b.1))));
     let mut out = e.out;
     let polys_out = out.poly_source.len() as u64;
     let verts = (v_count + out.new_vertices.len()) as u64;
@@ -594,6 +598,9 @@ pub fn run(m: &Mesh, o: &Options, cover: Option<&dyn Cover>) -> Result<Output, I
             "wrong": seen.iter().map(|s| s.wrong).fold(0.0, f64::max), "worst": seen.iter().map(|s| s.worst).fold(0.0, f64::max), "per_subobject": list });
     }
     out.report["strategy_used"] = json!(used);
+    if let Some((wrong, worst)) = rating {
+        out.report["rating"] = json!({ "wrong": wrong, "worst": worst });
+    }
     if o.strategy == StrategyName::Auto {
         out.report["score"] = json!(score);
     }

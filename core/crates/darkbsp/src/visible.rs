@@ -913,14 +913,14 @@ fn wrong_share(faces: &[Face], frags: &[Frag], rank: &[u32], size: f64) -> f64 {
 
 impl Visible<'_> {
     /// The faces of subobject `s` and of everything attached to it, in the space of `s`, joints at rest.
-    fn faces(&self, s: u32, set: &[PolyId], env: &Env<'_>) -> Vec<Face> {
+    fn faces(&self, s: u32, set: &[PolyId], geo: &Geo) -> Vec<Face> {
         let m = self.mesh;
         // per input face its place in the set; if it was cut, one per piece
         let mut item: Vec<Vec<u32>> = vec![Vec::new(); m.poly_flags.len()];
         let mut kid = vec![NONE; m.subobjects.len()];
         for (k, &p) in set.iter().enumerate() {
-            let poly = &env.geo.polys[p as usize];
-            match env.geo.child(poly) {
+            let poly = &geo.polys[p as usize];
+            match geo.child(poly) {
                 Some(c) => kid[c.sub as usize] = k as u32,
                 None => item[poly.src as usize].push(k as u32),
             }
@@ -943,7 +943,7 @@ impl Visible<'_> {
                 n = turn(&n);
                 (top, at) = (at, sub.parent as u32);
             }
-            if at != s || env.geo.dropped.contains(&(p as u32)) {
+            if at != s || geo.dropped.contains(&(p as u32)) {
                 continue;
             }
             let id = if top == NONE { item[p].first().copied().unwrap_or(NONE) } else { kid[top as usize] };
@@ -960,13 +960,76 @@ impl Visible<'_> {
             let mut put = |item: u32, pts: Vec<V3>| out.push(Face { item, pts, plane, poly: p as u32, solid, holes: holes || clear });
             if top == NONE && item[p].len() > 1 {
                 for &k in &item[p] {
-                    put(k, env.geo.polys[set[k as usize] as usize].verts.iter().map(|&v| env.geo.pos[v as usize]).collect());
+                    put(k, geo.polys[set[k as usize] as usize].verts.iter().map(|&v| geo.pos[v as usize]).collect());
                 }
             } else {
                 put(id, pts);
             }
         }
         out
+    }
+}
+
+/// The box around some faces; None without any.
+fn bounds(faces: &[Face]) -> Option<(V3, V3)> {
+    let all = faces.iter().flat_map(|f| &f.pts);
+    let (lo, hi) = all.fold(([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]), |(l, h), p| ([0, 1, 2].map(|k| l[k].min(p[k])), [0, 1, 2].map(|k| h[k].max(p[k]))));
+    (lo[0] <= hi[0]).then_some((lo, hi))
+}
+
+/// The members of a tree in the order in which it is drawn for `eye`; without one, just all of them.
+fn drawn(tree: &Tree, geo: &Geo, eye: Option<&V3>) -> Vec<PolyId> {
+    enum Step<'a> {
+        Tree(&'a Tree),
+        Faces(&'a [PolyId]),
+    }
+    let kid = |p: &PolyId| geo.child(&geo.polys[*p as usize]).map(|c| c.sub);
+    // no recursion: a tree can be deeper than the stack of a thread
+    let (mut out, mut stack) = (Vec::new(), vec![Step::Tree(tree)]);
+    while let Some(step) = stack.pop() {
+        match step {
+            Step::Faces(list) => out.extend(list),
+            Step::Tree(Tree::List(list)) => {
+                let from = out.len();
+                out.extend(list);
+                // emit.rs draws several children of one list after its faces
+                if list.iter().filter(|p| kid(p).is_some()).count() > 1 {
+                    out[from..].sort_by_key(kid);
+                }
+            }
+            Step::Tree(Tree::Split { plane, neg, pos, before, after }) => {
+                out.extend(before);
+                let front = eye.is_none_or(|e| dist(&geo.planes[*plane as usize], e) >= 0.0);
+                let (first, second) = if front { (neg, pos) } else { (pos, neg) };
+                stack.extend([Step::Faces(after), Step::Tree(second), Step::Tree(first)]);
+            }
+        }
+    }
+    out
+}
+
+impl Visible<'_> {
+    /// The wrong pixels in %, mean of the views and worst view. `rank`: per item its place in the draw order from an eye.
+    fn rate_views(&self, faces: &[Face], views: &[Eye], size: f64, rank: impl Fn(&Eye) -> Vec<u32> + Sync) -> (f64, f64) {
+        let shares = spread(views.len(), self.set.threads, |v| {
+            wrong_share(faces, &picture(faces, &views[v], self.set.size, 1e-3 * size, self.cover), &rank(&views[v]), size)
+        });
+        (shares.iter().sum::<f64>() / shares.len() as f64, shares.iter().copied().fold(0.0, f64::max))
+    }
+
+    /// The same estimate for the finished tree of subobject `s`, whatever strategy built it.
+    pub fn rate(&self, s: u32, tree: &Tree, geo: &Geo) -> (f64, f64) {
+        let set = drawn(tree, geo, None);
+        let faces = self.faces(s, &set, geo);
+        let Some((lo, hi)) = bounds(&faces) else { return (0.0, 0.0) };
+        let mut item = vec![NONE; geo.polys.len()];
+        set.iter().enumerate().for_each(|(k, &p)| item[p as usize] = k as u32);
+        let size = len(&sub(&hi, &lo));
+        self.rate_views(&faces, &eyes(&lo, &hi, RATED, self.mesh.subobjects[s as usize].parent < 0, 1009), size, |eye| {
+            let mut rank = vec![0u32; set.len()];
+            drawn(tree, geo, Some(&eye.at)).iter().enumerate().for_each(|(k, &p)| rank[item[p as usize] as usize] = k as u32);
+            rank
+        })
     }
 }
 
@@ -988,12 +1051,8 @@ impl Visible<'_> {
     /// Looks at the faces of `set` and finds their order and planes. None: nothing to look at.
     fn learn(&self, set: &[PolyId], env: &mut Env<'_>) -> Option<Learned> {
         let s = env.subobject;
-        let faces = self.faces(s, set, env);
-        let all = faces.iter().flat_map(|f| &f.pts);
-        let (lo, hi) = all.fold(([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]), |(l, h), p| ([0, 1, 2].map(|k| l[k].min(p[k])), [0, 1, 2].map(|k| h[k].max(p[k]))));
-        if lo[0] > hi[0] {
-            return None;
-        }
+        let faces = self.faces(s, set, env.geo);
+        let (lo, hi) = bounds(&faces)?;
         let size = len(&sub(&hi, &lo));
         let (n, z_up) = (set.len(), self.mesh.subobjects[s as usize].parent < 0);
 
@@ -1171,22 +1230,19 @@ impl Visible<'_> {
         }).collect();
         let mut report = Seen { subobject: s, planes: nodes.iter().filter(|n| matches!(n, Node::Split(..))).count(), ..Default::default() };
         if *cycles > 0 || *children > 1 {
-            let views = eyes(lo, hi, RATED, *z_up, 1009);
-            let shares = spread(views.len(), self.set.threads, |v| {
+            (report.wrong, report.worst) = self.rate_views(faces, &eyes(lo, hi, RATED, *z_up, 1009), size, |eye| {
                 let (mut rank, mut next, mut stack) = (vec![0u32; n], 0, vec![0usize]);
                 while let Some(k) = stack.pop() {
                     match &nodes[k] {
-                        Node::Split(pl, neg, pos) => stack.extend(if dist(&pl.at, &views[v].at) >= 0.0 { [*pos, *neg] } else { [*neg, *pos] }),
+                        Node::Split(pl, neg, pos) => stack.extend(if dist(&pl.at, &eye.at) >= 0.0 { [*pos, *neg] } else { [*neg, *pos] }),
                         Node::Leaf(_) => for &i in &lists[k] {
                             rank[i as usize] = next;
                             next += 1;
                         },
                     }
                 }
-                wrong_share(faces, &picture(faces, &views[v], self.set.size, 1e-3 * size, self.cover), &rank, size)
+                rank
             });
-            report.wrong = shares.iter().sum::<f64>() / shares.len() as f64;
-            report.worst = shares.iter().copied().fold(0.0, f64::max);
         }
         Some(Built { set, learned: now, lists, seen: report })
     }

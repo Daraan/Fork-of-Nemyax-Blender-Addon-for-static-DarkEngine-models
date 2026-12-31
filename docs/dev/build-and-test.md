@@ -66,6 +66,7 @@ python tests/wrapper/test_build_zip.py       # wheel versions in the zip
 python tests/wrapper/test_release.py         # release script: tag, names, sums, zip contents, licences
 python tests/wrapper/test_unsplit.py         # undo BSP cuts, needs the native core
 python tests/wrapper/test_merge.py           # merge faces before the tree, needs the native core
+python tests/wrapper/test_fallback.py        # which way a model that is too big goes, made-up builds
 python tests/wrapper/test_split.py           # split planes set by hand, needs the native core
 "$PY311" tests/wrapper/test_determinism.py   # same model, same bytes; needs the native core
 "$PY311" tests/wrapper/test_greedy.py        # core to .bin to checker

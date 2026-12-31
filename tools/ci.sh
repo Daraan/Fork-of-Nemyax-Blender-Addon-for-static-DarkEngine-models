@@ -28,7 +28,7 @@ step "test: Rust"
 
 step "test: Python"
 for t in tests/test_regression.py tests/test_binreader.py tests/test_json_models.py tests/test_bin_to_ir.py \
-    tests/wrapper/test_{encode,gifread,features,full_speed,background,build_zip,unsplit,merge,mtl}.py; do
+    tests/wrapper/test_{encode,gifread,features,full_speed,background,build_zip,unsplit,merge,fallback,mtl}.py; do
     step "$t"
     python "$t"
 done

@@ -471,17 +471,16 @@ def over_limit(res, sources):
 
 def key(cand):
     """Order of two results of bsp_adapter.fit, the better one first. A written file; then the
-    order: the exact one before a relaxed one, the smaller allowed overhang, fewer face pairs a
-    relaxed order or the overhang may draw wrong, less of the picture wrong in the order by what is
-    seen (as the report rounds it),
+    order: the exact one before a relaxed one, less of the picture wrong where that was estimated (as
+    the report rounds it), the smaller allowed overhang, fewer face pairs a relaxed order or the
+    overhang may draw wrong,
     fewer pairs the self-check can only place within the plane width; then fewer faces; then the
     smaller file."""
     _, report, data, _, tried = cand
     relaxed = next((w.get("pairs") for w in report.get("warnings", ()) if w.get("code") == "ORDER_RELAXED"), 0)
     counts = report.get("counts", {})
-    return (data is None, len(tried), report.get("graze") or 0.0,
+    return (data is None, len(tried), round(bsp_adapter.shown_wrong(report) or 0.0, 1), report.get("graze") or 0.0,
             (relaxed if isinstance(relaxed, int) else 0) + bsp_adapter.grazed_pairs(report),
-            round((report.get("visible") or {}).get("wrong", 0.0), 1),
             (report.get("self_check") or {}).get("epsilon_band", 0),  # None with strategy "none"
             counts.get("polys_written", counts.get("polys_out", 0)), len(data or b""))
 
