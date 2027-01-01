@@ -35,6 +35,8 @@ def make_material(spec):
         mat.node_tree.nodes.remove(principled)
     for key, value in spec.get("props", {}).items():
         mat[key] = value
+    if spec.get("split"):  # needs the registered add-on (Material.dark_split)
+        mat.dark_split = spec["split"].upper()
     if spec["transparent"] and hasattr(mat, "surface_render_method"):
         mat.surface_render_method = "BLENDED"  # viewport only; the exporter ignores it
     return mat

@@ -1,6 +1,6 @@
 """Dump the node table of a Dark Engine .bin as "order-check-model/1" JSON for order_check.
 
-    python -I tools/order_check/bin2json.py MODEL.bin [OUT.json]
+    python -I tools/order_check/bin2json.py MODEL.bin [OUT.json] [--look MASKS]
     tools/order_check/target/release/order_check OUT.json --sweep
 
 Reads the file with the add-on's bpy-free reader. Stdlib only.
@@ -12,6 +12,8 @@ Reads the file with the add-on's bpy-free reader. Stdlib only.
 - "subobjects" gives each subobject's parent (from the child / next links) and its stored
   transform as a row-major 3x4 matrix into the parent's space; a root gets the identity. With
   it the checker follows calls into child subobjects, all joints at rest.
+- "--look MASKS" adds what `order_check --look` needs: the texture coordinates, the material of each
+  polygon, and per material the alpha of its texture from the folder MASKS (masks.py writes it).
 - Polygon planes are the stored normal and d. If most polygons fit n.p - d = 0 better than
   n.p + d = 0, d is negated and "poly_d_sign" says -1. Node planes are passed on as written;
   the checker's --d-sign and --sweep interpret them.
@@ -81,12 +83,33 @@ def convert(data):
             "subobjects": subobjects}
 
 
+def add_look(model, data, masks):
+    """Adds "uv", "mat" and "masks" to what convert() gave for the same file."""
+    m = binreader.read_bin(data)
+    with open(os.path.join(masks, "masks.json"), encoding="utf-8") as f:
+        known = json.load(f)
+    slots = {r[2]: k for k, r in enumerate(m["materials"])}
+    for out, p in zip(model["polygons"], m["polygons"]):
+        out["mat"] = slots.get(p["mat"])
+        out["uv"] = [list(m["uvs"][i]) for i in p["uvs"]] if p["uvs"] else [[0.0, 0.0]] * len(p["verts"])
+    names = [r[0].split(b"\0")[0].decode("latin-1").rsplit(".", 1)[0].lower() for r in m["materials"]]
+    model["masks"] = [dict(known[n], file=os.path.join(masks, n + ".alpha")) if n in known else None for n in names]
+    return model
+
+
 def main(argv):
+    masks = None
+    if "--look" in argv[:-1]:
+        at = argv.index("--look")
+        masks, argv = argv[at + 1], argv[:at] + argv[at + 2:]
     if len(argv) not in (2, 3):
         print(__doc__)
         return 2
     with open(argv[1], "rb") as f:
-        model = convert(f.read())
+        data = f.read()
+    model = convert(data)
+    if masks:
+        add_look(model, data, masks)
     text = json.dumps(model)
     if len(argv) == 3:
         with open(argv[2], "w", encoding="utf-8") as f:

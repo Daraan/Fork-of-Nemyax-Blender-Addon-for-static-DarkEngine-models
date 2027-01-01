@@ -1,5 +1,5 @@
-//! Viewer2: shows Dark Engine .bin models painted in file order, like View.exe and the engine.
-//! Keys follow Looking Glass's View.exe where that makes sense. Use: docs/dev/viewer2.md.
+//! NewDarkViewer (NDV): shows Dark Engine .bin models painted in file order, like View.exe and the engine.
+//! Keys follow Looking Glass's View.exe where that makes sense. Use: docs/dev/ndv.md.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod builder;
@@ -10,12 +10,12 @@ use macroquad::prelude::*;
 use std::f32::consts::{PI, TAU};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use viewer2::matdoc::{self, Side};
-use viewer2::mtl::Mtl;
-use viewer2::{Model, SubObject, LIMIT, NAME_MAX};
+use ndv::matdoc::{self, Side};
+use ndv::mtl::Mtl;
+use ndv::{Model, SubObject, LIMIT, NAME_MAX};
 
 const USAGE: &str = "\
-viewer2 [options] MODEL.bin [MORE.bin ...]
+NewDarkViewer [options] MODEL.bin [MORE.bin ...]
 
 View:
   --heading DEG  --pitch DEG  --bank DEG   turn the model (start: heading 67.5)
@@ -124,7 +124,7 @@ const BACKGROUNDS: [(&str, Color); 6] = [
 ];
 const EXTENSIONS: [&str; 8] = ["dds", "png", "tga", "bmp", "pcx", "gif", "jpg", "jpeg"];
 const LEVELS: [&str; 3] = ["minimal", "normal", "detail"];
-const VERSION: &str = concat!("viewer2 ", env!("CARGO_PKG_VERSION"), " (", env!("VIEWER2_COMMIT"), ")");
+const VERSION: &str = concat!("NewDarkViewer ", env!("CARGO_PKG_VERSION"), " (", env!("NDV_COMMIT"), ")");
 /// A .mtl file or include of this size is not read.
 const MTL_LIMIT: usize = 1 << 20;
 const TOO_BIG: &str = "not read, 1 MB or more";
@@ -333,7 +333,7 @@ fn load_map(file: &Path) -> Result<(Texture2D, bool), String> {
     if img.width() == 0 || img.width() > 16384 || img.height() > 16384 {
         return Err(format!("{}x{} is too large", img.width(), img.height()));
     }
-    Ok((texture_from(&img), img.pixels().any(|p| p[3] != 255)))
+    Ok((model_texture(&img, &smaller_copies(file, &img, false)), img.pixels().any(|p| p[3] != 255)))
 }
 
 /// A picture for reflections: a cube map is its six sides (X+ X- Y+ Y- Z+ Z-) below each other, as `image_dds`
@@ -688,6 +688,56 @@ fn read_image(path: &Path) -> Result<image::RgbaImage, String> {
     }
 }
 
+/// The smaller copies of a picture for distance, without the picture itself. A .dds brings its own; for other
+/// pictures the game makes them. A DXT .dds without any stays without (NewDark's modders_notes.txt).
+fn smaller_copies(path: &Path, picture: &image::RgbaImage, cut: bool) -> Vec<image::RgbaImage> {
+    if extension(path) == "dds" {
+        let Some(dds) = std::fs::File::open(path).ok().and_then(|f| image_dds::ddsfile::Dds::read(f).ok()) else { return Vec::new() };
+        let levels = dds.get_num_mipmap_levels().min(16);
+        if levels > 1 {
+            let (w, h) = picture.dimensions();
+            return (1..levels)
+                .map_while(|n| image_dds::image_from_dds(&dds, n).ok().filter(|m| m.dimensions() == ((w >> n).max(1), (h >> n).max(1))))
+                .collect();
+        }
+        if image_dds::dds_image_format(&dds).is_ok_and(|f| format!("{f:?}").starts_with("BC")) {
+            return Vec::new(); // BC1 to BC7: the compressed ones
+        }
+    }
+    ndv::mip_chain(picture, cut)
+}
+
+/// A texture of a model, with its smaller copies, sampled as the game is set up (trilinear, 16x anisotropic).
+fn model_texture(picture: &image::RgbaImage, copies: &[image::RgbaImage]) -> Texture2D {
+    let t = texture_from(picture);
+    add_copies(&t, copies);
+    t
+}
+
+/// Straight to OpenGL: miniquad 0.4.11 gives every level it uploads the size of the first.
+#[allow(irrefutable_let_patterns)] // on Apple there is a second kind of id
+fn add_copies(t: &Texture2D, copies: &[image::RgbaImage]) {
+    use miniquad::gl::*;
+    const BINDING_2D: u32 = 0x8069;
+    const MAX_ANISOTROPY: u32 = 0x84FE; // EXT_texture_filter_anisotropic
+    let ctx = unsafe { get_internal_gl() }.quad_context;
+    let miniquad::RawId::OpenGl(id) = (unsafe { ctx.texture_raw_id(t.raw_miniquad_id()) }) else { return };
+    unsafe {
+        let mut bound = 0;
+        glGetIntegerv(BINDING_2D, &mut bound);
+        glBindTexture(GL_TEXTURE_2D, id);
+        for (n, copy) in copies.iter().enumerate() {
+            let (w, h) = (copy.width() as i32, copy.height() as i32);
+            // the unsized GL_RGBA, as miniquad made the first level: with another the driver ignores them all
+            glTexImage2D(GL_TEXTURE_2D, n as i32 + 1, GL_RGBA as i32, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, copy.as_raw().as_ptr().cast());
+        }
+        // also with none: else a filter that wants copies reads the texture as black
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, copies.len() as i32);
+        glTexParameterf(GL_TEXTURE_2D, MAX_ANISOTROPY, 16.0);
+        glBindTexture(GL_TEXTURE_2D, bound as u32);
+    }
+}
+
 fn texture_from(img: &image::RgbaImage) -> Texture2D {
     let t = Texture2D::from_rgba8(img.width() as u16, img.height() as u16, img.as_raw());
     // model UVs tile
@@ -705,14 +755,16 @@ impl Slot {
         let Some(path) = file else { return Slot { file: None, texture: None, note: "no file found".into(), replaced: false, soft: false, holes: false, solid: None } };
         match read_image(&path) {
             Ok(mut img) if img.width() > 0 && img.width() <= 16384 && img.height() > 0 && img.height() <= 16384 => {
+                let mut copies = smaller_copies(&path, &img, true);
                 let mut slot = Slot {
-                    note: format!("{}x{}", img.width(), img.height()), texture: Some(texture_from(&img)), replaced: false, solid: None,
+                    note: format!("{}x{}", img.width(), img.height()), texture: Some(model_texture(&img, &copies)), replaced: false, solid: None,
                     soft: img.pixels().any(|p| (1..255).contains(&p[3])), holes: img.pixels().any(|p| p[3] < 255),
                     file: None,
                 };
                 if slot.holes && is_dxt1(&path) {
                     img.pixels_mut().for_each(|p| p[3] = 255);
-                    slot.solid = Some(texture_from(&img));
+                    copies.iter_mut().flat_map(|c| c.pixels_mut()).for_each(|p| p[3] = 255);
+                    slot.solid = Some(model_texture(&img, &copies));
                     slot.note += ", DXT1: holes only with force_alpha_key";
                 }
                 Slot { file: Some(path), ..slot }
@@ -736,7 +788,21 @@ fn file_dialog(what: &str, extensions: &[&str], wanted: &str) -> rfd::FileDialog
 }
 
 fn pick_picture(title: String, wanted: &str, near: &Path) -> Option<PathBuf> {
-    file_dialog("Pictures", &EXTENSIONS, wanted).set_title(title).set_directory(near).pick_file()
+    let file = file_dialog("Pictures", &EXTENSIONS, wanted).set_title(title).set_directory(near).pick_file()?;
+    if let (Some(folder), Ok(mut chosen)) = (file.parent(), CHOSEN.lock()) {
+        if !chosen.iter().any(|c| c == folder) {
+            chosen.push(folder.to_path_buf());
+        }
+    }
+    Some(file)
+}
+
+/// The folders pictures were chosen from in this run. A model opened later looks there before it asks:
+/// each dialog takes Windows 0.2 to 0.5 s to show (docs/dev/ndv.md, "Speed").
+static CHOSEN: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+fn find_chosen(name: &str) -> Option<PathBuf> {
+    CHOSEN.lock().ok()?.iter().find_map(|folder| find_texture(folder, name))
 }
 
 impl Tab {
@@ -749,12 +815,11 @@ impl Tab {
                 return Slot { file: None, texture: None, note: "colour".into(), replaced: false, soft: false, holes: false, solid: None };
             }
             let given = job.textures.iter().find(|(n, _)| stem(n) == stem(&m.name)).map(|(_, f)| f.clone());
-            Slot::load(given.or_else(|| find_texture(&dir, &m.name)))
+            Slot::load(given.or_else(|| find_texture(&dir, &m.name)).or_else(|| find_chosen(&m.name)))
         }).collect();
-        // like View.exe: ask for what was not found. One Cancel ends the questions.
-        let mut ask = job.dialog;
+        // like View.exe: ask for what was not found. Cancel leaves this one texture out, the next is asked for.
         for i in 0..slots.len() {
-            if ask && model.materials[i].kind == 0 && slots[i].file.is_none() {
+            if job.dialog && model.materials[i].kind == 0 && slots[i].file.is_none() {
                 let name = &model.materials[i].name;
                 match pick_picture(format!("{}: texture \"{name}\" not found (Cancel: placeholder)", file_name(path)), name, &dir) {
                     Some(file) => {
@@ -769,7 +834,7 @@ impl Tab {
                             }
                         }
                     }
-                    None => ask = false,
+                    None => {}
                 }
             }
         }
@@ -805,6 +870,11 @@ impl Tab {
     /// What slot `i`'s `.mtl` forces: `force_alpha_key`, `force_full_alpha`. Both: the second wins (seen in the game).
     fn forced(&self, i: usize) -> (bool, bool) {
         self.shading.get(i).and_then(Option::as_ref).map_or((false, false), |s| (s.drawn().force_alpha_key, s.drawn().force_full_alpha))
+    }
+
+    /// Slot `i`'s `.mtl` turns the smaller copies for distance off.
+    fn no_mipmap(&self, i: usize) -> bool {
+        self.shading.get(i).and_then(Option::as_ref).is_some_and(|s| s.drawn().no_mipmap)
     }
 
     /// Slot `i`'s picture blends, so it hides what is drawn after it.
@@ -1312,6 +1382,16 @@ fn part_kind(s: &SubObject) -> String {
 /// Paints the model and returns labels for the overlay as (screen x, screen y, text, colour).
 fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, holes: Option<&Material>, hwtl: Option<&Hwtl>, area: (f32, f32), pick: Option<Pick>) -> Vec<(f32, f32, String, Color)> {
     let (m, r) = (&tab.model, tab.radius);
+    // set here, not at loading: a .mtl can be edited while the window is open
+    let ctx = unsafe { get_internal_gl() }.quad_context;
+    for (i, slot) in tab.slots.iter().enumerate() {
+        let copies = if tab.no_mipmap(i) { miniquad::MipmapFilterMode::None } else { miniquad::MipmapFilterMode::Linear };
+        // the normal and specular map too; not the third, a cube map for reflections
+        let maps = tab.shading.get(i).and_then(Option::as_ref).into_iter().flat_map(|s| s.maps[..2].iter().flatten().map(|m| &m.0));
+        for t in [&slot.texture, &slot.solid].into_iter().flatten().chain(maps) {
+            ctx.texture_set_min_filter(t.raw_miniquad_id(), FilterMode::Linear, copies);
+        }
+    }
     let eye = vec3(-1.5 * r, 0.0, 0.0);
     let aspect = area.0 / area.1;
     let camera = Camera3D {
@@ -1350,7 +1430,7 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, holes: Option<&Materi
             let glass = slot.is_some_and(|i| m.materials[i].trans > 0.0 && m.materials[i].trans < 1.0);
             let area = (soft || glass).then(|| {
                 let corners: Vec<Vec3> = poly.verts.iter().map(|&v| world[s].transform_point3(m.verts[v])).collect();
-                let hidden = viewer2::fan(&corners, view.cull.then_some(eye)).is_empty();
+                let hidden = ndv::fan(&corners, view.cull.then_some(eye)).is_empty();
                 (!hidden).then(|| corners.iter().fold((Vec2::INFINITY, Vec2::NEG_INFINITY), |(low, high), &c| {
                     let (c, near) = (c - eye, camera.z_near);
                     // a corner beside or behind the camera has no place on the screen: the face counts as covering all
@@ -1360,7 +1440,7 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, holes: Option<&Materi
             ((p, s), soft && area.is_some(), area)
         }).collect();
         let covers = |a: Option<(Vec2, Vec2)>, b: Option<(Vec2, Vec2)>| a.zip(b).is_some_and(|(a, b)| a.0.cmplt(b.1).all() && b.0.cmplt(a.1).all());
-        order = viewer2::held_back(&faces, |f| f.1, |f, h| covers(f.2, h.2)).iter().map(|f| f.0).collect();
+        order = ndv::held_back(&faces, |f| f.1, |f, h| covers(f.2, h.2)).iter().map(|f| f.0).collect();
     }
 
     let sun = vec3(view.light.1.cos() * view.light.0.cos(), view.light.1.cos() * view.light.0.sin(), view.light.1.sin());
@@ -1415,7 +1495,7 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, holes: Option<&Materi
         let n = poly.verts.len();
         let corners: Vec<Vec3> = poly.verts.iter().map(|&v| x.transform_point3(m.verts[v])).collect();
         // wireframe hides by the stored plane only, as View.exe does (np_cull)
-        let fan = viewer2::fan(&corners, (view.cull && view.mode != 4).then_some(eye));
+        let fan = ndv::fan(&corners, (view.cull && view.mode != 4).then_some(eye));
         if fan.is_empty() {
             continue;
         }
@@ -2373,7 +2453,7 @@ fn key_list(top: f32) -> f32 {
     let (x, y) = (((sw - w) / 2.0).floor(), ((sh - h) / 2.0).max(0.0).floor());
     draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.0, 0.0, 0.0, 0.4));
     draw_rectangle(x, y, w, h, PANEL_BG);
-    label("Viewer2 keys", x + 14.0, y + 26.0, 19.0, WHITE);
+    label("NewDarkViewer keys", x + 14.0, y + 26.0, 19.0, WHITE);
     for (n, (key, text)) in lines.iter().skip(top as usize).take(shown).enumerate() {
         let y = y + 40.0 + row * n as f32;
         if text.is_empty() {
@@ -2576,6 +2656,7 @@ uniform mat4 Model; uniform mat4 Projection;
 varying lowp vec4 tint; varying highp vec2 uv;
 void main() { gl_Position = Projection * Model * vec4(position, 1.0); tint = color0 / 255.0; uv = texcoord; }",
         fragment: "#version 100
+precision mediump float;
 varying lowp vec4 tint; varying highp vec2 uv;
 uniform sampler2D Texture;
 void main() { vec4 t = texture2D(Texture, uv); if (t.a < 0.5) discard; gl_FragColor = tint * vec4(t.rgb, 1.0); }",
@@ -2873,9 +2954,26 @@ fn arguments() -> (Job, View) {
     }
 }
 
-fn window_conf() -> Conf {
-    // before there is a window: --help and --version need no screen (Windows has no console yet, see main)
-    #[cfg(not(windows))]
+/// NDV_TIMES is set: print where the time goes (docs/dev/ndv.md, "Speed").
+fn timed() -> bool {
+    std::env::var_os("NDV_TIMES").is_some()
+}
+
+/// Milliseconds since the program's first line, for the start's steps.
+fn mark(what: &str) {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let ms = START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64() * 1000.0;
+    if timed() {
+        eprintln!("time {ms:7.1} ms: {what}");
+    }
+}
+
+fn window_conf() -> macroquad::conf::Conf {
+    mark("start");
+    // a windowed program has no console of its own: use the caller's, so that messages show
+    #[cfg(windows)]
+    unsafe { AttachConsole(u32::MAX) };
+    // before there is a window: --help, --version and wrong options need none, and it takes most of a second
     arguments();
     let args: Vec<String> = std::env::args().collect();
     // a script run must not take the keyboard from whoever is typing
@@ -2886,7 +2984,15 @@ fn window_conf() -> Conf {
     let size = args.iter().position(|a| a == "--size").and_then(|i| args.get(i + 1))
         .and_then(|s| s.split_once('x')).and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
     let (window_width, window_height) = size.unwrap_or((1100, 800));
-    Conf { window_title: "Viewer2".into(), window_width, window_height, ..Default::default() }
+    // Windows: a frame only when something happens, see the end of the loop in main. Elsewhere this was never tried.
+    // For measuring (NDV_TIMES) every frame is drawn, as fast as it goes
+    let platform = miniquad::conf::Platform { blocking_event_loop: cfg!(windows) && !timed(), swap_interval: timed().then_some(0), ..Default::default() };
+    let miniquad_conf = Conf { window_title: "NewDarkViewer".into(), window_width, window_height, platform, ..Default::default() };
+    // what ends the wait. Given a `Conf` alone, macroquad 0.4.16 leaves all of these off
+    let update_on = macroquad::conf::UpdateTrigger {
+        key_down: true, mouse_down: true, mouse_up: true, mouse_motion: true, mouse_wheel: true, ..Default::default()
+    };
+    macroquad::conf::Conf { miniquad_conf, update_on: Some(update_on), ..Default::default() }
 }
 
 /// The frame as top-down RGBA.
@@ -2946,12 +3052,10 @@ fn finish(result: Result<(), String>, what: &Path) -> ! {
 
 #[macroquad::main(window_conf)]
 async fn main() {
-    // a windowed program has no console of its own: use the caller's, so that messages show
     #[cfg(windows)]
     let mut window = unsafe { GetActiveWindow() };
     #[cfg(windows)]
     {
-        unsafe { AttachConsole(u32::MAX) };
         let before = BEFORE.load(std::sync::atomic::Ordering::Relaxed);
         if before != 0 {
             // behind all other windows (1 = bottom; flags: keep size and place, do not activate), keyboard back
@@ -2960,6 +3064,7 @@ async fn main() {
         }
         drag::listen(window);
     }
+    mark("window open");
     let (mut job, mut view) = arguments();
     let start = View::default();
     let checker = texture_from(&image::RgbaImage::from_fn(16, 16, |x, y| {
@@ -3001,6 +3106,7 @@ async fn main() {
             }
         }
     }
+    mark("models read");
     let mut frame = 0usize;
     let mut frames = Vec::new();
     let (heading0, pitch0) = (view.heading, view.pitch);
@@ -3039,8 +3145,15 @@ async fn main() {
         }
     }
 
+    // frames still to draw without anything happening; 0 after a frame: the window waits (Windows), see the loop's end
+    let mut awake = 0u32;
+    // NDV_TIMES: seconds of 120 frames before the model, in the model, after it and in all
+    let (timed, mut spent, mut counted) = (timed(), [0.0f64; 4], 0);
+
     loop {
-        let dt = get_frame_time().min(0.1);
+        let began = std::time::Instant::now();
+        // the time since the last frame says nothing after a wait
+        let dt = if awake == 0 { 1.0 / 60.0 } else { get_frame_time().min(0.1) };
         let (sw, sh) = (screen_width(), screen_height());
         let ctrl = is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl);
         let shift = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
@@ -3380,9 +3493,11 @@ async fn main() {
         let area = (if docked { sw - panel_width } else { sw }, sh);
         clear_background(view.back);
         let mut labels = Vec::new();
+        let before_model = std::time::Instant::now();
         if let Some(tab) = tabs.get(active) {
             labels = draw_model(tab, &view, &checker, holes.as_ref(), hwtl.as_ref(), area, hovered.or(tab.pick));
         }
+        let after_model = std::time::Instant::now();
 
         // names on the model, each kept inside the model's area
         let hints = view.level > 0 || builder.is_some();
@@ -3838,6 +3953,32 @@ async fn main() {
             }
         }
 
+        // On Windows a frame is drawn only when something happens to the window (`window_conf`), so an open viewer
+        // costs nothing. What moves by itself asks for its next frame here. After anything else three more are
+        // drawn: a click shows its result a frame or two later, and a typed letter comes after its key.
+        let moves = view.joints > 0 && view.hold.is_none() && tabs.get(active).is_some_and(|t| t.model.subs.iter().any(|s| s.kind != 0));
+        let held = !get_keys_down().is_empty() || is_mouse_button_down(MouseButton::Left) || is_mouse_button_down(MouseButton::Right);
+        #[cfg(windows)]
+        let held = held || window == 0;
+        let changing = batch || moves || held || !queued.is_empty() || messages.iter().any(|m| m.1.is_some()) || drag::hovering().is_some();
+        awake = if changing || awake == 0 || !miniquad::window::blocking_event_loop() { 3 } else { awake - 1 };
+        if awake > 0 {
+            miniquad::window::schedule_update();
+        }
+        if timed {
+            if counted == 0 {
+                mark("first frame");
+            }
+            for (sum, time) in spent.iter_mut().zip([before_model - began, after_model - before_model, after_model.elapsed(), std::time::Duration::from_secs_f32(get_frame_time())]) {
+                *sum += time.as_secs_f64();
+            }
+            counted += 1;
+            if counted % 120 == 0 {
+                let [input, model, panel, all] = spent.map(|s| s / 0.12);
+                eprintln!("time per frame: keys and files {input:.2} ms, model {model:.2} ms, panel and texts {panel:.2} ms, all with the graphics card {all:.2} ms");
+                spent = [0.0; 4];
+            }
+        }
         next_frame().await
     }
 }
@@ -3866,8 +4007,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn distant_copies_come_from_a_dds_or_are_made() {
+        use image_dds::ddsfile::{D3DFormat, Dds, NewD3dParams};
+        let dir = std::env::temp_dir().join(format!("ndv_mips_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let copies = |name: &str, format: D3DFormat, levels: u32| {
+            let dds = Dds::new_d3d(NewD3dParams { height: 8, width: 8, depth: None, format, mipmap_levels: Some(levels), caps2: None }).unwrap();
+            dds.write(&mut std::fs::File::create(dir.join(name)).unwrap()).unwrap();
+            let picture = read_image(&dir.join(name)).unwrap();
+            smaller_copies(&dir.join(name), &picture, true).iter().map(|m| m.width()).collect::<Vec<_>>()
+        };
+        assert_eq!(copies("own.dds", D3DFormat::DXT1, 3), [4, 2], "the file's levels, and no more");
+        assert_eq!(copies("bare.dds", D3DFormat::DXT5, 1), [] as [u32; 0], "the game makes none for DXT");
+        assert_eq!(copies("plain.dds", D3DFormat::A8R8G8B8, 1), [4, 2, 1], "made, as for a png");
+        image::RgbaImage::new(8, 8).save(dir.join("a.png")).unwrap();
+        assert_eq!(smaller_copies(&dir.join("a.png"), &image::RgbaImage::new(8, 8), true).len(), 3);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn palette_colour_0_is_a_hole_in_pcx_and_gif() {
-        let dir = std::env::temp_dir().join(format!("viewer2_holes_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ndv_holes_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         // colours 0 and 1 are the same red: only the number counts
         let (index, palette) = ([0u8, 1, 2, 0], [200u8, 0, 0, 200, 0, 0, 0, 90, 0]);
@@ -3942,7 +4102,7 @@ mod tests {
     #[test]
     fn saving_waits_for_a_short_lock_and_reports_a_lasting_one() {
         use std::os::windows::fs::OpenOptionsExt;
-        let dir = std::env::temp_dir().join(format!("viewer2_lock_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ndv_lock_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("a.bin");
         std::fs::write(&path, b"old").unwrap();
@@ -3972,7 +4132,7 @@ mod tests {
     /// A game folder made on Windows, read where the case of a name counts (Windows itself does not care).
     #[test]
     fn names_are_found_in_any_case() {
-        let dir = std::env::temp_dir().join(format!("viewer2_case_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ndv_case_{}", std::process::id()));
         for folder in ["OBJ/TXT16", "Tex/EnvMaps"] {
             std::fs::create_dir_all(dir.join(folder)).unwrap();
         }
@@ -3994,7 +4154,7 @@ mod tests {
     #[test]
     fn saving_keeps_backups_and_changes_only_what_was_edited() {
         let chest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide/examples/chest");
-        let dir = std::env::temp_dir().join(format!("viewer2_save_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ndv_save_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("txt16")).unwrap();
         for f in std::fs::read_dir(chest.join("txt16")).unwrap().flatten() {

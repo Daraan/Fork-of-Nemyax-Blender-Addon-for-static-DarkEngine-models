@@ -18,12 +18,13 @@ has not been tested.
 | Object without it | Solid faces are depth-tested, in the editor and in the game. Their order does not show | Seen |
 | Glass (material opacity below 1) on such an object | It hides what is stored after it, solid faces too | Seen |
 | When is glass drawn? | At once, without waiting, and it writes depth | Inferred |
+| A material whose transparency value in the `.bin` is 100 or 0 | Drawn solid, the same pixels as 1.0, with and without the property (2026-12-30, DromEd 1.27 only) | Seen |
 | Texture with only alpha 0 and 255 | Right in any order, near and up to 80 units away | Seen (PNG, DXT3, TGA, uncompressed DDS; the last two only up to 25 units) |
 | Texture with one or more texels of alpha 1 to 254 | The whole face can hide what is drawn after it, holes included, at every distance | Seen (PNG, DXT3, DXT5; TGA and uncompressed DDS only up to 25 units) |
 | The same with `force_alpha_key` in its `.mtl` | Counts as a texture with only 0 and 255: right in any order | Seen (DXT3) |
 | DXT1 texture with holes | Solid: the holes show their colour, mostly black | Seen |
 | DXT1 with `force_alpha_key` | Holes, right in any order, with dark fringes around them | Seen |
-| When is such a soft face drawn? | Not in file order. It waits until another see-through face covers a waiting one on the screen, or until the end. The first face of an object seems not to wait | Inferred, and at least one other rule fits too ([Viewer2](viewer2.md#checked-in-dromed)) |
+| When is such a soft face drawn? | Not in file order. It waits until another see-through face covers a waiting one on the screen, or until the end. The first face of an object seems not to wait | Inferred, and at least one other rule fits too ([NewDarkViewer](ndv.md#checked-in-dromed)) |
 | Soft leaves and half-transparent pictures behind glass | Visible, if the order is right | Seen |
 | Two overlapping solid faces in one plane | Can speckle on an ordinary object | Seen |
 | `force_full_alpha` in the `.mtl` | Counts as a soft texture, also with hard edges. DXT1 gets holes, without black fringes. With `force_alpha_key` as well, `force_full_alpha` wins | Seen (PNG, DXT1) |
@@ -92,6 +93,7 @@ The finished option was checked the same day with a skeleton (`skelc2`) and two 
 | Order inside a raw list | File order | Seen |
 | Trees with split nodes, built under H0 | A chair and a signpost in exact order: 0 wrong pixels in 48 views each, with the Transparency property | Seen |
 | Split nodes with a zero plane (`fork_a`, `fork_b`) | As in View.exe | Seen |
+| Trees built with split planes set by hand, see-through faces (2026-12-30) | Right from every side, with and without the plane's face in the model: 140 views each | Seen |
 | How is a face with many corners filled? | As a fan from the first stored corner | Seen |
 | When is a face hidden? | If its stored plane **or** the order of its corners on the screen points away. The whole face goes at once | Seen |
 | Concave or folded face cut by the edge of the screen | Changes its shape. Triangles stay right | Seen |

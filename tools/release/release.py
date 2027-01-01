@@ -1,11 +1,11 @@
-"""Release files of dark_bin and viewer2: the same code runs in .github/workflows/release.yml and locally.
+"""Release files of dark_bin and ndv: the same code runs in .github/workflows/release.yml and locally.
 
     python tools/release/release.py local --blender B45 [--blender B52 ...] [--out DIR]
-        Dry run for this machine: wheel, extension zip, viewer2 zip, SHA256SUMS. Publishes nothing.
+        Dry run for this machine: wheel, extension zip, ndv zip, SHA256SUMS. Publishes nothing.
     python tools/release/release.py version [--tag vX.Y.Z]
     python tools/release/release.py extension --wheels DIR (--blender EXE ... | --blender-dir DIR)
         [--require windows-x64,linux-x64,macos-arm64] [--smoke] --out DIR
-    python tools/release/release.py viewer2 --exe PATH --platform win64|linux-x64|macos-arm64 --out DIR
+    python tools/release/release.py ndv --exe PATH --platform win64|linux-x64|macos-arm64 --out DIR
 
 --blender-dir downloads the pinned Blender builds (Windows x64, checked by SHA-256) into DIR.
 --smoke installs the zip into a throwaway profile of each Blender and runs the operator tests.
@@ -48,7 +48,7 @@ def manifest_version():
 
 
 def viewer_version():
-    with open(REPO / "tools" / "viewer2" / "Cargo.toml", "rb") as f:
+    with open(REPO / "tools" / "ndv" / "Cargo.toml", "rb") as f:
         return tomllib.load(f)["package"]["version"]
 
 
@@ -203,8 +203,8 @@ def extension(wheels, blenders, out, require=(), run_smoke=False):
     return target
 
 
-def viewer2(exe, platform, out):
-    info = build_info("viewer2", viewer_version())
+def ndv(exe, platform, out):
+    info = build_info("ndv", viewer_version())
     out = Path(out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     exe = Path(exe)
@@ -212,15 +212,15 @@ def viewer2(exe, platform, out):
     files = {
         exe.name: exe.read_bytes(),
         "LICENSE": (REPO / "LICENSE").read_bytes(),
-        "README.md": (REPO / "tools" / "viewer2" / "README.md").read_bytes(),
-        "THIRD_PARTY_LICENSES.txt": third_party(REPO / "tools" / "viewer2", "viewer2", [VIEWER_TRIPLES[platform]],
+        "README.md": (REPO / "tools" / "ndv" / "README.md").read_bytes(),
+        "THIRD_PARTY_LICENSES.txt": third_party(REPO / "tools" / "ndv", "ndv", [VIEWER_TRIPLES[platform]],
                                                 font).encode(),
         "build_info.json": (json.dumps(info, indent=2) + "\n").encode(),
     }
-    target = out / zip_name("viewer2", info, platform)
+    target = out / zip_name("ndv", info, platform)
     with zipfile.ZipFile(target, "w") as z:
         for name, data in files.items():
-            entry = zipfile.ZipInfo("viewer2/" + name, date_time=time.localtime()[:6])
+            entry = zipfile.ZipInfo("ndv/" + name, date_time=time.localtime()[:6])
             entry.compress_type = zipfile.ZIP_DEFLATED
             entry.external_attr = (0o100755 if name == exe.name else 0o100644) << 16  # keeps Linux/macOS runnable
             z.writestr(entry, data)
@@ -255,16 +255,16 @@ def bash():
 def local(blenders, out, run_smoke):
     cargo_bin = Path.home() / ".cargo" / "bin"
     os.environ["PATH"] = f"{cargo_bin}{os.pathsep}{os.environ['PATH']}"
-    target_dir = Path(os.environ.get("CARGO_TARGET_DIR") or REPO / "tools" / "viewer2" / "target")
+    target_dir = Path(os.environ.get("CARGO_TARGET_DIR") or REPO / "tools" / "ndv" / "target")
     platform = {"win32": "win64", "linux": "linux-x64", "darwin": "macos-arm64"}[sys.platform]
     with tempfile.TemporaryDirectory() as wheels:  # fresh: no wheel of an earlier build slips in
         env = dict(os.environ, WHEEL_DIR=Path(wheels).as_posix())
         env.pop("CARGO_TARGET_DIR", None)
         subprocess.run([bash(), "core/build_wheel.sh", "--locked"], cwd=REPO, env=env, check=True)
         zips = [extension(wheels, blenders, out, run_smoke=run_smoke)]
-    subprocess.run(["cargo", "build", "--release", "--locked"], cwd=REPO / "tools" / "viewer2", check=True)
-    exe = target_dir / "release" / ("viewer2.exe" if sys.platform == "win32" else "viewer2")
-    zips.append(viewer2(exe, platform, out))
+    subprocess.run(["cargo", "build", "--release", "--locked"], cwd=REPO / "tools" / "ndv", check=True)
+    exe = target_dir / "release" / ("NewDarkViewer.exe" if sys.platform == "win32" else "NewDarkViewer")
+    zips.append(ndv(exe, platform, out))
     write_sums(zips)
 
 
@@ -280,7 +280,7 @@ def main(argv):
     p.add_argument("--require", default="", help="platforms that must be in the zip, comma-separated")
     p.add_argument("--smoke", action="store_true")
     p.add_argument("--out", required=True)
-    p = sub.add_parser("viewer2")
+    p = sub.add_parser("ndv")
     p.add_argument("--exe", required=True)
     p.add_argument("--platform", required=True, choices=VIEWER_TRIPLES)
     p.add_argument("--out", required=True)
@@ -293,14 +293,14 @@ def main(argv):
     if a.command == "version":
         if a.tag:
             check_tag(a.tag)
-        print(f"dark_bin {manifest_version()}, viewer2 {viewer_version()}")
+        print(f"dark_bin {manifest_version()}, ndv {viewer_version()}")
     elif a.command == "extension":
         blenders = a.blender or (fetch_blenders(a.blender_dir) if a.blender_dir else [])
         if not blenders:
             ap.error("give --blender or --blender-dir")
         extension(a.wheels, blenders, a.out, [p for p in a.require.split(",") if p], a.smoke)
-    elif a.command == "viewer2":
-        viewer2(a.exe, a.platform, a.out)
+    elif a.command == "ndv":
+        ndv(a.exe, a.platform, a.out)
     else:
         local(a.blender, a.out, a.smoke)
 

@@ -169,6 +169,9 @@ Sections: `COMMENT`, `BEGIN "name"`, `MATERIALS`, `POINTS`, `PARTS`, `PART_MAPPI
 - Material words: `FLAT`; `GOURAUD`, `PHONG`, `METAL` (all just "smooth"); `DBL` (double-sided); `WIRE`;
   `TMAP "file",slot`; `TRANSP n`; `RGB r,g,b`; `ILLUM n`.
 - **`TRANSP 100` is a cutting plane**: the face offers its plane for splitting and is not written [T].
+- **`TRANSP n` from 0 to 99 is written as n / 100, not reversed**: 1, 2, 30, 50, 70, 99 gave 0.01, 0.02, 0.3, 0.5, 0.7, 0.99 in
+  the `.bin`; 0.3 gave 0 [T, 2026-12-30]. NewDark draws that value as opacity, and 0 as solid ([What DromEd
+  showed](../dev/dromed-findings.md)). So despite the name a higher number is more solid.
 
 Names carry the hierarchy (a rotating lid was tried, the rest read):
 

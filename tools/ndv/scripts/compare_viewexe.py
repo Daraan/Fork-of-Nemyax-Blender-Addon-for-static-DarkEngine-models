@@ -1,12 +1,12 @@
-"""Pixel comparison of View.exe and Viewer2 from the same camera, in solid mode. Windows only.
+"""Pixel comparison of View.exe and NDV from the same camera, in solid mode. Windows only.
 
-    python -I tools/viewer2/scripts/compare_viewexe.py --viewer PATH/View.exe --viewer2 PATH/viewer2.exe --out C:/tmp/sheet.png --views="25,20 205,-40" [--joints 0 0.5 1] MODEL.bin ...
+    python -I tools/ndv/scripts/compare_viewexe.py --viewer PATH/View.exe --ndv PATH/NewDarkViewer.exe --out C:/tmp/sheet.png --views="25,20 205,-40" [--joints 0 0.5 1] MODEL.bin ...
 
-Sheet: a row per model, joint position and view: View.exe | Viewer2 | marks (magenta: another polygon on top,
-yellow: only Viewer2 paints, red: only View.exe paints). NAME_diff.png holds the rows with marks.
+Sheet: a row per model, joint position and view: View.exe | NDV | marks (magenta: another polygon on top,
+yellow: only NDV paints, red: only View.exe paints). NAME_diff.png holds the rows with marks.
 Counts ignore outlines (the viewers round edges differently). Views are azimuth,elevation as in
 tools/viewer/shots.py. View.exe crashes on polygons with more than 32 corners: such a model is drawn by
-Viewer2 only. Viewer windows open while it runs.
+NDV only. Viewer windows open while it runs.
 """
 import argparse
 import collections
@@ -30,8 +30,8 @@ W, H = 480, 478  # size of shots.CROP
 DISTANCE = 1.5   # model radii
 
 
-def v2_camera(model, az, el):
-    """Viewer2 options that give the picture of shots.Viewer.look(model, az, el, DISTANCE)."""
+def ndv_camera(model, az, el):
+    """NDV options that give the picture of shots.Viewer.look(model, az, el, DISTANCE)."""
     t, e = math.radians(-90 - az), math.radians(el)
     heading = math.atan2(math.sin(t), math.cos(t) * math.cos(e))
     pitch = math.asin(-math.sin(e) * math.cos(t))
@@ -85,8 +85,8 @@ def read_png(path):
     return b"".join(r[left * 3:(left + W) * 3] for r in rows[top:top + H])
 
 
-def v2_shot(exe, path, out, args):
-    """One frame of Viewer2 with the background marked, like check.shoot."""
+def ndv_shot(exe, path, out, args):
+    """One frame of NDV with the background marked, like check.shoot."""
     pair = []
     for back in ("0,0,0", "255,255,255"):
         if os.path.exists(out):
@@ -94,14 +94,14 @@ def v2_shot(exe, path, out, args):
         run = subprocess.run([exe, path, "--shot", out, "--size", "640x480", "--no-dialog", "--back", back, *args],
                              capture_output=True, text=True, timeout=60)
         if not os.path.exists(out):
-            raise RuntimeError(f"Viewer2 wrote no picture: {run.stderr.strip()}")
+            raise RuntimeError(f"NDV wrote no picture: {run.stderr.strip()}")
         pair.append(read_png(out))
     a, b = pair
     return b"".join(check.NOTHING if a[i:i + 3] != b[i:i + 3] else a[i:i + 3] for i in range(0, len(a), 3))
 
 
 def compare(left, right):
-    """(other polygon on top, only Viewer2 paints, only View.exe paints), pixel numbers without outlines."""
+    """(other polygon on top, only NDV paints, only View.exe paints), pixel numbers without outlines."""
     a = [left[i:i + 3] for i in range(0, len(left), 3)]
     b = [right[i:i + 3] for i in range(0, len(right), 3)]
     none = check.NOTHING
@@ -109,7 +109,7 @@ def compare(left, right):
     cross = (-W, -1, 0, 1, W)
     extra = [p for p in inner if all(a[p + o] == none and b[p + o] != none for o in cross)]
     missing = [p for p in inner if all(b[p + o] == none and a[p + o] != none for o in cross)]
-    # the viewers colour polygons differently: each Viewer2 colour stands for View.exe's most frequent one there
+    # the viewers colour polygons differently: each NDV colour stands for View.exe's most frequent one there
     votes = collections.defaultdict(collections.Counter)
     for x, y in zip(a, b):
         if x != none and y != none:
@@ -136,7 +136,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("models", nargs="+", metavar="MODEL.bin")
     ap.add_argument("--viewer", required=True, help="path of View.exe")
-    ap.add_argument("--viewer2", required=True, help="path of viewer2.exe")
+    ap.add_argument("--ndv", required=True, help="path of NewDarkViewer.exe")
     ap.add_argument("--out", required=True, help="contact sheet, .png")
     ap.add_argument("--views", required=True, type=shots.view_list, metavar="'AZ,EL ...'")
     ap.add_argument("--joints", nargs="+", type=shots.joint_part, default=[None], metavar="PART")
@@ -157,7 +157,7 @@ def main():
             models.append(model)
         for name, file in names.items():
             shots.write_texture(os.path.join(folder, file), name)
-        tmp = os.path.join(folder, "v2.png")
+        tmp = os.path.join(folder, "ndv.png")
         for i, (path, model) in enumerate(zip(args.models, models)):
             label = os.path.basename(path)
             viewer = None
@@ -167,7 +167,7 @@ def main():
                 continue
             try:
                 if max(len(p["verts"]) for p in model["polygons"]) > 32:
-                    print(f"{label}: more than 32 corners, Viewer2 only")
+                    print(f"{label}: more than 32 corners, NDV only")
                 else:
                     viewer = shots.Viewer(api, folder, f"{i}.bin")
                     viewer.wait()
@@ -177,10 +177,10 @@ def main():
                     if viewer:
                         viewer.pose(part)
                     for view in args.views:
-                        options = v2_camera(model, *view) + ["--mode", "solid", "--opaque"]
+                        options = ndv_camera(model, *view) + ["--mode", "solid", "--opaque"]
                         if part is not None:
                             options += ["--joint-pos", str(part)]
-                        right = v2_shot(args.viewer2, os.path.join(folder, f"{i}.bin"), tmp, options)
+                        right = ndv_shot(args.ndv, os.path.join(folder, f"{i}.bin"), tmp, options)
                         if viewer:
                             viewer.look(model, *view, DISTANCE)
                             left = check.shoot(viewer)
@@ -206,7 +206,7 @@ def main():
                         if differs:
                             marked.append(row)
                         print(f"row {len(grid)}: {label} joints {part} view {view[0]:g},{view[1]:g}: "
-                              f"order {check.patches(order)} only-V2 {len(extra)} only-View {len(missing)}"
+                              f"order {check.patches(order)} only-NDV {len(extra)} only-View {len(missing)}"
                               + (f" (diff row {len(marked)})" if differs else ""), flush=True)
             except (RuntimeError, OSError) as error:
                 print(f"{label}: FAILED, {error}")

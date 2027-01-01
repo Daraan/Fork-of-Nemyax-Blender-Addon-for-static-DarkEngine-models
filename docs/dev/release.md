@@ -1,25 +1,25 @@
 # Releases
 
 A release is built by GitHub Actions from a tag, never on somebody's machine. One tag `vX.Y.Z` releases the add-on
-and viewer2 together, from one commit. The workflow is `.github/workflows/release.yml`.
+and ndv together, from one commit. The workflow is `.github/workflows/release.yml`.
 
 ## What users get
 
 | File | Content |
 |---|---|
 | `dark_bin-X.Y.Z-<commit>.zip` | The Blender extension, with the BSP core for Windows x64, Linux x64 and macOS arm64 |
-| `viewer2-A.B.C-<commit>-win64.zip` | viewer2 for Windows |
-| `viewer2-A.B.C-<commit>-linux-x64.zip` | viewer2 for Linux |
-| `viewer2-A.B.C-<commit>-macos-arm64.zip` | viewer2 for Macs with Apple Silicon |
+| `ndv-A.B.C-<commit>-win64.zip` | ndv for Windows |
+| `ndv-A.B.C-<commit>-linux-x64.zip` | ndv for Linux |
+| `ndv-A.B.C-<commit>-macos-arm64.zip` | ndv for Macs with Apple Silicon |
 | `SHA256SUMS` | The SHA-256 sum of each zip |
 | `attestation.sigstore.json` | The signed build attestation of the four zips |
 
-`X.Y.Z` is the add-on's version. `A.B.C` is viewer2's own version. `<commit>` is the first 7 characters of the commit.
+`X.Y.Z` is the add-on's version. `A.B.C` is ndv's own version. `<commit>` is the first 7 characters of the commit.
 
 Every zip holds `build_info.json` (version, full commit, tag, link to the build run), `LICENSE` and
 `THIRD_PARTY_LICENSES.txt`. Blender shows the commit in *Preferences > Get Extensions*, in the add-on's preferences.
 
-Only Windows has been tried by hand. The Linux and macOS files pass the tests of the workflow, no more. viewer2 has
+Only Windows has been tried by hand. The Linux and macOS files pass the tests of the workflow, no more. ndv has
 no tests on macOS. Only on Linux does a test open its window, on a virtual screen. To leave a platform out, remove its lines from the two
 `matrix` lists and from `--require` in `release.yml`.
 
@@ -38,7 +38,7 @@ These are repository settings. Only the maintainer can change them.
 1. Commit everything to `main`. The `ci` workflow must be green.
 2. Set `version` in `addon/dark_bin/blender_manifest.toml`. This is the release's version. The file name in the
    guide's [install steps](../guide/README.md#install) may need it too.
-3. If viewer2 changed, set `version` in `tools/viewer2/Cargo.toml`, run `cargo build` there, and commit `Cargo.lock`.
+3. If ndv changed, set `version` in `tools/ndv/Cargo.toml`, run `cargo build` there, and commit `Cargo.lock`.
 4. Try the build on your machine (below).
 5. Optional: a dry run on GitHub. *Actions > release > Run workflow*. It builds and tests everything and offers the
    files as `dry-run-files`. It makes no release and no attestation.
@@ -65,7 +65,7 @@ In Git Bash, from the repository root, with `B45` and `B53` as in [Build, test, 
 python tools/release/release.py local --blender "$B45" --blender "$B53" --smoke
 ```
 
-It builds the wheel, the extension zip and viewer2 for this machine only, and writes them with `SHA256SUMS` into
+It builds the wheel, the extension zip and ndv for this machine only, and writes them with `SHA256SUMS` into
 `dist/release`. `--smoke` installs the zip into a throwaway profile and runs the operator tests. Blender's real
 settings stay untouched.
 
@@ -78,19 +78,19 @@ with your user name. Their `build_info.json` has no build run, and a changed wor
 | Job | Runner | Does |
 |---|---|---|
 | `version` | Linux | Tag against manifest |
-| `test` | Windows, Linux | `ci.yml`: `tools/release/test.sh`; on Linux also a picture by viewer2 |
+| `test` | Windows, Linux | `ci.yml`: `tools/release/test.sh`; on Linux also a picture by ndv |
 | `wheel` | Windows, Linux, macOS | Builds `darkbsp`, tests the built module |
 | `extension` | Windows | Zips, validates with Blender 4.2.23, 4.5.18, 5.2.6 and 5.3.1, installs and tests in each |
-| `viewer2` | Windows, Linux, macOS | `cargo build --release --locked`, zips |
+| `ndv` | Windows, Linux, macOS | `cargo build --release --locked`, zips |
 | `publish` | Linux | `SHA256SUMS`, attestation, draft release |
 
 - Only `publish` may write to the repository. It runs no code from the repository.
 - No secrets are used.
 - Actions are pinned by commit. Only GitHub's own actions are used.
-- Windows builds use MSVC, the usual toolchain for Python modules. Local builds use GNU. viewer2 links the C runtime
+- Windows builds use MSVC, the usual toolchain for Python modules. Local builds use GNU. ndv links the C runtime
   in, so users need no extra download.
-- The Linux wheel is linked with zig for glibc 2.28, Blender's minimum. viewer2 for Linux needs glibc 2.35 or newer
-  (Ubuntu 22.04), `libwayland-client`, and X11 or XWayland with OpenGL ([all](../guide/viewer2.md#linux)). Building it on Linux needs `pkg-config` and
+- The Linux wheel is linked with zig for glibc 2.28, Blender's minimum. ndv for Linux needs glibc 2.35 or newer
+  (Ubuntu 22.04), `libwayland-client`, and X11 or XWayland with OpenGL ([all](../guide/ndv.md#linux)). Building it on Linux needs `pkg-config` and
   `libwayland-dev`.
 
 ## What the attestation proves
@@ -110,8 +110,8 @@ It does **not** prove:
 
 By GitHub's account this is SLSA Build Level 2. Level 3 would need the build in a separate reusable workflow.
 
-The files are not signed for the operating system. Windows SmartScreen warns about `viewer2.exe`. macOS blocks it
-until you remove the quarantine mark (`xattr -d com.apple.quarantine viewer2`).
+The files are not signed for the operating system. Windows SmartScreen warns about `NewDarkViewer.exe`. macOS blocks it
+until you remove the quarantine mark (`xattr -d com.apple.quarantine NewDarkViewer`).
 
 ## Rebuilding is not bit for bit
 

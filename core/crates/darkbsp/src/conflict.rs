@@ -31,21 +31,30 @@ impl Graph {
     pub fn new(geo: &Geo, set: &[PolyId], eps: f64, child_last: bool) -> Graph {
         let n = set.len();
         let mut cls = vec![0u8; n * n];
-        let child: Vec<bool> = set.iter().map(|&p| geo.child(&geo.polys[p as usize]).is_some()).collect();
-        for a in 0..n {
-            if child[a] {
-                // no plane: with both bits set, the edge rule below reads only the other's plane
-                for b in (0..n).filter(|&b| b != a) {
-                    cls[a * n + b] = FRONT | BACK;
-                }
-                continue;
-            }
-            let plane = geo.polys[set[a] as usize].src;
-            for b in 0..n {
-                cls[a * n + b] = geo.classify(plane, &geo.polys[set[b] as usize], eps);
-            }
+        let child = Graph::children(geo, set);
+        for (a, row) in cls.chunks_mut(n.max(1)).enumerate() {
+            Graph::classify(geo, set, &child, eps, a, row);
         }
         Graph::from_cls(cls, &child, child_last)
+    }
+
+    /// Per member of the set, whether it is a child volume.
+    pub fn children(geo: &Geo, set: &[PolyId]) -> Vec<bool> {
+        set.iter().map(|&p| geo.child(&geo.polys[p as usize]).is_some()).collect()
+    }
+
+    /// Row `a` of `cls`: every member against the plane of member `a`.
+    pub fn classify(geo: &Geo, set: &[PolyId], child: &[bool], eps: f64, a: usize, row: &mut [u8]) {
+        if child[a] {
+            // no plane: with both bits set, the edge rule below reads only the other's plane
+            row.fill(FRONT | BACK);
+            row[a] = 0;
+            return;
+        }
+        let plane = geo.polys[set[a] as usize].src;
+        for (c, &b) in row.iter_mut().zip(set) {
+            *c = geo.classify(plane, &geo.polys[b as usize], eps);
+        }
     }
 
     /// The graph of a classification `cls` (as the field); `child`: per member, a child volume.

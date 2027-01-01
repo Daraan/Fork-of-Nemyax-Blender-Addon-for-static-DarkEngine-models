@@ -19,7 +19,7 @@ python tests/test_binreader.py       # every fixture round-trips through the rea
 python tests/test_json_models.py     # raw JSON models -> IR -> writer: structure == fixtures
 python tests/test_bin_to_ir.py       # fixtures -> reader -> IR -> writer: same polygons; damaged files
 python tests/wrapper/test_release.py # release script (tools/release/release.py); needs cargo
-cargo test --release --locked -p newdark-mtl --manifest-path core/Cargo.toml   # .mtl rules, also Viewer2's
+cargo test --release --locked -p newdark-mtl --manifest-path core/Cargo.toml   # .mtl rules, also NDV's
 python addon/dark_bin/binreader.py --roundtrip tests/fixtures/subobjects.vgs.bin   # one summary
 ```
 
@@ -32,6 +32,10 @@ python addon/dark_bin/binreader.py --roundtrip tests/fixtures/subobjects.vgs.bin
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/blender/test_import.py
 # light normals: Shading option, material override, transforms, sorts, import -> export
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/blender/test_light.py
+# moving parts: which axis turns or slides
+& $B45 -b --factory-startup --python-exit-code 1 --python tests/blender/test_joints.py
+# draw order "By what is seen": few cuts, report, DBL, moving part, split plane; needs the native core
+& $B45 -b --factory-startup --python-exit-code 1 --python tests/blender/test_visible.py
 # material files (.mtl) and maps: text, names, what is kept, packed bytes, bake
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/blender/test_materials.py
 # the .mtl export dialog, called from a script
@@ -83,6 +87,8 @@ python tests/wrapper/test_encode.py   # Result path == .none fixtures; hand-buil
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_greedy.py   # same, from scenes
 python tests/wrapper/test_unsplit.py  # native core: cut models come back bit for bit (17 models, 5 variants, DTrees)
 python tests/wrapper/test_merge.py    # native core: export option "Merge faces" (hand-built cases; 19 models as they are, triangulated, subdivided)
+python tests/wrapper/test_fallback.py  # which way a model that is too big goes; made-up builds, no core needed
+python tests/wrapper/test_split.py    # native core: split planes set by hand, faces left out, helper objects
 python tests/wrapper/test_background.py  # native core: darkbsp.start gives the same tree, progress, cancel
 python tests/wrapper/test_full_speed.py  # the Windows slowdown is off during an export, then as before
 python tests/wrapper/test_gifread.py  # GIF reader: pixels, damaged files; no core needed
@@ -92,6 +98,7 @@ python tests/wrapper/test_build_zip.py  # wheel versions in the zip; no core nee
 python tests/wrapper/test_features.py # material switches (DBL, bright, TRANSP / ILLUM): DBL copies, bright type, aux values
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_operator.py   # repo add-on
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/wrapper/test_see_through.py
+& $B45 -b --factory-startup --python-exit-code 1 --python tests/blender/test_split.py
 ```
 
 Zip with the core inside, built and validated by `tools/build_zip.py` (`--wheels DIR` for the
@@ -126,6 +133,8 @@ $env:BLENDER_USER_RESOURCES = "$env:TEMP\dark_bin_install\4.5.18"
 | `blender/cases.py` | the export cases (models, DTrees tree, vertex-group / joint / origin variants) |
 | `blender/capture_fixtures.py` | fixtures from `fixtures/main_fixed/` |
 | `blender/capture_features.py` | `features*` fixtures from this repo's exporter (main lacks the features) |
+| `blender/test_joints.py` | moving parts: the limited axis X, Y or Z, the geometry unchanged, report lines, import -> export (Blender) |
+| `blender/test_visible.py` | draw order *By what is seen* from scenes: cuts, report, double-sided faces, a moving part, a split plane, a flat model (native core) |
 | `blender/test_light.py` | light normals: Shading / material override, transforms, sorts, import round trip, sizes |
 | `blender/test_materials.py` | `.mtl` files and maps: copy and bake, file states, one texture for two materials, sources that are safe, the scene left alone |
 | `blender/test_import.py` | importer: every fixture, every option |
@@ -154,4 +163,7 @@ $env:BLENDER_USER_RESOURCES = "$env:TEMP\dark_bin_install\4.5.18"
 | `wrapper/test_full_speed.py` | the Windows slowdown is off during an export, then as before (plain Python) |
 | `wrapper/test_determinism.py` | same model, same bytes in every run (plain Python, native core) |
 | `wrapper/test_operator.py` | BSP-tree export operator, report, repair, relaxed-order fallback, selection (Blender) |
+| `wrapper/test_fallback.py` | a model that is too big: overhang, order by what is seen or relaxed order, and the report text (plain Python, made-up builds) |
+| `wrapper/test_split.py` | split planes set by hand without Blender: `writer.split_off`, the file without the dropped faces byte for byte, the tree with keep, drop and `TRANSP` 100, *Merge faces*, the report (plain Python, native core) |
+| `blender/test_split.py` | the same from scenes: the material setting, `TRANSP` 100, helper objects, origin, every draw order, batch (Blender) |
 | `wrapper/test_see_through.py` | *Only see-through faces* and *Leave out hidden faces*: what the export reads from materials and textures, the report (Blender) |

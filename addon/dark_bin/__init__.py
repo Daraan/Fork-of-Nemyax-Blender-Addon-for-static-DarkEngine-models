@@ -175,7 +175,11 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
              'GROUP_VERTEX', 2),
             ("none", "Don't sort", "The mesh's own order. No cuts", 'BLANK', 3),
             ("tree", "Automatic (BSP tree)",
-             "Right order from every side, with few cuts. Recommended", 'NONE', 4)),
+             "Right order from every side, with few cuts. Recommended", 'NONE', 4),
+            ("visible", "By what is seen (test)",
+             "For trees and bushes that are too big for the BSP tree. The order that shows the fewest errors from all"
+             " round; only the faces that cost most are cut, while there is room. A few errors stay. Not for models"
+             " that the BSP tree can hold", 'HIDE_OFF', 5)),
         default="tree",
         description="The order in which the game draws the faces")
     bsp_mode: EnumProperty(
@@ -308,14 +312,15 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         labelled(layout, self.properties, 'shading')
         layout.prop(self, 'double_sided')
         labelled(layout, self.properties, 'sorting')
-        if self.sorting == 'tree':
+        if self.sorting in TREES:
             bsp = bsp_adapter.load()
             if not bsp or bsp.BACKEND != "native":
                 layout.label(text=f"darkbsp backend: {bsp.BACKEND}" if bsp else "darkbsp missing", icon='ERROR')
-            labelled(layout, self.properties, 'bsp_effort')
-            if self.bsp_effort == 'custom':
-                layout.prop(self, 'bsp_work_millions')
-            labelled(layout, self.properties, 'bsp_warp')
+            if self.sorting == 'tree':
+                labelled(layout, self.properties, 'bsp_effort')
+                if self.bsp_effort == 'custom':
+                    layout.prop(self, 'bsp_work_millions')
+                labelled(layout, self.properties, 'bsp_warp')
         changed = expert_changed(self)
         row = layout.row()
         row.alignment = 'LEFT'
@@ -329,13 +334,14 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             box = layout.box()
             for prop in ('clear', 'bright', 'custom_props', 'bright_faces', 'mtl_files'):  # Positive zero, Traversal: tests only, not shown
                 box.prop(self, prop)
-            if self.sorting == 'tree':
+            if self.sorting in TREES:
                 box.label(text="BSP tree")
                 labelled(box, self.properties, 'bsp_merge')
                 if self.bsp_merge == "FOLDED":
                     box.prop(self, 'bsp_fold_angle')
                 labelled(box, self.properties, 'bsp_mode')
-                for prop in ('bsp_hidden', 'bsp_repair', 'bsp_planar_tol', 'bsp_graze', 'bsp_free_planes', 'bsp_sweep_planes'):
+                for prop in ('bsp_hidden', 'bsp_repair', 'bsp_planar_tol') + (
+                        ('bsp_graze', 'bsp_free_planes', 'bsp_sweep_planes') if self.sorting == 'tree' else ()):
                     box.prop(self, prop)
                 if export_run.available():
                     box.prop(self, 'background')
@@ -352,7 +358,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             return
         layout.label(text=f"Exports {len(objs)} object{'' if len(objs) == 1 else 's'}:")
         for o in objs:
-            layout.label(text=o.name)
+            layout.label(text=o.name + " (split planes only)" * export_bin.is_helper(o))
 
     def invoke(self, context, event):
         self.ask = True
@@ -366,7 +372,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             'clear': self.clear,
             'bright': self.bright,
             'use_origin': self.use_origin,
-            'sorting': self.sorting,
+            'sorting': 'tree' if self.sorting in TREES else self.sorting,
             'export_filter': self.export_filter,
             'node_texture': self.node_texture,
             'copy_textures': self.copy_textures,
@@ -380,7 +386,8 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
             'bsp_mode': self.bsp_mode,
             'bsp_hidden': self.bsp_hidden,
             # Fast is plain greedy; a strategy set from a script (tests) wins
-            'bsp_strategy': 'greedy' if self.bsp_effort == 'fast' and self.bsp_strategy == 'auto' else self.bsp_strategy,
+            'bsp_strategy': bsp_adapter.VISIBLE if self.sorting == 'visible' else
+                            'greedy' if self.bsp_effort == 'fast' and self.bsp_strategy == 'auto' else self.bsp_strategy,
             'bsp_work_limit': (self.bsp_work_millions * 1_000_000 if self.bsp_effort == 'custom'
                                else bsp_adapter.EFFORTS[self.bsp_effort]),
             'bsp_portfolio': self.bsp_effort in bsp_adapter.PORTFOLIO_EFFORTS,
@@ -398,10 +405,10 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
                 o.update_from_editmode()
         path = os.path.abspath(bpy.path.abspath(self.filepath))  # a script may pass //model.bin
         folder = os.path.dirname(path)  # batch export
-        if self.ask and self.background and self.sorting == 'tree' and export_run.available():
+        if self.ask and self.background and self.sorting in TREES and export_run.available():
             return export_run.begin(self, export_bin.batch_steps(folder, options) if self.batch
                                     else export_bin.export_steps(path, options))
-        win = None if bpy.app.background or self.sorting != 'tree' else context.window
+        win = None if bpy.app.background or self.sorting not in TREES else context.window
         full_speed.off()
         try:
             if win:  # Blender blocks during the build: say so first
@@ -436,6 +443,7 @@ class ExportDarkBin(bpy.types.Operator, ExportHelper):
         return result
 
 
+TREES = ('tree', 'visible')  # draw orders that the darkbsp core makes
 EXPERT = ('clear', 'bright', 'custom_props', 'bright_faces', 'mtl_files', 'fix_zero_normals', 'bsp_merge', 'bsp_fold_angle',
           'bsp_mode', 'bsp_hidden', 'bsp_repair', 'bsp_planar_tol', 'bsp_graze', 'bsp_free_planes', 'bsp_sweep_planes', 'bsp_traversal',
           'background')
@@ -605,6 +613,10 @@ class DARKBIN_PT_material(bpy.types.Panel):
         row = self.layout.row()
         row.enabled = not context.material.dark_mtl_text  # then the text has the line
         labelled(row, context.material, "dark_mtl_alpha")
+        m = context.material
+        labelled(self.layout, m, "dark_split")
+        if export_bin.SPLIT_KEY not in m and export_bin.split_mode(m):
+            self.layout.label(text="From the custom property TRANSP 100", icon='INFO')
 
 
 def custom_switch(key):
@@ -649,6 +661,10 @@ def register():
         name="Shading", items=export_bin.SHADERS, default=export_bin.DEFAULT_SHADER,
         description="Light normals of this material's faces in the exported .bin, instead of the"
                     " export option. The Blender mesh is not changed")
+    bpy.types.Material.dark_split = EnumProperty(
+        name="BSP split planes", items=export_bin.SPLITS, get=export_bin.split_get, set=export_bin.split_set,
+        description="Split planes set by hand, for the Draw order Automatic (BSP tree). A plane is used where"
+                    " faces have to be cut apart and it has faces on both sides")
     get, set = custom_switch("DBL")
     bpy.types.Material.dark_dbl = BoolProperty(
         name="Double-sided (DBL)", get=get, set=set,
@@ -671,5 +687,6 @@ def unregister():
     bpy.types.TOPBAR_MT_file_export.remove(menu_func_export_bin)
     bpy.types.TOPBAR_MT_file_import.remove(menu_func_import_bin)
     del bpy.types.Material.dark_shader, bpy.types.Material.dark_dbl, bpy.types.Material.dark_bright
+    del bpy.types.Material.dark_split
     for c in reversed(CLASSES):
         bpy.utils.unregister_class(c)

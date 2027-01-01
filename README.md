@@ -3,7 +3,7 @@
 A Blender extension that reads and writes Thief / DromEd object models (`.bin`). It needs Blender 4.2 or newer; 4.5 LTS is recommended. Release zips have the BSP core for Windows, Linux x64 and macOS arm64; only Windows is tried by hand.
 
 - **[User guide](docs/guide/README.md)**: install, import, export, examples and videos
-- **[Viewer2](docs/guide/viewer2.md)**: see sorting mistakes of a `.bin` before DromEd does
+- **[NewDarkViewer](docs/guide/ndv.md)** (NDV): see sorting mistakes of a `.bin` before DromEd does
 - Downloads are under *Releases* on GitHub: [check that yours was built from this code](docs/guide/README.md#verify-your-download)
 - [Developer guide](docs/dev/README.md): how it works, how to build and test it
 

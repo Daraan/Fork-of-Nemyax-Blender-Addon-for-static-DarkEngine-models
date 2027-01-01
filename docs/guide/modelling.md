@@ -16,7 +16,7 @@ Contents: [The short list](#the-short-list) · [Does the order matter for my mod
 4. Give leaf and grate textures **only alpha 0 and 255**, no soft edges.
 5. Use few see-through faces, and do not let them cross without need.
 6. Keep flat areas as one face with up to 64 corners. Do not triangulate the model yourself.
-7. Put the hinge of a moving part on its own X axis.
+7. Put the origin of a moving part on its hinge, and tick the axis it moves on in its limit constraint.
 8. Try the exported model in DromEd, once with *Renderer > Transparency (alpha)* if it will have that property.
 
 ## Does the order matter for my model?
@@ -111,7 +111,8 @@ If one texture is used for glass and for solid parts, use two materials.
 
 ## Moving parts
 
-- A part turns around, or slides along, **its own X axis**. A door whose X axis lies flat tips over instead of swinging.
+- A part turns around, or slides along, **one axis of its own**: the one ticked in its *Limit Rotation* or *Limit
+  Location*. A door that turns about a flat axis tips over instead of swinging.
 - **DromEd counts joints from 1, the file from 0.** `@s01door` is joint 1 of the file and *Joint 2* in DromEd. DromEd has
   *Joint 1* to *Joint 6*, so the numbers 0 to 5 can be moved.
 - The order is right only **within the limits** you set. Opened the other way, a tested door was drawn wrong.
@@ -154,6 +155,6 @@ More: [A model that is too big](README.md#a-model-that-is-too-big).
 5. Move each joint to both limits and to the middle.
 6. If a texture must show an error, it needs a pattern. On one plain colour a wrong order cannot be seen.
 
-[Viewer2](viewer2.md) shows most of this without DromEd. The game has the last word, above all for soft-edged textures.
+[NewDarkViewer](ndv.md) shows most of this without DromEd. The game has the last word, above all for soft-edged textures.
 
 How these rules were found, and what is still unknown: [What DromEd showed](../dev/dromed-findings.md).

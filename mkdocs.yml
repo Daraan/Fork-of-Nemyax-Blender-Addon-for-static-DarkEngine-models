@@ -35,7 +35,7 @@ nav:
       - Bumps and glow (.mtl files): guide/materials.md
       - Material builder in Blender: guide/material-builder.md
       - Moving parts, examples, help: guide/extras.md
-      - Viewer2 model viewer: guide/viewer2.md
+      - NewDarkViewer (NDV): guide/ndv.md
   - Developers:
       - How it works: dev/README.md
       - Add-on reference: dev/addon.md
@@ -49,7 +49,7 @@ nav:
       - Merging and non-flat faces: dev/nonplanar.md
       - Material file export: dev/material-files.md
       - Checking with View.exe: dev/viewer.md
-      - Checking with Viewer2: dev/viewer2.md
+      - Checking with NewDarkViewer: dev/ndv.md
       - Pictures and clips: dev/docs-media.md
   - Design and research:
       - Core design: design/core.md

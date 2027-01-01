@@ -51,6 +51,21 @@ Exit code: 0 = right, 1 = wrong, 2 = unreadable file.
 
 The checker looks at joints in the rest pose. Use `bin_look.py pose` for other poses.
 
+### How wrong does it look?
+
+`wrong pairs` also counts pairs that hardly show. `--look` counts wrong pixels instead, from 44 views, with the holes of the textures:
+
+```bash
+"$B53" -b --python tools/order_check/masks.py -- MASKS TEXTURE_FOLDER
+python -I tools/order_check/bin2json.py MODEL.bin model.json --look MASKS
+$OC model.json --look
+```
+
+Per view: `covered`, `wrong` (a face shows that lies behind the right one), `material` (the part with another material) and
+`patch` (the largest connected patch). A texture that is not in MASKS counts as solid.
+
+`compare.py OUT MASKS ORDERS MODEL...` exports a model with several draw orders and measures each file: time, cuts, bytes, wrong pixels.
+
 ## bin2json.py: .bin to checker input
 
 `python -I tools/order_check/bin2json.py MODEL.bin [OUT.json]`

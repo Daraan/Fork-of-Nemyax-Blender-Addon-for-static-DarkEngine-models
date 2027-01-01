@@ -1,6 +1,6 @@
-"""Shoot Viewer2's UI states as PNGs, to compare before and after a UI change (no window takes focus).
+"""Shoot NDV's UI states as PNGs, to compare before and after a UI change (no window takes focus).
 
-Usage: python tools/viewer2/scripts/ui_states.py --viewer2 PATH/viewer2.exe --out DIR
+Usage: python tools/ndv/scripts/ui_states.py --ndv PATH/NewDarkViewer.exe --out DIR
 
 Not covered: the empty start window and the load-error line (--shot needs a model and stops on a bad file).
 """
@@ -50,7 +50,7 @@ def states(long_name):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--viewer2", required=True, type=Path)
+    parser.add_argument("--ndv", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -61,7 +61,7 @@ def main():
     for name, options in states(long_name):
         out = args.out / f"{name}.png"
         out.unlink(missing_ok=True)
-        run = subprocess.run([args.viewer2, "--shot", out, "--ui", *options], capture_output=True, timeout=60)
+        run = subprocess.run([args.ndv, "--shot", out, "--ui", *options], capture_output=True, timeout=60)
         if run.returncode or not out.is_file():
             failed.append(name)
             print(name, run.stderr.decode(errors="replace"), file=sys.stderr)

@@ -5,7 +5,7 @@
 
 Use a throwaway BLENDER_USER_RESOURCES. Saves OUTDIR/builder_NN.png and prints PASS/FAIL lines; OUTDIR/result.txt
 holds the number of failures (Blender itself exits 0). Checks what only a window shows: a drag of a slider is one step
-of undo, small pictures appear, the menu adds a line, typing is followed, a mirror ball looks like Viewer2's, speed.
+of undo, small pictures appear, the menu adds a line, typing is followed, a mirror ball looks like NDV's, speed.
 """
 
 import os
@@ -228,7 +228,7 @@ def steps():
         got = {k: seen(*k) for k in ((50, 50), (50, 75), (75, 50), (30, 50))}
         want = {(x, y): (x / 100, y / 100) for x, y in got}
         off = max(abs(a - b) for k in got for a, b in zip(got[k], want[k]))
-        check(off < 0.05, f"{engine}: mirror ball as in Viewer2, off by {off:.3f} {got}")
+        check(off < 0.05, f"{engine}: mirror ball as in NDV, off by {off:.3f} {got}")
 
 
 GLOSS, ADD_EMPTY = (400, 632), (250, 620)

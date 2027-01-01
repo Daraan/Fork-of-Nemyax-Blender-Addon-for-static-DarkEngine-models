@@ -28,6 +28,7 @@ Blender fixtures in structure but not byte for byte (`tests/test_json_models.py`
   "use_trans": true,          // header mat_flags bit 0 (UI "Use Alpha")
   "use_illum": true,          // header mat_flags bit 1 (UI "Use Emission")
   "leave_out_hidden": true,   // optional: export option Leave out hidden faces (params.hidden of the core)
+  "split": {"dropped": 6, "degenerate": 0, "helpers": ["plane"]},  // optional: what split_off took out
   "bbox": {"min": [x, y, z], "max": [x, y, z]},   // model space, after the origin shift
   "materials": [
     {"name": "glass",         // written name: image name or material name, max 16 chars
@@ -36,6 +37,7 @@ Blender fixtures in structure but not byte for byte (`tests/test_json_models.py`
      "transparent": true,     // classification hint for the BSP core; the writer ignores it
      "see_through": "soft alpha in the texture",  // optional: why faces of it need an order in any object
      "holes": true,           // optional: the texture has texels with alpha below 255; such faces hide nothing
+     "split": "keep",         // optional: "keep" or "drop", split planes set by hand; "drop" goes in split_off
      "double_sided": true,    // optional, only when true: see "IR transforms"
      "bright": true}          // optional, only when true: polygons written unlit (type 0x03)
   ],
@@ -58,6 +60,8 @@ Blender fixtures in structure but not byte for byte (`tests/test_json_models.py`
                                          // the Blender exporter fills it (export option Shading)
          "d": 0.0}                      // optional: plane constant (else derived, see below)
       ],
+      "split_planes": [[nx, ny, nz, d], ...],  // optional: planes of the dropped faces, in subobject space
+      "split_from": ["object", ...],     // with split_planes: what each plane came from, for the report
       "plane_normals": [[x, y, z], ...]  // optional: normals of free BSP split planes (bsp_encode),
                                          // added after the polygons' normals, same de-duplication
     }
@@ -85,16 +89,22 @@ Blender fixtures in structure but not byte for byte (`tests/test_json_models.py`
   the WIP branch's importer builds it); a linked node without `Strength` (a texture) uses the
   Emission Strength socket. This is main's path plus guards.
 - Otherwise (no node tree, no such shader): the NewDark Toolkit custom properties
-  `TRANSP` (default 1.0) and `ILLUM` (default 0.0), as the WIP branch read them. Operator switch
+  `TRANSP` (default 1.0; between 1 and 100 it is BSP.exe's scale and divided by 100) and `ILLUM` (default 0.0), as the WIP branch read them. Operator switch
   "TRANSP / ILLUM properties" (`custom_props`, default on); off gives 1.0 / 0.0.
-- `see_through`, `holes`: only with *Only see-through faces* or *Leave out hidden faces*, which read every pixel of the
-  texture. A texture that Blender cannot read counts as both.
+- `see_through`, `holes`: only where the export reads every pixel of the texture: with *Only see-through faces*, *Leave
+  out hidden faces* or *By what is seen (test)*, and for a BSP tree that may fall back to that order. A texture that
+  Blender cannot read counts as both.
 - `double_sided`: custom property `DBL` present and not 0 (switch `double_sided`, default on).
 - `bright`: custom property `bright` present and not 0 (switch `bright_faces`, default on).
   The WIP branch tested presence only; a value of 0 switching it off is this repo's addition.
 
 ## IR transforms (`writer.py`, run by `extract_ir` before any sort or BSP build)
 
+- `split_off(ir, face_ids)`, first: the polygons of materials with `"split": "drop"` go, with the vertices only they
+  used and the materials. Each leaves its plane (Newell normal through the centroid) in `split_planes`. A child left
+  without polygons is removed and its planes move into the parent's space. Nothing changes without such a material.
+- A material has `"split"` if it has the custom property `BSP_SPLIT` (`KEEP` or `DROP`, what `Material.dark_split`
+  stores), or else `TRANSP` = 100.
 - `fix_zero_normals(ir)`: face normal components `-0.0` become `0.0` (the WIP branch's fix in
   `extend_faces`). On by default since 2026-12-24 (user's decision): operator switch "Positive
   zero in normals" (`fix_zero_normals`), default `writer.FIX_ZERO_NORMALS = True`. It changes the

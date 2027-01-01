@@ -105,9 +105,20 @@ mod windows {
         }
     }
 
+    /// A frame for what just happened: the window draws only when macroquad hears of something, and of these it does not.
+    fn wake() {
+        // not in a test, which has no window
+        if WINDOW.load(Relaxed) != 0 {
+            macroquad::miniquad::window::schedule_update();
+        }
+    }
+
     unsafe extern "system" fn window_proc(window: isize, message: u32, wparam: usize, lparam: isize) -> isize {
         match message {
+            // WM_PAINT (uncovered), WM_CLOSE (the question about unsaved changes), WM_KEYUP, WM_SYSKEYUP, WM_MOUSELEAVE
+            0xF | 0x10 | 0x101 | 0x105 | 0x2A3 => wake(),
             0x233 => { // WM_DROPFILES
+                wake();
                 let mut point = [0i32; 2];
                 unsafe {
                     DragQueryPoint(wparam, &mut point);
@@ -191,6 +202,7 @@ mod windows {
     }
 
     unsafe extern "system" fn enter(_: This, data: Data, _: u32, _: Point, effect: *mut u32) -> i32 {
+        wake();
         let files = unsafe { files(data) };
         let any = !files.is_empty();
         if let Ok(mut h) = HOVER.lock() {
@@ -201,6 +213,7 @@ mod windows {
     }
 
     unsafe extern "system" fn over(_: This, _: u32, _: Point, effect: *mut u32) -> i32 {
+        wake();
         let mut any = false;
         if let Ok(mut h) = HOVER.lock() {
             if let Some(h) = h.as_mut() {
@@ -212,6 +225,7 @@ mod windows {
     }
 
     unsafe extern "system" fn leave(_: This) -> i32 {
+        wake();
         if let Ok(mut h) = HOVER.lock() {
             *h = None;
         }

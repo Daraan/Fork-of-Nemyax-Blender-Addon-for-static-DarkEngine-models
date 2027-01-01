@@ -30,19 +30,19 @@ pub struct RasterVerdict {
     pub pairs: Vec<(u32, u32)>,
 }
 
-fn sub(a: &V, b: &V) -> V {
+pub(crate) fn sub(a: &V, b: &V) -> V {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
-fn dot(a: &V, b: &V) -> f64 {
+pub(crate) fn dot(a: &V, b: &V) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-fn cross(a: &V, b: &V) -> V {
+pub(crate) fn cross(a: &V, b: &V) -> V {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
-fn unit(a: &V) -> V {
+pub(crate) fn unit(a: &V) -> V {
     let l = dot(a, a).sqrt();
     a.map(|x| x / l)
 }
@@ -101,7 +101,7 @@ fn draw(m: &Model, w: &World, t: &Traversal, mut node: usize, eye: &V, depth: us
 
 /// Every polygon in the order traversal `t` paints it for an eye in the root's space: joints at
 /// rest, nothing culled, each root subobject with the subobjects it calls. For tests that keep
-/// other walkers (tools/viewer2) in step with this one.
+/// other walkers (tools/ndv) in step with this one.
 pub fn draw_order(m: &Model, t: &Traversal, eye: [f64; 3]) -> Vec<u32> {
     let (w, mut out) = (World::new(m, t.plane_d_sign), Vec::new());
     for (s, &row) in m.subobj_node.iter().enumerate() {

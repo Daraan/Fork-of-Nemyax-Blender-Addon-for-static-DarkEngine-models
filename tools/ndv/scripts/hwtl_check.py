@@ -1,8 +1,8 @@
-"""Functional check of viewer2 --hwtl: renders docs/guide/examples/chest (and variants of its .mtl files) with
+"""Functional check of ndv --hwtl: renders docs/guide/examples/chest (and variants of its .mtl files) with
 --shot and compares the pictures. Prints PASS/FAIL per check, exit code 1 on a failure. Python 3, standard
 library only. --out gets the scratch folders and pictures.
 
-Usage: python tools/viewer2/scripts/hwtl_check.py --viewer2 PATH/viewer2.exe --out DIR
+Usage: python tools/ndv/scripts/hwtl_check.py --ndv PATH/NewDarkViewer.exe --out DIR
 """
 import argparse
 import shutil
@@ -65,10 +65,10 @@ def cube_dds(colours, size=16):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--viewer2", required=True, type=Path)
+    ap.add_argument("--ndv", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
-    exe, out = args.viewer2.resolve(), args.out.resolve() / "hwtl_check"
+    exe, out = args.ndv.resolve(), args.out.resolve() / "hwtl_check"
     out.mkdir(parents=True, exist_ok=True)
     mtl = {n: (CHEST / "txt16" / f"{n}.mtl").read_text() for n in ("oak", "iron", "rune")}
     failed = []
@@ -101,11 +101,21 @@ def main():
         if not ok:
             failed.append(name)
 
+    def rounding(a, b):
+        """The pictures are the same but for rounding: the same command gives a few pixels of one row one step
+        off in some runs (GeForce GTX 980, 2026-12-31: 4 of 12 runs, at most 12 pixels)."""
+        if a[1] == b[1]:
+            return True
+        if a[0] != b[0] or len(a[1]) != len(b[1]):
+            return False
+        off = [abs(p - q) for ra, rb in zip(a[1], b[1]) if ra != rb for p, q in zip(ra, rb) if p != q]
+        return len(off) <= 64 and max(off) <= 2
+
     def same(a, b):
-        return a is not None and b is not None and a[1] == b[1]
+        return a is not None and b is not None and rounding(a, b)
 
     def differ(a, b):
-        return a is not None and b is not None and a[1] != b[1]
+        return a is not None and b is not None and not rounding(a, b)
 
     def brightness(pic, x0, y0, x1, y1):
         _, rows, step = pic

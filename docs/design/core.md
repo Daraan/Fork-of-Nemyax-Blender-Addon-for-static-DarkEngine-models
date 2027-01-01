@@ -216,6 +216,9 @@ class Options:
     traversal: Traversal = Traversal()
     params: Mapping[str, float] = field(default_factory=dict)   # restarts, top_k, temperature, lookahead_width, lookahead_depth, free_planes, sweep_planes, cut_rule, min_part, search_reach, progress, portfolio (5.3); child_order (5.4); hidden (5.4a); warp_band, graze (8.1)
 
+# Mesh also takes, both or neither: split_planes f32[4K] (nx, ny, nz, d; unit normal) and
+# split_subobject u32[K]: split planes set by hand (5.3a)
+
 def build(mesh: Mesh, options: Options = Options()) -> Result: ...
 def start(mesh: Mesh, options: Options = Options()) -> Job: ...   # build on a native thread; not in the stub
 def version() -> str: ...
@@ -912,6 +915,29 @@ The other bench models (banners, fence, glass_table, lantern, potted_plant, twin
 come out the same under both rules with 0 wrong pairs. The rule does not pay on small models,
 which fit anyway; it is a fallback, not a default.
 
+### 5.3a Split planes set by hand
+
+`Mesh.split_planes` / `split_subobject`: planes that the user gave, each in the space of its subobject. They are not
+polygons: they are never written, never cut and take no part in the order. Equal planes, either way round, count once.
+
+A node that has to split (5.2) rates them like free planes, and takes one only if faces of the middle lie on both sides
+or are cut, faces lying on the plane not counted. So a plane is used at most once on a path, and it cannot repeat without
+progress. Then (`Node::prefer_hand`):
+
+1. Hand planes that cut nothing replace all other candidates.
+2. Else, if another candidate cuts nothing, the hand planes are not used here.
+3. Else the hand planes that cut replace all other candidates, unless `cut_rule` 1 is on: the relaxed rule is there to
+   save cuts.
+
+So every strategy, the search and its rollouts honour them alike. `none` and the baselines ignore them. A hand plane
+that is used is written as a free plane (`node_plane_poly` -1). The report has
+`"split_planes": {"given": K, "used": U, "cuts": C, "idle": [i, ...]}` if any were given: distinct planes, those in at
+least one node, the faces cut at those nodes, and for every distinct plane in no node one index into `split_planes`
+(the first of the equal ones). The search's work counts the hand planes of a node like its other candidates.
+
+BSP.exe's `TRANSP 100` faces differ: they are part of its face list until it writes the file, so they can need cuts of
+their own.
+
 ### 5.4 Modes and hierarchy
 
 - **Full mode.** Every polygon is order-sensitive. This is the default and it stays the default:
@@ -1084,6 +1110,44 @@ Then it lays out the nodes (subobject blocks in index order, each tree in depth-
 orders the polygon records (grouped by subobject in index order, then by first appearance in
 that subobject's node lists; the guarantees of 3.3), computes all byte offsets and fills the
 budgets. Fork nodes are emitted literally and do not pass through the table above.
+
+### 5.6 The order by what is seen (strategy `visible`, a test)
+
+`visible.rs`. For models whose exact tree does not fit. It does not promise an order that is right from every side; it looks
+for the one that shows the fewest errors.
+
+1. Look at the model from 200 directions, 110 x 110 pixels each. Per pixel note which face should cover which. The weight is
+   the share of the picture, times 3 if only one of the two has holes, times 2 if they are far apart. A face with holes counts as
+   half solid (`FLAG_NO_COVER`). The real alpha was tried: 2.39 against 2.27 % wrong on tree 4a, so it is not passed in.
+2. Order one list: single faces move while less is wrong. The best order is a weighted feedback arc set, which is NP-hard, so
+   this is a local search.
+3. Split where it saves most. A face goes to the side of its centre. The best 4 planes by a quick rating are tried with both
+   sides newly ordered. Two children always get a plane between them if there is one. Hand planes go first.
+4. Let every face look for a better place in the whole tree.
+5. Cut. Faces that run through each other cannot be right uncut; they are 60 to 70 % of what is left. In 4 rounds the faces that
+   cost most are cut, by the plane of the face that crosses them or by a split plane they lie across, until 99 % of the polygon
+   bytes are used. Steps 1 to 4 then run again. A round that does not help is undone.
+6. At the same time, do all this with more cuts: 12 rounds, and a fifth of the least gain a plane or cut must have. Keep the build with
+   the better estimate, for each subobject on its own. Which one is better differs from model to model.
+
+- A set whose rule has no conflict cycle gets its exact list, without steps 1 to 6. Decals keep the order of the input.
+- Same input, same bytes: integer weights, no clock, no `sin` or `cos`, threads only share out work of fixed order.
+- A 20 times longer search for step 2 to 4 (30 random restarts) gained 0.5 % on 4a. Cutting 119 faces gained 27 %.
+- `report["visible"]`: planes, and the wrong pixels estimated from 96 other views; per subobject if the build with `more_cuts` was kept,
+  and what the `other` one had wrong. Warning `ORDER_VISIBLE`.
+- It has no fallbacks: too big without cuts means too big. The add-on uses it as a fallback for the other strategies
+  ([which model gets it](../dev/addon.md#models-that-are-too-big)).
+- `params.visible_rate = 1` makes the same estimate for the tree of any strategy: `report["rating"]`, wrong pixels in % (mean and worst
+  view, the subobject with the most). It flatters `visible` a little, because that chose its order by the same kind of picture.
+- Moving parts are ordered as one item, for the rest pose or their sweep, as in the exact tree.
+
+Earlier tries without cuts (2025-12-25, `v4`) put faces into given planes with a fixed "outer faces later" rule and kept about
+half of the unsorted errors. Here planes and order are chosen together, by what is seen.
+
+Not done, proposals:
+
+- **The user's own order in a box.** Pairs of faces whose order was set by hand would get a very large weight in step 1; the search
+  then keeps them without another rule. Hand split planes already work.
 
 ---
 

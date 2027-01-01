@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import struct
 import sys
 import tempfile
 import threading
@@ -100,7 +101,7 @@ def test_copy():
     got = messages()
     check(("WARNING", "Texture photo.jpg not copied: the game cannot read .jpg files, save it as PNG") in got,
           f"jpg said {got}")
-    check(any(level == "INFO" and "no picture file in Blender: hand.gif, lost.png." in t for level, t in got),
+    check(any(level == "WARNING" and t.startswith("No texture file for hand.gif, lost.png:") for level, t in got),
           f"no file said {got}")
     check(export_bin.LAST_REPORT["result"][0] == "WARNING", "a picture the game cannot read is a warning")
 
@@ -208,6 +209,106 @@ def test_batch():
     ids = [i for m in export_bin.LAST_REPORT["messages"] for i in m["polys"]]
     named = {export_bin.LAST_REPORT["face_ids"][i][0] for i in ids}
     check(ids and named == {"warped"}, f"Select picks the faces of the right model {named}")
+
+
+def dds(path, fourcc, levels, size=8):
+    """A .dds header with blocks of zeros behind it."""
+    head = struct.pack("<7I44x", 124, 0x1007 | (0x20000 if levels > 1 else 0), size, size, 0, 0, levels)
+    head += struct.pack("<2I4s5I5I", 32, 4, fourcc, 0, 0, 0, 0, 0, 0x1000, 0, 0, 0, 0)
+    with open(path, "wb") as f:
+        f.write(b"DDS " + head + bytes(512))
+
+
+def about(word):
+    return [t for level, t in messages() if level == "WARNING" and word in t]
+
+
+def test_dxt_without_mip_levels():
+    clear()
+    src, out = os.path.join(TMP, "mip_src"), os.path.join(TMP, "mip_out")
+    os.makedirs(src), os.makedirs(out)
+    for name, fourcc, levels in (("bare.dds", b"DXT5", 1), ("own.dds", b"DXT1", 4)):
+        dds(os.path.join(src, name), fourcc, levels)
+    mats = [material(n, bpy.data.images.load(os.path.join(src, n))) for n in ("bare.dds", "own.dds")]
+    cube("box", mats + [material("c", picture(src, "wood.png"))])
+    for copy in (True, False):  # with and without the copy: the linked picture is what the user will give the game
+        export(os.path.join(out, "box.bin"), copy_textures=copy)
+        got = about("mip")
+        check(len(got) == 1 and "bare.dds" in got[0] and export_bin.LAST_REPORT["result"][0] == "WARNING",
+              f"copy {copy}: a DXT .dds without mip levels is named: {got}")
+    # the file in txt16 is what the game reads, not the linked one
+    dds(os.path.join(out, "txt16", "bare.dds"), b"DXT5", 4)
+    export(os.path.join(out, "box.bin"))
+    check(not about("mip"), f"the file in txt16 has them: {about('mip')}")
+    dds(os.path.join(out, "txt16", "own.dds"), b"DXT1", 1)
+    export(os.path.join(out, "box.bin"))
+    check(len(about("mip")) == 1 and "own.dds" in about("mip")[0], f"the file in txt16 has none: {about('mip')}")
+
+
+def test_missing_textures():
+    """A material named after a texture of the game is fine. Only a name with no file and no picture is not."""
+    clear()
+    src, out = os.path.join(TMP, "miss_src"), os.path.join(TMP, "miss_out")
+    os.makedirs(os.path.join(out, "txt16"))
+    with open(os.path.join(out, "txt16", "stonewall.png"), "wb") as f:
+        f.write(b"there")
+    cube("box", [material("stonewall.png"), material("Material"), material("c", picture(src, "wood.png"))])
+    for copy in (False, True):  # without the copy a linked picture is the user's business
+        export(os.path.join(out, "box.bin"), copy_textures=copy)
+        got = about("No texture file")
+        check(len(got) == 1 and got[0].startswith("No texture file for Material:") and "Base Color" not in got[0]
+              and export_bin.LAST_REPORT["result"][0] == "WARNING", f"copy {copy}: only the name without a file: {got}")
+    # a picture that is there but not plugged straight in: say so
+    m = material("leaf", picture(src, "leaf.png"))
+    tree = m.node_tree
+    tex = next(n for n in tree.nodes if n.bl_idname == 'ShaderNodeTexImage')
+    hue = tree.nodes.new('ShaderNodeHueSaturation')
+    tree.links.new(tex.outputs["Color"], hue.inputs["Color"])
+    tree.links.new(hue.outputs["Color"], next(n for n in tree.nodes if n.bl_idname == 'ShaderNodeBsdfPrincipled').inputs["Base Color"])
+    cube("bush", [m])
+    export(os.path.join(out, "box.bin"))
+    got = about("No texture file")
+    check(len(got) == 1 and "leaf" in got[0] and "Base Color" in got[0], f"an image behind a node: {got}")
+
+
+def test_objects_left_out():
+    clear()
+    out = os.path.join(TMP, "left")
+    os.makedirs(out)
+    cube("box", [material("a")])
+    scene = bpy.context.scene.collection.objects
+    text = bpy.data.objects.new("sign", bpy.data.curves.new("sign", 'FONT'))
+    rope = bpy.data.objects.new("rope", bpy.data.curves.new("rope", 'CURVE'))
+    rope.data.bevel_depth = 0.1
+    guide = bpy.data.objects.new("guide", bpy.data.curves.new("guide", 'CURVE'))  # no thickness: not a part
+    vhot = bpy.data.objects.new("vhot1", None)
+    for o in (text, rope, guide, vhot):
+        scene.link(o)
+    cube("lid", [material("b")], parent=bpy.data.objects["box"]).hide_set(True)
+    export(os.path.join(out, "box.bin"), copy_textures=False, export_filter="visible")
+    got = about("Not exported")
+    check(len(got) == 1 and "sign (text)" in got[0] and "rope (curve)" in got[0] and "guide" not in got[0]
+          and "lid (hidden or not selected)" in got[0],
+          f"non-mesh parts are named: {got}")
+    check(any("vhot1" in t for t in about("belongs to no object")), f"a loose vhot: {about('vhot')}")
+
+
+def test_more_than_64_materials():
+    clear()
+    out = os.path.join(TMP, "many")
+    os.makedirs(out)
+    for n, warned in ((64, False), (65, True)):
+        clear()
+        mesh = bpy.data.meshes.new("strip")
+        mesh.from_pydata([(x, y, 0) for x in range(n + 1) for y in (0, 1)], [],
+                         [(2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1) for i in range(n)])
+        for i, face in enumerate(mesh.polygons):
+            mesh.materials.append(material(f"m{i}"))
+            face.material_index = i
+        bpy.context.scene.collection.objects.link(bpy.data.objects.new("strip", mesh))
+        export(os.path.join(out, "strip.bin"), copy_textures=False)
+        got = about("64 textures")
+        check(bool(got) == warned and (not got or f"{n} materials" in got[0]), f"{n} materials: {got}")
 
 
 def test_device_names():

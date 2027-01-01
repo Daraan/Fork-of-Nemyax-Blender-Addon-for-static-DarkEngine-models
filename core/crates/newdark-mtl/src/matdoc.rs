@@ -140,7 +140,7 @@ pub static PARAMS: &[Param] = &[
     p("force_full_alpha", General, ON, "", "not described", "Blend an alpha keyed (cut out) texture smoothly instead.").drawn(),
     p("force_alpha_key", General, ON, "", "not described", "Treat a texture with smooth alpha as cut out. DXT1 pictures have holes only with this line or force_full_alpha, which wins if both are there.").drawn(),
     p("edge_padding", General, ON, "", "a game option", "Asks for, or refuses (0), padding around cut out edges."),
-    p("no_mipmap", General, ON, "", "not described", "Switches mip-mapping (smaller copies for distance) off."),
+    p("no_mipmap", General, ON, "", "not described", "Switches mip-mapping (smaller copies for distance) off.").drawn(),
     p("uv_clamp", General, ON, "", "wraps", "The texture does not repeat (base surface only).").on("Objects and characters; no effect on terrain."),
     p("render_material_only", General, ON, "", "not described", "Skips the base surface and draws only the layers.").on("No effect without layers."),
     p("force_local_pal", General, &[], "", "not described", "A palette image keeps its own palette.").on("Palette images (gif, pcx) only."),
@@ -242,7 +242,7 @@ pub struct Line {
     /// the arguments, as places in the line
     pub args: Vec<(usize, usize)>,
     pub side: Side,
-    /// read with DX6 and config variables not set, as Viewer2 takes them
+    /// read with DX6 and config variables not set, as NDV takes them
     pub live: bool,
     /// the other conditions it hangs on; "" none
     pub cond: String,

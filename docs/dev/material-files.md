@@ -244,12 +244,12 @@ Files of others, in addition:
 ## Material builder
 
 *Material Properties > Dark BIN > Material file (.mtl)*, and the same panel in the Shader Editor's sidebar, tab
-*Dark BIN*. It edits the `.mtl` itself, as [Viewer2's builder](viewer2.md#material-builder) does. Design and reasons:
+*Dark BIN*. It edits the `.mtl` itself, as [NDV's builder](ndv.md#material-builder) does. Design and reasons:
 [plan](../plans/mtl-builder-blender.md); where the two differ, the code counts.
 
 | Module | Job |
 |---|---|
-| `core/crates/newdark-mtl` | The rules, no window: `matdoc.rs` (table of parameters, lines, edits, checks, presets) and `mtl.rs` (what a renderer reads). Viewer2 uses the same crate |
+| `core/crates/newdark-mtl` | The rules, no window: `matdoc.rs` (table of parameters, lines, edits, checks, presets) and `mtl.rs` (what a renderer reads). NDV uses the same crate |
 | `core/crates/darkbsp-py/src/mtl.rs` | `darkbsp._native.mtl`: table and reading as JSON, edits as text in, text out |
 | `core/python/darkbsp/mtl.py` | `darkbsp.mtl`: `TABLE`, `read()` and the edits. Raises `ImportError` without the native core |
 | `addon/dark_bin/material_text.py` | The text of a material: header, open, save, pictures, its recipe for the export, the `.bin` hook. No UI |
@@ -422,8 +422,8 @@ Each has a test. If you change one of these on purpose, ask the user first.
 | A third map, for example height | `recipe()` (names in `r.maps`, `lies_at`, `taken` in `plan()`), `map_files()`, `shader_lines()` |
 | A map with another ending than `_n` and `_s` | The same places; search for `"_n"` and `"_s"` |
 | The wording of a note or error | The module, then "If something is wrong" in the [user guide](../guide/materials.md#if-something-is-wrong) |
-| A parameter of a `.mtl` | An entry in `PARAMS` (`core/crates/newdark-mtl/src/matdoc.rs`): Viewer2 and Blender both get its controls, add list and checks. Then build the wheel again. The controls are named by position (`p25_0`): find them by the key, as `row()` in `test_material_builder.py` does. If Blender's preview is to show it: `wanted()` and `SHOWN` |
-| A new type of argument | Also `check` in `matdoc.rs`, `Builder::arguments` in Viewer2, `kind()` in `darkbsp-py/src/mtl.rs`, `control()` in `material_builder.py`, the set of kinds in `test_mtl.py`, and `pictures()` in `material_text.py` if it names a file |
+| A parameter of a `.mtl` | An entry in `PARAMS` (`core/crates/newdark-mtl/src/matdoc.rs`): NDV and Blender both get its controls, add list and checks. Then build the wheel again. The controls are named by position (`p25_0`): find them by the key, as `row()` in `test_material_builder.py` does. If Blender's preview is to show it: `wanted()` and `SHOWN` |
+| A new type of argument | Also `check` in `matdoc.rs`, `Builder::arguments` in NDV, `kind()` in `darkbsp-py/src/mtl.rs`, `control()` in `material_builder.py`, the set of kinds in `test_mtl.py`, and `pictures()` in `material_text.py` if it names a file |
 
 `needs()` compares two materials with one texture by the `.mtl` text, the size, and the images or the `signature()` of
 the nodes behind the maps. If a new option changes a map but none of these, add it there.

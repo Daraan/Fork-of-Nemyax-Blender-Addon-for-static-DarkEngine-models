@@ -270,6 +270,16 @@ def test_choice():
     check(merge_faces.key(cand(b"x" * 9, 0, 5)) < merge_faces.key(grazed) < merge_faces.key(more)
           < merge_faces.key(wider) < merge_faces.key(cand(b"x", 1, 4)),
           "exact order, then the smaller overhang, then fewer pairs it may draw wrong, then relaxed")
+    seen, clean = cand(b"x", 0, 4), cand(b"x" * 9, 0, 5)
+    seen[1]["visible"], clean[1]["visible"] = {"wrong": 6.0}, {"wrong": 1.21}
+    check(merge_faces.key(clean) < merge_faces.key(seen), "the order by what is seen: less wrong beats fewer faces")
+    seen[1]["visible"] = {"wrong": 1.24}
+    check(merge_faces.key(seen) < merge_faces.key(clean), "but not by less than the report shows")
+    # Automatic (BSP tree) on two shapes of one model: one ended with an overhang, one in the order by what is seen
+    grazed[1]["rating"], seen[1]["visible"] = {"wrong": 1.5}, {"wrong": 0.6}
+    check(merge_faces.key(seen) < merge_faces.key(grazed), "less of the picture wrong beats an overhang")
+    seen[1]["visible"] = {"wrong": 2.1}
+    check(merge_faces.key(grazed) < merge_faces.key(seen), "and the other way round")
     unchecked = cand(b"x", 0, 4)
     unchecked[1]["self_check"] = None
     check(merge_faces.key(unchecked) == merge_faces.key(cand(b"x", 0, 4)), "a report without a self-check (strategy none)")

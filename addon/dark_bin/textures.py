@@ -4,6 +4,7 @@ Never replaces a file: a texture that is in txt16 or txt already, with whatever 
 
 import os
 import re
+import struct
 
 import bpy
 
@@ -41,18 +42,69 @@ def source(img):
     return None, ""
 
 
-def copy(file_path, materials, options):
-    """[(level, sentence)] for the report: what was copied, what was there, what could not be copied."""
+def _pictures(materials, options):
+    """({texture name, as the .bin has it: its image, None: no picture linked}, {name: file name without extension},
+    the folders the game looks in: txt16, txt)"""
     pictures = {}  # texture name, as the .bin has it -> its image, None: no picture linked
     for m in materials:
         name = mf.texture_name(m, options)
         # without "Texture name from image" the linked picture still is the texture
         pictures[name] = pictures.get(name) or export_bin._base_image(m, {"node_texture": True})
-    stems = mf.base_names(pictures)
+    return pictures, mf.base_names(pictures)
+
+
+def compressed_without_mips(head):
+    """True for a DXT .dds without mip levels. head: the first 128 bytes of a picture file."""
+    if len(head) < 128 or head[:4] != b"DDS " or head[84:87] != b"DXT":
+        return False
+    height, width = struct.unpack_from("<2I", head, 12)
+    return struct.unpack_from("<I", head, 28)[0] <= 1 and max(width, height) > 1
+
+
+def file_warnings(file_path, materials, options):
+    """What the game will miss among the textures, looked at where it looks: beside the .bin, else the picture in
+    Blender. A name with neither has no texture (a material named after a texture that is there is fine). A DXT
+    .dds without mip levels gets none from the game (NewDark's modders_notes.txt)."""
+    pictures, stems = _pictures(materials, options)
+    where = material_import.folders(os.path.dirname(os.path.abspath(file_path)))
+    out, missing = [], []
+    for name, img in pictures.items():
+        try:
+            found = material_import.find(where, stems[name], mf.IMAGE_EXTS)
+            if found:
+                with open(found, "rb") as f:
+                    head = f.read(128)
+            else:
+                data = source(img)[0] if img else None
+                if not data:
+                    missing.append(name)
+                    continue
+                head = data[:128]
+        except (NotCopied, OSError):  # copy() says so
+            continue
+        if compressed_without_mips(head):
+            out.append(f"Texture {name} is a DXT .dds without mip levels: the game makes none, so it will look grainy"
+                       " and shimmer at a distance. Save it with mipmaps")
+    if missing:
+        # the common way to get here with a picture: a node between it and the shader
+        behind = [m.name for m in materials
+                  if mf.texture_name(m, options) in missing and m.node_tree
+                  and not export_bin._base_image(m, {"node_texture": True})
+                  and any(n.type == 'TEX_IMAGE' and n.image for n in m.node_tree.nodes)]
+        out.insert(0, f"No texture file for {', '.join(missing)}: there is no picture in Blender to copy, and txt16 and"
+                   " txt beside the .bin have none. The game needs a picture of that name there, or in the mission's"
+                   " obj/txt16" + (f". {', '.join(behind)}: the picture is not plugged straight into Base Color of the"
+                                   " Principled BSDF" if behind else ""))
+    return out
+
+
+def copy(file_path, materials, options):
+    """[(level, sentence)] for the report: what was copied, what was there, what could not be copied."""
+    pictures, stems = _pictures(materials, options)
     model_dir = os.path.dirname(os.path.abspath(file_path))
     where = material_import.folders(model_dir)  # txt16, txt
     target = next((f for f in where if f.lower().endswith("txt16")), os.path.join(model_dir, "txt16"))
-    copied, there, nothing, problems, unsaved = [], [], [], [], []
+    copied, there, problems, unsaved = [], [], [], []
     for name, img in pictures.items():
         stem = stems[name]
         try:
@@ -63,8 +115,7 @@ def copy(file_path, materials, options):
                 there.append(os.path.basename(found))
                 continue
             data, ext = source(img) if img else (None, "")
-            if data is None:
-                nothing.append(name)
+            if data is None:  # file_warnings() says so
                 continue
             dest = os.path.join(target, stem + ext)
             os.makedirs(target, exist_ok=True)
@@ -89,7 +140,4 @@ def copy(file_path, materials, options):
         out.append(("INFO", f"Textures copied to txt16: {', '.join(copied)}"))
     if there:
         out.append(("INFO", f"Textures already there, not replaced: {', '.join(there)}"))
-    if nothing:
-        out.append(("INFO", f"Not copied, no picture file in Blender: {', '.join(nothing)}. The game needs"
-                            " them in txt16 beside the .bin or in the mission's textures"))
     return out

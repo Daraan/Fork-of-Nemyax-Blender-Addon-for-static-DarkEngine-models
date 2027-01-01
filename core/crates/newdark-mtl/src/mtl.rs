@@ -35,6 +35,8 @@ pub struct Mtl {
     pub force_opaque: bool,
     /// a picture with half-transparent pixels counts as cut out
     pub force_alpha_key: bool,
+    /// no smaller copies for distance
+    pub no_mipmap: bool,
     /// a cut out picture blends
     pub force_full_alpha: bool,
     /// `shader` lines seen: the texture takes the HWTL path
@@ -50,7 +52,7 @@ impl Default for Mtl {
         Mtl {
             normal_map: None, specular_map: None, environment_map: None, env_map: None, mission_env: false, normal: 0.0, height: [0.0; 2], specular: [0.0; 3],
             gloss: [0.0; 2], environment: [0.0; 4], illumination: [0.0; 2], diffuse: [1.0; 2], tile_factor: [1.0; 2],
-            force_opaque: false, force_alpha_key: false, force_full_alpha: false, shader: false, layers: 0, notes: Vec::new(),
+            force_opaque: false, force_alpha_key: false, force_full_alpha: false, no_mipmap: false, shader: false, layers: 0, notes: Vec::new(),
         }
     }
 }
@@ -156,6 +158,7 @@ impl Mtl {
                     self.tile_factor = [u, if rest.len() > 1 { v } else { u }];
                 }
                 "force_opaque" => self.force_opaque = rest.first() != Some(&"0"),
+                "no_mipmap" => self.no_mipmap = rest.first() != Some(&"0"),
                 "force_alpha_key" => self.force_alpha_key = rest.first() != Some(&"0"),
                 "force_full_alpha" => self.force_full_alpha = rest.first() != Some(&"0"),
                 "env_map" => {
@@ -348,6 +351,8 @@ mod tests {
         assert!(keyed.force_alpha_key && !keyed.force_full_alpha && !keyed.draws() && keyed.notes.is_empty());
         assert!(Mtl::parse("force_opaque", &mut |_| None).draws() && Mtl::parse("tile_factor 2", &mut |_| None).draws());
         assert!(!Mtl::parse("no_mipmap", &mut |_| None).draws());
+        let parse = |text| Mtl::parse(text, &mut |_| None).no_mipmap;
+        assert!(parse("no_mipmap") && parse("no_mipmap 1") && !parse("no_mipmap 0") && !parse("force_opaque"));
         // 30 lines that each include the file again: must end at once
         let storm = "include a.mtl\n".repeat(30);
         let mut reads = 0;

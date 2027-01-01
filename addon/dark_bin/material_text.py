@@ -1,7 +1,7 @@
 """EXPERIMENTAL: the .mtl of a material as a Blender Text, and its way to and from files. No panel, no operators.
 
 A material with a text (Material.dark_mtl_text) owns its .mtl: the text decides, the nodes only give the maps it names.
-What a line means comes from darkbsp.mtl, the same rules as in Viewer2. A file that is written from a text says so in its
+What a line means comes from darkbsp.mtl, the same rules as in NDV. A file that is written from a text says so in its
 header, and no export from nodes replaces it without a question. The panel is material_builder.py, the picture in the
 viewport material_preview.py. Reference: docs/dev/material-files.md.
 """

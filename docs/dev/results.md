@@ -108,6 +108,115 @@ in these numbers:
 
 The file sizes are the same with and without the rule.
 
+## Order by what is seen
+
+Measured 2026-12-30 with `compare.py`: wrong pixels in %, mean / worst of 44 views. Times on a PC with 4 cores
+and other work running. Four models were checked [in DromEd](#in-dromed).
+
+| Model | Overhang, Normal | Fast | Normal | By what is seen | No cuts | Time, Normal / seen |
+|---|---|---|---|---|---|---|
+| 4aTreeS4 | does not fit | cannot be written | cannot be written | 1.6 / 3.7 | 2.2 / 5.6 | 180 / 16 s |
+| 1aLeavesS1 | 5.0 % | 4.1 / 5.6 | 4.1 / 5.4 | 3.5 / 7.1 | 3.7 / 6.8 | 346 / 100 s |
+| 2aLeavesS2 | 4.1 % | 3.2 / 4.8 | 3.1 / 4.8 | 2.7 / 6.3 | 3.0 / 5.7 | 359 / 60 s |
+| 1bTreeS1 | 3.1 % | 1.0 / 1.5 | 1.1 / 1.6 | 0.9 / 2.7 | 1.4 / 2.8 | 431 / 20 s |
+| 4bTreeS4 | 2.6 % | 1.3 / 1.9 | 0.9 / 1.3 | 1.0 / 6.0 | 2.2 / 6.9 | 257 / 20 s |
+| house_u | 2.6 % | 2.2 / 4.9 | 1.2 / 2.8 | 1.1 / 6.7 | 6.1 / 15.3 | 49 / 10 s |
+| cart_n | 1.4 % | 1.0 / 6.1 | 1.0 / 4.4 | 0.6 / 4.6 | 1.0 / 7.9 | 312 / 13 s |
+| 3aTreeS3 | 0.6 % | 0.3 / 0.7 | 0.1 / 0.3 | 0.3 / 1.1 | 1.4 / 2.7 | 149 / 14 s |
+| wagon_o | 0.4 % | 0.2 / 1.2 | 0.0 / 0.1 | 0.9 / 3.8 | 4.6 / 25.8 | 100 / 17 s |
+
+- Of 27 models that do not fit in exact order it has less wrong than Normal on 8, and on 18 less than Fast. The worst view is
+  mostly worse than with Normal.
+- It pays where nothing fits, and for some models with an overhang over 1 %. The overhang alone does not tell which (next table).
+- 36 models fit in exact order. There the BSP tree is right and this order is not (chair_ok: 1.9 / 52 %). Do not use it there.
+- 1aTreeS1, 2aTreeS2, 2bTreeS2 and 3bTreeS3 are over the limit before any cut. No order helps.
+
+A second set, 2026-12-31: 75 models as the add-on gives them to its core. 11 of them do not fit in exact order. Three exports at once.
+
+| Model | Overhang, Normal | Normal | By what is seen | Time, Normal / seen |
+|---|---|---|---|---|
+| DLeaves3b | 2.6 % | 1.2 / 2.3 | 1.5 / 6.5 | 282 / 14 s |
+| house_l | 2.6 % | 1.2 / 2.8 | 1.1 / 6.7 | 75 / 6 s |
+| 4aTree | 2.1 % | 1.3 / 1.9 | 1.8 / 5.4 | 278 / 15 s |
+| DCart2 | 1.4 % | 1.3 / 3.9 | 0.5 / 3.8 | 373 / 6 s |
+| DCart2_m | 1.1 % | 0.9 / 2.6 | 0.4 / 2.0 | 338 / 6 s |
+| the other 6 | under 1 % | 0.0 to 0.2 | 0.3 to 1.0 | 105 to 305 / 1 to 14 s |
+
+- With an overhang over 1 %, built models (cart, house) gain and trees lose. These are only five models.
+- house_l without the views from below the ground: 1.15 with Normal, 0.88 with this order.
+- After the cuts, 74 % of what is wrong in house_l is between faces that do not cross. In 4aTree it is 42 %.
+- Tried without a clear gain (mean of 11 models 0.77 before): each wrong pixel counts once, shared between its faces (0.93), and bad views
+  count more (0.87).
+- Split planes chosen together with the cuts they need: 0.76 instead of 0.82 on four built models.
+- 12 cutting rounds and a smaller least gain (`visible_cut_rounds` 12, `visible_gain` 2) help built models: house_l 0.98, wagon_m 0.70
+  instead of 0.97, skelc2 0.26 instead of 0.51. SyrKitFL gets much worse (2.2 instead of 0.3).
+
+So the order is now built both ways and the one with the better estimate is kept (`visible_both`). The tables above are from before that.
+
+| | Before | Both ways |
+|---|---|---|
+| 11 models that do not fit in exact order, mean / worst view | 0.77 / 4.2 | 0.69 / 3.9 |
+| 63 that fit | 0.22 / 3.3 | 0.16 / 2.8 |
+| Time, all 74 builds added up | 146 s | 553 s |
+
+- Today's export stays better on 8 of the 11 (their mean with Normal: 0.56).
+- Later the same day the search was made faster. All 74 files stayed the same, byte for byte. All builds added up: 365 s instead of 553 s,
+  three at once. One export at a time: 4aTree 48 to 11 s, DBush3 21 to 8 s, DCart2 19 to 9 s, house_l 25 to 12 s.
+- One model got worse: DWeed9 shows a wrong patch of 35 % in one of 44 views. The estimate does not see it. This model fits in exact order.
+
+### Automatic fallback
+
+Measured 2026-12-31. *Automatic (BSP tree)* builds this order by itself if a model fits only with an overhang over 1 %, or not at all
+([the steps](addon.md#models-that-are-too-big)). "Estimated" is `report["rating"]`, wrong pixels in %, mean / worst view. "Measured" is
+`compare.py`, as in the tables above. Two exports at once, Normal.
+
+| Model | Quick tree, estimated | Final tree, estimated | By what is seen, estimated | Final tree, measured | By what is seen, measured | Written | Time before / now |
+|---|---|---|---|---|---|---|---|
+| 4aTreeS4 | does not fit | does not fit | 2.2 / 4.9 | cannot be written | 1.6 / 3.7 | by what is seen | 155 / 26 s |
+| DCart2_m | 1.5 / 3.6 | 1.1 / 3.2 | 0.4 / 3.3 | 0.9 / 2.6 | 0.4 / 2.0 | by what is seen | 313 / 69 s |
+| DCart2 | 1.6 / 5.1 | 1.5 / 5.1 | 0.6 / 3.3 | 1.3 / 3.9 | 0.5 / 4.2 | by what is seen | 336 / 74 s |
+| house_l | 2.5 / 6.2 | 1.3 / 3.8 | 0.8 / 15.5 | 1.2 / 2.8 | 1.0 / 4.7 | overhang | 52 / 61 s, alone |
+| 1aLeavesS1 | 4.3 / 8.1 | 4.3 / 8.1 | 3.3 / 9.2 | 4.1 / 5.4 | 3.5 / 7.1 | overhang | 347 / 443 s |
+| 2aLeavesS2 | 2.7 / 3.8 | 2.9 / 4.8 | 2.2 / 5.1 | 3.1 / 4.8 | 2.7 / 6.3 | overhang | 362 / 420 s |
+| 1bTreeS1 | 1.2 / 1.8 | 1.2 / 1.8 | 0.9 / 2.6 | 1.1 / 1.6 | 0.9 / 2.7 | overhang | 421 / 438 s |
+| DLeaves3b | 1.3 / 2.3 | 1.2 / 5.4 | 1.0 / 4.5 | 1.2 / 2.2 | 1.5 / 6.7 | overhang | 233 / 243 s |
+| 4bTreeS4 | 1.4 / 2.1 | 1.2 / 1.8 | 1.1 / 3.5 | 0.9 / 1.2 | 1.0 / 6.0 | overhang | 251 / 296 s |
+| crown of DLeaves3b with a leaf texture | 0.6 / 0.9 | 0.5 / 1.4 | 0.5 / 1.8 | 0.4 / 0.8 | 0.5 / 2.2 | overhang | 221 / 289 s |
+| 4aTree | 1.7 / 2.6 | 1.4 / 2.3 | 1.8 / 7.9 | 1.3 / 1.9 | 1.8 / 5.4 | overhang | 238 / 226 s |
+
+- The three that switch take 169 s together instead of 804 s, because the searched builds are left out. The seven trees that keep the
+  overhang take 14 % longer. All files that keep the overhang stay the same, byte for byte.
+- The lower estimate alone is not enough: on DLeaves3b and 4bTreeS4 it is lower, but measured the overhang is better. Hence the
+  limit of 0.7. Three trees are at 0.76; there the mean is better by what is seen and the worst view is worse.
+- Under 1 % overhang (6 models) the exact strategies were always clearly better, so nothing extra is built and nothing changes.
+- **The worst view must not be worse** (user decision, 2026-12-31). This decides on one model only, house_l: by what is seen it has fewer
+  wrong pixels, but 15.5 % in its worst view, and in DromEd a broken chimney and larger jumps (below). Many small errors
+  are less of an issue. A smaller `SEEN_BETTER` would not do: 0.34 of the quick tree is under `SEEN_SURE` too, as with the carts.
+- 11 more trees over 1 % (smaller versions and crowns of the DTrees set) all keep the overhang: by what is seen they show 0.86
+  times what the final tree shows, or more.
+- **The evidence is thin.** Of the models over 1 % overhang only three are not trees, and two of these are the same cart (DCart2_m has its
+  flat faces merged). The other four models that are not trees and do not fit (wagon_m, yard_large, SyrKitFL, skelc2) stay under 1 %.
+
+### In DromEd
+
+Checked 2026-12-31 in DromEd (Thief 2, NewDark 1.27, game mode), 33 views per model. Wrong pixels in %, mean / worst. The views and the
+measure are not those of the tables above.
+
+| Model | Unsorted | Overhang | By what is seen | To the eye |
+|---|---|---|---|---|
+| 4aTreeS4 | 16.5 / 25.5 | cannot be written | 1.2 / 2.6 | Small flaws you must look for; unsorted is disturbing |
+| 4bTreeS4 | 14.5 / 30.1 | 1.7 / 4.0 | 1.5 / 3.7 | No difference between the two |
+| house | 60.4 / 100 | 1.0 / 2.7 | 0.6 / 2.4 | Mixed, see below |
+| cart | 14.7 / 26.2 | 0.5 / 2.1 | 0.2 / 1.6 | By what is seen is slightly better |
+| crown of DLeaves3b with a leaf texture | 9.3 / 27.7 | 0.4 / 2.2 | 0.5 / 2.0 | No difference, both look right |
+
+- House: with the overhang, beam ends show through the roof as dark squares. By what is seen these are gone, but chimney pots are partly
+  painted over and a line shows at the ridge.
+- Jumps: the largest patch that changes when the camera crosses a split plane is 768 pixels on the house by what is seen and 87 with the
+  overhang (800 x 650 picture). On the trees and the cart it is about 100 or less. The estimate does not see jumps.
+- No gaps or lines at cuts.
+- Not checked: the game itself, real lighting, a person watching it move.
+
 ## DromEd screenshots still missing
 
 Only the user can take these. For each picture:

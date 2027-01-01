@@ -2,7 +2,7 @@
 
 "Show in viewport" adds marked nodes (export_bin.PREVIEW) and a Material Output of its own, which becomes the active one.
 The user's nodes and links stay as they are, and switching it off removes ours. The exporters look past them. What a
-number means is the same as in material_import.py and Viewer2. Reference: docs/dev/material-files.md.
+number means is the same as in material_import.py and NDV. Reference: docs/dev/material-files.md.
 """
 
 import json
@@ -12,7 +12,7 @@ import time
 
 import bpy
 
-from . import export_bin, export_run, gifread
+from . import export_bin, export_run, gifread, writer
 from . import material_files as mf
 from . import material_import as mi
 from . import material_text as mt
@@ -120,7 +120,7 @@ def hwtl(n, given):
 
 
 def layers(n, given):
-    """Reflection and glow are added to the surface, as Viewer2 does. Without a picture: Blender's surroundings."""
+    """Reflection and glow are added to the surface, as NDV does. Without a picture: Blender's surroundings."""
     def strong(picture, strength):
         grey = n.add("ShaderNodeCombineColor")
         for s in grey.inputs[:3]:
@@ -134,7 +134,7 @@ def layers(n, given):
 
 
 def ball(n, given):
-    """Where a picture of a mirrored ball, seen from the eye, shows what this point reflects. As in Viewer2."""
+    """Where a picture of a mirrored ball, seen from the eye, shows what this point reflects. As in NDV."""
     coords = n.add("ShaderNodeTexCoord")
     camera = n.add("ShaderNodeVectorTransform", vector_type="VECTOR", convert_from="WORLD", convert_to="CAMERA")
     n.put(coords.outputs["Reflection"], camera.inputs[0])
@@ -207,7 +207,7 @@ def wanted(m, text):
     def number(word):
         return mi.number(word) or 0.0
     shader = export_bin._surface_shader(m)
-    alpha = shader.inputs["Alpha"].default_value if shader and "Alpha" in shader.inputs else number(str(m.get("TRANSP", 1.0)))
+    alpha = shader.inputs["Alpha"].default_value if shader and "Alpha" in shader.inputs else writer.transp_alpha(number(str(m.get("TRANSP", 1.0))))
     values = {"Opaque": float(v["force_opaque"]), "Alpha test": float(on("force_alpha_key")),
               "Alpha": alpha or 1.0}  # 0 is fully visible in a .bin
     files, scale = {}, 1.0
