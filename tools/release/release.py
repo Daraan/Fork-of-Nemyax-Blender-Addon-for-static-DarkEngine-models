@@ -263,7 +263,7 @@ def local(blenders, out, run_smoke):
         subprocess.run([bash(), "core/build_wheel.sh", "--locked"], cwd=REPO, env=env, check=True)
         zips = [extension(wheels, blenders, out, run_smoke=run_smoke)]
     subprocess.run(["cargo", "build", "--release", "--locked"], cwd=REPO / "tools" / "ndv", check=True)
-    exe = target_dir / "release" / ("ndv.exe" if sys.platform == "win32" else "ndv")
+    exe = target_dir / "release" / ("NewDarkViewer.exe" if sys.platform == "win32" else "NewDarkViewer")
     zips.append(ndv(exe, platform, out))
     write_sums(zips)
 

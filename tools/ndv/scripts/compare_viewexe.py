@@ -1,6 +1,6 @@
 """Pixel comparison of View.exe and NDV from the same camera, in solid mode. Windows only.
 
-    python -I tools/ndv/scripts/compare_viewexe.py --viewer PATH/View.exe --ndv PATH/ndv.exe --out C:/tmp/sheet.png --views="25,20 205,-40" [--joints 0 0.5 1] MODEL.bin ...
+    python -I tools/ndv/scripts/compare_viewexe.py --viewer PATH/View.exe --ndv PATH/NewDarkViewer.exe --out C:/tmp/sheet.png --views="25,20 205,-40" [--joints 0 0.5 1] MODEL.bin ...
 
 Sheet: a row per model, joint position and view: View.exe | NDV | marks (magenta: another polygon on top,
 yellow: only NDV paints, red: only View.exe paints). NAME_diff.png holds the rows with marks.
@@ -136,7 +136,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("models", nargs="+", metavar="MODEL.bin")
     ap.add_argument("--viewer", required=True, help="path of View.exe")
-    ap.add_argument("--ndv", required=True, help="path of ndv.exe")
+    ap.add_argument("--ndv", required=True, help="path of NewDarkViewer.exe")
     ap.add_argument("--out", required=True, help="contact sheet, .png")
     ap.add_argument("--views", required=True, type=shots.view_list, metavar="'AZ,EL ...'")
     ap.add_argument("--joints", nargs="+", type=shots.joint_part, default=[None], metavar="PART")

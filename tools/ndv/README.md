@@ -5,8 +5,8 @@ buffer, so sorting mistakes show. Despite its name it is not NewDark: check the 
 
 ## Open a model
 
-- Windows: drag the `.bin` onto `ndv.exe`, or right click it and use "Open with".
-- Or run `ndv MODEL.bin [MORE.bin ...]` (Linux and macOS: `./ndv`). Several models open as tabs.
+- Windows: drag the `.bin` onto `NewDarkViewer.exe`, or right click it and use "Open with".
+- Or run `NewDarkViewer MODEL.bin [MORE.bin ...]` (Linux and macOS: `./ndv`). Several models open as tabs.
 - Or start it and press **Open** (`ctrl+o`), or drop files on the window.
 
 `F5` reads the files again after a new export.
@@ -34,8 +34,8 @@ the model. The arrow beside it opens the file in your own editor.
 ## Help
 
 - `F1` shows the keys.
-- `ndv --help` lists the command-line options (screenshots, turntable).
-- `ndv --version` prints the version and the commit it was built from.
+- `NewDarkViewer --help` lists the command-line options (screenshots, turntable).
+- `NewDarkViewer --version` prints the version and the commit it was built from.
 - Guide with pictures: <https://github.com/Daraan/Fork-of-Nemyax-Blender-Addon-for-static-DarkEngine-models/blob/main/docs/guide/ndv.md>
 
 ## License

@@ -110,8 +110,8 @@ It does **not** prove:
 
 By GitHub's account this is SLSA Build Level 2. Level 3 would need the build in a separate reusable workflow.
 
-The files are not signed for the operating system. Windows SmartScreen warns about `ndv.exe`. macOS blocks it
-until you remove the quarantine mark (`xattr -d com.apple.quarantine ndv`).
+The files are not signed for the operating system. Windows SmartScreen warns about `NewDarkViewer.exe`. macOS blocks it
+until you remove the quarantine mark (`xattr -d com.apple.quarantine NewDarkViewer`).
 
 ## Rebuilding is not bit for bit
 

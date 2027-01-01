@@ -5,6 +5,11 @@ edition = "2024"
 license = "GPL-3.0-or-later"
 description = "Viewer for Dark Engine .bin models: draws in file order, like the engine"
 
+# the program; the package and its library stay "ndv"
+[[bin]]
+name = "NewDarkViewer"
+path = "src/main.rs"
+
 [dependencies]
 newdark-mtl = { path = "../../core/crates/newdark-mtl" }
 macroquad = { version = "0.4.16", default-features = false }

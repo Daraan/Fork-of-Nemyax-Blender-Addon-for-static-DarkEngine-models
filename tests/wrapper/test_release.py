@@ -70,12 +70,12 @@ try:
     check("no wheel" in refuses(lambda: release.verify_extension(
         extension_zip(*good, platforms='["windows-x64", "macos-arm64"]'))), "a declared platform without wheel: refused")
 
-    (tmp / "ndv").write_bytes(b"elf")
-    with zipfile.ZipFile(release.ndv(tmp / "ndv", "linux-x64", tmp / "out")) as z:
+    (tmp / "NewDarkViewer").write_bytes(b"elf")
+    with zipfile.ZipFile(release.ndv(tmp / "NewDarkViewer", "linux-x64", tmp / "out")) as z:
         names = {n.removeprefix("ndv/") for n in z.namelist()}
         check(z.filename.endswith("-linux-x64.zip") and names
-              == {"ndv", "LICENSE", "README.md", "THIRD_PARTY_LICENSES.txt", "build_info.json"}, "files of ndv for Linux")
-        check(z.getinfo("ndv/ndv").external_attr >> 16 == 0o100755, "ndv for Linux is executable")
+              == {"NewDarkViewer", "LICENSE", "README.md", "THIRD_PARTY_LICENSES.txt", "build_info.json"}, "files of ndv for Linux")
+        check(z.getinfo("ndv/NewDarkViewer").external_attr >> 16 == 0o100755, "ndv for Linux is executable")
         check("\nwayland-sys " in z.read("ndv/THIRD_PARTY_LICENSES.txt").decode(), "its licences are those of the Linux build")
 
     text = release.third_party(REPO / "core", "darkbsp-py", ["x86_64-pc-windows-msvc"])

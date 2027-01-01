@@ -43,6 +43,6 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           (cd tools/ndv && cargo build --release --locked)
-          xvfb-run -a tools/ndv/target/release/ndv --ui --hwtl \
+          xvfb-run -a tools/ndv/target/release/NewDarkViewer --ui --hwtl \
             --shot "$RUNNER_TEMP/chest.png" docs/guide/examples/chest/chest.bin
           test -s "$RUNNER_TEMP/chest.png"

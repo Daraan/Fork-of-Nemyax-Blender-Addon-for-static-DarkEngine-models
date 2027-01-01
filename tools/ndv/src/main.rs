@@ -15,7 +15,7 @@ use ndv::mtl::Mtl;
 use ndv::{Model, SubObject, LIMIT, NAME_MAX};
 
 const USAGE: &str = "\
-ndv [options] MODEL.bin [MORE.bin ...]
+NewDarkViewer [options] MODEL.bin [MORE.bin ...]
 
 View:
   --heading DEG  --pitch DEG  --bank DEG   turn the model (start: heading 67.5)
@@ -124,7 +124,7 @@ const BACKGROUNDS: [(&str, Color); 6] = [
 ];
 const EXTENSIONS: [&str; 8] = ["dds", "png", "tga", "bmp", "pcx", "gif", "jpg", "jpeg"];
 const LEVELS: [&str; 3] = ["minimal", "normal", "detail"];
-const VERSION: &str = concat!("ndv ", env!("CARGO_PKG_VERSION"), " (", env!("NDV_COMMIT"), ")");
+const VERSION: &str = concat!("NewDarkViewer ", env!("CARGO_PKG_VERSION"), " (", env!("NDV_COMMIT"), ")");
 /// A .mtl file or include of this size is not read.
 const MTL_LIMIT: usize = 1 << 20;
 const TOO_BIG: &str = "not read, 1 MB or more";

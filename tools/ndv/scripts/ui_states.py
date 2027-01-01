@@ -1,6 +1,6 @@
 """Shoot NDV's UI states as PNGs, to compare before and after a UI change (no window takes focus).
 
-Usage: python tools/ndv/scripts/ui_states.py --ndv PATH/ndv.exe --out DIR
+Usage: python tools/ndv/scripts/ui_states.py --ndv PATH/NewDarkViewer.exe --out DIR
 
 Not covered: the empty start window and the load-error line (--shot needs a model and stops on a bad file).
 """

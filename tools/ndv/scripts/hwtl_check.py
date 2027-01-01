@@ -2,7 +2,7 @@
 --shot and compares the pictures. Prints PASS/FAIL per check, exit code 1 on a failure. Python 3, standard
 library only. --out gets the scratch folders and pictures.
 
-Usage: python tools/ndv/scripts/hwtl_check.py --ndv PATH/ndv.exe --out DIR
+Usage: python tools/ndv/scripts/hwtl_check.py --ndv PATH/NewDarkViewer.exe --out DIR
 """
 import argparse
 import shutil

@@ -13,7 +13,7 @@ cd tools/ndv
 cargo build --release
 ```
 
-The result is `target/release/ndv.exe` (Linux, macOS: `ndv`). On Linux the build needs `pkg-config` and
+The result is `target/release/NewDarkViewer.exe` (Linux, macOS: `NewDarkViewer`). On Linux the build needs `pkg-config` and
 `libwayland-dev`. It needs Rust 1.85 or newer. `build.rs` puts the commit into the program
 (`SOURCE_COMMIT` if set, else git's HEAD, with `-dirty` for local changes) and, for the Windows GNU toolchain without
 an installed MinGW, supplies a missing system library (`imm32`).
@@ -84,7 +84,7 @@ start, and every 120 frames the mean time of a frame. For that it draws without 
 waiting described below.
 
 ```bash
-NDV_TIMES=1 ndv --background --no-dialog PATH/MODEL.bin
+NDV_TIMES=1 NewDarkViewer --background --no-dialog PATH/MODEL.bin
 # time     0.0 ms: start
 # time   696.3 ms: window open
 # time   718.5 ms: models read
@@ -101,7 +101,7 @@ Measured on 2026-12-31 (Core i5-3450, GeForce GTX 980, Windows 10; a tree of 166
 - A file dialog shows 0.38 to 0.41 s after the one before it was closed. That is Windows: its dialog in a PowerShell
   script took 0.2 to 0.5 s here. So the way to be faster is to ask less often: `CHOSEN` in `main.rs` keeps the folders
   pictures were chosen from, and later models look there first.
-- **A virus scanner can cost more than all of this.** AVG ran `ndv.exe` from `target/release` in its sandbox at each
+- **A virus scanner can cost more than all of this.** AVG ran `NewDarkViewer.exe` from `target/release` in its sandbox at each
   start (`C:\ProgramData\AVG\Antivirus\log\autosandbox.log`, "Sandboxing"): about 0.6 s before the first line of the
   program. After many starts in a minute it held new ones back altogether: processes with no CPU time that could not be
   stopped. Copies in folders on its exception list started at once. If a script that takes many pictures hangs, look there
@@ -123,40 +123,40 @@ draw every frame as before: waiting was not tried there.
 
 ## Command line
 
-`ndv [options] MODEL.bin [MORE.bin ...]`. `ndv --help` lists all options, `ndv --version` prints version
+`NewDarkViewer [options] MODEL.bin [MORE.bin ...]`. `NewDarkViewer --help` lists all options, `NewDarkViewer --version` prints version
 and commit. `--shot` and `--turntable` write their output and end. They never open a dialog, use the first model only,
 and their window opens behind the others (Windows), as with `--background`.
 
 ```bash
 # one picture from a fixed side
-ndv --heading 25 --pitch -20 --shot front.png PATH/MODEL.bin
+NewDarkViewer --heading 25 --pitch -20 --shot front.png PATH/MODEL.bin
 # the whole window, with panel and warnings
-ndv --ui --level detail --shot window.png PATH/MODEL.bin
+NewDarkViewer --ui --level detail --shot window.png PATH/MODEL.bin
 # one colour per polygon
-ndv --mode solid --shot solid.png PATH/MODEL.bin
+NewDarkViewer --mode solid --shot solid.png PATH/MODEL.bin
 # joints held at the end of their range (0 = start, 1 = end)
-ndv --joint-pos 1 --shot open.png PATH/MODEL.bin
+NewDarkViewer --joint-pos 1 --shot open.png PATH/MODEL.bin
 # counter-check: the wrong order on purpose
-ndv --heading 25 --pitch -20 --reverse --shot reversed.png PATH/MODEL.bin
+NewDarkViewer --heading 25 --pitch -20 --reverse --shot reversed.png PATH/MODEL.bin
 # NewDark rendering, one channel
-ndv --hwtl --channel normal --shot normals.png PATH/MODEL.bin
+NewDarkViewer --hwtl --channel normal --shot normals.png PATH/MODEL.bin
 # the window with the material builder open for the texture oak
-ndv --ui --builder oak --shot builder.png PATH/MODEL.bin
+NewDarkViewer --ui --builder oak --shot builder.png PATH/MODEL.bin
 # a texture by hand
-ndv --texture wood=PATH/oak.png --shot wood.png PATH/MODEL.bin
+NewDarkViewer --texture wood=PATH/oak.png --shot wood.png PATH/MODEL.bin
 # which part has which joint id: one colour per joint, fixed parts grey
-ndv --mode joint --shot joints.png PATH/MODEL.bin
+NewDarkViewer --mode joint --shot joints.png PATH/MODEL.bin
 # outline everything that moves with joint 1 (or one sub-object: part=2), with the PARTS list
-ndv --ui --highlight joint=1 --shot joint1.png PATH/MODEL.bin
+NewDarkViewer --ui --highlight joint=1 --shot joint1.png PATH/MODEL.bin
 ```
 
 ### Turntable
 
 ```bash
 # a GIF, once round; joints only move with --joints
-ndv --size 600x450 --frames 48 --fps 12 --joints file --turntable turn.gif PATH/MODEL.bin
+NewDarkViewer --size 600x450 --frames 48 --fps 12 --joints file --turntable turn.gif PATH/MODEL.bin
 # left and right by 30 degrees, nodding 20 degrees to show top and underside
-ndv --swing 30 --tilt 20 --turntable nod.gif PATH/MODEL.bin
+NewDarkViewer --swing 30 --tilt 20 --turntable nod.gif PATH/MODEL.bin
 ```
 
 | Option | Meaning | Without it |
@@ -171,9 +171,9 @@ Two ways to an `.mp4`:
 
 ```bash
 # 1. with ffmpeg in PATH
-ndv --turntable turn.mp4 PATH/MODEL.bin
+NewDarkViewer --turntable turn.mp4 PATH/MODEL.bin
 # 2. without ffmpeg: a name without extension gets numbered PNG frames, Blender makes the video
-ndv --frames 90 --turntable frames PATH/MODEL.bin
+NewDarkViewer --frames 90 --turntable frames PATH/MODEL.bin
 blender -b --factory-startup --python-exit-code 1 --python tools/docs_media/encode_clip.py -- frames turn.mp4 15
 ```
 

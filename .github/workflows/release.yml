@@ -129,7 +129,7 @@ jobs:
       - shell: bash
         run: >-
           python tools/release/release.py ndv --platform ${{ matrix.platform }} --out dist/release
-          --exe tools/ndv/target/release/ndv${{ runner.os == 'Windows' && '.exe' || '' }}
+          --exe tools/ndv/target/release/NewDarkViewer${{ runner.os == 'Windows' && '.exe' || '' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: release-ndv-${{ matrix.platform }}

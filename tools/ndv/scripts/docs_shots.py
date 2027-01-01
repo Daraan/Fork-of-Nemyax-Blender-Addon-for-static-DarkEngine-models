@@ -1,6 +1,6 @@
 """Make every NDV picture and clip of the documentation again (background runs only, no window takes focus).
 
-Usage: python tools/ndv/scripts/docs_shots.py --ndv PATH/ndv.exe --out docs/guide/media [--testpkg DIR] [--blender PATH/blender.exe]
+Usage: python tools/ndv/scripts/docs_shots.py --ndv PATH/NewDarkViewer.exe --out docs/guide/media [--testpkg DIR] [--blender PATH/blender.exe]
 
 --testpkg is the unzipped test package (it has zbuffer_probe/); without it the sorting-order pictures are skipped.
 --blender encodes the chest turntable as ndv_chest.mp4; without it that clip is skipped.

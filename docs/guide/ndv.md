@@ -18,20 +18,20 @@ Contents: [Start](#start) · [Reading the picture](#reading-the-picture) · [Par
 
 ## Start
 
-NDV comes as a zip with one program: `ndv.exe` for Windows, `ndv` for [Linux](#linux) and Macs with Apple
+NDV comes as a zip with one program: `NewDarkViewer.exe` for Windows, `NewDarkViewer` for [Linux](#linux) and Macs with Apple
 Silicon. Unpack it anywhere. There is nothing to install.
 If you took it from a release, you can [verify your download](README.md#verify-your-download). Windows may warn you,
 because the file is not signed. You can also [build it from the source](../dev/ndv.md#build).
 
 Open a model in one of these ways:
 
-- Windows: drag the `.bin` onto `ndv.exe`, or right click it and use "Open with".
-- In a terminal: `ndv MODEL.bin` (Linux and macOS: `./ndv MODEL.bin`).
+- Windows: drag the `.bin` onto `NewDarkViewer.exe`, or right click it and use "Open with".
+- In a terminal: `NewDarkViewer MODEL.bin` (Linux and macOS: `./NewDarkViewer MODEL.bin`).
 - Start the program and drop `.bin` files on the window. A dropped folder only gives a message.
 - Press **Open** or the **+** after the last tab (`ctrl+o`).
 
 If the window takes seconds to appear, or does not appear at all, look at your virus scanner first. Some of them test an
-unsigned program each time it starts. Put the folder of `ndv.exe` on the scanner's list of exceptions.
+unsigned program each time it starts. Put the folder of `NewDarkViewer.exe` on the scanner's list of exceptions.
 
 Several models open as tabs. `h` or `tab` goes to the next one. `ctrl+w` or the `x` on the tab closes one.
 
@@ -440,19 +440,19 @@ NDV can write a picture or a turning clip and end. It asks no questions then, an
 
 ```bash
 # one picture from a fixed side
-ndv --heading 25 --pitch -20 --shot front.png chest.bin
+NewDarkViewer --heading 25 --pitch -20 --shot front.png chest.bin
 # the window with its panel, one colour per joint
-ndv --ui --mode joint --shot joints.png doors.bin
+NewDarkViewer --ui --mode joint --shot joints.png doors.bin
 # outline all parts of joint 1 (or one part: part=2, or one material: slot=1), with the list
-ndv --ui --highlight joint=1 --shot joint1.png doors.bin
+NewDarkViewer --ui --highlight joint=1 --shot joint1.png doors.bin
 # once round, nodding 20 degrees to show top and underside
-ndv --tilt 20 --turntable turn.gif chest.bin
+NewDarkViewer --tilt 20 --turntable turn.gif chest.bin
 # left and right by 30 degrees while the joints move
-ndv --joints file --swing 30 --turntable doors.gif doors.bin
+NewDarkViewer --joints file --swing 30 --turntable doors.gif doors.bin
 ```
 
 In PowerShell add `| Out-Host` to wait for the program. A `.mp4` needs ffmpeg; without it, see the
-[developer page](../dev/ndv.md#turntable). `ndv --help` lists all options.
+[developer page](../dev/ndv.md#turntable). `NewDarkViewer --help` lists all options.
 
 ## Keys
 
