@@ -34,6 +34,8 @@ python addon/dark_bin/binreader.py --roundtrip tests/fixtures/subobjects.vgs.bin
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/blender/test_light.py
 # moving parts: which axis turns or slides
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/blender/test_joints.py
+# draw order "By what is seen": few cuts, report, DBL, moving part, split plane; needs the native core
+& $B45 -b --factory-startup --python-exit-code 1 --python tests/blender/test_visible.py
 # material files (.mtl) and maps: text, names, what is kept, packed bytes, bake
 & $B45 -b --factory-startup --python-exit-code 1 --python tests/blender/test_materials.py
 # the .mtl export dialog, called from a script
@@ -132,6 +134,7 @@ $env:BLENDER_USER_RESOURCES = "$env:TEMP\dark_bin_install\4.5.18"
 | `blender/capture_fixtures.py` | fixtures from `fixtures/main_fixed/` |
 | `blender/capture_features.py` | `features*` fixtures from this repo's exporter (main lacks the features) |
 | `blender/test_joints.py` | moving parts: the limited axis X, Y or Z, the geometry unchanged, report lines, import -> export (Blender) |
+| `blender/test_visible.py` | draw order *By what is seen* from scenes: cuts, report, double-sided faces, a moving part, a split plane, a flat model (native core) |
 | `blender/test_light.py` | light normals: Shading / material override, transforms, sorts, import round trip, sizes |
 | `blender/test_materials.py` | `.mtl` files and maps: copy and bake, file states, one texture for two materials, sources that are safe, the scene left alone |
 | `blender/test_import.py` | importer: every fixture, every option |

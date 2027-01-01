@@ -91,8 +91,9 @@ Blender fixtures in structure but not byte for byte (`tests/test_json_models.py`
 - Otherwise (no node tree, no such shader): the NewDark Toolkit custom properties
   `TRANSP` (default 1.0; between 1 and 100 it is BSP.exe's scale and divided by 100) and `ILLUM` (default 0.0), as the WIP branch read them. Operator switch
   "TRANSP / ILLUM properties" (`custom_props`, default on); off gives 1.0 / 0.0.
-- `see_through`, `holes`: only with *Only see-through faces* or *Leave out hidden faces*, which read every pixel of the
-  texture. A texture that Blender cannot read counts as both.
+- `see_through`, `holes`: only where the export reads every pixel of the texture: with *Only see-through faces*, *Leave
+  out hidden faces* or *By what is seen (test)*, and for a BSP tree that may fall back to that order. A texture that
+  Blender cannot read counts as both.
 - `double_sided`: custom property `DBL` present and not 0 (switch `double_sided`, default on).
 - `bright`: custom property `bright` present and not 0 (switch `bright_faces`, default on).
   The WIP branch tested presence only; a value of 0 switching it off is this repo's addition.

@@ -346,7 +346,8 @@ name that the `.bin` holds (16 characters with the extension at most) and with t
   if it is a PNG, GIF, DDS or BMP.
 - The copy is the file on the disk. If you painted on the image in Blender, save it first (a GIF
   [as PNG](#import)).
-- The report lists what was copied, what was there already and what could not be copied.
+- The report lists what was copied, what was there already and what could not be copied. It warns about a texture
+  name that has no file beside the `.bin` and no picture in Blender.
 
 ## Texture names
 
@@ -460,7 +461,6 @@ Each folder has the Blender file, the exported `.bin` and its textures.
 | "The model only fits with an allowed overhang" | The file is written. Check the model in the game. If the errors bother you, use fewer faces or split the model. After Fast or Custom, *Search effort* Thorough may need less overhang |
 | "Cannot write ..." | The file or folder is read-only, or another program has the file open. An old file stays as it was |
 | "Texture ... not copied: the game cannot read .jpg files, save it as PNG" (or another type) | Save the image as PNG, choose that file in the *Image Texture* node and export again |
-| "Not copied, no picture file in Blender: ..." | The material has no image, the image has no file, or its file was moved. Put the texture into `txt16` yourself. If the mission has it already, all is well |
 | "Textures already there, not replaced: ..." | Nothing is wrong. To update a texture, delete the old copy and export again |
 | "Unsaved paint changes are not in the copy of ..." | Save the image, delete the copy in `txt16` and export again |
 | "Batch export: 5 of 6 models written ... Failed: chair_001.bin" | The other files are fine. The line "chair_001.bin ... failed: ..." in the report has the reason. Repair that model and export again |
@@ -469,7 +469,7 @@ Each folder has the Blender file, the exported `.bin` and its textures.
 | Something behind glass or leaves is missing | See [Leaves, grates and glass](modelling.md#leaves-grates-and-glass). Often a leaf texture with soft edges |
 | Two surfaces speckle or flicker | They lie [in the same plane](modelling.md#faces-in-the-same-plane). Move one a little |
 | "... has no UV map" | Unwrap the object: *Edit Mode > U* |
-| "No texture file for ..." | The game has no picture of that name. Put it in `obj\txt16`, or plug your Image Texture straight into *Base Color* of the Principled BSDF |
+| "No texture file for ..." | There is no picture of that name beside the `.bin` or in Blender: the material has no image, the image has no file, or its file was moved. Put the texture into `txt16` or the mission's `obj\txt16` yourself (if the mission has it already, all is well), or plug your Image Texture straight into *Base Color* of the Principled BSDF |
 | "... never moves" | Tick the axis in the part's limit constraint and give it a Min and a Max |
 | "Not exported: ..." | Only mesh objects are written. *Object > Convert > Mesh*, or show and select the object |
 | "... is a DXT .dds without mip levels" | Save the picture again with mipmaps (an option of the DDS export), or use a PNG |

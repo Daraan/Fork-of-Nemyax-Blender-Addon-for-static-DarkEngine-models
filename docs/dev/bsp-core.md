@@ -96,7 +96,7 @@ With *Free split planes* on:
 
 - Face planes only: 4 cuts in the crate's rim.
 - With free planes: no cuts. Planes 3 and 6 are free, the other four are planes of faces.
-- The user found both versions right in DromEd. The option is off by default.
+- The user found both versions right in DromEd. The option is off by default in the core; the add-on turns it on.
 
 ## Split planes set by hand
 
@@ -135,7 +135,8 @@ Special cases:
 
 Joints:
 
-- The joint axis is the child's own x axis.
+- The joint axis is the child's own x axis. For a part limited on Y or Z the add-on turns the part's frame first
+  ([joint numbers](addon.md#joint-numbers)).
 - The rest pose always counts as part of the joint's range.
 - A maximum below the minimum is read as the same range with its ends swapped.
 - The turn direction of a positive angle in the engine is not verified.

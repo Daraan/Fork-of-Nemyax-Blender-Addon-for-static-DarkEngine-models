@@ -74,7 +74,7 @@ PARTS = {
     "guide/export-import.md": ("Export and import", ["Import", "Export", "Import and export again",
                                                      "Many models at once"]),
     "guide/materials-textures.md": ("Materials", ["Materials", "Textures beside the .bin", "Texture names"]),
-    "guide/extras.md": ("Moving parts, examples, help", ["Moving parts", "Vhots", "Examples", "If something is wrong", "Not checked yet"]),
+    "guide/extras.md": ("Moving parts, examples, help", ["Moving parts", "Vhots", "Split planes by hand", "Examples", "If something is wrong", "Not checked yet"]),
 }
 ANCHOR = re.compile(r"(\]\()([^)\s#]*)(#[^)\s]+)(\))")
 slug = slugify(case="lower")

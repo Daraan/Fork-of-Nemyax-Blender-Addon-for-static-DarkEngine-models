@@ -53,6 +53,11 @@ core's workspace, from the repository root:
 | `saving_keeps_backups_and_changes_only_what_was_edited` | the list of changes, where a dropped file goes, the save plan: backups, save as, a file changed by someone else, no temporary files left; which picture in `tex/envmaps` is taken; the builder's and the side panel's changes in one save |
 | `newdark-mtl`: `matdoc::tests` (10) | every parameter of the table written, read back and passing its own check; a text kept byte for byte, an edit changing only its line; the HWTL / other parts and the split; the problems per line; presets; a list of pictures and a first normal map; values taken from nodes; hostile text |
 | `builder::tests` (1) | a typed value follows its own line when the click elsewhere moved lines |
+| `smaller_copies_halve_down_to_one_pixel_and_keep_the_colour_of_holes_out`, `distant_copies_come_from_a_dds_or_are_made` | the mipmaps: halving, holes, a `.dds` with and without its own |
+| `a_node_that_calls_itself_ends`, `lost_polygons_before_a_call_leave_the_rest_after_it` | damaged node tables |
+| `a_typed_texture_name_stops_at_sixteen` | the rename field |
+| `keys_by_place_and_print` | letter keys follow what the keyboard prints (Windows) |
+| `saving_waits_for_a_short_lock_and_reports_a_lasting_one` | saving a file that a virus scanner holds for a moment (Windows) |
 | `names_are_found_in_any_case` | `TXT16/IRON.PCX` is found for `iron.pcx`, also as a path with `\`; says something only on Linux |
 
 `ci.yml` runs them on Windows and Linux. On Linux it also takes a `--shot` on a virtual screen (`xvfb-run`): the only

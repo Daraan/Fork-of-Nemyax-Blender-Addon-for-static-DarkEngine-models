@@ -151,7 +151,8 @@ off gives the old exporter's bytes) and `bsp_traversal` (*Traversal*, H0: the en
 are for an engine that does not draw a split node's own lists as H0 assumes). The changed count and *Reset to
 defaults* include them.
 
-Expert options of *Automatic (BSP tree)*:
+Expert options of *Automatic (BSP tree)*. *By what is seen (test)* shows the same except *Allowed overhang*, *Free split
+planes* and *Sweep planes*:
 
 | Option | Default | What it does |
 |---|---|---|
@@ -233,7 +234,8 @@ and number.
 **Helper objects.** An object whose faces are all dropped (by the materials its faces use; spare slots do not count) is no
 subobject. Its planes go to the part it is a child of
 (without a parent: the main model), in that part's space. A helper that carries other meshes or VHots refuses the export.
-In a batch a helper without a parent belongs to no model and is left out, with a note that says to parent it. A helper that is hidden or not
+In a batch a helper without a parent belongs to no model and is left out, with a note that says to parent it. The export
+dialog marks a helper *(split planes only)* in its list of objects. A helper that is hidden or not
 selected gives a warning.
 
 **Draw order** *Old exporter*, *By vertex group*, *Don't sort*: no tree, so the planes do nothing. Dropped faces are
@@ -319,7 +321,8 @@ For a BSP tree, `_tree_steps` does this:
 7. `write_file` writes the whole file beside the target and then puts it in its place.
 8. `binreader` reads the bytes back. The sizes in the report come from there.
 
-Then `export_steps` copies missing textures (`textures.copy`), if *Copy textures* is on.
+Then `export_steps` copies missing textures (`textures.copy`), if *Copy textures* is on, and looks for textures that
+the game will miss (`textures.file_warnings`).
 
 If a step before 8 fails, no file is written, and an old file stays as it was. In a batch the next model follows.
 
@@ -377,7 +380,8 @@ and not counted as warnings in the status bar sentence. They are `T_JUNCTION`, `
 (`bsp_adapter.level()`; it looks at the entry, not only its code). In the technical lines they start with `info:`.
 All others are warnings.
 
-Which textures were copied, were there already or have no picture file is information too (`textures.py`). After a batch the
+Which textures were copied or were there already is information too; a texture that has no file at all is a warning
+(`textures.py`). After a batch the
 report has one entry per model, a failed one as an error, each followed by the messages of that model.
 
 | Entry | Meaning |
@@ -400,6 +404,8 @@ report has one entry per model, a failed one as an error, each followed by the m
 | "... has no UV map" | The texture will not show correctly. Unwrap the object |
 | "No texture file for ..." | The texture name has no file in `txt16` or `txt` beside the `.bin` and no picture in Blender. A material named after a texture that is there is fine. With *Copy textures* off a linked picture is not reported |
 | "... never moves" | A part with a limit constraint or a joint number whose range is empty |
+| "...: only X moves, a part has one axis" | Ranges on two axes. Only the first of X, Y, Z moves the part |
+| "... is a part of its own without limits: it stays still" | Information: a child object without a limit constraint or a joint number |
 | "Not exported: ..." | Text, curves with a thickness, surfaces, metaballs, collection instances; child meshes that are hidden or not selected. A batch looks only at each model's children |
 | "... belongs to no object" | A `vhot` Empty that is no child of an exported mesh |
 | "... is a DXT .dds without mip levels" | NewDark makes none for DXT (its `modders_notes.txt`). Checked: the file in `txt16` or `txt`, else the linked picture |

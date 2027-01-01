@@ -199,6 +199,10 @@ The `.bin` holds only the names of its textures. NDV looks for a file of that na
 `txt` beside the model, then in the model's own folder. In one folder it takes the first of `dds`, `png`, `tga`, `bmp`,
 `pcx`, `gif`, `jpg`, `jpeg`. The extension in the material name does not matter: `wood.png` also finds `WOOD.dds`.
 
+Far away, a texture is drawn from smaller copies of it (mipmaps), as far as we know the way the game does it. A `.dds`
+brings its own copies, so a DXT `.dds` without any stays grainy. `no_mipmap` in a `.mtl` switches them off
+([details](../dev/ndv.md#known-limits)).
+
 A missing or unreadable texture is painted as a magenta checker, and the panel warns:
 
 | One texture missing | All found |

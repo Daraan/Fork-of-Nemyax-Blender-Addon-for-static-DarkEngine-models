@@ -32,7 +32,8 @@ bash core/build_wheel.sh                              # wheel, and the native mo
 ```
 
 Without the first command, `core/python/darkbsp` uses its stub. The stub does not sort, and the report says so.
-`test_greedy.py`, `test_unsplit.py`, `test_merge.py`, `test_split.py`, `test_import.py` and `test_operator.py` then fail on purpose.
+`test_greedy.py`, `test_unsplit.py`, `test_merge.py`, `test_split.py`, `test_visible.py`, `test_import.py` and `test_operator.py` then
+fail on purpose.
 `test_mtl.py` and `test_material_builder.py` also fail: the material builder has no stub.
 `test_determinism.py` skips.
 
@@ -50,6 +51,7 @@ One by one:
 # Rust
 (cd core && cargo test --release --locked -p darkbsp -p newdark-mtl)   # newdark-mtl: the .mtl rules
 (cd tools/order_check && cargo test --release)
+(cd tools/ndv && cargo test --release --locked)
 
 # Python, no Blender
 python tests/test_regression.py              # writer gives the fixtures byte for byte
