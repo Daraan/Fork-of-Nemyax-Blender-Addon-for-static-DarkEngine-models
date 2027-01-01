@@ -12,13 +12,13 @@ The extension `dark_bin` needs Blender 4.2 or newer (4.5 LTS recommended). It ad
 This page is the reference. For the first steps, pictures and examples see the [user guide](../guide/README.md).
 
 [Clip: an export from the menu to the selected faces of a report entry (29 s)](media/ui_export.mp4). It shows a real
-Blender 5.3.1 window. The mouse pointer and the caption are painted in.
+Blender 5.2.6 window. The mouse pointer and the caption are painted in.
 
 ## Export dialog
 
 ![Export dialog with the expert options open](media/ui_export_dialog.png)
 
-*Blender 5.3.1, with Expert options open. The rest of the box is further down.*
+*Blender 5.2.6, with Expert options open. The rest of the box is further down.*
 
 The dialog shows the few options most exports need. *Expert options* opens the rest; each
 tooltip says in short what it does; the tables below give gain, cost and measurements. Menus have
