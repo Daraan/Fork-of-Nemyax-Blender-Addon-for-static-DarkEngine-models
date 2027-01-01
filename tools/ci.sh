@@ -28,7 +28,7 @@ step "test: Rust"
 
 step "test: Python"
 for t in tests/test_regression.py tests/test_binreader.py tests/test_json_models.py tests/test_bin_to_ir.py \
-    tests/wrapper/test_{encode,gifread,features,full_speed,background,build_zip,unsplit,merge,mtl}.py; do
+    tests/wrapper/test_{encode,gifread,features,full_speed,background,build_zip,unsplit,merge,fallback,mtl}.py; do
     step "$t"
     python "$t"
 done
@@ -42,7 +42,7 @@ python bench/models/gen_models.py --check
 user_dir repo
 for b in "$B42" "$B45" "$B53"; do
     for t in tests/test_regression.py tests/wrapper/test_greedy.py tests/wrapper/test_operator.py tests/wrapper/test_see_through.py \
-        tests/blender/test_{import,export_files,light,materials,material_ui,material_import,material_builder}.py; do
+        tests/blender/test_{import,export_files,light,materials,material_ui,material_import,material_builder,split,joints}.py; do
         step "$b $t"
         "$b" -b --factory-startup --python-exit-code 1 --python "$t"
     done

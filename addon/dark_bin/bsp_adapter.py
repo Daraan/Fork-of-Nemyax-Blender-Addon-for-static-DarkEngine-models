@@ -22,7 +22,9 @@ except ImportError:  # plain-Python tests
     import writer
     from bsp_encode import poly_plane_d
 
-STRATEGIES = ("auto", "none", "greedy", "lookahead", "restarts", "baseline_old", "baseline_qbsp")
+STRATEGIES = ("auto", "none", "greedy", "lookahead", "restarts", "baseline_old", "baseline_qbsp", "visible")
+# The order by what is seen (core.md 5.6). It has no search effort and no fallbacks
+VISIBLE = "visible"
 # Traversal presets (core.md section 2). H0 is the core default; the own_lists variants are the
 # fallbacks core.md risk 2 names. Field values beyond these are the core's business.
 PRESETS = {
@@ -69,6 +71,14 @@ GRAZE_LOW = 0.0001
 GRAZE_STEPS = 7
 GRAZE_MARGINS = (0.76, 0.84, 0.92, 1.0)
 GRAZE_STRATEGIES = ("auto", "greedy", "lookahead", "restarts")  # the others ignore graze
+# Over this overhang the order by what is seen is built too, and may replace the tree. docs/dev/results.md, Automatic fallback.
+SEEN_FROM = 0.01
+# It must show less than this share of what the tree with the overhang shows, and its worst view must not be worse
+# than that tree's (user, 2026-12-31: many small errors are less of an issue than a broken chimney). The estimate flatters it on some trees (DLeaves3b: 1.02 against 1.24 %, measured 1.48 against 1.22 %).
+SEEN_BETTER = 0.7
+# It is taken without the long search for a smaller overhang if it shows less than this share of what
+# the quick tree shows.
+SEEN_SURE = 0.5
 # Automatic fallback when the tree is over the size budgets (user, 2026-12-25): retry with
 # params.cut_rule 1 (cut a face only where it really crosses another one; a face lying across a
 # split plane stays whole), then also min_part (no cut leaving a piece under this area share).
@@ -119,10 +129,11 @@ def default_mode():
     return bsp.DEFAULT_MODE if bsp else "full"
 
 
-def mesh_buffers(ir, flag_translucent, flag_no_cover=4):
+def mesh_buffers(ir, flag_translucent, flag_no_cover=4, labels=None):
     """darkbsp.Mesh fields from the IR: subobjects concatenated in index order, planes = the
     values the writer writes, sphere = the node sphere the writer writes, placement and joint =
-    the matrix and motion the writer writes to the subobject record (root: identity, fixed)."""
+    the matrix and motion the writer writes to the subobject record (root: identity, fixed).
+    labels: a list to fill with where each split plane comes from, for the report."""
     b = {k: array(t) for k, t in (("vertices", "f"), ("poly_loop_start", "I"),
                                   ("loop_vertex", "I"), ("poly_flags", "B"),
                                   ("poly_subobject", "I"), ("subobj_parent", "i"),
@@ -130,6 +141,8 @@ def mesh_buffers(ir, flag_translucent, flag_no_cover=4):
                                   ("poly_planes", "f"), ("subobj_basis", "f"),
                                   ("subobj_motion", "B"), ("subobj_range", "f"))}
     b["poly_loop_start"].append(0)
+    split, split_of = array("f"), array("I")  # planes set by hand (writer.split_off, "split": "keep")
+    labels = [] if labels is None else labels
     mats = ir["materials"]
     base = 0
     for s, sub in enumerate(ir["subobjects"]):
@@ -143,6 +156,15 @@ def mesh_buffers(ir, flag_translucent, flag_no_cover=4):
             b["poly_flags"].append((flag_translucent if see_through(m) else 0) | (flag_no_cover if m.get("holes") else 0))
             b["poly_subobject"].append(s)
             b["poly_planes"].extend(list(p["normal"]) + [poly_plane_d(p, vs)])
+            # a face without area has no normal; the core reports it as DEGENERATE
+            if m.get("split") == "keep" and abs(math.hypot(*p["normal"]) - 1.0) <= 1e-3:
+                split.extend(list(p["normal"]) + [poly_plane_d(p, vs)])
+                split_of.append(s)
+                labels.append("material " + m["name"])
+        for plane, who in zip(sub.get("split_planes", ()), sub.get("split_from", ())):
+            split.extend(plane)
+            split_of.append(s)
+            labels.append(who)
         b["subobj_parent"].append(-1 if sub["parent"] is None else sub["parent"])
         b["subobj_sphere"].extend(unpack("<4f", writer.encode_sphere(*writer._local_bbox(vs))))
         m = sub["matrix"]
@@ -153,6 +175,8 @@ def mesh_buffers(ir, flag_translucent, flag_no_cover=4):
         b["subobj_motion"].append(0 if s == 0 else writer.MOTION_TYPES[motion["type"]])
         b["subobj_range"].extend([0.0, 0.0] if s == 0 else [motion["min"], motion["max"]])
         base += len(vs)
+    if split_of:  # keys omitted without: default input unchanged
+        b["split_planes"], b["split_subobject"] = split, split_of
     return b
 
 
@@ -242,7 +266,7 @@ def fit(ir, *args, **kw):
 
 def build_steps(ir, mode=None, strategy="auto", work_limit=None, preset="H0",
                 planar_tol=DEFAULT_PLANAR_TOL, free_planes=False, sweep_planes=0, warp_band=None,
-                portfolio=False, graze=0.0, relaxed=None, progress=False):
+                portfolio=False, graze=0.0, relaxed=None, progress=False, rate=False):
     """Steps for `drive`: run darkbsp.build on the IR. Returns (result as a dict of lists, report dict).
     `relaxed`: one of RELAXED_STEPS, or None for today's cut rule. `work_limit`: the search's
     counted work (Options.work_limit), None for the core's default. `progress`: the core prints
@@ -251,6 +275,7 @@ def build_steps(ir, mode=None, strategy="auto", work_limit=None, preset="H0",
     (WARP_BANDS); a relaxed step always uses the core's rule (on DTrees 0 made it worse).
     `portfolio`: PORTFOLIO_EFFORTS. `graze`: the allowed overhang as a share (0 = exact order);
     with it the report has "overhang": {share, units}.
+    `rate`: the report gets "rating", how much of the picture shows the wrong face (0.1 to 0.3 s).
     `free_planes`, `sweep_planes`: off here as in the core; the export passes its options
     (default DEFAULT_FREE_PLANES, DEFAULT_SWEEP_PLANES). Raises ImportError if darkbsp is missing."""
     bsp = load()
@@ -276,6 +301,8 @@ def build_steps(ir, mode=None, strategy="auto", work_limit=None, preset="H0",
         params["warp_band"] = float(warp_band)
     if progress:
         params["progress"] = 1.0
+    if rate:
+        params["visible_rate"] = 1.0
     if strategy == "auto":  # no search where only relaxed order can help (core.md 5.3)
         params["search_reach"] = SEARCH_REACH
     options = bsp.Options(mode=mode or bsp.DEFAULT_MODE, strategy=strategy,
@@ -284,7 +311,8 @@ def build_steps(ir, mode=None, strategy="auto", work_limit=None, preset="H0",
                           planar_tol=min(float(planar_tol), MAX_PLANAR_TOL),
                           traversal=bsp.Traversal(name=preset, **PRESETS[preset]),
                           params=params)
-    mesh = bsp.Mesh(**mesh_buffers(ir, bsp.FLAG_TRANSLUCENT, bsp.FLAG_NO_COVER))
+    labels = []
+    mesh = bsp.Mesh(**mesh_buffers(ir, bsp.FLAG_TRANSLUCENT, bsp.FLAG_NO_COVER, labels))
     t0 = time.perf_counter()
     res = yield mesh, options
     wall_ms = (time.perf_counter() - t0) * 1000.0
@@ -310,6 +338,11 @@ def build_steps(ir, mode=None, strategy="auto", work_limit=None, preset="H0",
     report["sweep_planes"] = int(sweep_planes)
     if relaxed:
         report["relaxed"] = dict(relaxed)
+    if ir.get("split"):
+        report["split_faces"] = ir["split"]
+    if report.get("split_planes"):
+        planes = report["split_planes"] = dict(report["split_planes"])
+        planes["idle_from"] = sorted({labels[i] for i in planes.get("idle", ())})
     if float(report.get("graze") or 0.0) > 0:  # the core's echo: what was applied
         report["overhang"] = {"share": report["graze"], "units": report["graze"] * largest_side(ir)}
     for w in report.get("warnings", []):  # SUBOBJECT_MOTION / _UNORDERED / _BASIS name them
@@ -331,15 +364,18 @@ def raises_effort(strategy="auto", work_limit=None, portfolio=False):
 
 def most_builds(strategy="auto", graze=0.0, work_limit=None, portfolio=False):
     """The most tree builds fit_steps can need."""
+    if strategy == VISIBLE:
+        return 1
     overhang = strategy in GRAZE_STRATEGIES and max(graze, GRAZE_LOW) < MAX_GRAZE
     return (1 + raises_effort(strategy, work_limit, portfolio) + len(RELAXED_STEPS)
-            + overhang * (GRAZE_STEPS + len(GRAZE_MARGINS)))
+            + overhang * (GRAZE_STEPS + len(GRAZE_MARGINS)) + (strategy in GRAZE_STRATEGIES))
 
 
 def fit_steps(ir, *args, built=None, fold=None, say=None):
     """Steps for `drive`: build(), encode, and while the result is over a size limit: go on with
-    RAISED_EFFORT if the effort is Normal, raise the allowed overhang (graze) until it fits, then, if MAX_GRAZE does not, the relaxed steps without
-    overhang. built: (result, report) of a build already made with these arguments.
+    RAISED_EFFORT if the effort is Normal, raise the allowed overhang (graze) until it fits. Over SEEN_FROM, or if
+    MAX_GRAZE does not fit, also build the order by what is seen, and keep it if it shows clearly less wrong. If that does
+    not fit either, the relaxed steps without overhang. built: (result, report) of a build already made with these arguments.
     fold: merge_faces.Fold, applied to every tree before it is written. Sizes count after it,
     so a tree the core calls too big is written if it fits once folded.
     say: called with a line before each build made here; those builds print their progress.
@@ -371,20 +407,46 @@ def fit_steps(ir, *args, built=None, fold=None, say=None):
                 report["counts"]["polys_written"] = fold.faces
         return res, report, bin_bytes, err
 
+    def by_sight():
+        """encoded() of the order by what is seen; None if it does not fit."""
+        try:
+            cand = encoded(*(yield from run(": over the size limit, order by what is seen", strategy=VISIBLE, graze=0.0)))
+        except Exception:  # the other ways to make it fit are still there
+            traceback.print_exc()
+            return None
+        if not cand[2]:
+            return None
+        cand[1]["instead"] = {}  # chosen here, not by the user
+        return cand
+
     def overhang():
-        """encoded() of the tree that fits with the smallest overhang found; None if none fits."""
+        """encoded() of the tree that fits with the smallest overhang found, or of the order by what is
+        seen if that shows clearly less wrong; None if nothing fits."""
         low = max(graze, GRAZE_LOW)
 
         def attempt(share, note="", **kw):
             why = f": over the size limit, allowed overhang {share * 100:.3g} %{note}"
-            cand = encoded(*(yield from run(why, graze=share, **kw)))
+            # rated where the order by what is seen may be the better choice
+            cand = encoded(*(yield from run(why, graze=share, rate=share > SEEN_FROM or seen is not None, **kw)))
             return cand if cand[2] else None
+
+        def choose(cand):
+            """cand or the order by what is seen, each with the numbers of the other in its report."""
+            if not seen:
+                return cand
+            mine, other = cand[1], seen[1]
+            if not shows_less(other, mine, SEEN_BETTER):
+                mine["seen_too"] = {k: rating(other)[k] for k in ("wrong", "worst")}
+                return cand
+            other["instead"] = {"overhang": mine["graze"], **{k: rating(mine)[k] for k in ("wrong", "worst")}}
+            return seen
+        seen = None
         if low >= MAX_GRAZE:
-            return None
+            return (yield from by_sight())
         less_work = {"work_limit": EFFORTS["thorough"]} if opts.get("portfolio") else {}
         best = yield from attempt(MAX_GRAZE, ", no search", work_limit=0)
         if not best:
-            return None
+            return (yield from by_sight())
         lo, hi = low, MAX_GRAZE
         for _ in range(GRAZE_STEPS - 1):  # bisection in log space
             mid = math.sqrt(lo * hi)
@@ -393,6 +455,10 @@ def fit_steps(ir, *args, built=None, fold=None, say=None):
                 hi, best = mid, cand
             else:
                 lo = mid
+        if hi > SEEN_FROM and shown_wrong(best[1]) is not None:
+            seen = yield from by_sight()
+            if seen and shows_less(seen[1], best[1], SEEN_SURE):
+                return choose(best)
         for share in dict.fromkeys(max(m * hi, low) for m in GRAZE_MARGINS):
             if share <= graze:  # the first build, which did not fit
                 continue
@@ -402,8 +468,8 @@ def fit_steps(ir, *args, built=None, fold=None, say=None):
                 traceback.print_exc()
                 break
             if cand:
-                return cand
-        return best
+                return choose(cand)
+        return choose(best)
     res, report = built or (yield from run())
     strict_warp = opts.get("warp_band")
     tried = []  # relaxed steps run because the tree was over a size limit
@@ -413,7 +479,7 @@ def fit_steps(ir, *args, built=None, fold=None, say=None):
         # only the chunk budgets: other overflows (over 255 materials, vhots or subobjects) do
         # not shrink with fewer cuts
         too_big = size_failed(report) or isinstance(err, writer.BudgetError)
-        if (not too_big or len(tried) == len(RELAXED_STEPS)
+        if (not too_big or strategy == VISIBLE or len(tried) == len(RELAXED_STEPS)
                 or report.get("budgets", {}).get("over_before_cuts")  # no cut rule can help
                 # the core did not apply the last step (no echo; strategy none or a baseline)
                 or tried and float(report.get("cut_rule", 0.0)) != tried[-1]["cut_rule"]):
@@ -431,7 +497,8 @@ def fit_steps(ir, *args, built=None, fold=None, say=None):
         if not tried and strategy in GRAZE_STRATEGIES:
             fitted = yield from overhang()
             if fitted:
-                fitted[1]["overhang_raised"] = True
+                if fitted[1].get("overhang"):
+                    fitted[1]["overhang_raised"] = True
                 return (*fitted, tried)
             no_overhang = True
         tried.append(RELAXED_STEPS[len(tried)])
@@ -449,6 +516,21 @@ def warning(report, code):
     return next((w for w in report.get("warnings", []) if w.get("code") == code), {})
 
 
+def rating(report):
+    """How much of the picture shows the wrong face, in % (estimated by the core): {wrong: mean, worst: worst view}; {} if
+    it was not rated."""
+    return report.get("rating") or report.get("visible") or {}
+
+
+def shown_wrong(report):
+    return rating(report).get("wrong")
+
+
+def shows_less(seen, tree, share):
+    """The order by what is seen shows less than `share` of the wrong pixels of the tree, and its worst view is no worse."""
+    return shown_wrong(seen) < share * shown_wrong(tree) and rating(seen)["worst"] <= rating(tree)["worst"]
+
+
 def grazed_pairs(report):
     """Face pairs that may be drawn in the wrong order because of the allowed overhang."""
     return warning(report, "ORDER_GRAZED").get("pairs", 0)
@@ -458,6 +540,76 @@ def hidden_hint(report):
     """For a model that is too big: the option that may help, unless it is on."""
     return "" if report.get("hidden") else (". If parts run into each other, Expert options > Leave out hidden faces may save"
                                             " enough")
+
+
+def _faces(n):
+    return f"{n} face{'s' * (n != 1)}"
+
+
+def split_line(report):
+    """The report line about split planes set by hand, else None."""
+    planes, faces = report.get("split_planes"), report.get("split_faces")
+    parts = []
+    if planes:
+        parts.append(f"split planes: {planes['given']} given, {planes['used']} used ({planes['cuts']} cuts),"
+                     f" {planes['given'] - planes['used']} had no effect")
+    if faces and faces["dropped"]:
+        parts.append(f"{_faces(faces['dropped'])} with BSP split and drop not exported")
+    return "; ".join(parts) or None
+
+
+MANY_PLANES = 32  # more split planes than this: most likely set on a whole model
+
+
+def split_lost(faces):
+    """The warning for objects that lose some of their faces; faces: report["split_faces"]."""
+    lost = (faces or {}).get("lost")
+    if not lost:
+        return None
+    listed = ", ".join(f"{o}: {_faces(n)} ({m})" for o, m, n in lost[:6]) + (", ..." if len(lost) > 6 else "")
+    return (f"Not exported, as the material has BSP split and drop: {listed}. For a split plane only, use a"
+            " separate object")
+
+
+def split_warnings(report):
+    planes = report.get("split_planes")
+    out = [split_lost(report.get("split_faces"))]
+    if planes and planes["given"] > MANY_PLANES:
+        out.append(f"{planes['given']} split planes: they are taken before better ones, which costs cuts and"
+                   " time. Set BSP split only on the faces that should split")
+    return [t for t in out if t]
+
+
+def split_plain(report):
+    """The split planes in plain words, as a panel message; None without any."""
+    planes, faces = report.get("split_planes"), report.get("split_faces")
+    text = []
+    if planes:
+        idle = planes["given"] - planes["used"]
+        line = f"Split planes: {planes['used']} used"
+        if idle:
+            names = planes.get("idle_from", [])
+            line += (f", {idle} had no effect: {', '.join(names[:6])}{', ...' if len(names) > 6 else ''}. A split"
+                     " plane is a preference, not a forced cut: it is used only in its own model part, where faces"
+                     " have to be cut apart and lie on both sides of it. A plane of the model that cuts nothing goes"
+                     " first, and the relaxed order takes none that cuts")
+            if report.get("mode") == "partial":
+                line += ". With Only see-through faces, only those count"
+        text.append(line + ".")
+    if faces and faces["dropped"]:
+        n = faces["dropped"]
+        text.append(f"{_faces(n)} with BSP split and drop {'was' if n == 1 else 'were'} not exported.")
+    if faces and faces["degenerate"]:
+        n = faces["degenerate"]
+        text.append(f"{n} of them {'has' if n == 1 else 'have'} no area and gave no plane.")
+    return " ".join(text) or None
+
+
+def split_hint(report):
+    """For a model that is too big: what the split planes cost."""
+    cuts = (report.get("split_planes") or {}).get("cuts")
+    return (f". The split planes cost {cuts} cut{'s' * (cuts != 1)}; without them the file may get smaller"
+            if cuts else "")
 
 
 def overhang_plain(report):
@@ -481,8 +633,37 @@ def overhang_plain(report):
         if not report.get("portfolio"):
             text += ", Search effort Thorough often a smaller overhang"
         text += hidden_hint(report)
+    if raised:
+        text += split_hint(report)
+    if report.get("seen_too") is not None:
+        mine, other = rating(report), report["seen_too"]
+        text += (f". About {mine['wrong']:.1f} % of its picture shows the wrong face, {mine['worst']:.1f} % from the worst side"
+                 f" (estimated); the order by what is seen would show {other['wrong']:.1f} and {other['worst']:.1f} %")
     return {"level": "WARNING" if pairs else "INFO", "text": text, "polys": polys,
             "button": f"Select these faces ({len(polys)})"}
+
+
+def visible_plain(report):
+    """The visible order in plain words, as a panel message; None for the other strategies."""
+    v = report.get("visible")
+    if not v or report.get("errors"):  # no file: how it would look does not matter
+        return None
+    cuts = report.get("counts", {}).get("cuts", 0)
+    text = f"Order by what is seen: {cuts or 'no'} {'cut' if cuts == 1 else 'cuts'}, {v['planes']} split planes"
+    instead = report.get("instead")
+    if instead is not None:  # the fallback of fit_steps
+        text = ("The model does not fit in exact order" + ("" if instead else ", also not with an allowed overhang")
+                + f", so it has the order by what is seen ({cuts} cuts)")
+    if not v["worst"]:
+        return {"level": "INFO", "text": text + ". No wrong order was found", "polys": []}
+    text += (f". About {v['wrong']:.1f} % of the model's picture shows the wrong face, {v['worst']:.1f} % from the worst"
+             " side (estimated). On leaves this hardly shows, on plain walls and roofs it does: check the model in the game")
+    if instead:
+        text += (f". With an allowed overhang ({instead['overhang'] * 100:.3g} % of the model's size) it would be about"
+                 f" {instead['wrong']:.1f} %, {instead['worst']:.1f} % from the worst side")
+    if instead is not None:
+        text += ". Fewer faces give a clean result" + hidden_hint(report) + split_hint(report)
+    return {"level": "WARNING", "text": text, "polys": []}
 
 
 def relaxed_rule(step):
@@ -566,14 +747,14 @@ def relaxed_plain(report):
     faces = report.get("counts", {}).get("polys_out") or 0
     if not w or float(report.get("cut_rule", 0.0)) != step["cut_rule"] or faces < 2:
         return ("The model only just fits. To save space, some face pairs may be drawn in the wrong order"
-                " (how many is unknown). Fewer faces give a clean result" + hidden_hint(report))
+                " (how many is unknown). Fewer faces give a clean result" + hidden_hint(report) + split_hint(report))
     pairs = (w.get("pairs") or 0) + grazed_pairs(report)
     if not pairs:
         return ("The model only just fits. To save space, a relaxed order was used; the self-check found no"
                 " face pair in the wrong order")
     share = 100 * pairs / (faces * (faces - 1) / 2)
     return (f"The model only just fits. To save space, {share:.2g} % of its face pairs ({pairs}) may be"
-            " drawn in the wrong order. Fewer faces give a clean result" + hidden_hint(report))
+            " drawn in the wrong order. Fewer faces give a clean result" + hidden_hint(report) + split_hint(report))
 
 
 def messages(report):
@@ -582,8 +763,8 @@ def messages(report):
     for kind in ("errors", "warnings"):
         for e in report.get(kind, []):
             code, msg, polys = e.get("code"), e.get("msg", ""), list(e.get("polys", []))
-            if code == "ORDER_GRAZED" and report.get("overhang"):
-                continue  # overhang_plain says it
+            if code == "ORDER_GRAZED" and report.get("overhang") or code == "ORDER_VISIBLE":
+                continue  # overhang_plain, visible_plain say it
             text, noun = PLAIN.get(code, (None, None))
             n = re.search(r"\d+", msg)
             if e.get("names"):  # "subobject(s) [1, 2]: ..." from the core: the names, not the numbers
@@ -609,6 +790,12 @@ def messages(report):
     overhang = overhang_plain(report)
     if overhang:
         out.append(overhang)
+    if visible_plain(report):
+        out.append(visible_plain(report))
+    split = split_plain(report)
+    if split:
+        out.append({"level": "INFO", "text": split, "polys": []})
+    out += [{"level": "WARNING", "text": t, "polys": []} for t in split_warnings(report)]
     return sorted(out, key=lambda m: ("ERROR", "WARNING", "INFO").index(m["level"]))
 
 
@@ -630,7 +817,7 @@ def failure(first, report, repair):
                 (f"its {faces} faces alone need" if faces else "its faces alone need")
                 if b.get("over_before_cuts") else "after the cuts its faces need")
         return (f"Model too big: {what} {space}. Nothing written. Reduce the faces (Decimate, lower"
-                " Subdivision level) or split the model" + hidden_hint(report) + ".")
+                " Subdivision level) or split the model" + hidden_hint(report) + split_hint(report) + ".")
     bad = {"NOT_PLANAR": "are not flat", "NOT_CONVEX": "are not convex", "TOO_MANY_CORNERS": "have over 64 edges"}.get(code)
     if bad:
         cure = ("They could not be repaired: triangulate them by hand." if repair
@@ -677,6 +864,9 @@ def report_lines(report, summary=None):
     for key in ("merge", "fold"):  # merge_faces
         if report.get(key):
             lines.append(report[key])
+    if split_line(report):
+        lines.append(split_line(report))
+    lines += ["warning: " + t for t in split_warnings(report)]
     if report and not report.get("built", True):
         lines.append("not built: fix the errors in this report")
     if "wall_ms" in report:

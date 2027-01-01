@@ -9,8 +9,8 @@ The add-on *Dark Engine Static Model* brings Thief / DromEd object models (`.bin
 Contents: [Getting started](#getting-started) · [Install](#install) · [Import](#import) · [Export](#export) ·
 [Import and export again](#import-and-export-again) · [Materials](#materials) ·
 [Many models at once](#many-models-at-once) · [Textures beside the .bin](#textures-beside-the-bin) ·
-[Texture names](#texture-names) · [Moving parts](#moving-parts) · [Vhots](#vhots) · [Examples](#examples) ·
-[If something is wrong](#if-something-is-wrong)
+[Texture names](#texture-names) · [Moving parts](#moving-parts) · [Vhots](#vhots) ·
+[Split planes by hand](#split-planes-by-hand) · [Examples](#examples) · [If something is wrong](#if-something-is-wrong)
 
 How to build a model that needs few cuts and draws right: [Building models that draw right](modelling.md).
 
@@ -221,27 +221,43 @@ The report says what it did.
 1. **Allowed overhang.** A face with only a small piece across a split plane is not cut. The export looks for the
    smallest overhang that fits, up to a square with 5 % of the model's size as its side. Such small pieces may be drawn in
    the wrong order.
-2. **Relaxed order.** If 5 % is not enough, a face is cut only where it really crosses another face. Then whole faces may
+2. **Order by what is seen.** If the overhang is over 1 %, or 5 % is not enough, the export also tries the order that shows the
+   fewest errors ([when it switches](#when-the-export-switches-the-order)).
+3. **Relaxed order.** If that does not fit either, a face is cut only where it really crosses another face. Then whole faces may
    be drawn in the wrong order.
-3. If that is not enough either, nothing is written. Use fewer faces or split the model.
+4. If that is not enough either, nothing is written. Use fewer faces or split the model.
 
 If parts of the model run into each other, turn on *Leave out hidden faces* (Expert options) first: a file without the buried
 faces needs a smaller overhang or none.
 
-With *Search effort* Normal the export goes on as Thorough here. It builds the tree up to 15 times. That took up to three
-minutes on the test models. Esc cancels.
+With *Search effort* Normal the export goes on as Thorough here. It builds the tree up to 16 times. That took from half a
+minute to seven minutes on the test models, with a second export running. Esc cancels.
 
 Above 2 % overhang the report warns that the errors can be easy to see near the player. In the game, a tree with 2.1 % looked
 acceptable; on a house with 3.4 % the rafters showed through the roof. Plain walls and roofs show errors most.
 
 The report names the overhang in percent and in model units. *Select these faces* selects the faces it may affect; close
-to the size limit that is nearly all of them, however small the errors are. You can also set *Allowed overhang* yourself (Expert options). The export then starts at your value; only the
-relaxed order (step 2) works without it.
+to the size limit that is nearly all of them, however small the errors are. You can also set *Allowed overhang* yourself (Expert options). The export then starts at your value; only
+steps 2 and 3 work without it.
 0, the default, means exact order as long as the model fits.
+
+#### When the export switches the order
+
+*Automatic (BSP tree)* switches to the order by what is seen only for a model that does not fit in exact order, and only in two cases:
+
+- No overhang up to 5 % fits. Then this order is better than no file.
+- The model needs more than 1 % overhang, clearly less of the picture is wrong with this order (at most about two thirds), and its worst
+  view is not worse.
+
+The add-on estimates this from 96 directions; it does not know what you will look at. The limits come from few models. So compare
+yourself if the model matters to you: the report names the order it used and, if it built both, the estimate for the other one. Export
+again with *Draw order* **By what is seen (test)** to get that one, and look at both files in [Viewer2](viewer2.md) or DromEd.
 
 Which draw order when:
 
 - **Automatic (BSP tree)**: every model. It cuts only where two faces really need an order.
+- **By what is seen (test)**: for a model that is too big for the exact order. No file has every face right, but it shows few errors.
+  Not for a model that fits.
 - **By vertex group**: you set the draw order yourself by naming vertex groups; nothing is cut.
   Only right if your order is right from every side.
 - **Don't sort**: the mesh's own order; fine for a model where no face can hide another (a convex
@@ -262,6 +278,7 @@ This does **not** come back, because the format has no place for it:
 | Names | Cut to 8 letters for moving parts, 16 for textures |
 | Your material nodes | Texture, alpha, glow and *Unlit*. For bumps and highlights see [material files](materials.md#the-full-cycle) |
 | Double-sided materials (DBL) | A front and a back face. The import option *Double-sided faces to DBL* turns them back |
+| [Split planes by hand](#split-planes-by-hand) | Gone. *Drop* faces are not in the file, *keep* faces are ordinary faces |
 | Faces with a colour instead of a texture (files of others) | Blender keeps the colour, but the export writes them as textured |
 
 The new `.bin` is not the same byte for byte, even if you change nothing. **Your `.blend` is the original. Keep it.**
@@ -279,6 +296,7 @@ settings:
 | Faces without shading | *Material Properties > Dark BIN > Unlit (bright)* |
 | Faces visible from both sides | *Material Properties > Dark BIN > Double-sided (DBL)* |
 | Own shading for one material | *Material Properties > Dark BIN > Shading* |
+| A split plane of your own | *Material Properties > Dark BIN > BSP split planes* ([more](#split-planes-by-hand)) |
 
 ![Material settings of the lantern's flame, and its vhot](media/material.png)
 
@@ -353,10 +371,12 @@ A part that turns or slides is its own object and a child of the main object.
 1. Select the part, then the main object, and press Ctrl P, *Object*.
 2. Name it with its joint number: `@s01door` is joint 1. Parts with the same number move together.
    DromEd counts from 1: this part is its *Joint 2*. DromEd has *Joint 1* to *Joint 6*, so use the numbers 0 to 5.
-3. Put its origin on the hinge. A part turns around, or slides along, **its own X axis**. The axis of a door points up.
+3. Put its origin on the hinge.
 4. Add an object constraint, owner *Local Space*:
-   - *Limit Rotation* for a part that turns, with Min X and Max X
-   - *Limit Location* for a part that slides, with Min X and Max X
+   - *Limit Rotation* for a part that turns
+   - *Limit Location* for a part that slides
+5. Tick the axis the part moves on and set its Min and Max. It is **the part's own** X, Y or Z: for an upright door
+   that was not rotated, *Limit Z*. A part has one axis. The report says for each part how it moves.
 
 An imported part has its number in the custom property `dark_joint`. That property wins over the name.
 
@@ -384,6 +404,35 @@ small cubes named `@h01...` and helper lines named `@x...` or `@z...` instead of
 - Do not use it with this exporter. It takes the cubes for moving parts and refuses the export, because they have no
   material.
 
+## Split planes by hand
+
+The export chooses the planes of its BSP tree itself. If you know a good one, for example a wall between two groups of
+faces that keep cutting each other, you can give it one. Most models do not need this: try the defaults first.
+
+1. *Add > Mesh > Plane* and put it where the split should be. Its size does not matter: a split plane is endless.
+   Use single flat faces, not a box or a curved surface: each face gives its own plane.
+2. Make it a child of your model: select the plane, then the model, Ctrl P, *Object*. For a moving part, make it a
+   child of that part.
+3. Give the plane a material of its own. In *Material Properties > Dark BIN > BSP split planes* choose:
+   - *BSP split and drop*: the face is only a plane. It is not in the `.bin`.
+   - *BSP split and keep*: the face is in the model as usual, and the tree can split along it.
+4. Export with *Draw order: Automatic (BSP tree)*. The report says how many split planes were used.
+
+Good to know:
+
+- A plane is a preference, not a forced cut. It is used only where faces have to be cut apart, and only if it has faces
+  on both sides there. Elsewhere it has no effect, and the report names it.
+- Where it is used, it is taken before other planes, also if it cuts more faces. Compare the cuts in the report with
+  and without it.
+- With *Free split planes* on (the default), the tree often finds such a plane by itself.
+- An object with only *drop* faces is a helper. It is no moving part, needs no UV map or texture, and is not in the file.
+  Keep it visible: a hidden object is not exported, and the report warns.
+- Set it on the plane's material only. On the material of a whole model it takes faces out (*drop*), or costs cuts and
+  time (*keep*, more than 32 planes). The report warns in both cases.
+- The menu shows what the export does. Choosing *Normal* for a material with `TRANSP` = 100 removes that property.
+- The other draw orders make no tree. There the planes do nothing, and *drop* faces are still left out.
+- Used to `BSP.exe`? A material with the custom property `TRANSP` = 100 also means *split and drop*.
+
 ## Examples
 
 Each folder has the Blender file, the exported `.bin` and its textures.
@@ -402,6 +451,10 @@ Each folder has the Blender file, the exported `.bin` and its textures.
 | A test grid instead of the texture | The texture is not in `txt16` or `txt`. Put it there and import again |
 | A black texture, and "... texture Blender cannot read" | It is a PCX or a damaged file. Save a PNG copy beside it and import again |
 | "Faces of ... have no material" | Give those objects a material |
+| "Split planes: ... had no effect" | Nothing is wrong. There the faces needed no cut, or the plane has faces on one side only. Move the named plane or delete it |
+| "Not exported, as the material has BSP split and drop" | A part of your model has the material of a split plane. Give those faces another material |
+| "Split plane objects not exported ..." | Unhide the helper objects, or select them with the model (*Objects: Selected*) |
+| Faces are missing from the exported model | Their material is set to *BSP split and drop*, or has `TRANSP` = 100. The report counts them |
 | "... faces are not flat" "... not convex" or "... have over 64 edges" | Turn on *Repair bad faces* (Expert options) |
 | "Model too big" | Look for [parts that run through each other](modelling.md#parts-that-touch), use fewer faces, or split the model |
 | "The model only fits with an allowed overhang" | The file is written. Check the model in the game. If the errors bother you, use fewer faces or split the model. After Fast or Custom, *Search effort* Thorough may need less overhang |
@@ -416,6 +469,11 @@ Each folder has the Blender file, the exported `.bin` and its textures.
 | Something behind glass or leaves is missing | See [Leaves, grates and glass](modelling.md#leaves-grates-and-glass). Often a leaf texture with soft edges |
 | Two surfaces speckle or flicker | They lie [in the same plane](modelling.md#faces-in-the-same-plane). Move one a little |
 | "... has no UV map" | Unwrap the object: *Edit Mode > U* |
+| "No texture file for ..." | The game has no picture of that name. Put it in `obj\txt16`, or plug your Image Texture straight into *Base Color* of the Principled BSDF |
+| "... never moves" | Tick the axis in the part's limit constraint and give it a Min and a Max |
+| "Not exported: ..." | Only mesh objects are written. *Object > Convert > Mesh*, or show and select the object |
+| "... is a DXT .dds without mip levels" | Save the picture again with mipmaps (an option of the DDS export), or use a PNG |
+| "... the old game engine has room for 64 textures" | Join materials that show the same picture, or split the model |
 | The new object is grey after an import | Switch the 3D view to *Material Preview* |
 | Wrong texture name in the game | See [Texture names](#texture-names) |
 | Coloured faces have no colour after an export | The exporter writes all faces as textured. Give them a small texture |

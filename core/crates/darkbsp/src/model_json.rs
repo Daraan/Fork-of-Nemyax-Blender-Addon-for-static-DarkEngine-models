@@ -14,6 +14,8 @@ pub struct OwnedMesh {
     pub poly_subobject: Vec<u32>,
     pub subobjects: Vec<Subobject>,
     pub poly_planes: Option<Vec<[f32; 4]>>,
+    pub split_planes: Vec<[f32; 4]>,
+    pub split_subobject: Vec<u32>,
 }
 
 impl OwnedMesh {
@@ -26,6 +28,8 @@ impl OwnedMesh {
             poly_subobject: &self.poly_subobject,
             subobjects: &self.subobjects,
             poly_planes: self.poly_planes.as_deref(),
+            split_planes: &self.split_planes,
+            split_subobject: &self.split_subobject,
         }
     }
 

@@ -161,6 +161,21 @@ def _empty_counts(P, max_dev):
             "max_off_plane": max_dev}
 
 
+def split_planes_distinct(v, eps):
+    """The input index of one plane per distinct split plane, counted as the native core does."""
+    if v["split_planes"] is None:
+        return []
+    kept, first = {}, []
+    for k, s in enumerate(v["split_subobject"]):
+        p = tuple(v["split_planes"][4 * k:4 * k + 4])
+        mine = kept.setdefault(s, [])
+        if not any(all(abs(a - math.copysign(1.0, _dot(p, q)) * b) <= t for a, b, t in
+                       zip(p, q, (1e-5, 1e-5, 1e-5, eps[s]))) for q in mine):
+            mine.append(p)
+            first.append(k)
+    return first
+
+
 def build(mesh, options=None):
     t0 = time.perf_counter()
     o = options if options is not None else T.Options()
@@ -303,6 +318,9 @@ def build(mesh, options=None):
     counts.update(polys_out=P, fork_nodes=types.count(1), raw_nodes=types.count(0),
                   call_nodes=types.count(2), depth_max=1 if S else 0, depth_mean=1.0 if S else 0.0)
     report.update(ok=not errors, built=True)
+    idle = split_planes_distinct(v, subobject_eps(v, by_sub, o.epsilon))
+    if idle:  # no tree here, so none is used
+        report["split_planes"] = {"given": len(idle), "used": 0, "cuts": 0, "idle": idle}
     report["budgets"].update(pgon_bytes=pgon_bytes, node_bytes=node_bytes, fits=not errors)
     report["counts"] = counts
     report["per_subobject"] = [

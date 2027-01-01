@@ -342,7 +342,7 @@ offer to split). Where the documents give no range, none is checked; the stepper
 typed value may lie outside it.
 
 **Not drawn:** `ani_*`, `terrain_scale`, `legacy_chroma_key`,
-`chroma_key_to_alpha`, `force_local_pal`, `no_mipmap`, `uv_clamp`, `edge_padding`, `render_material_only`,
+`chroma_key_to_alpha`, `force_local_pal`, `uv_clamp`, `edge_padding`, `render_material_only`,
 `render_pass` with all inside it, `illum_map`, `shader water`. `env_map` is drawn only if no `shader` line is read, and
 of several the last one. `terrain_scale` is not offered: an object does not use it. Files of more than 2000 lines are not
 opened in the builder. Checked against the game (1.27) are only `tile_factor`, `env_map`, `force_alpha_key` and `force_full_alpha`.
@@ -362,7 +362,10 @@ opened in the builder. Checked against the game (1.27) are only `tile_factor`, `
 ## Known limits
 
 - `vcall` nodes (models attached by the game) are skipped.
-- No mipmaps.
+- Smaller copies for distance (mipmaps), as far as we know the game's way: a `.dds` brings its own, other pictures
+  get theirs made by halving (colour weighted by alpha), a DXT `.dds` without any has none. Trilinear and 16x
+  anisotropic, as in the game's `cam_ext.cfg`; `no_mipmap` in a `.mtl` turns them off. The game's edge padding of the
+  picture itself (`tex_edge_padding`) is not done.
 - Linux and macOS builds have not been tried by hand. [What Linux lacks](../guide/viewer2.md#linux) follows from the
   code of miniquad 0.4.11 and rfd 0.15. miniquad takes a drop only as plain text paths, not as `text/uri-list`, and we
   use its X11 side only: under Wayland the window goes through XWayland.

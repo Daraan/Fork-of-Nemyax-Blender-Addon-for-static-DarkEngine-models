@@ -287,7 +287,7 @@ def check_sweep_planes(bottles):
 
 def check_big(path):
     """A large model (IR JSON, not in the repository) with the export's defaults: over the size limits
-    in exact order, it fits with an allowed overhang and no relaxed step."""
+    in exact order, it fits with an allowed overhang or in the order by what is seen, and no relaxed step."""
     with open(path, encoding="utf-8") as f:
         ir = json.load(f)
     steps = []
@@ -295,8 +295,10 @@ def check_big(path):
                                                  bsp_adapter.DEFAULT_FREE_PLANES, bsp_adapter.DEFAULT_SWEEP_PLANES,
                                                  say=steps.append)
     share = rep.get("overhang", {}).get("share", 0)
-    check(data and not err and not tried and rep.get("overhang_raised") and 0 < share <= bsp_adapter.MAX_GRAZE,
-          f"big model: fits with an overhang of {share * 100:.3g} % after {len(steps)} builds ({err}, {tried})")
+    seen = rep.get("instead") is not None
+    check(data and not err and not tried and (seen or rep.get("overhang_raised") and 0 < share <= bsp_adapter.MAX_GRAZE),
+          f"big model: fits {'in the order by what is seen' if seen else f'with an overhang of {share * 100:.3g} %'}"
+          f" after {len(steps)} builds ({err}, {tried})")
 
 
 def without_joints():

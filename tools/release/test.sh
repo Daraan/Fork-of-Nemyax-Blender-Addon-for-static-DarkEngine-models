@@ -16,7 +16,7 @@ for test in \
     tests/test_regression.py tests/test_binreader.py tests/test_json_models.py tests/test_bin_to_ir.py \
     tests/wrapper/test_encode.py tests/wrapper/test_gifread.py tests/wrapper/test_features.py \
     tests/wrapper/test_mtl.py tests/wrapper/test_full_speed.py tests/wrapper/test_background.py tests/wrapper/test_build_zip.py \
-    tests/wrapper/test_release.py tests/wrapper/test_unsplit.py tests/wrapper/test_merge.py \
+    tests/wrapper/test_release.py tests/wrapper/test_unsplit.py tests/wrapper/test_merge.py tests/wrapper/test_fallback.py tests/wrapper/test_split.py \
     tests/wrapper/test_determinism.py tests/wrapper/test_greedy.py core/tests/test_darkbsp.py \
     tools/order_check/test_roundtrip.py "bench/models/gen_models.py --check"; do
     echo "== $test"

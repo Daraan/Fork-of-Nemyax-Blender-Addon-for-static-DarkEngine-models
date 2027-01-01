@@ -122,7 +122,17 @@ fn self_check(mesh: &Mesh, o: &Options, out: &mut Output) {
         let msg = format!("{} of {} pairs of written faces may be drawn in the wrong order, seen from some side (a face was cut only where it really crosses another)", v.wrong_total, q * q.saturating_sub(1) / 2);
         r["warnings"].as_array_mut().unwrap().push(json!({ "code": "ORDER_RELAXED", "pairs": v.wrong_total, "polys": polys, "msg": msg }));
     }
-    if (within > 0 && !relaxed) || !v.structure.is_empty() {
+    // The strategy `visible` promises no exact order either. Its own number is what is seen.
+    let visible = !r["visible"].is_null();
+    if visible {
+        let mut polys: Vec<u32> = v.wrong_polys.iter().map(|&q| out.poly_source[q as usize]).collect();
+        polys.sort_unstable();
+        polys.dedup();
+        let msg = format!("{} cut(s); about {:.1} % of the model's pixels show the wrong face, {:.1} % in the worst of {} views (estimated)", r["counts"]["cuts"],
+                          r["visible"]["wrong"].as_f64().unwrap_or(0.0), r["visible"]["worst"].as_f64().unwrap_or(0.0), darkbsp::visible::RATED);
+        r["warnings"].as_array_mut().unwrap().push(json!({ "code": "ORDER_VISIBLE", "pairs": v.wrong_total, "polys": polys, "msg": msg }));
+    }
+    if (within > 0 && !relaxed && !visible) || !v.structure.is_empty() {
         let msg = format!("{within} ordering violation(s), {} structure error(s) under traversal {}", v.structure.len(), t.name);
         r["errors"].as_array_mut().unwrap().push(json!({ "code": "SELF_CHECK_FAILED", "polys": inside, "msg": msg }));
         r["ok"] = Value::Bool(false);
@@ -152,7 +162,7 @@ fn self_check(mesh: &Mesh, o: &Options, out: &mut Output) {
 #[allow(clippy::too_many_arguments)]
 fn run(vertices: &[u8], poly_loop_start: &[u8], loop_vertex: &[u8], poly_flags: &[u8], poly_subobject: &[u8],
        subobj_parent: &[u8], subobj_sphere: &[u8], subobj_anchor: &[u8], poly_planes: Option<&[u8]>,
-       joints: [Option<&[u8]>; 3], options_json: &str, control: Arc<Control>)
+       joints: [Option<&[u8]>; 3], split: [Option<&[u8]>; 2], options_json: &str, control: Arc<Control>)
        -> Result<Output, String> {
     let o: Options = serde_json::from_str(options_json).map_err(|e| err(format!("options: {e}")))?;
     let vertices = floats::<3>("vertices", vertices)?;
@@ -177,6 +187,9 @@ fn run(vertices: &[u8], poly_loop_start: &[u8], loop_vertex: &[u8], poly_flags: 
         return Err(err("subobj_basis, subobj_motion and subobj_range come together".into()));
     }
     let planes = poly_planes.map(|b| floats::<4>("poly_planes", b)).transpose()?;
+    let [split_planes, split_subobject] = split;
+    let split_planes = split_planes.map(|b| floats::<4>("split_planes", b)).transpose()?.unwrap_or_default();
+    let split_subobject = split_subobject.map(|b| ints("split_subobject", b)).transpose()?.unwrap_or_default();
     let mesh = Mesh {
         vertices: &vertices,
         poly_loop_start: &poly_loop_start,
@@ -185,6 +198,8 @@ fn run(vertices: &[u8], poly_loop_start: &[u8], loop_vertex: &[u8], poly_flags: 
         poly_subobject: &poly_subobject,
         subobjects: &subobjects,
         poly_planes: planes.as_deref(),
+        split_planes: &split_planes,
+        split_subobject: &split_subobject,
     };
     let mut out = darkbsp::build_with(&mesh, &o, control).map_err(|e| e.to_string())?;
     // strategy "none" asks for no ordering, so there is nothing to certify
@@ -222,16 +237,16 @@ mod _native {
 
     /// build(vertices, poly_loop_start, loop_vertex, poly_flags, poly_subobject, subobj_parent,
     ///       subobj_sphere, subobj_anchor, poly_planes, subobj_basis, subobj_motion, subobj_range,
-    ///       options_json, /) -> dict[str, bytes | str]
+    ///       split_planes, split_subobject, options_json, /) -> dict[str, bytes | str]
     #[pyfunction]
-    #[pyo3(signature = (vertices, poly_loop_start, loop_vertex, poly_flags, poly_subobject, subobj_parent, subobj_sphere, subobj_anchor, poly_planes, subobj_basis, subobj_motion, subobj_range, options_json, /))]
+    #[pyo3(signature = (vertices, poly_loop_start, loop_vertex, poly_flags, poly_subobject, subobj_parent, subobj_sphere, subobj_anchor, poly_planes, subobj_basis, subobj_motion, subobj_range, split_planes, split_subobject, options_json, /))]
     #[allow(clippy::too_many_arguments)]
     fn build<'py>(py: Python<'py>, vertices: &[u8], poly_loop_start: &[u8], loop_vertex: &[u8], poly_flags: &[u8],
                   poly_subobject: &[u8], subobj_parent: &[u8], subobj_sphere: &[u8], subobj_anchor: &[u8],
                   poly_planes: Option<&[u8]>, subobj_basis: Option<&[u8]>, subobj_motion: Option<&[u8]>, subobj_range: Option<&[u8]>,
-                  options_json: &str) -> PyResult<Bound<'py, PyDict>> {
+                  split_planes: Option<&[u8]>, split_subobject: Option<&[u8]>, options_json: &str) -> PyResult<Bound<'py, PyDict>> {
         let out = py
-            .detach(|| super::run(vertices, poly_loop_start, loop_vertex, poly_flags, poly_subobject, subobj_parent, subobj_sphere, subobj_anchor, poly_planes, [subobj_basis, subobj_motion, subobj_range], options_json, Default::default()))
+            .detach(|| super::run(vertices, poly_loop_start, loop_vertex, poly_flags, poly_subobject, subobj_parent, subobj_sphere, subobj_anchor, poly_planes, [subobj_basis, subobj_motion, subobj_range], [split_planes, split_subobject], options_json, Default::default()))
             .map_err(PyValueError::new_err)?;
         to_dict(py, out)
     }
@@ -275,16 +290,18 @@ mod _native {
 
     /// Like `build`, but returns a `Job` at once.
     #[pyfunction]
-    #[pyo3(signature = (vertices, poly_loop_start, loop_vertex, poly_flags, poly_subobject, subobj_parent, subobj_sphere, subobj_anchor, poly_planes, subobj_basis, subobj_motion, subobj_range, options_json, /))]
+    #[pyo3(signature = (vertices, poly_loop_start, loop_vertex, poly_flags, poly_subobject, subobj_parent, subobj_sphere, subobj_anchor, poly_planes, subobj_basis, subobj_motion, subobj_range, split_planes, split_subobject, options_json, /))]
     #[allow(clippy::too_many_arguments)]
     fn start(vertices: Vec<u8>, poly_loop_start: Vec<u8>, loop_vertex: Vec<u8>, poly_flags: Vec<u8>, poly_subobject: Vec<u8>,
              subobj_parent: Vec<u8>, subobj_sphere: Vec<u8>, subobj_anchor: Vec<u8>, poly_planes: Option<Vec<u8>>,
-             subobj_basis: Option<Vec<u8>>, subobj_motion: Option<Vec<u8>>, subobj_range: Option<Vec<u8>>, options_json: String) -> Job {
+             subobj_basis: Option<Vec<u8>>, subobj_motion: Option<Vec<u8>>, subobj_range: Option<Vec<u8>>,
+             split_planes: Option<Vec<u8>>, split_subobject: Option<Vec<u8>>, options_json: String) -> Job {
         let control = Arc::new(Control::default());
         let inner = control.clone();
         let thread = std::thread::spawn(move || {
             super::run(&vertices, &poly_loop_start, &loop_vertex, &poly_flags, &poly_subobject, &subobj_parent, &subobj_sphere, &subobj_anchor,
-                       poly_planes.as_deref(), [subobj_basis.as_deref(), subobj_motion.as_deref(), subobj_range.as_deref()], &options_json, inner)
+                       poly_planes.as_deref(), [subobj_basis.as_deref(), subobj_motion.as_deref(), subobj_range.as_deref()],
+                       [split_planes.as_deref(), split_subobject.as_deref()], &options_json, inner)
         });
         Job { control, thread: Some(thread) }
     }

@@ -46,6 +46,30 @@ pub fn held_back<T: Copy>(order: &[T], waits: impl Fn(T) -> bool, ends: impl Fn(
     out
 }
 
+/// The smaller copies of a picture that the game makes for distance (cam_ext.cfg: `mipmap_mode 2`), without the
+/// picture itself: half the size each time down to 1x1, each pixel the mean of the four above it. `cut`: the alpha
+/// says what is there, so it weighs the colour, and the colour of holes does not bleed into the leaves (the game
+/// pads the edges against that, `tex_edge_padding`). A map's alpha is data and weighs nothing.
+pub fn mip_chain(picture: &image::RgbaImage, cut: bool) -> Vec<image::RgbaImage> {
+    let mut chain: Vec<image::RgbaImage> = Vec::new();
+    loop {
+        let above = chain.last().unwrap_or(picture);
+        let (w, h) = above.dimensions();
+        if w == 0 || h == 0 || (w == 1 && h == 1) {
+            return chain;
+        }
+        let half = image::RgbaImage::from_fn((w / 2).max(1), (h / 2).max(1), |x, y| {
+            let four = [0, 1, 2, 3].map(|k| above.get_pixel((2 * x + k % 2).min(w - 1), (2 * y + k / 2).min(h - 1)).0.map(u32::from));
+            let alpha: u32 = four.iter().map(|p| p[3]).sum();
+            let weigh = cut && alpha > 0;
+            let total = if weigh { alpha } else { 4 };
+            let colour = |c: usize| ((four.iter().map(|p| p[c] * if weigh { p[3] } else { 1 }).sum::<u32>() + total / 2) / total) as u8;
+            image::Rgba([colour(0), colour(1), colour(2), ((alpha + 2) / 4) as u8])
+        });
+        chain.push(half);
+    }
+}
+
 pub struct SubObject {
     pub name: String,
     /// 0 fixed, 1 rotates about its x axis (radians), 2 slides along it
@@ -683,6 +707,20 @@ mod tests {
         let roof = [vec3(0.0, -1.0, 1.0), vec3(-1.0, 0.0, 0.0), vec3(0.0, 1.0, 1.0), vec3(1.0, 0.0, 0.0)];
         assert_eq!((fan(&roof, Some(vec3(0.0, 0.0, 9.0))).len(), fan(&roof, Some(vec3(9.0, 0.0, 1.0)))), (2, vec![[0, 2, 3]]));
         assert!(fan(&roof[..2], None).is_empty() && fan(&[], None).is_empty());
+    }
+
+    #[test]
+    fn smaller_copies_halve_down_to_one_pixel_and_keep_the_colour_of_holes_out() {
+        let stripes = image::RgbaImage::from_fn(4, 2, |x, _| image::Rgba(if x % 2 == 0 { [200, 0, 0, 255] } else { [0, 255, 0, 0] }));
+        let chain = mip_chain(&stripes, true);
+        assert_eq!(chain.iter().map(|m| m.dimensions()).collect::<Vec<_>>(), [(2, 1), (1, 1)]);
+        assert!(chain.iter().all(|m| m.pixels().all(|p| p.0 == [200, 0, 0, 128])), "{chain:?}");
+        // a map's alpha is data: it does not weigh the colour
+        assert_eq!(mip_chain(&stripes, false)[0].get_pixel(0, 0).0, [100, 128, 0, 128]);
+        // holes only: their colour stays, filtering at an edge reads it
+        assert_eq!(mip_chain(&image::RgbaImage::from_pixel(2, 2, image::Rgba([10, 20, 30, 0])), true)[0].get_pixel(0, 0).0, [10, 20, 30, 0]);
+        assert_eq!(mip_chain(&image::RgbaImage::new(5, 1), true).iter().map(|m| m.dimensions()).collect::<Vec<_>>(), [(2, 1), (1, 1)]);
+        assert!(mip_chain(&image::RgbaImage::new(1, 1), true).is_empty());
     }
 
     #[test]

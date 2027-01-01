@@ -28,6 +28,14 @@ class BudgetError(BinLimitError):
     cuts can fix (the relaxed-order fallback retries only this one)."""
 
 
+def transp_alpha(value):
+    """The alpha of the custom property TRANSP. 0 to 1 is the alpha itself. Between 1 and 100 it is BSP.exe's
+    number, which BSP.exe writes as value / 100 and the game draws as opacity. 100 is a cutting plane (export_bin);
+    faces that are written nevertheless (BSP split and keep) are opaque."""
+    value = float(value)
+    return value / 100.0 if 1.0 < value <= 100.0 else value
+
+
 # --- float32 arithmetic as mathutils does it (main used mathutils for these values) ---------
 
 def _f32(x):
@@ -186,6 +194,97 @@ def double_sided(ir, face_ids=None):
                 ids.append(ids[-1])
         subs.append(dict(sub, polygons=polys))
     return dict(ir, subobjects=subs), ids
+
+
+# --- split planes set by hand ------------------------------------------------------------------
+
+class SplitError(ValueError):
+    """Nothing can be written without the faces of the split-and-drop materials. The message is
+    for the user."""
+
+
+def _face_plane(pts):
+    """[nx, ny, nz, d] of the plane a face gives (Newell's normal through the centroid), or None
+    for a face without area."""
+    n = [0.0, 0.0, 0.0]
+    for (x1, y1, z1), (x2, y2, z2) in zip(pts, pts[1:] + pts[:1]):
+        n[0] += (y1 - y2) * (z1 + z2)
+        n[1] += (z1 - z2) * (x1 + x2)
+        n[2] += (x1 - x2) * (y1 + y2)
+    size = math.sqrt(sum(c * c for c in n))
+    diam = max(math.dist(a, b) for a in pts for b in pts)
+    if size <= 1e-6 * diam * diam:
+        return None
+    n = [c / size for c in n]
+    return n + [find_d(n, pts)]
+
+
+def split_off(ir, face_ids=None):
+    """Takes out the faces of the materials with "split": "drop" (BSP split and drop). Each leaves
+    its plane in its subobject's "split_planes", for the tree builder; the vertices only they used
+    and the materials go. A child with no other faces is a helper: no subobject, its planes go to
+    its parent. ir["split"] then has {"dropped", "degenerate", "helpers"}.
+    Returns (ir, face_ids), the arguments themselves without such a material. Raises SplitError."""
+    drop = {i for i, m in enumerate(ir["materials"]) if m.get("split") == "drop"}
+    if not drop:
+        return ir, face_ids
+    names = [m["name"] for m in ir["materials"]]
+    subs = ir["subobjects"]
+    kept, faces, ids, k = [], [], [] if face_ids is not None else None, 0
+    for sub in subs:
+        kept.append([])
+        faces.append([])
+        for p in sub["polygons"]:
+            if p["mat"] in drop:  # named by its object, without ids by its material
+                who = face_ids[k][0] if face_ids is not None else "material " + names[p["mat"]]
+                faces[-1].append((who, [sub["vertices"][v] for v in p["v"]]))
+            else:
+                kept[-1].append(p)
+                if ids is not None:
+                    ids.append(face_ids[k])
+            k += 1
+    dropped = sum(map(len, faces))
+    if not any(kept):
+        raise SplitError("Nothing written: every face has BSP split and drop (materials: "
+                         f"{', '.join(names[i] for i in sorted(drop))}), so nothing is left to export.")
+    alive, helpers = [True] * len(subs), []
+    for i in reversed(range(len(subs))):  # children before their parents
+        if kept[i]:
+            continue
+        sub = subs[i]
+        if any(alive[j] and s["parent"] == i for j, s in enumerate(subs)) or sub.get("vhots"):
+            what = "has only split planes (BSP split and drop) but carries other parts or VHots"
+            if sub["parent"] is None:
+                raise SplitError(f"Nothing written: the root object {sub['name']} {what}. Give it a face"
+                                 " that is exported.")
+            raise SplitError(f"Nothing written: the helper object {sub['name']} {what}. Parent them to"
+                             " another object.")
+        m, parent = sub["matrix"], sub["parent"]
+        faces[parent] += [(who, [[sum(m[r][c] * v[c] for c in range(3)) + m[r][3] for r in range(3)] for v in f])
+                          for who, f in faces[i]]
+        alive[i] = False
+        helpers.append(sub["name"])
+    new_mat = {old: new for new, old in enumerate(i for i in range(len(ir["materials"])) if i not in drop)}
+    new_sub, out, degenerate = {None: None}, [], 0
+    for i, sub in enumerate(subs):
+        if not alive[i]:
+            continue
+        used = {v for p in kept[i] for v in p["v"]}
+        gone = {v for p in sub["polygons"] if p["mat"] in drop for v in p["v"]} - used
+        keep = [v for v in range(len(sub["vertices"])) if v not in gone]
+        at = {old: new for new, old in enumerate(keep)}
+        new_sub[i] = len(out)
+        sub = dict(sub, parent=new_sub[sub["parent"]], vertices=[sub["vertices"][v] for v in keep],
+                   normals=[sub["normals"][v] for v in keep],
+                   polygons=[dict(p, v=[at[v] for v in p["v"]], mat=new_mat[p["mat"]]) for p in kept[i]])
+        if faces[i]:
+            planes = [(_face_plane(f), who) for who, f in faces[i]]
+            degenerate += sum(p is None for p, _ in planes)
+            sub["split_planes"] = [p for p, _ in planes if p]
+            sub["split_from"] = [who for p, who in planes if p]
+        out.append(sub)
+    return dict(ir, subobjects=out, materials=[m for i, m in enumerate(ir["materials"]) if i not in drop],
+                split={"dropped": dropped, "degenerate": degenerate, "helpers": sorted(helpers)}), ids
 
 
 # --- per-subobject geometry chunks -----------------------------------------------------------

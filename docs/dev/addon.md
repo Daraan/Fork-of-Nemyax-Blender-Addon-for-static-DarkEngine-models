@@ -46,6 +46,7 @@ Draw orders:
 | Draw order | What it does |
 |---|---|
 | Automatic (BSP tree) | The default. A real BSP tree from the new core: every face in the right order from every side, few cuts |
+| By what is seen (test) | For trees and bushes that are too big for the BSP tree. The order that shows the fewest errors; only the faces that cost most are cut ([results](results.md#order-by-what-is-seen)). Search effort and overhang do not apply. *Automatic* tries it by itself for a model that is [too big](#models-that-are-too-big) |
 | By vertex group | Faces in the alphabetical order of their vertex group names: you set the order by hand. No cuts |
 | Don't sort | Keeps the mesh's own order. No cuts |
 | Old exporter (for comparing) | The old exporter's sort: cuts faces, then writes one fixed list, so the order is wrong from some sides wherever a tree is needed. For comparing with old files |
@@ -138,7 +139,7 @@ With *Expert options* opened:
 | Option | Default | What it does |
 |---|---|---|
 | Use Alpha, Use Emission | on | Switches in the file header: the game uses the materials' transparency and glow. Off: all opaque, nothing glows. The values: the Principled BSDF's Alpha; Emission strength from an Emission node, else the highest of R, G, B of Emission |
-| TRANSP / ILLUM properties | on | Where those values come from for a material without a Principled BSDF: its custom properties `TRANSP` and `ILLUM`. With a Principled BSDF they come from Alpha and Emission |
+| TRANSP / ILLUM properties | on | Where those values come from for a material without a Principled BSDF: its custom properties `TRANSP` and `ILLUM`. With a Principled BSDF they come from Alpha and Emission. `TRANSP` = 100 is not such a value: it is a [split plane](#split-planes-set-by-hand) |
 | Unlit faces (bright) | on | Material property `bright`: writes unlit polygons |
 | Built .mtl files (`mtl_files`) | on | For materials whose `.mtl` was built in Blender: writes it into `txt16` beside the `.bin`, with missing maps that can be copied ([details](material-files.md#the-bin-export)) |
 
@@ -192,6 +193,59 @@ Materials:
 - Every face needs a material. An empty slot or no slot cancels the export, with any sort.
 - Exception: if no exported face has a material, the export still works.
 
+### Split planes set by hand
+
+*Material Properties > Dark BIN > BSP split planes* (`Material.dark_split`: `NORMAL`, `KEEP`, `DROP`). With *keep* and
+*drop* the material's faces give the tree their planes; *drop* faces are not exported. The custom property `TRANSP` with
+exactly the value 100 means *drop* too: BSP.exe's mark for a cutting plane ([BSP.exe](../research/bsp-exe.md#input-file)),
+where `TRANSP` is a percentage. It counts for any material, also with a Principled BSDF and with *TRANSP / ILLUM
+properties* off. A setting other than *Normal* wins over it. The other values of `TRANSP` are an alpha, read only without a
+Principled BSDF: 0 to 1 as it is, between 1 and 100 divided by 100 as BSP.exe does (`TRANSP` = 30: 0.3, 30 % opaque). 0
+and 1 are solid. Before, 2 to 99 went into the `.bin` unchanged.
+
+The setting is stored in the material's custom property `BSP_SPLIT` (`"KEEP"` or `"DROP"`, absent for *Normal*), so it
+works for scripts and without the add-on's menu. The menu shows what the export does: with `TRANSP` = 100 it shows
+*drop*, and choosing *Normal* removes that property.
+
+A file made before this option that has `TRANSP` = 100 on a material changes: its faces are left out now. The report
+names their number. Where such a material had no Principled BSDF, the value 100 was written into the `.bin`, and NewDark
+draws that solid ([DromEd](dromed-findings.md)): those faces showed in the game and are gone now.
+
+How strong a plane is (`Node::prefer_hand` in the core, [core.md 5.3a](../design/core.md)):
+
+- It counts only at a tree node that has to split, and only if faces of the node lie on both sides of it or are cut
+  by it. Faces that need no split get none.
+- Planes set by hand that cut nothing are taken first. Failing that, an automatic plane that cuts nothing. Failing
+  that, a plane set by hand that cuts, before every automatic plane that cuts, whatever it costs.
+- It keeps this place in every Search effort and with the allowed overhang. Under the last fallback, the
+  [relaxed order](#models-that-are-too-big), only planes that cut nothing are taken.
+- A plane that would cut through a moving part's sweep is not taken.
+- A model that is too big with split planes is not retried without them. The message says what they cost in cuts.
+
+Dropped faces are taken out before anything else (`writer.split_off`): no polygons, no vertices of their own, no material
+in the file, no texture copy, no `.mtl`, not in the bounding box or the *Bounding Box center* origin, and they do not
+bend the light of faces they touch. Their shape is free: warped, concave and many-cornered faces are fine, each gives the
+plane through its centre. A face without area gives none; the report says so.
+
+Faces dropped from an object that keeps other faces are most likely a mistake: the report warns, with object, material
+and number.
+
+**Helper objects.** An object whose faces are all dropped (by the materials its faces use; spare slots do not count) is no
+subobject. Its planes go to the part it is a child of
+(without a parent: the main model), in that part's space. A helper that carries other meshes or VHots refuses the export.
+In a batch a helper without a parent belongs to no model and is left out, with a note that says to parent it. A helper that is hidden or not
+selected gives a warning.
+
+**Draw order** *Old exporter*, *By vertex group*, *Don't sort*: no tree, so the planes do nothing. Dropped faces are
+still left out, and the report says both. *Only see-through faces*: the tree holds only the see-through faces, so the
+planes act on those alone.
+
+The report: `split planes: 2 given, 1 used (0 cuts), 1 had no effect; 6 faces with BSP split and drop not exported`.
+Equal planes, such as the two halves of a helper or both sides of a `DBL` face, count once.
+
+The panel names the planes without effect, by the object for a *drop* face and by the material for a *keep* face, and
+says why that happens. Over 32 distinct planes it warns: most likely the setting is on a whole model.
+
 ### Only see-through faces
 
 *Faces to sort* > *Only see-through faces* (`bsp_mode="partial"`). The game compares the depth of solid faces, unless the object
@@ -242,7 +296,8 @@ If two different pictures get the same name, the export writes it for both and w
 
 The export option *Shading* decides the light normals in the file: *Smooth* (default, close to the old
 exporter), *Flat*, or *From Blender* (exactly what Blender shows, custom normals too). A material can
-override it in *Material Properties > Dark BIN*. The mesh is never changed. That panel also has the check boxes
+override it in *Material Properties > Dark BIN*. The mesh is never changed. That panel also has
+[BSP split planes](#split-planes-set-by-hand) and the check boxes
 *Double-sided (DBL)* and *Unlit (bright)*. They read and write the custom properties `DBL` and `bright`
 (`custom_switch()`: on sets 1, off removes the property), so files and scripts that set them by hand keep working.
 How this works and what is unproven: [shading.md](shading.md).
@@ -269,6 +324,12 @@ Then `export_steps` copies missing textures (`textures.copy`), if *Copy textures
 If a step before 8 fails, no file is written, and an old file stays as it was. In a batch the next model follows.
 
 ## Joint numbers
+
+A `.bin` moves a part on the X axis of the part's frame. The export takes the axis from the last limit constraint: the
+first of X, Y, Z that is ticked and has a range (`export_bin.joint_axis`), and turns the part's frame so that this axis
+is X (`joint_turn`: vertices, light normals, vhots, child parts; nothing moves). Without a ticked range the X values
+count, as the importer writes them. The report has a line per part, and warns about a part with a limit or a joint
+number that never moves and about ranges on two axes. For X nothing is turned, and the bytes are as before.
 
 Every child object is a moving part (it rotates unless it has a *Limit Location* constraint). The
 number in its name is its joint: `@s03arm` is joint 3. The first number after `@` counts.
@@ -337,6 +398,12 @@ report has one entry per model, a failed one as an error, each followed by the m
 | File name over 15 characters | DromEd does not load the file. It is written anyway |
 | "Texture name too long: ... was cut to ..." | The .bin holds 16 characters of the texture name, extension included. Rename the image or material |
 | "... has no UV map" | The texture will not show correctly. Unwrap the object |
+| "No texture file for ..." | The texture name has no file in `txt16` or `txt` beside the `.bin` and no picture in Blender. A material named after a texture that is there is fine. With *Copy textures* off a linked picture is not reported |
+| "... never moves" | A part with a limit constraint or a joint number whose range is empty |
+| "Not exported: ..." | Text, curves with a thickness, surfaces, metaballs, collection instances; child meshes that are hidden or not selected. A batch looks only at each model's children |
+| "... belongs to no object" | A `vhot` Empty that is no child of an exported mesh |
+| "... is a DXT .dds without mip levels" | NewDark makes none for DXT (its `modders_notes.txt`). Checked: the file in `txt16` or `txt`, else the linked picture |
+| "N materials: the old game engine has room for 64 textures" | `MAX_TEX_PER_OBJ` 64 of the engine before NewDark, not checked there. NewDark's limit is not tested |
 | "N different images are written as texture ..." | Two pictures get one name ([Texture names](#texture-names)) |
 | "Texture ... not copied: ..." | The game cannot read the type, the name cannot be a file name, or the file could not be written. The `.bin` is written |
 | "Unsaved paint changes are not in the copy of ..." | The copy is the file on the disk. Save the image first |
@@ -395,11 +462,18 @@ says that the effort was raised. Why: of 11 such models Thorough had less wrong 
    - Up to four builds with the *Search effort*, at 0.76, 0.84, 0.92 and 1 times the overhang found (a searched tree
      usually fits with less). The first that fits is written. If none fits, the tree without search is written.
      *Maximum* uses the work limit of *Thorough* here: on skelc2 its own took 3.6 times as long for the same file.
-2. **Relaxed order**, without overhang. A face that lies across a split plane is cut only if it really crosses a face that
+2. **The order by what is seen** ([core.md 5.6](../design/core.md)), one build. It has no exact order anywhere, but looks for the
+   fewest errors. It is built in two cases:
+   - No overhang fits. Then it is written if it fits.
+   - The six builds end with an overhang over 1 % (`SEEN_FROM`). Then the core estimates for both how much of the picture is wrong
+     (`visible_rate`). If this order has under half of what the tree without search has (`SEEN_SURE`), it is written and the
+     searched builds are left out. Otherwise they run, and it is written only if it has under 0.7 times what their
+     tree has (`SEEN_BETTER`). In both cases its worst view must also be no worse than the tree's. [Why these numbers](results.md#automatic-fallback).
+3. **Relaxed order**, without overhang. A face that lies across a split plane is cut only if it really crosses a face that
    lies on the plane.
-3. **Relaxed order, min part 5 %.** It also stays whole if the smaller piece is under 5 % of its area.
+4. **Relaxed order, min part 5 %.** It also stays whole if the smaller piece is under 5 % of its area.
 
-So such an export makes up to 14 builds, 15 with Normal; the status bar, the panel and the console name each one. If step 3 is still too
+So such an export makes up to 15 builds, 16 with Normal; the status bar, the panel and the console name each one. If step 4 is still too
 big, the export is cancelled ("Model too big: ... A relaxed drawing order did not fit either."). The add-on stops
 earlier in two cases:
 
@@ -410,7 +484,8 @@ The report of a file from step 1 says "The model only fits with an allowed overh
 across a split plane is no larger than a square of N % of the model's size (M units) a side; such pieces may be drawn in
 the wrong order", with a *Select* button. Above 2 % (`VISIBLE_GRAZE`) it adds that the errors can be easy to see near the
 player. The limit comes from six models in DromEd ([plane-choice.md, section 4](../research/plane-choice.md)): 2.1 % was
-acceptable on a tree, 3.4 % was not on a house. A file from step 2 or 3 carries a warning with the share and number of face pairs.
+acceptable on a tree, 3.4 % was not on a house. A file from step 2 says how much of the
+picture is wrong (estimated), and what an overhang would give. A file from step 3 or 4 carries a warning with the share and number of face pairs.
 
 ![Report of a tree that only fits with the relaxed order](media/ui_relaxed.png)
 
@@ -429,7 +504,7 @@ All nine builds took about 20 s. With the relaxed order instead, the same model 
 wrong order, against 22949 with the overhang.
 
 [The results page](results.md#relaxed-order) shows the effect of the relaxed order.
-`tests/wrapper/test_operator.py` tests the steps with the real core.
+`tests/wrapper/test_operator.py` tests the steps with the real core, `tests/wrapper/test_fallback.py` the choice in step 2 without it.
 
 ## Import
 

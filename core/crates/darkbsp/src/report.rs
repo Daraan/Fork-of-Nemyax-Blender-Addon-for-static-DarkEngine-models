@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use crate::geom::{Geo, Poly, PolyId, V3, dot, len, sub};
 use crate::strategy::{BaselineOld, BaselineQbsp, Env, Greedy, Lookahead, NoSort, Progress, Restarts, Score, Stats, Strategy, Tree};
 use crate::hidden::Hidden;
+use crate::visible::{Cover, Settings, Visible};
 use crate::{Depth, FLAG_TRANSLUCENT, FLAG_UNTEXTURED, InputError, MAX_TIME_BUDGET_MS, Mesh, Mode, Options, Output, OwnLists, StrategyName, VERSION, child, control, emit, validate};
 
 fn entry(code: &str, polys: &[u32], msg: String) -> Value {
@@ -50,8 +51,9 @@ fn lookahead(o: &Options, deadline: Option<Instant>) -> Lookahead {
 
 /// `auto` starts as greedy; `run` adds greedy with two more scores and the search, and keeps
 /// the best result.
-fn pick(o: &Options, deadline: Option<Instant>) -> Box<dyn Strategy> {
+fn pick<'a>(o: &Options, deadline: Option<Instant>, visible: &'a Visible<'a>) -> Box<dyn Strategy + 'a> {
     match o.strategy {
+        StrategyName::Visible => Box::new(visible),
         StrategyName::None => Box::new(NoSort),
         StrategyName::Greedy | StrategyName::Auto => Box::new(Greedy(Score::Bytes)),
         StrategyName::Lookahead => Box::new(lookahead(o, deadline)),
@@ -163,6 +165,7 @@ fn pieces_mismatch(m: &Mesh, out: &Output, geo: &Geo, planes: &[[f32; 4]]) -> Ve
 /// One complete build with one strategy.
 struct Built {
     geo: Geo,
+    trees: Vec<Tree>,
     stats: Stats,
     sub_cuts: Vec<u64>,
     e: emit::Emitted,
@@ -170,7 +173,26 @@ struct Built {
     t_emit: f64,
 }
 
-pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
+/// `visible`. Tuned by `params`: `visible_views`, `visible_size`, `visible_hole`, `visible_gain`,
+/// `visible_planes`, `visible_tries`, `visible_rounds`, `visible_cut_rounds`, `visible_fill`, `visible_both`.
+/// `visible_rate` 1: a build with any strategy gets this estimate, in `report["rating"]`.
+fn visible_settings(o: &Options) -> Settings {
+    let whole = |name: &str, default: f64, max: f64| param(o, name, default).clamp(0.0, max) as usize;
+    Settings {
+        views: whole("visible_views", 200.0, 4096.0).max(1),
+        size: whole("visible_size", 110.0, 1024.0).max(8),
+        hole: param(o, "visible_hole", 0.5).clamp(0.05, 1.0),
+        gain: param(o, "visible_gain", 10.0).max(0.0),
+        planes: whole("visible_planes", 1000.0, 2000.0),
+        tries: whole("visible_tries", 4.0, 64.0),
+        rounds: whole("visible_rounds", 6.0, 100.0),
+        cuts: whole("visible_cut_rounds", 4.0, 20.0),
+        both: param(o, "visible_both", 1.0) >= 1.0,
+        threads: if o.threads > 0 { o.threads as usize } else { std::thread::available_parallelism().map_or(1, |n| n.get()) },
+    }
+}
+
+pub fn run(m: &Mesh, o: &Options, cover: Option<&dyn Cover>) -> Result<Output, InputError> {
     let t0 = Instant::now();
     let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
     let (p_count, s_count, v_count) = (m.poly_flags.len(), m.subobjects.len(), m.vertices.len());
@@ -179,7 +201,6 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
 
     // the only wall-clock input; off by default, so the output depends on the input alone
     let deadline = (o.time_budget_ms > 0).then(|| t0 + Duration::from_millis(o.time_budget_ms.min(MAX_TIME_BUDGET_MS)));
-    let strategy = pick(o, deadline);
     let (mut warnings, mut errors): (Vec<Value>, Vec<Value>) = (Vec::new(), Vec::new());
     let want = if o.mode == Mode::Partial { Depth::ZbufferOpaque } else { Depth::Painter };
     if o.traversal.depth != Depth::Auto && o.traversal.depth != want {
@@ -194,6 +215,11 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
         by_sub[m.poly_subobject[p] as usize].push(p as u32);
     }
     let val = validate::validate(m, &by_sub, o);
+    // cuts of the strategy `visible` may fill the polygon chunk up to this share
+    let fill = o.pgon_limit as f64 * param(o, "visible_fill", 0.99).clamp(0.0, 1.0);
+    let room = (fill as u64).saturating_sub((0..p_count).map(rec_size).sum()) as usize;
+    let visible = Visible { mesh: m, planes: &val.planes, cover, set: visible_settings(o), node_limit: o.node_limit as usize, room, seen: Default::default() };
+    let strategy = pick(o, deadline, &visible);
     for (code, polys) in &val.errors {
         errors.push(entry(code, polys, format!("{} polygon(s)", polys.len())));
     }
@@ -217,6 +243,7 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     let over_before_cuts = input_bytes > o.pgon_limit as u64;
     // `none` and the baselines keep their own rules
     let conflict_driven = matches!(o.strategy, StrategyName::Auto | StrategyName::Greedy | StrategyName::Lookahead | StrategyName::Restarts);
+    let seen_only = o.strategy == StrategyName::Visible;
     let relaxed = (conflict_driven && param(o, "cut_rule", 0.0) >= 1.0).then(|| param(o, "min_part", 0.0).clamp(0.0, 0.5));
     let plane_warp = o.warp_band();
     let graze = if conflict_driven { o.graze() } else { 0.0 };
@@ -249,10 +276,27 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
         return Ok(Output { report, ..Default::default() });
     }
 
+    // Hand planes per subobject, each once: both sides of a face, or the faces of one flat
+    // helper, give the same plane
+    let mut hand: Vec<Vec<[f64; 4]>> = vec![Vec::new(); s_count];
+    // (subobject, place in `hand`, index in split_planes) of each of them, for the report
+    let mut given_as: Vec<(u32, u32, u32)> = Vec::new();
+    for (i, (plane, &s)) in m.split_planes.iter().zip(m.split_subobject).enumerate() {
+        let (s, p) = (s as usize, plane.map(|x| x as f64 + 0.0));
+        let same = |q: &[f64; 4]| {
+            let sign = if dot(&[p[0], p[1], p[2]], &[q[0], q[1], q[2]]) < 0.0 { -1.0 } else { 1.0 };
+            (0..3).all(|k| (p[k] - sign * q[k]).abs() <= 1e-5) && (p[3] - sign * q[3]).abs() <= val.eps[s]
+        };
+        if !hand[s].iter().any(same) {
+            given_as.push((s as u32, hand[s].len() as u32, i as u32));
+            hand[s].push(p);
+        }
+    }
+
     // Child subobjects are ordered inside their parent's tree as volumes (core.md 5.4). Not
     // for `none` and the baselines, which keep the legacy layout; `params.child_order = 0`
     // asks for that layout too.
-    let with_children = conflict_driven && param(o, "child_order", 1.0) >= 1.0;
+    let with_children = (conflict_driven || seen_only) && param(o, "child_order", 1.0) >= 1.0;
     let ordered = |p: &&u32| o.mode == Mode::Full || m.poly_flags[**p as usize] & FLAG_TRANSLUCENT != 0;
     let mut vols = if with_children { child::volumes(m, &val.planes) } else { Vec::new() };
     // A moving child whose sweep runs into the parent is ordered as far as the face it meets,
@@ -316,14 +360,15 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
             let cuts_before = geo.cuts;
             geo.graze = graze * val.size[s];
             let mut env = Env { geo: &mut geo, flags: m.poly_flags, eps: val.eps[s], subobject: s as u32, own_lists: o.traversal.own_lists,
-                                free_planes: param(o, "free_planes", 0.0) >= 1.0, sweep_planes: param(o, "sweep_planes", 0.0).clamp(0.0, 2.0) as u8, relaxed, outer: Vec::new(), stats: &mut stats };
+                                free_planes: param(o, "free_planes", 0.0) >= 1.0, sweep_planes: param(o, "sweep_planes", 0.0).clamp(0.0, 2.0) as u8,
+                                hand: if conflict_driven || seen_only { &hand[s] } else { &[] }, relaxed, outer: Vec::new(), stats: &mut stats };
             trees.push(strategy.build(set, &mut env));
             sub_cuts.push((geo.cuts - cuts_before) as u64);
         }
         let t_build = ms(t1);
         let t2 = Instant::now();
         let e = emit::emit(m, &o.traversal, &geo, &val.planes, &trees, &opaque);
-        Built { geo, stats, sub_cuts, e, t_build, t_emit: ms(t2) }
+        Built { geo, trees, stats, sub_cuts, e, t_build, t_emit: ms(t2) }
     };
     let over = |b: &Built| b.e.pgon_bytes.saturating_sub(o.pgon_limit as u64) + b.e.node_bytes.saturating_sub(o.node_limit as u64);
     let mut built = attempt(&*strategy, &at_rest);
@@ -336,6 +381,7 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
     if !more.is_empty() {
         at_rest.extend(more.into_iter().map(|c| (c, Vec::new())));
         at_rest.sort();
+        visible.seen.lock().unwrap().clear();
         built = attempt(&*strategy, &at_rest);
     }
     let (mut used, restarts_done) = (strategy.name(), built.stats.restarts_done);
@@ -437,7 +483,9 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
             }
         }
     }
-    let Built { geo, stats, sub_cuts, e, t_build, t_emit } = built;
+    let Built { geo, trees, stats, sub_cuts, e, t_build, t_emit } = built;
+    let rating = (param(o, "visible_rate", 0.0) >= 1.0)
+        .then(|| trees.iter().enumerate().map(|(s, tree)| visible.rate(s as u32, tree, &geo)).fold((0.0, 0.0), |a: (f64, f64), b| (a.0.max(b.0), a.1.max(b.1))));
     let mut out = e.out;
     let polys_out = out.poly_source.len() as u64;
     let verts = (v_count + out.new_vertices.len()) as u64;
@@ -531,12 +579,28 @@ pub fn run(m: &Mesh, o: &Options) -> Result<Output, InputError> {
             "picks": c.picks, "seconds": c.seconds,
         });
     }
+    if !given_as.is_empty() {
+        let used: std::collections::HashSet<(u32, u32)> = stats.hand.iter().map(|h| (h.0, h.1)).collect();
+        let idle: Vec<u32> = given_as.iter().filter(|g| !used.contains(&(g.0, g.1))).map(|g| g.2).collect();
+        out.report["split_planes"] = json!({ "given": given_as.len(), "used": used.len(), "idle": idle,
+            "cuts": stats.hand.iter().map(|h| h.2 as u64).sum::<u64>() });
+    }
     if hidden.iter().any(|h| h.is_some()) {
         let mut written = vec![false; p_count];
         out.poly_source.iter().for_each(|&p| written[p as usize] = true);
         out.report["hidden"] = json!({ "solids": hidden.iter().flatten().map(|h| h.solids()).sum::<usize>(), "faces": written.iter().filter(|w| !**w).count() });
     }
+    if seen_only {
+        let seen = visible.seen.lock().unwrap();
+        let list: Vec<Value> = seen.iter().map(|s| json!({ "subobject": s.subobject, "planes": s.planes, "wrong": s.wrong, "worst": s.worst,
+            "more_cuts": s.more_cuts, "other": s.other })).collect();
+        out.report["visible"] = json!({ "planes": seen.iter().map(|s| s.planes).sum::<usize>(), "views": visible.set.views,
+            "wrong": seen.iter().map(|s| s.wrong).fold(0.0, f64::max), "worst": seen.iter().map(|s| s.worst).fold(0.0, f64::max), "per_subobject": list });
+    }
     out.report["strategy_used"] = json!(used);
+    if let Some((wrong, worst)) = rating {
+        out.report["rating"] = json!({ "wrong": wrong, "worst": worst });
+    }
     if o.strategy == StrategyName::Auto {
         out.report["score"] = json!(score);
     }

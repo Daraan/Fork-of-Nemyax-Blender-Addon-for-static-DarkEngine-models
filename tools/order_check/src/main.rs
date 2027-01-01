@@ -8,10 +8,14 @@
 //! space, row-major) the check follows calls into child subobjects, all joints at rest. Without `--sweep` the exit code is 0 if the order is correct under the chosen
 //! traversal model and 1 if not. `--graze X` (the builder's `params.graze`) lets a polygon reach
 //! X times the largest side of its subobject's bounding box further across a plane. `--rays` adds the raster check (64 eye points, 48 x 48 rays).
+//! `--look` instead shows how wrong the file looks (look.rs), as one JSON object; MODEL.json then needs
+//! the textures (`bin2json.py --look`). `--size N`: pixels along each side of a picture. `--picture K FILE`
+//! writes view K as two u32 per pixel: the polygon that shows, the one that should.
 //! `--sweep` prints all eight combinations of plane sign, child order and list order: on a
 //! file built by the original tools, the combination with (near) zero violations is the
 //! engine's convention.
 
+use order_check::look::{Look, Mask, look};
 use order_check::{Model, NO_POLY, Traversal, certify, certify_flat, raster};
 use serde_json::Value;
 
@@ -32,6 +36,9 @@ struct Owned {
     subobj_node: Vec<u32>,
     subobj_parent: Vec<i32>,
     subobj_matrix: Vec<[f32; 12]>,
+    uv: Vec<[f32; 2]>,
+    material: Vec<u32>,
+    masks: Vec<Option<Mask>>,
 }
 
 fn floats<const N: usize>(v: &Value, what: &str) -> Result<[f32; N], String> {
@@ -64,6 +71,10 @@ fn load(path: &str) -> Result<Owned, String> {
         m.poly_loop_start.push(m.loop_vertex.len() as u32);
         m.poly_plane.push(floats(&p["plane"], "polygon plane")?);
         m.poly_translucent.push(p["translucent"].as_bool().unwrap_or(true));
+        for x in p["uv"].as_array().map(Vec::as_slice).unwrap_or_default() {
+            m.uv.push(floats(x, "uv")?);
+        }
+        m.material.push(p["mat"].as_u64().map_or(u32::MAX, |x| x as u32));
     }
     for n in list("nodes")? {
         let l = if n["list"].is_null() { Vec::new() } else { ints(&n["list"], "node list")? };
@@ -76,6 +87,19 @@ fn load(path: &str) -> Result<Owned, String> {
         m.node_list_start.push(m.node_list.len() as u32);
     }
     m.subobj_node = ints(&v["subobj_node"], "subobj_node")?;
+    for x in v["masks"].as_array().map(Vec::as_slice).unwrap_or_default() {
+        m.masks.push(match x["file"].as_str() {
+            None => None,
+            Some(file) => {
+                let (w, h) = (x["w"].as_u64().unwrap_or(0) as usize, x["h"].as_u64().unwrap_or(0) as usize);
+                let alpha = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
+                if w * h == 0 || alpha.len() != w * h {
+                    return Err(format!("{file}: not {w} x {h} bytes"));
+                }
+                Some(Mask { w, h, alpha })
+            }
+        });
+    }
     // optional: where each subobject sits in its parent. Without it calls are not followed.
     for s in v["subobjects"].as_array().map(Vec::as_slice).unwrap_or_default() {
         m.subobj_parent.push(s["parent"].as_i64().unwrap_or(-1) as i32);
@@ -90,12 +114,16 @@ fn usage() -> ! {
 }
 
 fn main() {
+    let (mut looks, mut size, mut picture) = (false, 200usize, None);
     let (mut path, mut sweep, mut verbose, mut rays, mut flat, mut t) = (None, false, false, false, false, Traversal::h0());
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--sweep" => sweep = true,
             "--verbose" => verbose = true,
+            "--look" => looks = true,
+            "--size" => size = args.next().and_then(|x| x.parse().ok()).filter(|s| (8..=2048).contains(s)).unwrap_or_else(|| usage()),
+            "--picture" => picture = args.next().and_then(|x| x.parse::<usize>().ok()).zip(args.next()),
             "--rays" => rays = true,
             // no allowance for warp: what is "band" otherwise counts as a violation
             "--flat" => flat = true,
@@ -124,6 +152,24 @@ fn main() {
         node_before: &m.node_before, subobj_node: &m.subobj_node,
         subobj_parent: &m.subobj_parent, subobj_matrix: &m.subobj_matrix,
     };
+    if looks {
+        if m.uv.len() != m.loop_vertex.len() {
+            eprintln!("order_check: --look needs a \"uv\" per corner (bin2json.py --look)");
+            std::process::exit(2)
+        }
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let views = look(&model, &t, &Look { uv: &m.uv, material: &m.material, masks: &m.masks }, size, threads);
+        if let Some((k, file)) = picture {
+            let bytes: Vec<u8> = views.get(k).map(|(_, p)| p.shown.iter().zip(&p.right).flat_map(|(a, b)| [a.to_le_bytes(), b.to_le_bytes()].concat()).collect()).unwrap_or_else(|| usage());
+            if let Err(e) = std::fs::write(&file, bytes) {
+                eprintln!("order_check: {file}: {e}");
+                std::process::exit(2)
+            }
+        }
+        let list: Vec<Value> = views.iter().map(|(v, _)| serde_json::json!({ "set": v.set, "covered": v.covered, "wrong": v.wrong, "material": v.material, "patch": v.patch })).collect();
+        println!("{}", Value::Array(list));
+        return;
+    }
     let variants: Vec<Traversal> = if sweep {
         let mut v = Vec::new();
         for sign in [1, -1] {

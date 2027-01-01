@@ -28,7 +28,7 @@ __all__ = ["BACKEND", "DEFAULT_MODE", "FLAG_NO_COVER", "FLAG_TRANSLUCENT", "FLAG
 
 _ORDER = ("vertices", "poly_loop_start", "loop_vertex", "poly_flags", "poly_subobject",
           "subobj_parent", "subobj_sphere", "subobj_anchor", "poly_planes",
-          "subobj_basis", "subobj_motion", "subobj_range")
+          "subobj_basis", "subobj_motion", "subobj_range", "split_planes", "split_subobject")
 
 
 def version():

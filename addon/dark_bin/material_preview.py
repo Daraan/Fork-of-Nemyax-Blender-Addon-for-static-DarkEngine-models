@@ -12,7 +12,7 @@ import time
 
 import bpy
 
-from . import export_bin, export_run, gifread
+from . import export_bin, export_run, gifread, writer
 from . import material_files as mf
 from . import material_import as mi
 from . import material_text as mt
@@ -207,7 +207,7 @@ def wanted(m, text):
     def number(word):
         return mi.number(word) or 0.0
     shader = export_bin._surface_shader(m)
-    alpha = shader.inputs["Alpha"].default_value if shader and "Alpha" in shader.inputs else number(str(m.get("TRANSP", 1.0)))
+    alpha = shader.inputs["Alpha"].default_value if shader and "Alpha" in shader.inputs else writer.transp_alpha(number(str(m.get("TRANSP", 1.0))))
     values = {"Opaque": float(v["force_opaque"]), "Alpha test": float(on("force_alpha_key")),
               "Alpha": alpha or 1.0}  # 0 is fully visible in a .bin
     files, scale = {}, 1.0

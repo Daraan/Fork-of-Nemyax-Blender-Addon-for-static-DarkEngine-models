@@ -14,6 +14,13 @@ pub fn check_input(m: &Mesh, o: &Options) -> Result<(), InputError> {
     if m.poly_planes.is_some_and(|pl| pl.len() != p) {
         return err(format!("poly_planes needs P = {p} planes"));
     }
+    if m.split_planes.len() != m.split_subobject.len() || m.split_subobject.iter().any(|&i| i as usize >= s) {
+        return err("split_subobject needs the index of an existing subobject for each of the split_planes".into());
+    }
+    let unit = |p: &[f32; 4]| (len(&[p[0] as f64, p[1] as f64, p[2] as f64]) - 1.0).abs() <= 1e-3;
+    if m.split_planes.iter().any(|p| !p.iter().all(|x| x.is_finite()) || !unit(p)) {
+        return err("split_planes: not a finite plane with a unit normal".into());
+    }
     let ls = m.poly_loop_start;
     if ls[0] != 0 || ls[p] as usize != l || ls.windows(2).any(|w| w[0] > w[1]) {
         return err("poly_loop_start must rise from 0 to the loop count".into());
