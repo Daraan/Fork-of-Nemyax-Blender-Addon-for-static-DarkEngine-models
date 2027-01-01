@@ -1197,7 +1197,9 @@ impl Visible<'_> {
         // what the others are worth. A round that does not help is undone, the next one cuts more.
         let weight = |l: &Learned| l.search.bad(&l.nodes).0.values().sum::<i64>();
         let mut wrong = weight(&now);
-        let mut room = self.room * set.len() / self.mesh.poly_flags.len().max(1);
+        // by faces alone: with the child volumes the shares of all subobjects would add up to more than there is
+        let faces = set.iter().filter(|&&p| env.geo.child(&env.geo.polys[p as usize]).is_none()).count();
+        let mut room = self.room * faces / self.mesh.poly_flags.len().max(1);
         for round in 0..self.set.cuts {
             let mark = env.geo.mark();
             let Some((next, used)) = self.cut(&now, &set, env, room.div_ceil(self.set.cuts - round), room).filter(|_| wrong > 0 && room > 0) else {
@@ -1254,10 +1256,17 @@ impl Strategy for Visible<'_> {
     }
 
     fn build(&self, set: Vec<PolyId>, env: &mut Env<'_>) -> Tree {
-        if set.len() < 2 || set.len() > MOST {
+        let s = env.subobject;
+        if set.len() < 2 {
             return Tree::List(set);
         }
-        let s = env.subobject;
+        if set.len() > MOST {
+            // not searched, but the report must still say what this list has wrong
+            let tree = Tree::List(set);
+            let (wrong, worst) = self.rate(s, &tree, env.geo);
+            self.seen.lock().unwrap().push(Seen { subobject: s, wrong, worst, ..Default::default() });
+            return tree;
+        }
         // how much cutting is best differs from model to model: with much of it more faces are right, but
         // the search has more to order. So both ways are built, side by side, and the better one is kept. The estimate
         // comes from views that neither build learned from. (With room for cuts a set is small enough for the memory of two.)

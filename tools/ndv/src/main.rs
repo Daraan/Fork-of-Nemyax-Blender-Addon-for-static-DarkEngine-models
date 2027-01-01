@@ -2968,7 +2968,7 @@ fn mark(what: &str) {
     }
 }
 
-fn window_conf() -> Conf {
+fn window_conf() -> macroquad::conf::Conf {
     mark("start");
     // a windowed program has no console of its own: use the caller's, so that messages show
     #[cfg(windows)]
@@ -2987,7 +2987,12 @@ fn window_conf() -> Conf {
     // Windows: a frame only when something happens, see the end of the loop in main. Elsewhere this was never tried.
     // For measuring (NDV_TIMES) every frame is drawn, as fast as it goes
     let platform = miniquad::conf::Platform { blocking_event_loop: cfg!(windows) && !timed(), swap_interval: timed().then_some(0), ..Default::default() };
-    Conf { window_title: "NewDarkViewer".into(), window_width, window_height, platform, ..Default::default() }
+    let miniquad_conf = Conf { window_title: "NewDarkViewer".into(), window_width, window_height, platform, ..Default::default() };
+    // what ends the wait. Given a `Conf` alone, macroquad 0.4.16 leaves all of these off
+    let update_on = macroquad::conf::UpdateTrigger {
+        key_down: true, mouse_down: true, mouse_up: true, mouse_motion: true, mouse_wheel: true, ..Default::default()
+    };
+    macroquad::conf::Conf { miniquad_conf, update_on: Some(update_on), ..Default::default() }
 }
 
 /// The frame as top-down RGBA.

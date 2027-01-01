@@ -653,7 +653,7 @@ def visible_plain(report):
     instead = report.get("instead")
     if instead is not None:  # the fallback of fit_steps
         text = ("The model does not fit in exact order" + ("" if instead else ", also not with an allowed overhang")
-                + f", so it has the order by what is seen ({cuts} cuts)")
+                + f", so it has the order by what is seen ({cuts} cut{'s' * (cuts != 1)})")
     if not v["worst"]:
         return {"level": "INFO", "text": text + ". No wrong order was found", "polys": []}
     text += (f". About {v['wrong']:.1f} % of the model's picture shows the wrong face, {v['worst']:.1f} % from the worst"

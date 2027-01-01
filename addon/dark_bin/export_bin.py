@@ -447,8 +447,10 @@ def joint_turn(obj):
 
 
 def turn_mesh(bm, rotation):
-    """A part's mesh into its turned frame, the light normals too."""
+    """A part's mesh into its turned frame, the vertex and light normals too: transform() moves the vertices only."""
     bm.transform(rotation)
+    for v in bm.verts:
+        v.normal = rotation.to_3x3() @ v.normal
     ln = bm.loops.layers.float_vector.get(LIGHT_LAYER)
     for f in bm.faces:
         f.normal_update()
@@ -969,7 +971,7 @@ MAX_TEXTURES = 64  # MAX_TEX_PER_OBJ of the old engine: its table per object, fi
 
 def scene_warnings(objs, materials, options):
     """What the game will show wrong although the export works: no UV map, a texture name cut at 16
-    characters (writer.encode_names), more textures than the game has room for."""
+    characters (writer.encode_names)."""
     out = [f"{o.name} has no UV map: its texture will not show correctly. Unwrap it (Edit Mode > U)"
             for o in objs if not o.data.uv_layers]
     for m in materials:
@@ -978,10 +980,15 @@ def scene_warnings(objs, materials, options):
         if len(ascii(name)) - 2 > 16:
             out.append(f"Texture name too long: {name} was cut to {ascii(name)[1:17]}. Rename the"
                        f" {'image' if img else 'material'} to at most 16 characters, extension included")
-    if len(materials) > MAX_TEXTURES:
-        out.append(f"{len(materials)} materials: the old game engine has room for {MAX_TEXTURES} textures per object,"
-                   " and whether NewDark has more is not tested. Join materials")
     return out
+
+
+def slot_warnings(materials):
+    """A warning about more materials than the game has room for. materials: as in the IR; those that give the same
+    record share a slot (writer._share_slots)."""
+    count = len(writer._share_slots(materials)[1])
+    return [f"{count} materials: the old game engine has room for {MAX_TEXTURES} textures per object,"
+            " and whether NewDark has more is not tested. Join materials"] if count > MAX_TEXTURES else []
 
 
 def texture_alpha(image):
@@ -1045,7 +1052,9 @@ def material_ir(m, options):
         # Alpha = 1 is fully visible, as is alpha = 0! Low values are more transparent.
         alpha = shaders["Alpha"].default_value
         ir = {"name": name, "alpha": alpha, "emission": emission, "transparent": 0.0 < alpha < 1.0}
-    if options.get('bsp_mode') == 'partial' or options.get('bsp_hidden') or options.get('bsp_strategy') == bsp_adapter.VISIBLE:
+    # read where faces are sorted or left out by them. A BSP tree may fall back to the order by what is seen.
+    if (options.get('bsp_mode') == 'partial' or options.get('bsp_hidden') or options.get('bsp_strategy') == bsp_adapter.VISIBLE
+            or options.get('tree') and options.get('bsp_strategy') in bsp_adapter.GRAZE_STRATEGIES):
         alphas = texture_alpha(_base_image(m, options))
         if alphas is None or alphas[0]:
             ir["see_through"] = "texture not readable in Blender" if alphas is None else "soft alpha in the texture"
@@ -1157,6 +1166,7 @@ def extract_ir(options, face_ids=None, triangulate=()):
         return None, str(e)
     if face_ids is not None:
         face_ids[:] = ids
+    LAST_REPORT["textures"] += slot_warnings(ir["materials"])
     if "split" in ir:
         ir["split"]["dropped"] += root_sub.removed
         if lost:
@@ -1431,7 +1441,7 @@ def _tree_steps(file_path, options):
     if bsp_adapter.load() is None:
         LAST_REPORT["lines"] = ["backend: darkbsp missing (extension built without the core)"]
         return ("darkbsp is missing: this build has no BSP core. Export cancelled.", {'CANCELLED'})
-    ir_options = dict(options, sorting='none')  # the tree replaces every legacy sort
+    ir_options = dict(options, sorting='none', tree=True)  # the tree replaces every legacy sort
     args = (None if options['bsp_mode'] == 'default' else options['bsp_mode'],
             options['bsp_strategy'], options.get('bsp_work_limit'), options['bsp_traversal'],
             options['bsp_planar_tol'], options['bsp_free_planes'], options['bsp_sweep_planes'],
