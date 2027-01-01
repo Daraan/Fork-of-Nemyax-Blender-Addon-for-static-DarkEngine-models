@@ -145,7 +145,8 @@ Read every picture afterwards. The place of *Add a line* is in pixels (`ADD` in 
 
 The scripts set `ui_scale` 0.62, which is right for a 200 % display. On a 100 % display set 1.24 in `ui_capture.py` and
 `builder_pictures.py`. The pictures of the *Dark BIN* panel with its *BSP split planes* menu and of the report were
-retaken that way with Blender 5.2.6.
+retaken that way with Blender 5.2.6, as were `ui_export.mp4` and `ui_export_dialog.png`. The File menu of 5.2.6 differs:
+for it `EXPORT` is (100, 379) and `DARK_ENGINE` (420, 618).
 
 The click positions in `ui_capture.py` are pixels for one window size and display scale. Measure them again if
 Blender's menus or the scaling change.
