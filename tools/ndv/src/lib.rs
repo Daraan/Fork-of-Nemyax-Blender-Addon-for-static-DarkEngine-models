@@ -33,7 +33,7 @@ pub fn fan(corners: &[Vec3], eye: Option<Vec3>) -> Vec<[usize; 3]> {
 
 /// The order in which NewDark 1.27 seems to draw an ordinary object: a face that `waits` (half-transparent picture) is
 /// drawn when one comes that `ends` the waiting of any held face, or last. The first face of all never waits. Inferred: it
-/// fits every case tested, but a second rule does too (docs/dev/viewer2.md, "Checked in DromEd").
+/// fits every case tested, but a second rule does too (docs/dev/ndv.md, "Checked in DromEd").
 pub fn held_back<T: Copy>(order: &[T], waits: impl Fn(T) -> bool, ends: impl Fn(T, T) -> bool) -> Vec<T> {
     let (mut out, mut held) = (Vec::with_capacity(order.len()), Vec::new());
     for &face in order {

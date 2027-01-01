@@ -990,7 +990,7 @@ def texture_alpha(image):
         return None
     if image.source == 'GENERATED' and not image.is_dirty and not image.packed_file:
         return None  # a placeholder of the import: the game shows another picture
-    # colour 0 of a GIF or PCX is a hole in the game (docs/dev/viewer2.md); Blender does not show it. The file
+    # colour 0 of a GIF or PCX is a hole in the game (docs/dev/ndv.md); Blender does not show it. The file
     # counts too: the game finds it whatever extension the name has. An imported GIF has the path <file>.gif.png
     keyed = any(n.lower().endswith((".gif", ".pcx", ".gif.png")) for n in (texture_name(image.name), image.filepath))
     if image.alpha_mode == 'NONE' and image.depth in (16, 32, 64, 128):  # 16: grey with alpha, in Blender 5

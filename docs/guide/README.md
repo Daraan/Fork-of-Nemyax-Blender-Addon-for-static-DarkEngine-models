@@ -14,7 +14,7 @@ Contents: [Getting started](#getting-started) · [Install](#install) · [Import]
 
 How to build a model that needs few cuts and draws right: [Building models that draw right](modelling.md).
 
-To look at an exported `.bin` without DromEd, there is a separate program: [Viewer2](viewer2.md).
+To look at an exported `.bin` without DromEd, there is a separate program: [NewDarkViewer](ndv.md).
 
 ## Getting started
 
@@ -251,7 +251,7 @@ steps 2 and 3 work without it.
 
 The add-on estimates this from 96 directions; it does not know what you will look at. The limits come from few models. So compare
 yourself if the model matters to you: the report names the order it used and, if it built both, the estimate for the other one. Export
-again with *Draw order* **By what is seen (test)** to get that one, and look at both files in [Viewer2](viewer2.md) or DromEd.
+again with *Draw order* **By what is seen (test)** to get that one, and look at both files in [NewDarkViewer](ndv.md) or DromEd.
 
 Which draw order when:
 
@@ -308,7 +308,7 @@ that set those properties by hand keep working. Unticking a box removes its prop
 If one texture is used with different settings, for example lit and unlit, the import gives you one material for each.
 All of them keep the texture's name on export.
 
-To check a model without DromEd, see [Viewer2](viewer2.md).
+To check a model without DromEd, see [NewDarkViewer](ndv.md).
 
 Normal and specular maps for NewDark 1.29 (`.mtl` files, experimental): see [Material files](materials.md). The import
 reads them too, if they lie beside the textures. To write such a file yourself, with a control for every line, use

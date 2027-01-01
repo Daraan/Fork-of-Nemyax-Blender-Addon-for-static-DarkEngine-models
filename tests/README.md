@@ -19,7 +19,7 @@ python tests/test_binreader.py       # every fixture round-trips through the rea
 python tests/test_json_models.py     # raw JSON models -> IR -> writer: structure == fixtures
 python tests/test_bin_to_ir.py       # fixtures -> reader -> IR -> writer: same polygons; damaged files
 python tests/wrapper/test_release.py # release script (tools/release/release.py); needs cargo
-cargo test --release --locked -p newdark-mtl --manifest-path core/Cargo.toml   # .mtl rules, also Viewer2's
+cargo test --release --locked -p newdark-mtl --manifest-path core/Cargo.toml   # .mtl rules, also NDV's
 python addon/dark_bin/binreader.py --roundtrip tests/fixtures/subobjects.vgs.bin   # one summary
 ```
 

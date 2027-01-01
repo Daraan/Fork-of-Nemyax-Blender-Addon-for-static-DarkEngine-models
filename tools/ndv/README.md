@@ -1,12 +1,12 @@
-# Viewer2
+# NewDarkViewer
 
 A viewer for Thief / Dark Engine static object models (`.bin`). It paints a model in file order with no depth
-buffer, so sorting mistakes show. It is not NewDark: check the model in DromEd too.
+buffer, so sorting mistakes show. Despite its name it is not NewDark: check the model in DromEd too.
 
 ## Open a model
 
-- Windows: drag the `.bin` onto `viewer2.exe`, or right click it and use "Open with".
-- Or run `viewer2 MODEL.bin [MORE.bin ...]` (Linux and macOS: `./viewer2`). Several models open as tabs.
+- Windows: drag the `.bin` onto `ndv.exe`, or right click it and use "Open with".
+- Or run `ndv MODEL.bin [MORE.bin ...]` (Linux and macOS: `./ndv`). Several models open as tabs.
 - Or start it and press **Open** (`ctrl+o`), or drop files on the window.
 
 `F5` reads the files again after a new export.
@@ -16,7 +16,7 @@ buffer, so sorting mistakes show. It is not NewDark: check the model in DromEd t
 The file is for x86-64 with glibc 2.35 or newer (Ubuntu 22.04, Debian 12). It needs OpenGL, X11 or XWayland, `libXi`,
 `libxkbcommon` and `libwayland-client`, which desktops have. File dialogs need `xdg-desktop-portal` or `zenity`.
 Some file managers cannot drop files on the window: use **Open**.
-[What else differs](https://github.com/Daraan/Fork-of-Nemyax-Blender-Addon-for-static-DarkEngine-models/blob/main/docs/guide/viewer2.md#linux)
+[What else differs](https://github.com/Daraan/Fork-of-Nemyax-Blender-Addon-for-static-DarkEngine-models/blob/main/docs/guide/ndv.md#linux)
 
 ## Parts and joints
 
@@ -34,9 +34,9 @@ the model. The arrow beside it opens the file in your own editor.
 ## Help
 
 - `F1` shows the keys.
-- `viewer2 --help` lists the command-line options (screenshots, turntable).
-- `viewer2 --version` prints the version and the commit it was built from.
-- Guide with pictures: <https://github.com/Daraan/Fork-of-Nemyax-Blender-Addon-for-static-DarkEngine-models/blob/main/docs/guide/viewer2.md>
+- `ndv --help` lists the command-line options (screenshots, turntable).
+- `ndv --version` prints the version and the commit it was built from.
+- Guide with pictures: <https://github.com/Daraan/Fork-of-Nemyax-Blender-Addon-for-static-DarkEngine-models/blob/main/docs/guide/ndv.md>
 
 ## License
 

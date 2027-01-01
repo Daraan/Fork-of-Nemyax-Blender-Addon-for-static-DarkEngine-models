@@ -9,7 +9,7 @@ It builds on nemyax's *Dark Engine model importer-exporter*.
 - [Building models that draw right](guide/modelling.md): fewer cuts, leaves and glass, checks in DromEd
 - [Material files](guide/materials.md): normal, glow and specular maps for NewDark
 - [Material builder](guide/material-builder.md): write a `.mtl` in Blender, with and without HWTL
-- [Viewer2](guide/viewer2.md): our model viewer; see sorting mistakes, parts and joints of a `.bin`
+- [NewDarkViewer](guide/ndv.md) (NDV): our model viewer; see sorting mistakes, parts and joints of a `.bin`
 - [Developer guide](dev/README.md): how the add-on and the BSP core work
 - [Design notes](design/core.md) and [format research](research/format.md): background
 

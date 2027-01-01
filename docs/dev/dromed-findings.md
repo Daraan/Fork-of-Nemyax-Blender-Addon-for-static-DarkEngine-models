@@ -24,7 +24,7 @@ has not been tested.
 | The same with `force_alpha_key` in its `.mtl` | Counts as a texture with only 0 and 255: right in any order | Seen (DXT3) |
 | DXT1 texture with holes | Solid: the holes show their colour, mostly black | Seen |
 | DXT1 with `force_alpha_key` | Holes, right in any order, with dark fringes around them | Seen |
-| When is such a soft face drawn? | Not in file order. It waits until another see-through face covers a waiting one on the screen, or until the end. The first face of an object seems not to wait | Inferred, and at least one other rule fits too ([Viewer2](viewer2.md#checked-in-dromed)) |
+| When is such a soft face drawn? | Not in file order. It waits until another see-through face covers a waiting one on the screen, or until the end. The first face of an object seems not to wait | Inferred, and at least one other rule fits too ([NewDarkViewer](ndv.md#checked-in-dromed)) |
 | Soft leaves and half-transparent pictures behind glass | Visible, if the order is right | Seen |
 | Two overlapping solid faces in one plane | Can speckle on an ordinary object | Seen |
 | `force_full_alpha` in the `.mtl` | Counts as a soft texture, also with hard edges. DXT1 gets holes, without black fringes. With `force_alpha_key` as well, `force_full_alpha` wins | Seen (PNG, DXT1) |

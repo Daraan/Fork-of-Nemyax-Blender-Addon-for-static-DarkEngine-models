@@ -1,4 +1,4 @@
-"""NewDark material files (.mtl): the rules of the material builder, shared with Viewer2 (Rust crate newdark-mtl).
+"""NewDark material files (.mtl): the rules of the material builder, shared with NDV (Rust crate newdark-mtl).
 
 A .mtl is a text. `read` says what its lines mean and what is wrong with them; the other functions take the text and
 return it with one edit, and leave every byte alone that the edit does not touch. Lines, arguments and parameters are

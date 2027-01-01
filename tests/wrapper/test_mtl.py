@@ -1,4 +1,4 @@
-"""darkbsp.mtl: the material builder's rules through the native core (core/crates/newdark-mtl, also Viewer2's).
+"""darkbsp.mtl: the material builder's rules through the native core (core/crates/newdark-mtl, also NDV's).
 
     python tests/wrapper/test_mtl.py        # needs core/build_wheel.sh
 

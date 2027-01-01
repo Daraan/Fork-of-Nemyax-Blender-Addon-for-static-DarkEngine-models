@@ -1,8 +1,8 @@
-"""Functional check of viewer2 --hwtl: renders docs/guide/examples/chest (and variants of its .mtl files) with
+"""Functional check of ndv --hwtl: renders docs/guide/examples/chest (and variants of its .mtl files) with
 --shot and compares the pictures. Prints PASS/FAIL per check, exit code 1 on a failure. Python 3, standard
 library only. --out gets the scratch folders and pictures.
 
-Usage: python tools/viewer2/scripts/hwtl_check.py --viewer2 PATH/viewer2.exe --out DIR
+Usage: python tools/ndv/scripts/hwtl_check.py --ndv PATH/ndv.exe --out DIR
 """
 import argparse
 import shutil
@@ -65,10 +65,10 @@ def cube_dds(colours, size=16):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--viewer2", required=True, type=Path)
+    ap.add_argument("--ndv", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
-    exe, out = args.viewer2.resolve(), args.out.resolve() / "hwtl_check"
+    exe, out = args.ndv.resolve(), args.out.resolve() / "hwtl_check"
     out.mkdir(parents=True, exist_ok=True)
     mtl = {n: (CHEST / "txt16" / f"{n}.mtl").read_text() for n in ("oak", "iron", "rune")}
     failed = []

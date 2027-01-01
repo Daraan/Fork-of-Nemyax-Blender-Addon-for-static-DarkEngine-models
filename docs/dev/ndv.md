@@ -1,19 +1,19 @@
-# Checking a model with Viewer2
+# Checking a model with NewDarkViewer
 
-Viewer2 (`tools/viewer2`, Rust) is our new version of [View.exe](viewer.md). It reads static `.bin` models
+NewDarkViewer (NDV, `tools/ndv`, Rust) is our new version of [View.exe](viewer.md). It reads static `.bin` models
 (versions 3 and 4) and paints them in file order with no depth buffer, so sorting mistakes show. It is **not**
-View.exe and **not** NewDark: a picture proves nothing about the game. Write "seen in Viewer2".
+View.exe and **not** NewDark: a picture proves nothing about the game. Write "seen in NDV".
 
-This page is for developers and agents. What the window offers, with pictures: [user guide](../guide/viewer2.md).
+This page is for developers and agents. What the window offers, with pictures: [user guide](../guide/ndv.md).
 
 ## Build
 
 ```bash
-cd tools/viewer2
+cd tools/ndv
 cargo build --release
 ```
 
-The result is `target/release/viewer2.exe` (Linux, macOS: `viewer2`). On Linux the build needs `pkg-config` and
+The result is `target/release/ndv.exe` (Linux, macOS: `ndv`). On Linux the build needs `pkg-config` and
 `libwayland-dev`. It needs Rust 1.85 or newer. `build.rs` puts the commit into the program
 (`SOURCE_COMMIT` if set, else git's HEAD, with `-dirty` for local changes) and, for the Windows GNU toolchain without
 an installed MinGW, supplies a missing system library (`imm32`).
@@ -21,7 +21,7 @@ an installed MinGW, supplies a missing system library (`imm32`).
 ## Tests
 
 ```bash
-cd tools/viewer2
+cd tools/ndv
 cargo test --release
 ```
 
@@ -60,26 +60,26 @@ test there that opens a window. It checks that a picture comes out, not what is 
 
 ## Scripts
 
-In `tools/viewer2/scripts/`. Each one opens windows behind the others.
+In `tools/ndv/scripts/`. Each one opens windows behind the others.
 
 | Script | Does |
 |---|---|
-| `ui_states.py --viewer2 EXE --out DIR` | pictures of the UI states, to compare before and after a UI change |
-| `hwtl_check.py --viewer2 EXE --out DIR` | functional check of `--hwtl` on the example chest, PASS / FAIL, exit code 1 on failure. Pictures count as the same if at most 64 values are up to 2 steps apart: the same command does not always give the same picture |
-| `compare_viewexe.py --viewer View.exe --viewer2 EXE --out sheet.png --views="25,20 205,-40" MODEL.bin` | pixel comparison with View.exe from the same camera (Windows) |
-| `docs_shots.py --viewer2 EXE --out docs/guide/media [--testpkg DIR] [--blender EXE]` | the pictures and clips of the [user guide](../guide/viewer2.md), except `viewer2_builder_{add,channels,layer,new,parts}.png` |
+| `ui_states.py --ndv EXE --out DIR` | pictures of the UI states, to compare before and after a UI change |
+| `hwtl_check.py --ndv EXE --out DIR` | functional check of `--hwtl` on the example chest, PASS / FAIL, exit code 1 on failure. Pictures count as the same if at most 64 values are up to 2 steps apart: the same command does not always give the same picture |
+| `compare_viewexe.py --viewer View.exe --ndv EXE --out sheet.png --views="25,20 205,-40" MODEL.bin` | pixel comparison with View.exe from the same camera (Windows) |
+| `docs_shots.py --ndv EXE --out docs/guide/media [--testpkg DIR] [--blender EXE]` | the pictures and clips of the [user guide](../guide/ndv.md), except `ndv_builder_{add,channels,layer,new,parts}.png` |
 
 `docs_shots.py --testpkg` wants the unzipped test package `dark_bin_testpkg_2026-12-24_v7.zip` (not in the repository;
 ask the maintainer) for the wrong / right order pictures.
 
 ## Speed
 
-With the environment variable `VIEWER2_TIMES` set (to anything), Viewer2 prints where the time goes: the steps of the
+With the environment variable `NDV_TIMES` set (to anything), NDV prints where the time goes: the steps of the
 start, and every 120 frames the mean time of a frame. For that it draws without waiting for the screen and without the
 waiting described below.
 
 ```bash
-VIEWER2_TIMES=1 viewer2 --background --no-dialog PATH/MODEL.bin
+NDV_TIMES=1 ndv --background --no-dialog PATH/MODEL.bin
 # time     0.0 ms: start
 # time   696.3 ms: window open
 # time   718.5 ms: models read
@@ -96,7 +96,7 @@ Measured on 2026-12-31 (Core i5-3450, GeForce GTX 980, Windows 10; a tree of 166
 - A file dialog shows 0.38 to 0.41 s after the one before it was closed. That is Windows: its dialog in a PowerShell
   script took 0.2 to 0.5 s here. So the way to be faster is to ask less often: `CHOSEN` in `main.rs` keeps the folders
   pictures were chosen from, and later models look there first.
-- **A virus scanner can cost more than all of this.** AVG ran `viewer2.exe` from `target/release` in its sandbox at each
+- **A virus scanner can cost more than all of this.** AVG ran `ndv.exe` from `target/release` in its sandbox at each
   start (`C:\ProgramData\AVG\Antivirus\log\autosandbox.log`, "Sandboxing"): about 0.6 s before the first line of the
   program. After many starts in a minute it held new ones back altogether: processes with no CPU time that could not be
   stopped. Copies in folders on its exception list started at once. If a script that takes many pictures hangs, look there
@@ -118,40 +118,40 @@ draw every frame as before: waiting was not tried there.
 
 ## Command line
 
-`viewer2 [options] MODEL.bin [MORE.bin ...]`. `viewer2 --help` lists all options, `viewer2 --version` prints version
+`ndv [options] MODEL.bin [MORE.bin ...]`. `ndv --help` lists all options, `ndv --version` prints version
 and commit. `--shot` and `--turntable` write their output and end. They never open a dialog, use the first model only,
 and their window opens behind the others (Windows), as with `--background`.
 
 ```bash
 # one picture from a fixed side
-viewer2 --heading 25 --pitch -20 --shot front.png PATH/MODEL.bin
+ndv --heading 25 --pitch -20 --shot front.png PATH/MODEL.bin
 # the whole window, with panel and warnings
-viewer2 --ui --level detail --shot window.png PATH/MODEL.bin
+ndv --ui --level detail --shot window.png PATH/MODEL.bin
 # one colour per polygon
-viewer2 --mode solid --shot solid.png PATH/MODEL.bin
+ndv --mode solid --shot solid.png PATH/MODEL.bin
 # joints held at the end of their range (0 = start, 1 = end)
-viewer2 --joint-pos 1 --shot open.png PATH/MODEL.bin
+ndv --joint-pos 1 --shot open.png PATH/MODEL.bin
 # counter-check: the wrong order on purpose
-viewer2 --heading 25 --pitch -20 --reverse --shot reversed.png PATH/MODEL.bin
+ndv --heading 25 --pitch -20 --reverse --shot reversed.png PATH/MODEL.bin
 # NewDark rendering, one channel
-viewer2 --hwtl --channel normal --shot normals.png PATH/MODEL.bin
+ndv --hwtl --channel normal --shot normals.png PATH/MODEL.bin
 # the window with the material builder open for the texture oak
-viewer2 --ui --builder oak --shot builder.png PATH/MODEL.bin
+ndv --ui --builder oak --shot builder.png PATH/MODEL.bin
 # a texture by hand
-viewer2 --texture wood=PATH/oak.png --shot wood.png PATH/MODEL.bin
+ndv --texture wood=PATH/oak.png --shot wood.png PATH/MODEL.bin
 # which part has which joint id: one colour per joint, fixed parts grey
-viewer2 --mode joint --shot joints.png PATH/MODEL.bin
+ndv --mode joint --shot joints.png PATH/MODEL.bin
 # outline everything that moves with joint 1 (or one sub-object: part=2), with the PARTS list
-viewer2 --ui --highlight joint=1 --shot joint1.png PATH/MODEL.bin
+ndv --ui --highlight joint=1 --shot joint1.png PATH/MODEL.bin
 ```
 
 ### Turntable
 
 ```bash
 # a GIF, once round; joints only move with --joints
-viewer2 --size 600x450 --frames 48 --fps 12 --joints file --turntable turn.gif PATH/MODEL.bin
+ndv --size 600x450 --frames 48 --fps 12 --joints file --turntable turn.gif PATH/MODEL.bin
 # left and right by 30 degrees, nodding 20 degrees to show top and underside
-viewer2 --swing 30 --tilt 20 --turntable nod.gif PATH/MODEL.bin
+ndv --swing 30 --tilt 20 --turntable nod.gif PATH/MODEL.bin
 ```
 
 | Option | Meaning | Without it |
@@ -166,9 +166,9 @@ Two ways to an `.mp4`:
 
 ```bash
 # 1. with ffmpeg in PATH
-viewer2 --turntable turn.mp4 PATH/MODEL.bin
+ndv --turntable turn.mp4 PATH/MODEL.bin
 # 2. without ffmpeg: a name without extension gets numbered PNG frames, Blender makes the video
-viewer2 --frames 90 --turntable frames PATH/MODEL.bin
+ndv --frames 90 --turntable frames PATH/MODEL.bin
 blender -b --factory-startup --python-exit-code 1 --python tools/docs_media/encode_clip.py -- frames turn.mp4 15
 ```
 
@@ -232,11 +232,11 @@ When the two viewers disagree, View.exe is the reference. When View.exe and Drom
 ## Material files (.mtl)
 
 What NewDark does with these lines: [research](../research/newdark-hwtl.md). Writing them from Blender:
-[material files](material-files.md). With `--hwtl` or key `n`, Viewer2 looks for `name.mtl` beside the texture in use,
+[material files](material-files.md). With `--hwtl` or key `n`, NDV looks for `name.mtl` beside the texture in use,
 then in `txt16`, `txt` and the model's folder. Maps are looked up by base name in the folder of the `.mtl` and the
 texture folders: a path in the file is not followed. Files of 1 MB or more are not read.
 
-| In the file | Viewer2 |
+| In the file | NDV |
 |---|---|
 | `shader map normal`, `shader map specular` | drawn (normal: RGB, height in alpha; specular: strength, gloss, reflection, glow) |
 | `shader normal`, `height`, `specular`, `gloss`, `illumination`, `diffuse` | drawn |
@@ -261,7 +261,7 @@ guesses**, not from any document:
 
 ### Reflections
 
-What the game does: [research](../research/newdark-hwtl.md#reflections). Viewer2 has no mission, so the place around the object is a
+What the game does: [research](../research/newdark-hwtl.md#reflections). NDV has no mission, so the place around the object is a
 picture, the **surroundings**. For each material the first of these counts:
 
 1. a reflection map chosen by hand for the material,
@@ -303,12 +303,12 @@ NewDark rendering on.
 **The table** is `PARAMS` in `core/crates/newdark-mtl/src/matdoc.rs`: every parameter of `material-format.txt` and of the HWTL part of
 `hwtl_variant.txt`. An entry has the words that start the line, its group (general, older layer, `shader`, inside
 `render_pass`), the arguments with their types, what a new line says, what applies without it, a help line, where it
-applies, why the add list does not offer it, whether Viewer2 draws it and whether several such lines are meant. The
+applies, why the add list does not offer it, whether NDV draws it and whether several such lines are meant. The
 controls, the add list and the checks are made from it. `matdoc.rs` uses no window. The
 [Blender builder](material-files.md#material-builder) is made from the same table.
 
 **To add a parameter:** one entry in `PARAMS`. `every_parameter_is_written_read_back_and_passes_its_check` then covers it.
-A new argument type also needs a case in `check` and in `Builder::arguments` (Blender: [change something](material-files.md#change-something)). If Viewer2 is to draw it, read it in
+A new argument type also needs a case in `check` and in `Builder::arguments` (Blender: [change something](material-files.md#change-something)). If NDV is to draw it, read it in
 `Mtl::read` and set `.drawn()`.
 
 **The text is the truth.** `scan` reads the lines, the edits (`set`, `set_arg`, `insert`, `remove`, `move_layer`,
@@ -327,12 +327,12 @@ texts (200 at most) until the builder is closed, or the files are saved or read 
 `Shading::relief` false (no pixel with alpha below 255). In `HWTL_FRAGMENT` a specular channel scales its number as
 `intensity * mix(1, channel, factor)`; without a specular map the channel counts as 1.
 
-`viewer2_builder_{add,layer,parts}.png` need clicks: they were taken by posting window messages to a `--background`
+`ndv_builder_{add,layer,parts}.png` need clicks: they were taken by posting window messages to a `--background`
 window and pressing `p`; `new` and `channels` are crops of `--shot` pictures.
 
 **Parts.** *All* is what stands outside `.ifdef HWTL`, *HWTL* what is inside it, *Without HWTL* (`Side::Other`) its `.else` (or `.ifndef HWTL`).
 A block is added where there is none. Lines under other conditions (`DX6`, config variables) are shown with the
-condition and read as Viewer2 reads them: not set. On *Without HWTL* the model is drawn with `Mtl::parse_for(.., false)`: no
+condition and read as NDV reads them: not set. On *Without HWTL* the model is drawn with `Mtl::parse_for(.., false)`: no
 `HWTL`, no `shader` lines.
 
 **Checks**, shown under the line and in the file view: unknown line or word, arguments missing or too many, not a number,
@@ -366,7 +366,7 @@ opened in the builder. Checked against the game (1.27) are only `tile_factor`, `
   get theirs made by halving (colour weighted by alpha), a DXT `.dds` without any has none. Trilinear and 16x
   anisotropic, as in the game's `cam_ext.cfg`; `no_mipmap` in a `.mtl` turns them off. The game's edge padding of the
   picture itself (`tex_edge_padding`) is not done.
-- Linux and macOS builds have not been tried by hand. [What Linux lacks](../guide/viewer2.md#linux) follows from the
+- Linux and macOS builds have not been tried by hand. [What Linux lacks](../guide/ndv.md#linux) follows from the
   code of miniquad 0.4.11 and rfd 0.15. miniquad takes a drop only as plain text paths, not as `text/uri-list`, and we
   use its X11 side only: under Wayland the window goes through XWayland.
 - The place of a drop, and that files are over the window before the drop, is only known on Windows. Elsewhere a dropped picture goes to the material of the
@@ -382,7 +382,7 @@ opened in the builder. Checked against the game (1.27) are only `tile_factor`, `
 
 ## Checked in DromEd
 
-NewDark 1.27, Direct3D, 2026-12-29. The same in Viewer2 and in the game:
+NewDark 1.27, Direct3D, 2026-12-29. The same in NDV and in the game:
 
 - which texture wins: `txt16` before `txt`, before the file type; `png` with alpha; a 48 x 48 picture,
 - colour 0 of a `pcx` and a `gif` is a hole, of an 8-bit `png` it is not (8-bit `bmp` and `tga`: not tested),
@@ -409,20 +409,20 @@ that object had the property set. The order of an ordinary object (`gl_good`, `g
 - `dds` in DXT3, DXT5 and without compression, and `tga` with 32 bits, behave like `png`. A DXT1 picture is solid unless its `.mtl` has `force_alpha_key` (seen) or
   `force_full_alpha` (seen). `force_alpha_key` also makes a soft picture count as one with plain holes, `force_full_alpha` a hard one
   as soft. With both lines `force_full_alpha` wins (`dex1b`). Seen with `models_dds_alpha_127.zip` in DromEd and `Thief2.exe`, and with
-  `models_viewer2_alpha2.zip` in DromEd. The game's dark fringes around DXT1 holes are not drawn. In file
+  `models_ndv_alpha2.zip` in DromEd. The game's dark fringes around DXT1 holes are not drawn. In file
   order (Transparency) a keyed picture still blends here; the order is that of the game (`ddx3k`), its edges were not compared.
 
 DromEd's Joint Positions has Joint 1 to Joint 6 (joints 0 to 5 of the file).
 
-Viewer2 starts without a depth buffer because it is there to find sorting mistakes.
+NDV starts without a depth buffer because it is there to find sorting mistakes.
 
 ## Kept in step with the checker
 
 `tools/order_check` has its own node walk. The test `same_order_as_order_check` (`cargo test --release` in
-`tools/viewer2`) compares both on every fixture, from 24 eye points. Files with dummy splits are left out:
+`tools/ndv`) compares both on every fixture, from 24 eye points. Files with dummy splits are left out:
 those splits only branch to child parts and store normal number 0 with d = 0. The checker gives them no order.
-Viewer2 follows View.exe: it orders the children by that plane, seen from the part that owns the normal.
+NDV follows View.exe: it orders the children by that plane, seen from the part that owns the normal.
 NewDark 1.27 does the same (`fork_a` / `fork_b` in DromEd, 2026-12-29).
 
-The checker hides faces by the stored plane only. Viewer2 also hides each triangle that appears counter-clockwise (`fan`
+The checker hides faces by the stored plane only. NDV also hides each triangle that appears counter-clockwise (`fan`
 in `lib.rs`), as View.exe and NewDark 1.27 do (`np_cull`). Wireframe goes by the stored plane only, as in View.exe. For the exporter's flat faces both give the same picture.

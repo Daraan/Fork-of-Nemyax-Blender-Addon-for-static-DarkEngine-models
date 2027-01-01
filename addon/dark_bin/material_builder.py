@@ -1,6 +1,6 @@
 """EXPERIMENTAL: the material builder: builds a NewDark .mtl in Material Properties > Dark BIN and in the Shader Editor.
 
-The controls are properties of the text (Text.dark_mtl), made from the table of darkbsp.mtl, the same as in Viewer2. They
+The controls are properties of the text (Text.dark_mtl), made from the table of darkbsp.mtl, the same as in NDV. They
 hold no value of their own: get reads a word of the text, set writes it, so typing in the Text Editor and the controls
 never disagree. Reference: docs/dev/material-files.md.
 """

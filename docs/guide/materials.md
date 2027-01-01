@@ -238,7 +238,7 @@ These are still missing. If you make them, use the names in the table and put th
 ## Change a file by hand
 
 You do not need to know the syntax: the material builder [in Blender](material-builder.md) and
-[in Viewer2](viewer2.md#material-builder) offers every line with an explanation and shows the result on the model.
+[in NDV](ndv.md#material-builder) offers every line with an explanation and shows the result on the model.
 
 A `.mtl` is plain text. This is `iron.mtl` of the chest:
 

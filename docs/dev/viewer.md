@@ -4,7 +4,7 @@ View.exe is Looking Glass's own `.bin` viewer from 1998. It paints a model in fi
 so it shows sorting mistakes in seconds. It is **not** NewDark: a model that looks right here still needs
 a look in DromEd. What was tested, and how: [research/viewer.md](../research/viewer.md).
 
-We also have our own [Viewer2](viewer2.md), a newer viewer with the same way of painting.
+We also have our own [NewDarkViewer](ndv.md), a newer viewer with the same way of painting.
 
 ## Start
 
@@ -83,7 +83,7 @@ Do not trust it for:
 | Step | Tool | Finds |
 |---|---|---|
 | 1. every change | tests and `tools/order_check` | order mistakes, from many views, by number |
-| 2. change to writer, nodes, joints or normals | **View.exe** or [Viewer2](viewer2.md) | files the original loader rejects (View.exe only), wrong node or joint data, wrong look |
+| 2. change to writer, nodes, joints or normals | **View.exe** or [NewDarkViewer](ndv.md) | files the original loader rejects (View.exe only), wrong node or joint data, wrong look |
 | 3. before a release, or a new engine question | DromEd, by the user | the real answer |
 
 Rules for step 2:

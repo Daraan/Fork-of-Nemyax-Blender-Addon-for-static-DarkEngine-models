@@ -3,7 +3,7 @@
 
 use super::*;
 use std::collections::HashMap;
-use viewer2::matdoc::{self, Group, Line, Param, Type, What, listed};
+use ndv::matdoc::{self, Group, Line, Param, Type, What, listed};
 
 /// shortcut: the panel lays out every line in every frame; a longer file is for the user's own editor
 const LINES: usize = 2000;
@@ -497,10 +497,10 @@ impl Builder {
                 ui.row(p.note, 8.0, 13.0, DIM);
             }
             if !p.drawn && p.group != Group::Pass {
-                ui.row("Viewer2 does not draw this.", 8.0, 13.0, rgb(200, 180, 120));
+                ui.row("NDV does not draw this.", 8.0, 13.0, rgb(200, 180, 120));
             }
             if p.key == "env_map" && seen.lines.iter().any(|o| o.live && o.side.meets(l.side) && o.param.is_some_and(|q| q.group == Group::Shader)) {
-                ui.row("Viewer2 draws env_map only where there are no shader lines.", 8.0, 13.0, rgb(200, 180, 120));
+                ui.row("NDV draws env_map only where there are no shader lines.", 8.0, 13.0, rgb(200, 180, 120));
             }
             self.arguments(ui, tab, seen, i, p, was_typing, op);
         } else {

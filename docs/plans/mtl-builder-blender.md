@@ -1,15 +1,15 @@
 # The material builder in Blender
 
 Plan of 2026-12-28. Goal: users build a NewDark `.mtl` in Blender, with and without HWTL, as in
-[Viewer2](../guide/viewer2.md#material-builder). It is saved by the exporters or as a plain file, and Blender's
+[NewDarkViewer](../guide/ndv.md#material-builder). It is saved by the exporters or as a plain file, and Blender's
 viewport shows it.
 
 ## What is there
 
 | Piece | Today |
 |---|---|
-| `tools/viewer2/src/matdoc.rs`, `mtl.rs` | Table of every parameter, a `.mtl` as lines that keep their bytes, edits, checks per line, starting points. No window. |
-| `tools/viewer2/src/builder.rs` | Viewer2's panel over it. macroquad only. |
+| `tools/ndv/src/matdoc.rs`, `mtl.rs` | Table of every parameter, a `.mtl` as lines that keep their bytes, edits, checks per line, starting points. No window. |
+| `tools/ndv/src/builder.rs` | NDV's panel over it. macroquad only. |
 | `addon/dark_bin/material_files.py` | `.mtl` and maps **from the nodes**; asks before it replaces a file that is not ours |
 | `addon/dark_bin/material_import.py` | nodes **from a `.mtl`**, only during a `.bin` import; lines Blender has no place for are kept or lost |
 | `core` (wheel `darkbsp`) | Rust, already inside the extension's zip |
@@ -20,7 +20,7 @@ Missing: any way to see or edit the `.mtl` itself in Blender, the older layers, 
 
 ### 1. One rule book: the Rust code moves into a crate of its own
 
-`matdoc.rs` and `mtl.rs` move to `core/crates/newdark-mtl` (no dependencies). Viewer2 and the add-on's native module
+`matdoc.rs` and `mtl.rs` move to `core/crates/newdark-mtl` (no dependencies). NDV and the add-on's native module
 both use it, so table, checks, edits and presets are the same code. `darkbsp.mtl` is the thin Python side (JSON for what
 is read, text in and text out for edits).
 
@@ -41,7 +41,7 @@ can edit it, and two materials can share one.
 
 There is always exactly one owner, and unlinking the text goes back to the nodes.
 
-**Text and file.** A `.mtl` is read as UTF-8 (else refused, as in Viewer2). Byte order mark and our two header lines are
+**Text and file.** A `.mtl` is read as UTF-8 (else refused, as in NDV). Byte order mark and our two header lines are
 taken off, CRLF becomes LF and is remembered. Writing puts the header on again, in UTF-8, with the file's own line ends.
 
 **A built file is precious.** Its header has a mark of its own ("built"). An export from nodes, or from another text,
@@ -78,7 +78,7 @@ an imported material its own `.mtl`. A `.mtl` dropped on Blender opens for the a
 The controls are RNA properties made from the shared table, with `get`/`set` on the text: real sliders with names,
 ranges and tooltips, and nothing to keep in step. Tried in 4.5.18 and 5.3.1: nested groups on a Text, set, undo, redo.
 Unknown lines and values that are no number show as the raw line, editable. Lines past 400 are for the Text Editor.
-Everything Viewer2's panel does is there: nested `render_pass` lines with their own add list, moving layers, *Split by
+Everything NDV's panel does is there: nested `render_pass` lines with their own add list, moving layers, *Split by
 renderer*, clearing optional values, conditions, problems of the whole file.
 
 ### 4. Both ways between `.mtl` and nodes
@@ -108,7 +108,7 @@ also for an imported material, a renamed Principled BSDF, and a material without
 
 ## Order
 
-1. Crate `newdark-mtl`, Viewer2 on it: the moved tests run in the core's suite, Viewer2's picture stays the same.
+1. Crate `newdark-mtl`, NDV on it: the moved tests run in the core's suite, NDV's picture stays the same.
 2. Binding and `darkbsp.mtl`, with a plain-Python test.
 3. `material_text.py`: text of a material, header, open, pictures, state for the panel. No UI.
 4. Exporters: `material_files`, `.bin` option. Tests: built files are safe, maps, no text = as before.
@@ -122,7 +122,7 @@ also for an imported material, a renamed Principled BSDF, and a material without
 - **Does a slider's drag make one undo step?** Headless undo works; the window decides.
 - **Speed** with `get` called for each control on each redraw. The parsed state is cached by text.
 - **The look:** Blender's Principled BSDF is not NewDark's shader, and neither was compared with the game. The 2D
-  reflection layout is Viewer2's guess. DDS cube maps have no node: shown as a plain reflection of the world.
+  reflection layout is NDV's guess. DDS cube maps have no node: shown as a plain reflection of the world.
 - **Default on** of the `.bin` option: right if a text means "I want this file". To be confirmed by the user.
 - **Imports:** an imported material keeps its node way; its file is offered in the panel. Should an import attach the
   text by itself? It would keep every line, but then changed nodes would no longer reach the `.mtl`. Left to the user.

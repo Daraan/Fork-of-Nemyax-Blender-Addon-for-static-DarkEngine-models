@@ -7,7 +7,7 @@ with a control for every value. It works for both renderers:
 - **With the new renderer (HWTL):** bumps, highlights, reflections and glow (`shader` lines).
 - **Without HWTL:** the older material layers, such as `env_map`, `illum_map` and `render_pass`.
 
-It is the same builder as in [Viewer2](viewer2.md#material-builder), with the same lines and checks. That chapter and
+It is the same builder as in [NewDarkViewer](ndv.md#material-builder), with the same lines and checks. That chapter and
 the tooltips explain what each value means.
 
 Contents: [Where it is](#where-it-is) · [Quick start](#quick-start) · [Start](#start) ·
@@ -49,7 +49,7 @@ until you choose one of these.
 |---|---|
 | *This material's nodes* | The lines the export would write today |
 | *Empty* | A file without lines |
-| *Bumps and highlights*, *Reflecting metal*, *Glow* | A set of lines, as [in Viewer2](viewer2.md#start-or-add) |
+| *Bumps and highlights*, *Reflecting metal*, *Glow* | A set of lines, as [in NDV](ndv.md#start-or-add) |
 | *The imported oak.mtl* | Only for imported materials: the `.mtl` they came with |
 | *Open* (above the list) | Any `.mtl` file. The file is only read |
 
@@ -68,7 +68,7 @@ Later, **Start from** adds a set to what you have. Lines that are there already 
 
 The number on a tab counts its lines. NewDark does not support layers and `shader` lines for the same renderer. If a
 file mixes them, the panel says so and offers **Split by renderer**.
-[More](viewer2.md#choose-the-renderer).
+[More](ndv.md#choose-the-renderer).
 
 ![The tab Without HWTL with an env_map layer on the iron bands of the chest](media/mtl_builder_layers.png)
 
@@ -103,7 +103,7 @@ A map holds several things in its colour channels. The boxes show each alone, in
 - **Normal map:** *RGB normal* (the bumps) and *A height*.
 - **Specular map:** *R strength*, *G gloss*, *B reflect* and *A glow*.
 
-[What the boxes mean](viewer2.md#the-boxes-under-a-map).
+[What the boxes mean](ndv.md#the-boxes-under-a-map).
 
 ![The HWTL tab of the oak with a normal map and a specular map, and the chest in the viewport](media/mtl_builder_hwtl.png)
 

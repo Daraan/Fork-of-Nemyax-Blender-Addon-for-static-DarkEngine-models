@@ -1,9 +1,9 @@
-"""Make every Viewer2 picture and clip of the documentation again (background runs only, no window takes focus).
+"""Make every NDV picture and clip of the documentation again (background runs only, no window takes focus).
 
-Usage: python tools/viewer2/scripts/docs_shots.py --viewer2 PATH/viewer2.exe --out docs/guide/media [--testpkg DIR] [--blender PATH/blender.exe]
+Usage: python tools/ndv/scripts/docs_shots.py --ndv PATH/ndv.exe --out docs/guide/media [--testpkg DIR] [--blender PATH/blender.exe]
 
 --testpkg is the unzipped test package (it has zbuffer_probe/); without it the sorting-order pictures are skipped.
---blender encodes the chest turntable as viewer2_chest.mp4; without it that clip is skipped.
+--blender encodes the chest turntable as ndv_chest.mp4; without it that clip is skipped.
 """
 import argparse
 import shutil
@@ -121,12 +121,12 @@ def pictures(work, testpkg):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--viewer2", required=True, type=Path)
+    ap.add_argument("--ndv", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--testpkg", type=Path)
     ap.add_argument("--blender", type=Path)
     args = ap.parse_args()
-    exe, out = args.viewer2.resolve(), args.out.resolve()
+    exe, out = args.ndv.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
 
     def viewer(target, options):
@@ -139,21 +139,21 @@ def main():
         work = Path(tmp)
         shots = list(pictures(work, args.testpkg and args.testpkg.resolve()))
         with ThreadPoolExecutor(4) as pool:
-            list(pool.map(lambda shot: viewer(out / f"viewer2_{shot[0]}.png", [*shot[1], "--shot"]), shots))
+            list(pool.map(lambda shot: viewer(out / f"ndv_{shot[0]}.png", [*shot[1], "--shot"]), shots))
         swing = ["--joints", "file", "--swing", "30", "--frames", "36", "--fps", "12", *view(250, -20, 0.6, "400x320")]
-        viewer(out / "viewer2_doors.gif", [*swing, DOORS, "--turntable"])
-        viewer(out / "viewer2_joints_shared.gif",
+        viewer(out / "ndv_doors.gif", [*swing, DOORS, "--turntable"])
+        viewer(out / "ndv_joints_shared.gif",
                ["--mode", "joint", "--info", "1", *swing, shared_joint_doors(work / "clip"), "--turntable"])
         if args.blender:
             frames = work / "frames"
             viewer(frames, ["--hwtl", "--frames", "90", "--tilt", "20", *view(250, -15, 0.3, "640x480"), CHEST,
                             "--turntable"])
             subprocess.run([args.blender, "-b", "--factory-startup", "--python-exit-code", "1", "--python",
-                            ROOT / "tools/docs_media/encode_clip.py", "--", frames, out / "viewer2_chest.mp4", "15"],
+                            ROOT / "tools/docs_media/encode_clip.py", "--", frames, out / "ndv_chest.mp4", "15"],
                            check=True, capture_output=True, timeout=600)
-            print("viewer2_chest.mp4")
+            print("ndv_chest.mp4")
     if not args.testpkg:
-        print("skipped: viewer2_order_*.png (no --testpkg)")
+        print("skipped: ndv_order_*.png (no --testpkg)")
 
 
 if __name__ == "__main__":

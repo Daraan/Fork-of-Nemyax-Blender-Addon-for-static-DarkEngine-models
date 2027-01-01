@@ -101,7 +101,7 @@ jobs:
           path: dist/release/*.zip
           if-no-files-found: error
 
-  viewer2:
+  ndv:
     needs: test
     strategy:
       matrix:
@@ -123,22 +123,22 @@ jobs:
       - if: runner.os == 'Linux'  # the wayland-sys crate asks pkg-config at build time
         run: sudo apt-get update && sudo apt-get install -y pkg-config libwayland-dev
       - run: cargo build --release --locked
-        working-directory: tools/viewer2
+        working-directory: tools/ndv
         env:
           RUSTFLAGS: ${{ matrix.rustflags }}
       - shell: bash
         run: >-
-          python tools/release/release.py viewer2 --platform ${{ matrix.platform }} --out dist/release
-          --exe tools/viewer2/target/release/viewer2${{ runner.os == 'Windows' && '.exe' || '' }}
+          python tools/release/release.py ndv --platform ${{ matrix.platform }} --out dist/release
+          --exe tools/ndv/target/release/ndv${{ runner.os == 'Windows' && '.exe' || '' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: release-viewer2-${{ matrix.platform }}
+          name: release-ndv-${{ matrix.platform }}
           path: dist/release/*.zip
           if-no-files-found: error
 
   # The only job that can write. It runs no code from the repository.
   publish:
-    needs: [extension, viewer2]
+    needs: [extension, ndv]
     runs-on: ubuntu-24.04
     permissions:
       contents: write      # the draft release

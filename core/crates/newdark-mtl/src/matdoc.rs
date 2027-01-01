@@ -242,7 +242,7 @@ pub struct Line {
     /// the arguments, as places in the line
     pub args: Vec<(usize, usize)>,
     pub side: Side,
-    /// read with DX6 and config variables not set, as Viewer2 takes them
+    /// read with DX6 and config variables not set, as NDV takes them
     pub live: bool,
     /// the other conditions it hangs on; "" none
     pub cond: String,

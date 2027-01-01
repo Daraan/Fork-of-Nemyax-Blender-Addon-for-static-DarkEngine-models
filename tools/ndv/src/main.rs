@@ -1,5 +1,5 @@
-//! Viewer2: shows Dark Engine .bin models painted in file order, like View.exe and the engine.
-//! Keys follow Looking Glass's View.exe where that makes sense. Use: docs/dev/viewer2.md.
+//! NewDarkViewer (NDV): shows Dark Engine .bin models painted in file order, like View.exe and the engine.
+//! Keys follow Looking Glass's View.exe where that makes sense. Use: docs/dev/ndv.md.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod builder;
@@ -10,12 +10,12 @@ use macroquad::prelude::*;
 use std::f32::consts::{PI, TAU};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use viewer2::matdoc::{self, Side};
-use viewer2::mtl::Mtl;
-use viewer2::{Model, SubObject, LIMIT, NAME_MAX};
+use ndv::matdoc::{self, Side};
+use ndv::mtl::Mtl;
+use ndv::{Model, SubObject, LIMIT, NAME_MAX};
 
 const USAGE: &str = "\
-viewer2 [options] MODEL.bin [MORE.bin ...]
+ndv [options] MODEL.bin [MORE.bin ...]
 
 View:
   --heading DEG  --pitch DEG  --bank DEG   turn the model (start: heading 67.5)
@@ -124,7 +124,7 @@ const BACKGROUNDS: [(&str, Color); 6] = [
 ];
 const EXTENSIONS: [&str; 8] = ["dds", "png", "tga", "bmp", "pcx", "gif", "jpg", "jpeg"];
 const LEVELS: [&str; 3] = ["minimal", "normal", "detail"];
-const VERSION: &str = concat!("viewer2 ", env!("CARGO_PKG_VERSION"), " (", env!("VIEWER2_COMMIT"), ")");
+const VERSION: &str = concat!("ndv ", env!("CARGO_PKG_VERSION"), " (", env!("NDV_COMMIT"), ")");
 /// A .mtl file or include of this size is not read.
 const MTL_LIMIT: usize = 1 << 20;
 const TOO_BIG: &str = "not read, 1 MB or more";
@@ -704,7 +704,7 @@ fn smaller_copies(path: &Path, picture: &image::RgbaImage, cut: bool) -> Vec<ima
             return Vec::new(); // BC1 to BC7: the compressed ones
         }
     }
-    viewer2::mip_chain(picture, cut)
+    ndv::mip_chain(picture, cut)
 }
 
 /// A texture of a model, with its smaller copies, sampled as the game is set up (trilinear, 16x anisotropic).
@@ -798,7 +798,7 @@ fn pick_picture(title: String, wanted: &str, near: &Path) -> Option<PathBuf> {
 }
 
 /// The folders pictures were chosen from in this run. A model opened later looks there before it asks:
-/// each dialog takes Windows 0.2 to 0.5 s to show (docs/dev/viewer2.md, "Speed").
+/// each dialog takes Windows 0.2 to 0.5 s to show (docs/dev/ndv.md, "Speed").
 static CHOSEN: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
 
 fn find_chosen(name: &str) -> Option<PathBuf> {
@@ -1430,7 +1430,7 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, holes: Option<&Materi
             let glass = slot.is_some_and(|i| m.materials[i].trans > 0.0 && m.materials[i].trans < 1.0);
             let area = (soft || glass).then(|| {
                 let corners: Vec<Vec3> = poly.verts.iter().map(|&v| world[s].transform_point3(m.verts[v])).collect();
-                let hidden = viewer2::fan(&corners, view.cull.then_some(eye)).is_empty();
+                let hidden = ndv::fan(&corners, view.cull.then_some(eye)).is_empty();
                 (!hidden).then(|| corners.iter().fold((Vec2::INFINITY, Vec2::NEG_INFINITY), |(low, high), &c| {
                     let (c, near) = (c - eye, camera.z_near);
                     // a corner beside or behind the camera has no place on the screen: the face counts as covering all
@@ -1440,7 +1440,7 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, holes: Option<&Materi
             ((p, s), soft && area.is_some(), area)
         }).collect();
         let covers = |a: Option<(Vec2, Vec2)>, b: Option<(Vec2, Vec2)>| a.zip(b).is_some_and(|(a, b)| a.0.cmplt(b.1).all() && b.0.cmplt(a.1).all());
-        order = viewer2::held_back(&faces, |f| f.1, |f, h| covers(f.2, h.2)).iter().map(|f| f.0).collect();
+        order = ndv::held_back(&faces, |f| f.1, |f, h| covers(f.2, h.2)).iter().map(|f| f.0).collect();
     }
 
     let sun = vec3(view.light.1.cos() * view.light.0.cos(), view.light.1.cos() * view.light.0.sin(), view.light.1.sin());
@@ -1495,7 +1495,7 @@ fn draw_model(tab: &Tab, view: &View, checker: &Texture2D, holes: Option<&Materi
         let n = poly.verts.len();
         let corners: Vec<Vec3> = poly.verts.iter().map(|&v| x.transform_point3(m.verts[v])).collect();
         // wireframe hides by the stored plane only, as View.exe does (np_cull)
-        let fan = viewer2::fan(&corners, (view.cull && view.mode != 4).then_some(eye));
+        let fan = ndv::fan(&corners, (view.cull && view.mode != 4).then_some(eye));
         if fan.is_empty() {
             continue;
         }
@@ -2453,7 +2453,7 @@ fn key_list(top: f32) -> f32 {
     let (x, y) = (((sw - w) / 2.0).floor(), ((sh - h) / 2.0).max(0.0).floor());
     draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.0, 0.0, 0.0, 0.4));
     draw_rectangle(x, y, w, h, PANEL_BG);
-    label("Viewer2 keys", x + 14.0, y + 26.0, 19.0, WHITE);
+    label("NewDarkViewer keys", x + 14.0, y + 26.0, 19.0, WHITE);
     for (n, (key, text)) in lines.iter().skip(top as usize).take(shown).enumerate() {
         let y = y + 40.0 + row * n as f32;
         if text.is_empty() {
@@ -2954,9 +2954,9 @@ fn arguments() -> (Job, View) {
     }
 }
 
-/// VIEWER2_TIMES is set: print where the time goes (docs/dev/viewer2.md, "Speed").
+/// NDV_TIMES is set: print where the time goes (docs/dev/ndv.md, "Speed").
 fn timed() -> bool {
-    std::env::var_os("VIEWER2_TIMES").is_some()
+    std::env::var_os("NDV_TIMES").is_some()
 }
 
 /// Milliseconds since the program's first line, for the start's steps.
@@ -2985,9 +2985,9 @@ fn window_conf() -> Conf {
         .and_then(|s| s.split_once('x')).and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
     let (window_width, window_height) = size.unwrap_or((1100, 800));
     // Windows: a frame only when something happens, see the end of the loop in main. Elsewhere this was never tried.
-    // For measuring (VIEWER2_TIMES) every frame is drawn, as fast as it goes
+    // For measuring (NDV_TIMES) every frame is drawn, as fast as it goes
     let platform = miniquad::conf::Platform { blocking_event_loop: cfg!(windows) && !timed(), swap_interval: timed().then_some(0), ..Default::default() };
-    Conf { window_title: "Viewer2".into(), window_width, window_height, platform, ..Default::default() }
+    Conf { window_title: "NewDarkViewer".into(), window_width, window_height, platform, ..Default::default() }
 }
 
 /// The frame as top-down RGBA.
@@ -3142,7 +3142,7 @@ async fn main() {
 
     // frames still to draw without anything happening; 0 after a frame: the window waits (Windows), see the loop's end
     let mut awake = 0u32;
-    // VIEWER2_TIMES: seconds of 120 frames before the model, in the model, after it and in all
+    // NDV_TIMES: seconds of 120 frames before the model, in the model, after it and in all
     let (timed, mut spent, mut counted) = (timed(), [0.0f64; 4], 0);
 
     loop {
@@ -4004,7 +4004,7 @@ mod tests {
     #[test]
     fn distant_copies_come_from_a_dds_or_are_made() {
         use image_dds::ddsfile::{D3DFormat, Dds, NewD3dParams};
-        let dir = std::env::temp_dir().join(format!("viewer2_mips_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ndv_mips_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let copies = |name: &str, format: D3DFormat, levels: u32| {
             let dds = Dds::new_d3d(NewD3dParams { height: 8, width: 8, depth: None, format, mipmap_levels: Some(levels), caps2: None }).unwrap();
@@ -4022,7 +4022,7 @@ mod tests {
 
     #[test]
     fn palette_colour_0_is_a_hole_in_pcx_and_gif() {
-        let dir = std::env::temp_dir().join(format!("viewer2_holes_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ndv_holes_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         // colours 0 and 1 are the same red: only the number counts
         let (index, palette) = ([0u8, 1, 2, 0], [200u8, 0, 0, 200, 0, 0, 0, 90, 0]);
@@ -4097,7 +4097,7 @@ mod tests {
     #[test]
     fn saving_waits_for_a_short_lock_and_reports_a_lasting_one() {
         use std::os::windows::fs::OpenOptionsExt;
-        let dir = std::env::temp_dir().join(format!("viewer2_lock_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ndv_lock_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("a.bin");
         std::fs::write(&path, b"old").unwrap();
@@ -4127,7 +4127,7 @@ mod tests {
     /// A game folder made on Windows, read where the case of a name counts (Windows itself does not care).
     #[test]
     fn names_are_found_in_any_case() {
-        let dir = std::env::temp_dir().join(format!("viewer2_case_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ndv_case_{}", std::process::id()));
         for folder in ["OBJ/TXT16", "Tex/EnvMaps"] {
             std::fs::create_dir_all(dir.join(folder)).unwrap();
         }
@@ -4149,7 +4149,7 @@ mod tests {
     #[test]
     fn saving_keeps_backups_and_changes_only_what_was_edited() {
         let chest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide/examples/chest");
-        let dir = std::env::temp_dir().join(format!("viewer2_save_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ndv_save_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("txt16")).unwrap();
         for f in std::fs::read_dir(chest.join("txt16")).unwrap().flatten() {

@@ -101,7 +101,7 @@ fn draw(m: &Model, w: &World, t: &Traversal, mut node: usize, eye: &V, depth: us
 
 /// Every polygon in the order traversal `t` paints it for an eye in the root's space: joints at
 /// rest, nothing culled, each root subobject with the subobjects it calls. For tests that keep
-/// other walkers (tools/viewer2) in step with this one.
+/// other walkers (tools/ndv) in step with this one.
 pub fn draw_order(m: &Model, t: &Traversal, eye: [f64; 3]) -> Vec<u32> {
     let (w, mut out) = (World::new(m, t.plane_d_sign), Vec::new());
     for (s, &row) in m.subobj_node.iter().enumerate() {

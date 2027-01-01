@@ -1,4 +1,4 @@
-//! Two jobs: tell the program which commit it is built from (`env!("VIEWER2_COMMIT")`), and on
+//! Two jobs: tell the program which commit it is built from (`env!("NDV_COMMIT")`), and on
 //! windows-gnu supply an import library.
 use std::{env, fs, path::PathBuf, process::Command};
 
@@ -14,7 +14,7 @@ fn commit() {
         let dirty = git(&["status", "--porcelain"]).is_none_or(|s| !s.is_empty());
         Some(if dirty { head + "-dirty" } else { head })
     });
-    println!("cargo:rustc-env=VIEWER2_COMMIT={}", commit.as_deref().unwrap_or("unknown"));
+    println!("cargo:rustc-env=NDV_COMMIT={}", commit.as_deref().unwrap_or("unknown"));
     println!("cargo:rerun-if-env-changed=SOURCE_COMMIT");
     // logs/HEAD grows with every commit and checkout
     for path in ["HEAD", "logs/HEAD"].iter().filter_map(|p| git(&["rev-parse", "--git-path", p])) {

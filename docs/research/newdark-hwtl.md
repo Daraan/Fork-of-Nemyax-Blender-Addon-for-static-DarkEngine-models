@@ -120,8 +120,8 @@ env_map 0.3 1 tex/envmaps/hall
 .endif
 ```
 
-Viewer2 draws both generations, with a picture in place of the live surroundings and the mission's map:
-[how, and what is guessed](../dev/viewer2.md#reflections).
+NDV draws both generations, with a picture in place of the live surroundings and the mission's map:
+[how, and what is guessed](../dev/ndv.md#reflections).
 
 ## For our tool
 

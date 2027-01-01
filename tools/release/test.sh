@@ -9,7 +9,7 @@ export PY="${PY:-$(uv python find 3.11)}"
 
 (cd core && cargo test --release --locked -p darkbsp -p newdark-mtl)
 (cd tools/order_check && cargo test --release && cargo build --release)  # no lock file in the repository
-(cd tools/viewer2 && cargo test --release --locked)
+(cd tools/ndv && cargo test --release --locked)
 bash core/build_wheel.sh --locked
 
 for test in \

@@ -1,5 +1,5 @@
 //! `_native.mtl`: NewDark material files for the add-on's material builder. Text in, text or JSON out; the rules are
-//! those of Viewer2 (`newdark_mtl`). Python side: core/python/darkbsp/mtl.py.
+//! those of NDV (`newdark_mtl`). Python side: core/python/darkbsp/mtl.py.
 
 use newdark_mtl::matdoc::{self, Arg, Group, PARAMS, PRESETS, Side, Type, What};
 use newdark_mtl::mtl::Mtl;

@@ -155,6 +155,6 @@ More: [A model that is too big](README.md#a-model-that-is-too-big).
 5. Move each joint to both limits and to the middle.
 6. If a texture must show an error, it needs a pattern. On one plain colour a wrong order cannot be seen.
 
-[Viewer2](viewer2.md) shows most of this without DromEd. The game has the last word, above all for soft-edged textures.
+[NewDarkViewer](ndv.md) shows most of this without DromEd. The game has the last word, above all for soft-edged textures.
 
 How these rules were found, and what is still unknown: [What DromEd showed](../dev/dromed-findings.md).
