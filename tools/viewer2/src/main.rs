@@ -736,7 +736,21 @@ fn file_dialog(what: &str, extensions: &[&str], wanted: &str) -> rfd::FileDialog
 }
 
 fn pick_picture(title: String, wanted: &str, near: &Path) -> Option<PathBuf> {
-    file_dialog("Pictures", &EXTENSIONS, wanted).set_title(title).set_directory(near).pick_file()
+    let file = file_dialog("Pictures", &EXTENSIONS, wanted).set_title(title).set_directory(near).pick_file()?;
+    if let (Some(folder), Ok(mut chosen)) = (file.parent(), CHOSEN.lock()) {
+        if !chosen.iter().any(|c| c == folder) {
+            chosen.push(folder.to_path_buf());
+        }
+    }
+    Some(file)
+}
+
+/// The folders pictures were chosen from in this run. A model opened later looks there before it asks:
+/// each dialog takes Windows 0.2 to 0.5 s to show (docs/dev/viewer2.md, "Speed").
+static CHOSEN: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+fn find_chosen(name: &str) -> Option<PathBuf> {
+    CHOSEN.lock().ok()?.iter().find_map(|folder| find_texture(folder, name))
 }
 
 impl Tab {
@@ -749,12 +763,11 @@ impl Tab {
                 return Slot { file: None, texture: None, note: "colour".into(), replaced: false, soft: false, holes: false, solid: None };
             }
             let given = job.textures.iter().find(|(n, _)| stem(n) == stem(&m.name)).map(|(_, f)| f.clone());
-            Slot::load(given.or_else(|| find_texture(&dir, &m.name)))
+            Slot::load(given.or_else(|| find_texture(&dir, &m.name)).or_else(|| find_chosen(&m.name)))
         }).collect();
-        // like View.exe: ask for what was not found. One Cancel ends the questions.
-        let mut ask = job.dialog;
+        // like View.exe: ask for what was not found. Cancel leaves this one texture out, the next is asked for.
         for i in 0..slots.len() {
-            if ask && model.materials[i].kind == 0 && slots[i].file.is_none() {
+            if job.dialog && model.materials[i].kind == 0 && slots[i].file.is_none() {
                 let name = &model.materials[i].name;
                 match pick_picture(format!("{}: texture \"{name}\" not found (Cancel: placeholder)", file_name(path)), name, &dir) {
                     Some(file) => {
@@ -769,7 +782,7 @@ impl Tab {
                             }
                         }
                     }
-                    None => ask = false,
+                    None => {}
                 }
             }
         }
@@ -2873,9 +2886,26 @@ fn arguments() -> (Job, View) {
     }
 }
 
+/// VIEWER2_TIMES is set: print where the time goes (docs/dev/viewer2.md, "Speed").
+fn timed() -> bool {
+    std::env::var_os("VIEWER2_TIMES").is_some()
+}
+
+/// Milliseconds since the program's first line, for the start's steps.
+fn mark(what: &str) {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let ms = START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64() * 1000.0;
+    if timed() {
+        eprintln!("time {ms:7.1} ms: {what}");
+    }
+}
+
 fn window_conf() -> Conf {
-    // before there is a window: --help and --version need no screen (Windows has no console yet, see main)
-    #[cfg(not(windows))]
+    mark("start");
+    // a windowed program has no console of its own: use the caller's, so that messages show
+    #[cfg(windows)]
+    unsafe { AttachConsole(u32::MAX) };
+    // before there is a window: --help, --version and wrong options need none, and it takes most of a second
     arguments();
     let args: Vec<String> = std::env::args().collect();
     // a script run must not take the keyboard from whoever is typing
@@ -2886,7 +2916,10 @@ fn window_conf() -> Conf {
     let size = args.iter().position(|a| a == "--size").and_then(|i| args.get(i + 1))
         .and_then(|s| s.split_once('x')).and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
     let (window_width, window_height) = size.unwrap_or((1100, 800));
-    Conf { window_title: "Viewer2".into(), window_width, window_height, ..Default::default() }
+    // Windows: a frame only when something happens, see the end of the loop in main. Elsewhere this was never tried.
+    // For measuring (VIEWER2_TIMES) every frame is drawn, as fast as it goes
+    let platform = miniquad::conf::Platform { blocking_event_loop: cfg!(windows) && !timed(), swap_interval: timed().then_some(0), ..Default::default() };
+    Conf { window_title: "Viewer2".into(), window_width, window_height, platform, ..Default::default() }
 }
 
 /// The frame as top-down RGBA.
@@ -2946,12 +2979,10 @@ fn finish(result: Result<(), String>, what: &Path) -> ! {
 
 #[macroquad::main(window_conf)]
 async fn main() {
-    // a windowed program has no console of its own: use the caller's, so that messages show
     #[cfg(windows)]
     let mut window = unsafe { GetActiveWindow() };
     #[cfg(windows)]
     {
-        unsafe { AttachConsole(u32::MAX) };
         let before = BEFORE.load(std::sync::atomic::Ordering::Relaxed);
         if before != 0 {
             // behind all other windows (1 = bottom; flags: keep size and place, do not activate), keyboard back
@@ -2960,6 +2991,7 @@ async fn main() {
         }
         drag::listen(window);
     }
+    mark("window open");
     let (mut job, mut view) = arguments();
     let start = View::default();
     let checker = texture_from(&image::RgbaImage::from_fn(16, 16, |x, y| {
@@ -3001,6 +3033,7 @@ async fn main() {
             }
         }
     }
+    mark("models read");
     let mut frame = 0usize;
     let mut frames = Vec::new();
     let (heading0, pitch0) = (view.heading, view.pitch);
@@ -3039,8 +3072,15 @@ async fn main() {
         }
     }
 
+    // frames still to draw without anything happening; 0 after a frame: the window waits (Windows), see the loop's end
+    let mut awake = 0u32;
+    // VIEWER2_TIMES: seconds of 120 frames before the model, in the model, after it and in all
+    let (timed, mut spent, mut counted) = (timed(), [0.0f64; 4], 0);
+
     loop {
-        let dt = get_frame_time().min(0.1);
+        let began = std::time::Instant::now();
+        // the time since the last frame says nothing after a wait
+        let dt = if awake == 0 { 1.0 / 60.0 } else { get_frame_time().min(0.1) };
         let (sw, sh) = (screen_width(), screen_height());
         let ctrl = is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl);
         let shift = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
@@ -3380,9 +3420,11 @@ async fn main() {
         let area = (if docked { sw - panel_width } else { sw }, sh);
         clear_background(view.back);
         let mut labels = Vec::new();
+        let before_model = std::time::Instant::now();
         if let Some(tab) = tabs.get(active) {
             labels = draw_model(tab, &view, &checker, holes.as_ref(), hwtl.as_ref(), area, hovered.or(tab.pick));
         }
+        let after_model = std::time::Instant::now();
 
         // names on the model, each kept inside the model's area
         let hints = view.level > 0 || builder.is_some();
@@ -3838,6 +3880,32 @@ async fn main() {
             }
         }
 
+        // On Windows a frame is drawn only when something happens to the window (`window_conf`), so an open viewer
+        // costs nothing. What moves by itself asks for its next frame here. After anything else three more are
+        // drawn: a click shows its result a frame or two later, and a typed letter comes after its key.
+        let moves = view.joints > 0 && view.hold.is_none() && tabs.get(active).is_some_and(|t| t.model.subs.iter().any(|s| s.kind != 0));
+        let held = !get_keys_down().is_empty() || is_mouse_button_down(MouseButton::Left) || is_mouse_button_down(MouseButton::Right);
+        #[cfg(windows)]
+        let held = held || window == 0;
+        let changing = batch || moves || held || !queued.is_empty() || messages.iter().any(|m| m.1.is_some()) || drag::hovering().is_some();
+        awake = if changing || awake == 0 || !miniquad::window::blocking_event_loop() { 3 } else { awake - 1 };
+        if awake > 0 {
+            miniquad::window::schedule_update();
+        }
+        if timed {
+            if counted == 0 {
+                mark("first frame");
+            }
+            for (sum, time) in spent.iter_mut().zip([before_model - began, after_model - before_model, after_model.elapsed(), std::time::Duration::from_secs_f32(get_frame_time())]) {
+                *sum += time.as_secs_f64();
+            }
+            counted += 1;
+            if counted % 120 == 0 {
+                let [input, model, panel, all] = spent.map(|s| s / 0.12);
+                eprintln!("time per frame: keys and files {input:.2} ms, model {model:.2} ms, panel and texts {panel:.2} ms, all with the graphics card {all:.2} ms");
+                spent = [0.0; 4];
+            }
+        }
         next_frame().await
     }
 }

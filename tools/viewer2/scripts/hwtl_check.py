@@ -101,11 +101,21 @@ def main():
         if not ok:
             failed.append(name)
 
+    def rounding(a, b):
+        """The pictures are the same but for rounding: the same command gives a few pixels of one row one step
+        off in some runs (GeForce GTX 980, 2026-12-31: 4 of 12 runs, at most 12 pixels)."""
+        if a[1] == b[1]:
+            return True
+        if a[0] != b[0] or len(a[1]) != len(b[1]):
+            return False
+        off = [abs(p - q) for ra, rb in zip(a[1], b[1]) if ra != rb for p, q in zip(ra, rb) if p != q]
+        return len(off) <= 64 and max(off) <= 2
+
     def same(a, b):
-        return a is not None and b is not None and a[1] == b[1]
+        return a is not None and b is not None and rounding(a, b)
 
     def differ(a, b):
-        return a is not None and b is not None and a[1] != b[1]
+        return a is not None and b is not None and not rounding(a, b)
 
     def brightness(pic, x0, y0, x1, y1):
         _, rows, step = pic

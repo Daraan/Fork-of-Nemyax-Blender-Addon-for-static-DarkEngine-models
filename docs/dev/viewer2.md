@@ -65,12 +65,56 @@ In `tools/viewer2/scripts/`. Each one opens windows behind the others.
 | Script | Does |
 |---|---|
 | `ui_states.py --viewer2 EXE --out DIR` | pictures of the UI states, to compare before and after a UI change |
-| `hwtl_check.py --viewer2 EXE --out DIR` | functional check of `--hwtl` on the example chest, PASS / FAIL, exit code 1 on failure |
+| `hwtl_check.py --viewer2 EXE --out DIR` | functional check of `--hwtl` on the example chest, PASS / FAIL, exit code 1 on failure. Pictures count as the same if at most 64 values are up to 2 steps apart: the same command does not always give the same picture |
 | `compare_viewexe.py --viewer View.exe --viewer2 EXE --out sheet.png --views="25,20 205,-40" MODEL.bin` | pixel comparison with View.exe from the same camera (Windows) |
 | `docs_shots.py --viewer2 EXE --out docs/guide/media [--testpkg DIR] [--blender EXE]` | the pictures and clips of the [user guide](../guide/viewer2.md), except `viewer2_builder_{add,channels,layer,new,parts}.png` |
 
 `docs_shots.py --testpkg` wants the unzipped test package `dark_bin_testpkg_2026-12-24_v7.zip` (not in the repository;
 ask the maintainer) for the wrong / right order pictures.
+
+## Speed
+
+With the environment variable `VIEWER2_TIMES` set (to anything), Viewer2 prints where the time goes: the steps of the
+start, and every 120 frames the mean time of a frame. For that it draws without waiting for the screen and without the
+waiting described below.
+
+```bash
+VIEWER2_TIMES=1 viewer2 --background --no-dialog PATH/MODEL.bin
+# time     0.0 ms: start
+# time   696.3 ms: window open
+# time   718.5 ms: models read
+# time   784.1 ms: first frame
+# time per frame: keys and files 0.09 ms, model 0.45 ms, panel and texts 0.55 ms, all with the graphics card 1.26 ms
+```
+
+Measured on 2026-12-31 (Core i5-3450, GeForce GTX 980, Windows 10; a tree of 1660 polygons with two textures):
+
+- A frame takes 1 to 2 ms, with the key list open 3 ms. Neither the model nor the panel is worth making faster.
+- The window and its OpenGL context take about 0.7 s (miniquad and the graphics driver). Reading the model and its textures
+  takes 0.04 s; 37 models take 0.6 s.
+- `--version`, `--help` and wrong options open no window (`window_conf`).
+- A file dialog shows 0.38 to 0.41 s after the one before it was closed. That is Windows: its dialog in a PowerShell
+  script took 0.2 to 0.5 s here. So the way to be faster is to ask less often: `CHOSEN` in `main.rs` keeps the folders
+  pictures were chosen from, and later models look there first.
+- **A virus scanner can cost more than all of this.** AVG ran `viewer2.exe` from `target/release` in its sandbox at each
+  start (`C:\ProgramData\AVG\Antivirus\log\autosandbox.log`, "Sandboxing"): about 0.6 s before the first line of the
+  program. After many starts in a minute it held new ones back altogether: processes with no CPU time that could not be
+  stopped. Copies in folders on its exception list started at once. If a script that takes many pictures hangs, look there
+  before looking at the code.
+
+**Windows draws a frame only when something happens** (`blocking_event_loop` in `window_conf`, the end of the loop in
+`main`): an open window that nobody touches takes no processor time. Before, it took a fifth of one core. What asks for
+frames:
+
+- macroquad, for mouse moves, buttons, the wheel, key presses and a new window size,
+- `wake` in `drag.rs`, for what macroquad does not report or we take first: a released key, the close button, an
+  uncovered window, files dragged over or dropped,
+- the loop itself, while something moves on its own: joints that swing, a key or mouse button held down, a message that
+  goes away after some seconds, a key that a click asked for, `--shot` and `--turntable`. After anything else it draws
+  three more frames, because a click shows its result a frame or two later and a typed letter comes after its key.
+
+A new kind of animation has to be added to `changing` there, or it stands still until the mouse moves. Linux and macOS
+draw every frame as before: waiting was not tried there.
 
 ## Command line
 

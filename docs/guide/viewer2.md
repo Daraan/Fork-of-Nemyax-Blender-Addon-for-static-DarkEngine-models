@@ -30,6 +30,9 @@ Open a model in one of these ways:
 - Start the program and drop `.bin` files on the window. A dropped folder only gives a message.
 - Press **Open** or the **+** after the last tab (`ctrl+o`).
 
+If the window takes seconds to appear, or does not appear at all, look at your virus scanner first. Some of them test an
+unsigned program each time it starts. Put the folder of `viewer2.exe` on the scanner's list of exceptions.
+
 Several models open as tabs. `h` or `tab` goes to the next one. `ctrl+w` or the `x` on the tab closes one.
 
 Drag with the mouse to turn the model: the side that faces you follows the mouse. Use the wheel to zoom. `F1` shows all keys.
@@ -204,7 +207,9 @@ A missing or unreadable texture is painted as a magenta checker, and the panel w
 
 - When you open a model in the window, a file dialog asks for a missing texture. Its title names the model and the texture,
   and the file name is filled in (some Linux dialogs show only the title). Another format with the same name is fine too.
-  The other missing ones are then also looked up in the folder you chose. *Cancel* ends the questions.
+  The other missing ones are then also looked up in the folder you chose, and so are the textures of every model you
+  open later, until you close the program. *Cancel* leaves out only the texture asked for: it gets the
+  placeholder, and the next missing one is asked for.
 - Press `t` to get to **TEXTURES**. Click a row to choose another file, or drop a picture onto the row. While
   you drag a file over the window, a border shows where it would go. Right click goes back to the automatic
   search. This changes no file. It lasts until you close the model.
