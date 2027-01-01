@@ -354,7 +354,8 @@ the system console). The last import and the last *.mtl* export have a box each 
 
 ![Report panel for the twin doors with a warning's face selected](media/ui_report_doors.png)
 
-*Blender 5.3.1, model `twin_doors`: a warning, then two entries that are usually harmless, then the technical lines.*
+*Blender 5.2.6, model `twin_doors`: the summary, a warning about the joints, the T-junctions (usually harmless), how
+each part turns, and a warning about the missing textures. The technical lines follow below.*
 
 - A *Select …* button opens Edit Mode and selects the faces of that message.
 - Here it selected the lower face of the lintel, seen edge-on. The door leaves graze it when they turn.
